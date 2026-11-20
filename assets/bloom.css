@@ -1,0 +1,490 @@
+/* ==========================================================================
+   BLOOM DESIGN SYSTEM — TETHYS ARCHIVE TERMINAL
+   "Observar. Registrar. Lembrar."
+   Versão: 1.0.0
+   ========================================================================== */
+
+:root {
+  /* ------------------------------------------------------------------------
+     1. Superfícies (Elevação por Luminosidade, sem box-shadows em painéis)
+     ------------------------------------------------------------------------ */
+  --bg-abyss: #06080A;      /* Camada mais profunda (canvas/backdrop) */
+  --bg-deep: #0A0E12;       /* Fundo principal da aplicação */
+  --bg-panel: #0F151A;      /* Fundo de painéis e cards */
+  --bg-raised: #151D24;     /* Elementos elevados, hover de listas/cards */
+  --bg-overlay: #1B252D;    /* Menus suspensos, modais e tooltips */
+
+  /* ------------------------------------------------------------------------
+     2. Linhas e Divisores Estruturais
+     ------------------------------------------------------------------------ */
+  --line: #1A242C;          /* Divisores sutis de 1px */
+  --line-strong: #26343F;   /* Bordas estruturais e brackets normais */
+  --line-focus: #33454F;    /* Borda de foco neutra */
+
+  /* ------------------------------------------------------------------------
+     3. Texto e Tipografia
+     ------------------------------------------------------------------------ */
+  --text: #ECEFF1;          /* Texto principal de alto contraste */
+  --text-dim: #93A1AB;      /* Texto secundário e descrições */
+  --text-faint: #5B6872;    /* Metadados, placeholders e rótulos atenuados */
+  --ink-bone: #E6E1D6;      /* Tom pergaminho/osso editorial para crônicas e lore */
+
+  /* ------------------------------------------------------------------------
+     4. Acentos Semânticos (Regra: Nunca usar ambos no mesmo componente, exceto comparações)
+     ------------------------------------------------------------------------ */
+  /* Acento Tethys (Ação, foco, seleção, links, telemetria ao vivo) */
+  --accent-tethys: #6FE3DC;
+  --accent-tethys-fill: rgba(111, 227, 220, 0.12);
+  --accent-tethys-border: rgba(111, 227, 220, 0.32);
+  --accent-tethys-glow: rgba(111, 227, 220, 0.18);
+
+  /* Acento Lament (Alerta, perigo, Fractsidus, Tacet Discord, spoilers) */
+  --accent-lament: #D1465A;
+  --accent-lament-fill: rgba(209, 70, 90, 0.12);
+  --accent-lament-border: rgba(209, 70, 90, 0.32);
+  --accent-lament-glow: rgba(209, 70, 90, 0.18);
+
+  /* ------------------------------------------------------------------------
+     5. Camada de Dados (Uso estrito na visualização de dados, nunca no chrome)
+     ------------------------------------------------------------------------ */
+  --el-glacio: #7FD0F2;     /* Elemento Glacio */
+  --el-fusion: #F0784A;     /* Elemento Fusion */
+  --el-electro: #B286F2;    /* Elemento Electro */
+  --el-aero: #5EE0B0;       /* Elemento Aero */
+  --el-spectro: #F2DC72;    /* Elemento Spectro */
+  --el-havoc: #D4467E;      /* Elemento Havoc */
+
+  --rarity-5: #E3C27A;      /* Raridade 5★ Ouro */
+  --rarity-4: #A58BE8;      /* Raridade 4★ Púrpura */
+  --rarity-3: #93A1AB;      /* Raridade 3★ Padrão */
+
+  /* ------------------------------------------------------------------------
+     6. Espaçamento, Grid e Dimensões
+     ------------------------------------------------------------------------ */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --space-20: 80px;
+  --space-24: 96px;
+
+  --max-width: 1440px;
+  --rail-collapsed: 72px;
+  --rail-expanded: 248px;
+  --ai-drawer-width: 420px;
+  --top-bar-height: 48px;
+
+  /* ------------------------------------------------------------------------
+     7. Raios de Borda e Formas
+     ------------------------------------------------------------------------ */
+  --radius-sharp: 0px;      /* Painéis, cards, modais e gavetas */
+  --radius-sm: 2px;         /* Inputs, chips, switches e botões táteis */
+
+  /* ------------------------------------------------------------------------
+     8. Fontes e Famílias
+     ------------------------------------------------------------------------ */
+  --font-serif: "Cormorant Garamond", "EB Garamond", Georgia, serif;
+  --font-sans: "Manrope", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", Consolas, "Courier New", monospace;
+
+  /* ------------------------------------------------------------------------
+     9. Transições e Animações (Easing de Maré)
+     ------------------------------------------------------------------------ */
+  --ease-tide: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --duration-fast: 200ms;
+  --duration-medium: 400ms;
+  --duration-slow: 600ms;
+}
+
+/* ==========================================================================
+   RESET & REGRAS BASE
+   ========================================================================== */
+
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background-color: var(--bg-deep);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+}
+
+/* ==========================================================================
+   TIPOGRAFIA DO BLOOM
+   ========================================================================== */
+
+h1, h2, .font-serif {
+  font-family: var(--font-serif);
+  font-weight: 500;
+  color: var(--text);
+}
+
+.hero-title {
+  font-family: var(--font-serif);
+  font-size: 72px;
+  line-height: 0.95;
+  letter-spacing: -0.02em;
+}
+
+.h1-title {
+  font-family: var(--font-serif);
+  font-size: 48px;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+}
+
+.h2-title {
+  font-family: var(--font-serif);
+  font-size: 32px;
+  line-height: 1.2;
+}
+
+.h3-title {
+  font-family: var(--font-sans);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.lore-body {
+  font-family: var(--font-serif);
+  font-size: 19px;
+  line-height: 1.75;
+  font-weight: 500;
+  color: var(--ink-bone);
+}
+
+.text-dim {
+  color: var(--text-dim);
+}
+
+.text-faint {
+  color: var(--text-faint);
+}
+
+.tech-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+}
+
+.code-inline {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--text);
+}
+
+/* ==========================================================================
+   MOTIVOS DE ASSINATURA DO BLOOM
+   ========================================================================== */
+
+/* 1. Cantos em Colchete (Bracket Corners) */
+.bracket-box {
+  position: relative;
+  background-color: var(--bg-panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sharp);
+}
+
+.bracket-box::before,
+.bracket-box::after {
+  content: "";
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-color: var(--line-strong);
+  border-style: solid;
+  pointer-events: none;
+  transition: all var(--duration-fast) var(--ease-tide);
+}
+
+.bracket-box::before {
+  top: -1px;
+  left: -1px;
+  border-width: 1.5px 0 0 1.5px;
+}
+
+.bracket-box::after {
+  bottom: -1px;
+  right: -1px;
+  border-width: 0 1.5px 1.5px 0;
+}
+
+.bracket-box:hover::before,
+.bracket-box:hover::after {
+  width: 14px;
+  height: 14px;
+  border-color: var(--accent-tethys);
+}
+
+/* 2. Anéis de Sonar (Pulsantes concêntricos) */
+.sonar-container {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.sonar-ring {
+  position: absolute;
+  border-radius: 50%;
+  border: 1px solid var(--accent-tethys);
+  opacity: 0.12;
+  animation: sonar-pulse 3s infinite var(--ease-tide);
+}
+
+.sonar-ring:nth-child(2) {
+  animation-delay: 1s;
+}
+
+.sonar-ring:nth-child(3) {
+  animation-delay: 2s;
+}
+
+@keyframes sonar-pulse {
+  0% {
+    width: 30%;
+    height: 30%;
+    opacity: 0.25;
+  }
+  100% {
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+  }
+}
+
+/* 3. Código de Registro Fantasma (Ghost Watermark) */
+.ghost-code {
+  position: absolute;
+  font-family: var(--font-mono);
+  font-size: 64px;
+  font-weight: 700;
+  color: var(--text);
+  opacity: 0.05;
+  letter-spacing: 0.08em;
+  user-select: none;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* 4. Barras de Dados (2px com réguas) */
+.data-bar-track {
+  position: relative;
+  height: 2px;
+  width: 100%;
+  background-color: var(--line-strong);
+}
+
+.data-bar-fill {
+  height: 100%;
+  background-color: var(--accent-tethys);
+  transition: width var(--duration-medium) var(--ease-tide);
+}
+
+.data-bar-ruler {
+  position: absolute;
+  top: 4px;
+  left: 0;
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+}
+
+.data-bar-tick {
+  width: 1px;
+  height: 4px;
+  background-color: var(--line-strong);
+}
+
+/* ==========================================================================
+   COMPONENTES PRIMITIVOS
+   ========================================================================== */
+
+/* Botões */
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--accent-tethys);
+  color: var(--bg-deep);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 600;
+  padding: 10px 20px;
+  border: none;
+  border-radius: var(--radius-sharp);
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-tide),
+              box-shadow var(--duration-fast) var(--ease-tide);
+}
+
+.btn-primary:hover {
+  background-color: #89EBE5;
+}
+
+.btn-primary:focus-visible {
+  outline: 2px solid var(--accent-tethys);
+  outline-offset: 2px;
+}
+
+.btn-primary:active {
+  background-color: #55B5B0;
+}
+
+.btn-primary:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: transparent;
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 500;
+  padding: 10px 20px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sharp);
+  cursor: pointer;
+  transition: all var(--duration-fast) var(--ease-tide);
+}
+
+.btn-secondary:hover {
+  background-color: var(--bg-raised);
+  border-color: var(--accent-tethys);
+}
+
+.btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: transparent;
+  color: var(--text-dim);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  padding: 10px 16px;
+  border: none;
+  border-radius: var(--radius-sharp);
+  cursor: pointer;
+  transition: all var(--duration-fast) var(--ease-tide);
+}
+
+.btn-ghost:hover {
+  background-color: var(--bg-raised);
+  color: var(--text);
+}
+
+/* Campos de Entrada (Inputs) */
+.input-text {
+  background-color: var(--bg-deep);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  padding: 10px 14px;
+  width: 100%;
+  outline: none;
+  transition: border-color var(--duration-fast) var(--ease-tide);
+}
+
+.input-text:focus {
+  border-color: var(--accent-tethys);
+  box-shadow: 0 0 0 1px var(--accent-tethys);
+}
+
+.input-text.error {
+  border-color: var(--accent-lament);
+  box-shadow: 0 0 0 1px var(--accent-lament);
+}
+
+/* Badges e Pílulas */
+.badge-element {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.badge-glacio { background-color: rgba(127, 208, 242, 0.15); color: var(--el-glacio); border: 1px solid rgba(127, 208, 242, 0.3); }
+.badge-fusion { background-color: rgba(240, 120, 74, 0.15); color: var(--el-fusion); border: 1px solid rgba(240, 120, 74, 0.3); }
+.badge-electro { background-color: rgba(178, 134, 242, 0.15); color: var(--el-electro); border: 1px solid rgba(178, 134, 242, 0.3); }
+.badge-aero { background-color: rgba(94, 224, 176, 0.15); color: var(--el-aero); border: 1px solid rgba(94, 224, 176, 0.3); }
+.badge-spectro { background-color: rgba(242, 220, 114, 0.15); color: var(--el-spectro); border: 1px solid rgba(242, 220, 114, 0.3); }
+.badge-havoc { background-color: rgba(212, 70, 126, 0.15); color: var(--el-havoc); border: 1px solid rgba(212, 70, 126, 0.3); }
+
+.badge-rarity-5 { color: var(--rarity-5); font-family: var(--font-mono); font-size: 11px; font-weight: 600; }
+.badge-rarity-4 { color: var(--rarity-4); font-family: var(--font-mono); font-size: 11px; font-weight: 600; }
+
+/* Véu de Spoiler */
+.spoiler-veil {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--accent-lament-border);
+  background-color: var(--bg-panel);
+}
+
+.spoiler-content-blur {
+  filter: blur(8px);
+  user-select: none;
+  pointer-events: none;
+}
+
+/* ==========================================================================
+   ACESSIBILIDADE: ALTO CONTRASTE E REDUÇÃO DE MOVIMENTO
+   ========================================================================== */
+
+@media (forced-colors: active), (prefers-contrast: more) {
+  :root {
+    --line: #33454F;
+    --line-strong: #ECEFF1;
+    --text-dim: #ECEFF1;
+    --text-faint: #93A1AB;
+  }
+
+  .bracket-box {
+    border-width: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .sonar-ring {
+    animation: none;
+    opacity: 0.1;
+  }
+}
