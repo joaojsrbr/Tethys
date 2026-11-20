@@ -1,48 +1,55 @@
 /* ==========================================================================
    BLOOM DESIGN SYSTEM — TETHYS ARCHIVE TERMINAL
    "Observar. Registrar. Lembrar."
-   Versão: 1.0.0
+   Edição: Shorekeeper & Black Shores Oceanic Archive
+   Versão: 2.0.0
    ========================================================================== */
 
 :root {
   /* ------------------------------------------------------------------------
-     1. Superfícies (Elevação por Luminosidade, sem box-shadows em painéis)
+     1. Superfícies Cósmicas & Abissais (Inspiradas na Shorekeeper - Imagem 2)
+        Elevação pura por saltos de luminância, sem box-shadows em painéis.
      ------------------------------------------------------------------------ */
-  --bg-abyss: #06080A;      /* Camada mais profunda (canvas/backdrop) */
-  --bg-deep: #0A0E12;       /* Fundo principal da aplicação */
-  --bg-panel: #0F151A;      /* Fundo de painéis e cards */
-  --bg-raised: #151D24;     /* Elementos elevados, hover de listas/cards */
-  --bg-overlay: #1B252D;    /* Menus suspensos, modais e tooltips */
+  --bg-abyss: #070A13;      /* Camada mais profunda (canvas infinito / backdrop) */
+  --bg-deep: #0B0F19;       /* Fundo principal da aplicação (noite das Black Shores) */
+  --bg-panel: #101626;      /* Fundo de painéis, cards e tabelas índigo-ardósia */
+  --bg-raised: #162035;     /* Elementos elevados, hover de listas/cards */
+  --bg-overlay: #1D2A45;    /* Menus suspensos, modais, tooltips e inspetores */
 
   /* ------------------------------------------------------------------------
      2. Linhas e Divisores Estruturais
      ------------------------------------------------------------------------ */
-  --line: #1A242C;          /* Divisores sutis de 1px */
-  --line-strong: #26343F;   /* Bordas estruturais e brackets normais */
-  --line-focus: #33454F;    /* Borda de foco neutra */
+  --line: #1D2A44;          /* Divisores sutis marinhos de 1px */
+  --line-strong: #2A3C5F;   /* Bordas estruturais e brackets normais */
+  --line-focus: #3E5685;    /* Borda de foco neutra */
 
   /* ------------------------------------------------------------------------
      3. Texto e Tipografia
      ------------------------------------------------------------------------ */
-  --text: #ECEFF1;          /* Texto principal de alto contraste */
-  --text-dim: #93A1AB;      /* Texto secundário e descrições */
-  --text-faint: #5B6872;    /* Metadados, placeholders e rótulos atenuados */
-  --ink-bone: #E6E1D6;      /* Tom pergaminho/osso editorial para crônicas e lore */
+  --text: #F0F5FA;          /* Branco perolado / seda lunar da Shorekeeper */
+  --text-dim: #9EADC4;      /* Ardósia celeste para descrições e subtítulos */
+  --text-faint: #5B6C8A;    /* Metadados, placeholders e rótulos atenuados */
+  --ink-bone: #E8EEF5;      /* Pergaminho estelar / tom quente para crônicas e lore */
 
   /* ------------------------------------------------------------------------
-     4. Acentos Semânticos (Regra: Nunca usar ambos no mesmo componente, exceto comparações)
+     4. Acentos Semânticos (Regra: Nunca usar ambos no mesmo componente)
      ------------------------------------------------------------------------ */
-  /* Acento Tethys (Ação, foco, seleção, links, telemetria ao vivo) */
-  --accent-tethys: #6FE3DC;
-  --accent-tethys-fill: rgba(111, 227, 220, 0.12);
-  --accent-tethys-border: rgba(111, 227, 220, 0.32);
-  --accent-tethys-glow: rgba(111, 227, 220, 0.18);
+  /* Acento Tethys (Ciano bioluminescente da borboleta espectral da Shorekeeper) */
+  --accent-tethys: #58C8F5;
+  --accent-tethys-bright: #78D8FA;
+  --accent-tethys-fill: rgba(88, 200, 245, 0.12);
+  --accent-tethys-border: rgba(88, 200, 245, 0.35);
+  --accent-tethys-glow: rgba(88, 200, 245, 0.22);
+
+  /* Acento Estelar (Ouro das estrelas e joias da Shorekeeper) */
+  --accent-stellar: #EBC778;
+  --accent-stellar-fill: rgba(235, 199, 120, 0.15);
 
   /* Acento Lament (Alerta, perigo, Fractsidus, Tacet Discord, spoilers) */
-  --accent-lament: #D1465A;
-  --accent-lament-fill: rgba(209, 70, 90, 0.12);
-  --accent-lament-border: rgba(209, 70, 90, 0.32);
-  --accent-lament-glow: rgba(209, 70, 90, 0.18);
+  --accent-lament: #E04B65;
+  --accent-lament-fill: rgba(224, 75, 101, 0.12);
+  --accent-lament-border: rgba(224, 75, 101, 0.35);
+  --accent-lament-glow: rgba(224, 75, 101, 0.22);
 
   /* ------------------------------------------------------------------------
      5. Camada de Dados (Uso estrito na visualização de dados, nunca no chrome)
@@ -51,12 +58,12 @@
   --el-fusion: #F0784A;     /* Elemento Fusion */
   --el-electro: #B286F2;    /* Elemento Electro */
   --el-aero: #5EE0B0;       /* Elemento Aero */
-  --el-spectro: #F2DC72;    /* Elemento Spectro */
+  --el-spectro: #F2DC72;    /* Elemento Spectro (Afinidade Shorekeeper) */
   --el-havoc: #D4467E;      /* Elemento Havoc */
 
-  --rarity-5: #E3C27A;      /* Raridade 5★ Ouro */
+  --rarity-5: #EBC778;      /* Raridade 5★ Ouro Estelar */
   --rarity-4: #A58BE8;      /* Raridade 4★ Púrpura */
-  --rarity-3: #93A1AB;      /* Raridade 3★ Padrão */
+  --rarity-3: #9EADC4;      /* Raridade 3★ Neutro */
 
   /* ------------------------------------------------------------------------
      6. Espaçamento, Grid e Dimensões
@@ -100,6 +107,14 @@
   --duration-fast: 200ms;
   --duration-medium: 400ms;
   --duration-slow: 600ms;
+
+  /* ------------------------------------------------------------------------
+     10. Efeito Kanvas Dot Grid (Matriz de Pontos - Imagem 1)
+     ------------------------------------------------------------------------ */
+  --dot-color: #3D4D6B;
+  --dot-color-active: #EBF5FF;
+  --dot-size: 1.5px;
+  --dot-spacing: 24px;
 }
 
 /* ==========================================================================
@@ -192,6 +207,83 @@ h1, h2, .font-serif {
 }
 
 /* ==========================================================================
+   EFEITO KANVAS & DOT MATRIX GRID (IMAGEM 1 DE REFERÊNCIA)
+   ========================================================================== */
+
+/* 1. Fundo de Matriz de Pontos (Dot Matrix Canvas) */
+.canvas-dot-grid {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background-color: var(--bg-abyss);
+  background-image: radial-gradient(var(--dot-color) var(--dot-size), transparent var(--dot-size));
+  background-size: var(--dot-spacing) var(--dot-spacing);
+  background-position: 0 0;
+  overflow: hidden;
+}
+
+/* 2. Lanterna Radial de Foco (Spotlight Glow nos Pontos da Matriz) */
+.canvas-spotlight {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    circle 650px at var(--mouse-x, 50%) var(--mouse-y, 50%),
+    rgba(88, 200, 245, 0.08) 0%,
+    rgba(16, 22, 38, 0.4) 45%,
+    var(--bg-abyss) 100%
+  );
+  mask-image: radial-gradient(circle 700px at var(--mouse-x, 50%) var(--mouse-y, 50%), black 20%, transparent 100%);
+}
+
+/* Pontos ativos sob o foco */
+.canvas-dot-grid-bright {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(var(--dot-color-active) 1.8px, transparent 1.8px);
+  background-size: var(--dot-spacing) var(--dot-spacing);
+  mask-image: radial-gradient(circle 350px at var(--mouse-x, 50%) var(--mouse-y, 50%), black 30%, transparent 100%);
+  opacity: 0.85;
+}
+
+/* Nós do Kanvas */
+.canvas-node {
+  position: absolute;
+  background-color: var(--bg-panel);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sharp);
+  padding: 12px 16px;
+  cursor: pointer;
+  transition: all var(--duration-fast) var(--ease-tide);
+}
+
+.canvas-node.active,
+.canvas-node:hover {
+  border-color: var(--accent-tethys);
+  background-color: var(--bg-raised);
+}
+
+/* Arestas de Conexão com Partículas em Fluxo */
+.canvas-edge {
+  stroke: var(--accent-tethys-border);
+  stroke-width: 1.5;
+  fill: none;
+}
+
+.canvas-edge-pulse {
+  stroke: var(--accent-tethys);
+  stroke-width: 2;
+  stroke-dasharray: 6 12;
+  animation: edge-flow 2s linear infinite;
+}
+
+@keyframes edge-flow {
+  from { stroke-dashoffset: 36; }
+  to { stroke-dashoffset: 0; }
+}
+
+/* ==========================================================================
    MOTIVOS DE ASSINATURA DO BLOOM
    ========================================================================== */
 
@@ -247,7 +339,7 @@ h1, h2, .font-serif {
   position: absolute;
   border-radius: 50%;
   border: 1px solid var(--accent-tethys);
-  opacity: 0.12;
+  opacity: 0.15;
   animation: sonar-pulse 3s infinite var(--ease-tide);
 }
 
@@ -263,7 +355,7 @@ h1, h2, .font-serif {
   0% {
     width: 30%;
     height: 30%;
-    opacity: 0.25;
+    opacity: 0.3;
   }
   100% {
     width: 100%;
@@ -333,12 +425,11 @@ h1, h2, .font-serif {
   border: none;
   border-radius: var(--radius-sharp);
   cursor: pointer;
-  transition: background-color var(--duration-fast) var(--ease-tide),
-              box-shadow var(--duration-fast) var(--ease-tide);
+  transition: background-color var(--duration-fast) var(--ease-tide);
 }
 
 .btn-primary:hover {
-  background-color: #89EBE5;
+  background-color: var(--accent-tethys-bright);
 }
 
 .btn-primary:focus-visible {
@@ -347,7 +438,7 @@ h1, h2, .font-serif {
 }
 
 .btn-primary:active {
-  background-color: #55B5B0;
+  background-color: #40B4DE;
 }
 
 .btn-primary:disabled {
@@ -396,7 +487,7 @@ h1, h2, .font-serif {
   color: var(--text);
 }
 
-/* Campos de Entrada (Inputs) */
+/* Inputs */
 .input-text {
   background-color: var(--bg-deep);
   border: 1px solid var(--line-strong);
@@ -420,7 +511,7 @@ h1, h2, .font-serif {
   box-shadow: 0 0 0 1px var(--accent-lament);
 }
 
-/* Badges e Pílulas */
+/* Badges */
 .badge-element {
   display: inline-flex;
   align-items: center;
@@ -464,10 +555,10 @@ h1, h2, .font-serif {
 
 @media (forced-colors: active), (prefers-contrast: more) {
   :root {
-    --line: #33454F;
-    --line-strong: #ECEFF1;
-    --text-dim: #ECEFF1;
-    --text-faint: #93A1AB;
+    --line: #3E5685;
+    --line-strong: #F0F5FA;
+    --text-dim: #F0F5FA;
+    --text-faint: #9EADC4;
   }
 
   .bracket-box {
@@ -483,8 +574,9 @@ h1, h2, .font-serif {
     scroll-behavior: auto !important;
   }
 
-  .sonar-ring {
+  .sonar-ring,
+  .canvas-edge-pulse {
     animation: none;
-    opacity: 0.1;
+    opacity: 0.15;
   }
 }

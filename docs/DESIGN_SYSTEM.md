@@ -1,119 +1,100 @@
-# Design System Bloom — Especificação Técnica Oficial
+# Design System Bloom — Especificação Técnica Oficial (Shorekeeper Edition)
 
 > **Sistema Visual do TETHYS (Terminal de Arquivo de Dados da Black Shores)**  
+> **Inspiração Canônica:** The Shorekeeper & Black Shores Oceanic Archive  
 > **Tagline:** "Observar. Registrar. Lembrar."  
-> **Status:** Homologado / Fase 1  
+> **Status:** Homologado / Revisão de Perfeição (Fase 1)  
 > **Idiomas:** Português do Brasil (PT-BR) com suporte internacional em Inglês (EN).
 
 ---
 
 ## 1. Conceito e Direção de Arte
 
-O **Bloom** traduz a atmosfera da **Black Shores**: uma organização secreta sediada num arquipélago remoto que monitora e mitiga o Lament através do sistema central Tethys. O usuário interage com um terminal arquivístico de dados clínicos, silenciosos e de luxo técnico.
+O **Bloom** traduz visualmente a essência das **Black Shores** e de sua guardiã suprema, **The Shorekeeper**. Ele abandona pretos neutros sem vida em favor de superfícies cósmicas abissais e índigo-ardósia, complementadas pelo brilho bioluminescente da borboleta espectral e das marés de ressonância do sistema Tethys.
 
-- **Dualidade Visual:** O terminal frio e preciso de alta tecnologia serve de moldura para dossiês históricos e crônicas com **tipografia editorial quente**, criando o efeito de um documento confidencial impresso projetado sob a lente de um console avançado.
-- **Tema:** Dark theme exclusivo com modo de alto contraste para acessibilidade.
-- **Elevação:** Estabelecida exclusivamente por saltos de luminância nas superfícies (`#06080A` → `#0A0E12` → `#0F151A` → `#151D24` → `#1B252D`), abolindo sombras difusas no chrome.
+- **Dualidade Visual:** Terminal de alta inteligência de dados com moldura fria e precisa, contrastando com dossiês históricos e crônicas em **tipografia editorial quente**, além do **Kanvas estelar em matriz de pontos (Dot Grid)**.
+- **Elevação sem Sombras:** Gradiente discreto de luminância entre superfícies (`#070A13` → `#0B0F19` → `#101626` → `#162035` → `#1D2A45`), dispensando drop-shadows artificiais no chrome.
 
 ---
 
-## 2. Tokens Cromáticos
+## 2. Tokens Cromáticos da Shorekeeper
 
-### 2.1 Superfícies
+### 2.1 Superfícies Cósmicas & Abissais
 | Token | Hex | Papel |
 |---|---|---|
-| `--bg-abyss` | `#06080A` | Fundo absoluto, tela de fundo sob modais e canvas exterior |
-| `--bg-deep` | `#0A0E12` | Superfície base da aplicação e janelas |
-| `--bg-panel` | `#0F151A` | Painéis centrais, cartões de arquivo e tabelas |
-| `--bg-raised` | `#151D24` | Elementos elevados, estados hover de registros e botões |
-| `--bg-overlay` | `#1B252D` | Modais, caixas de diálogo, toasts e tooltips |
+| `--bg-abyss` | `#070A13` | Fundo absoluto do Kanvas infinito e canvas de fundo |
+| `--bg-deep` | `#0B0F19` | Superfície base da aplicação (a noite cósmica de Tethys) |
+| `--bg-panel` | `#101626` | Painéis, cards de arquivo e tabelas em índigo-ardósia |
+| `--bg-raised` | `#162035` | Elementos elevados, hover de registros, botões e nós de grafo |
+| `--bg-overlay` | `#1D2A45` | Modais, caixas de diálogo, toasts e gaveta da IA |
 
 ### 2.2 Linhas e Contornos
 | Token | Hex | Papel |
 |---|---|---|
-| `--line` | `#1A242C` | Divisores sutis internos de 1px |
-| `--line-strong` | `#26343F` | Bordas de contorno e brackets normais |
-| `--line-focus` | `#33454F` | Anéis neutros de seleção |
+| `--line` | `#1D2A44` | Divisores sutis marinhos de 1px |
+| `--line-strong` | `#2A3C5F` | Bordas de contorno e brackets normais |
+| `--line-focus` | `#3E5685` | Anéis neutros de seleção |
 
 ### 2.3 Camada Tipográfica
 | Token | Hex | Papel |
 |---|---|---|
-| `--text` | `#ECEFF1` | Títulos principais e textos de máxima legibilidade |
-| `--text-dim` | `#93A1AB` | Descrições secundárias e cabeçalhos inativos |
-| `--text-faint` | `#5B6872` | Metadados, códigos de registro e labels atenuados |
-| `--ink-bone` | `#E6E1D6` | Cor pergaminho/osso para parágrafos de narrativa e lore |
+| `--text` | `#F0F5FA` | Branco perolado / seda lunar da Shorekeeper |
+| `--text-dim` | `#9EADC4` | Ardósia celeste para descrições e legendas |
+| `--text-faint` | `#5B6C8A` | Metadados, códigos de registro e labels atenuados |
+| `--ink-bone` | `#E8EEF5` | Pergaminho estelar / tom quente para crônicas e lore |
 
 ### 2.4 Acentos Semânticos
-- **`--accent-tethys` (`#6FE3DC`)**: Ações primárias, foco tátil, links internos, status ativo e dados ao vivo.
-  - Variações: preenchimento a 12% (`rgba(111,227,220,0.12)`), borda a 32% (`rgba(111,227,220,0.32)`), glow a 18%.
-- **`--accent-lament` (`#D1465A`)**: Avisos de perigo, anomalias Tacet, corrupção, spoiler veils e estados de erro.
-- *Regra Estrita:* Nunca utilizar ambos os acentos no mesmo componente, exceto na matriz do comparador.
+- **`--accent-tethys` (`#58C8F5`)**: O ciano bioluminescente da borboleta espectral da Shorekeeper. Ação primária, foco tátil, links internos, status ativo e dados ao vivo.
+  - Variações: preenchimento a 12% (`rgba(88,200,245,0.12)`), borda a 35% (`rgba(88,200,245,0.35)`), glow a 22%.
+- **`--accent-stellar` (`#EBC778`)**: O ouro suave das estrelas, losangos e joias da Shorekeeper. Usado em raridades 5★ e destaque de nós mestres.
+- **`--accent-lament` (`#E04B65`)**: Alerta de perigo, anomalias Tacet, corrupção, spoiler veils e estados de erro.
+- *Regra Estrita:* Nunca utilizar acento Tethys e Lament no mesmo componente, exceto na matriz do comparador.
 
 ### 2.5 Camada de Dados (Data Visualization)
-*Reservada exclusivamente para estatísticas e entidades do jogo, nunca no chrome da UI.*
 - **Glacio:** `#7FD0F2`
 - **Fusion:** `#F0784A`
 - **Electro:** `#B286F2`
 - **Aero:** `#5EE0B0`
-- **Spectro:** `#F2DC72`
+- **Spectro (Afinidade Shorekeeper):** `#F2DC72`
 - **Havoc:** `#D4467E`
-- **Raridade 5★ Ouro:** `#E3C27A`
+- **Raridade 5★ Ouro Estelar:** `#EBC778`
 - **Raridade 4★ Púrpura:** `#A58BE8`
 
 ---
 
-## 3. Tipografia
+## 3. Motivos de Assinatura
 
-1. **Cormorant Garamond / EB Garamond (Serif):**
-   - Camada editorial impressa, títulos de dossiê e narrativa.
-   - Hero: `72px / line-height 0.95 / peso 500`
-   - H1: `48px / line-height 1.1 / peso 500`
-   - H2: `32px / line-height 1.2 / peso 500`
-   - Lore Body: `19px / line-height 1.7 / peso 500` na cor `--ink-bone`
-2. **Manrope (Sans-serif):**
-   - Toda a interface, navegação, inputs e diálogos do usuário.
-   - H3: `22px / line-height 1.3 / peso 600`
-   - Body: `15px / line-height 1.65 / peso 400`
-   - Small: `13px / line-height 1.5 / peso 400`
-3. **JetBrains Mono (Monospaced):**
-   - Dados tabulares, códigos de registro e telemetria.
-   - Data: `11px / uppercase / tracking 0.14em / tabular-nums`
-   - Code: `13px / normal / peso 400`
+1. **Kanvas Dot Grid & Spotlight (Imagem 1 de Referência):**
+   - Matriz ortogonal de pontos regulares com espaçamento de 24px sobre o abismo `#070A13`.
+   - Lanterna radial de foco (*spotlight*) onde os pontos sob o raio de visualização ativa ganham brilho intenso (`#EBF5FF` com leve glow ciano `#58C8F5`), criando uma sensação táctil de exploração espacial dos dados.
+2. **Cantos em Colchete (Bracket Corners):** Marcas angulares em L nos quatro cantos dos painéis. Comprimento de 8px em repouso, expandindo para 14px no hover na cor `--accent-tethys`.
+3. **Anéis de Sonar:** Círculos concêntricos pulsantes (ciclo de 3s) no avatar da Shorekeeper, busca ativa e nós de grafo.
+4. **Código de Registro Fantasma:** Código de proveniência (ex: `ARQ-RES-0050`) em marca d'água mono grande a 6% de opacidade no cabeçalho do dossiê.
+5. **Arestas de Ressonância com Partículas em Fluxo:** Traçados curvos bezier com partículas pontilhadas fluindo entre entidades conectadas no Kanvas.
+6. **Véu de Spoiler (Spoiler Veil):** Área desfocada com aviso de confidencialidade e botão em `--accent-lament`.
 
 ---
 
-## 4. Motivos de Assinatura
-
-1. **Cantos em Colchete (Bracket Corners):** Marcas angulares em L nos quatro cantos dos painéis. Comprimento de 8px em repouso, expandindo suavemente para 14px no hover na cor `--accent-tethys`.
-2. **Anéis de Sonar:** Círculos concêntricos em expansão suave com ciclo de 3s no avatar do dossiê, busca ativa e skeletons de carregamento.
-3. **Código de Registro Fantasma:** Código de proveniência (ex: `ARQ-RES-0042`) gravado em marca d'água mono grande a 6% de opacidade no cabeçalho do dossiê.
-4. **Black Bloom:** Flor estilizada geométrica de 5 pétalas em SVG a 3% de opacidade nos fundos e transições de seção.
-5. **Barras de Dados (2px):** Réguas analíticas milimétricas finas para demonstrar parâmetros de combate.
-6. **Véu de Spoiler (Spoiler Veil):** Área desfocada com aviso de confidencialidade e botão em `--accent-lament` para revelação consentida de história.
-
----
-
-## 5. Telas do Sistema Homologadas no Stitch
+## 4. Telas do Sistema Homologadas no Stitch
 
 O sistema visual completo foi modelado e homologado com o **Gemini 3.8 Flash** no projeto **TETHYS — Bloom Design System** (`projects/4699341831204923994`):
 
-| # | Tela | ID do Screen | Descrição |
-|---|---|---|---|
-| **01** | Tokens & Fundações | `5eee64dc1c4c47aeb651818c6369f5d3` | Showcase completo de paleta cromática, tipografia e espaçamento |
-| **02** | Componentes Interativos (Parte 1) | `52ddc5715f9c4bdc9234aab9de2d9618` | Botões, inputs, switches, sliders, chips e badges em todos os estados |
-| **03** | Componentes Interativos (Parte 2) | `37da92cb430e4069b400b0e3ed1003b2` | Toasts, modais, tooltips, skeletons de sonar, tabelas e spoiler veil |
-| **04** | Application Shell Layout | `452b6d769c7e4f0e9308857c5def23bd` | Moldura canônica com Side Rail (expandido/colapsado) e top bar |
-| **05** | Terminal Central de Arquivo (Home) | `a6dbf7bd29e74202947cb2f44bd427dd` | Busca hero com sonar, grid de atalhos rápidos e dossiês recentes |
-| **06** | Lista de Seção: Resonators (ARQ-02) | `795c120f17d041239e01714c88099fc8` | Filtros taxonômicos de elementos/armas e grade de cards com brackets |
-| **07** | Dossiê Individual de Resonator | `05838bb5c6fd424193aff31a60eae773` | Lore em Cormorant Garamond, pull quote, especificações e proveniência |
-| **08** | Matriz Comparativa (ARQ-CMP-01) | `427b3d46ecd84f1db9083fc97d0d2347` | Comparação lado a lado com barras de dados e papéis táticos |
-| **09** | IA Tethys & Paleta de Comandos | `5b4d3bdd0f1544a2bb719b1dd829c04f` | Modal Ctrl+K agrupado e gaveta RAG "Consultar o Tethys" com citações |
+| # | Tela | Screen ID | Resolução | Escopo e Destaques |
+|---|---|---|---|---|
+| **01** | **Tokens & Fundações** | `5eee64dc1c4c47aeb651818c6369f5d3` | 2560×9522 | Paleta cósmica da Shorekeeper, tipografia e réguas de 4px |
+| **02** | **Componentes (Parte 1)** | `52ddc5715f9c4bdc9234aab9de2d9618` | 2560×9062 | Botões, inputs, switches, sliders, chips e badges em todos os estados |
+| **03** | **Componentes (Parte 2)** | `37da92cb430e4069b400b0e3ed1003b2` | 2560×5888 | Toasts semânticos, modal com brackets, tooltips, skeletons e spoiler veil |
+| **04** | **Application Shell Layout** | `452b6d769c7e4f0e9308857c5def23bd` | 2560×2048 | Side rail (248px expandido e 72px colapsado), top bar de 48px e drawer da IA |
+| **05** | **Terminal Central (Home)** | `a6dbf7bd29e74202947cb2f44bd427dd` | 2560×3004 | Busca hero com sonar, atalhos rápidos e dossiês recentes da Black Shores |
+| **06** | **Lista de Resonators (ARQ-02)** | `795c120f17d041239e01714c88099fc8` | 2560×3444 | Filtros taxonômicos de elemento/arma/raridade e grid de cards arquivísticos |
+| **07** | **Dossiê de Resonator** | `05838bb5c6fd424193aff31a60eae773` | 2560×4502 | Lore editorial, pull quote, retrato com sonar rings e proveniência auditada |
+| **08** | **Matriz Comparativa** | `427b3d46ecd84f1db9083fc97d0d2347` | 2560×3210 | Comparação em 3 colunas com barras métricas de 2px e papéis táticos |
+| **09** | **IA & Command Palette** | `5b4d3bdd0f1544a2bb719b1dd829c04f` | 2560×2048 | Modal central ⌘K com busca agrupada + gaveta RAG com citações de dossiês |
+| **10** | **Kanvas & Rede de Nós (NOVA)** | `cbd33268562b46f89d0e7c4e8c74d0d8` | 2880×2048 | **Dot Matrix Grid iluminado com spotlight radial**, nó central da Shorekeeper com asas de borboleta espectral, arestas bezier de ressonância com partículas e inspetor lateral |
 
 ---
 
-## 6. Implementação no App Rust (Dioxus)
+## 5. Implementação no App Rust (Dioxus)
 
-Conforme a seção 7.7 do briefing, os arquivos gerados servem de base direta:
 - `assets/bloom.css` contém os tokens e estilos compartilhados sem alteração.
-- Cada componente RSX do Dioxus consome diretamente as classes CSS declaradas no Bloom (`bracket-box`, `btn-primary`, `badge-element`, etc.).
-- Os testes de regressão visual compararão as capturas de tela do app compilado contra as telas de referência geradas acima.
+- O efeito do Kanvas é renderizado via Dioxus Canvas/SVG nativo com a classe `.canvas-dot-grid` e aceleração GPU por CSS.
