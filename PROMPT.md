@@ -172,65 +172,71 @@ Regras do portão:
 
 Cada registro tem: `id` estável, `type`, nomes por idioma disponível, `summary` (só se a fonte tiver), campos tipados, `tags`, `region`, `faction`, `sinceVersion` (somente se derivável das fontes), `sources[]` e `lastVerified`. Vocabulário a respeitar: elementos (Glacio, Fusion, Electro, Aero, Spectro, Havoc), tipos de arma (Broadblade, Sword, Pistols, Gauntlets, Rectifier), Echoes com custo 1/3/4, Sonata Effects, Forte, Resonance Chain, Convene, Tacet Discord. O que as fontes não trouxerem não existe no app.
 
-## 7. Design system "Bloom"
+## 7. Design system "Bloom" (Shorekeeper Edition)
 
 ### 7.1 Direção de arte
-Arquivo clínico, silencioso e luxuoso de uma organização de pesquisa em ilha remota. Escuro, frio, preciso, com a **lore em tipografia editorial quente** (contraste entre frio e quente, como um dossiê impresso projetado num terminal). A sensação é de *Awwwards editorial*: muito respiro, hierarquia forte, detalhes finos, nada de "UI de template", nada de brilho exagerado. Tema **escuro apenas**, mais modo de alto contraste.
+Arquivo clínico, silencioso e luxuoso de uma organização de pesquisa em ilha remota, sob a liderança e estética de **The Shorekeeper**. Abandonam-se pretos neutros e cinzas de template; o visual abraça as **superfícies cósmicas abissais e índigo-ardósia** do mar de Tethys, com a **lore em tipografia editorial quente** (Cormorant Garamond em tom pergaminho/seda lunar, criando o contraste de um dossiê confidencial impresso projetado sob um console estelar). A sensação é de alta costura digital (*Awwwards editorial*): muito respiro, hierarquia forte e humana, sem caixas repetitivas de dashboard SaaS, sem decorações artificiais. Tema **escuro apenas**, mais modo de alto contraste e redução de movimento.
 
 ### 7.2 Tokens (`bloom.css`, e depois `assets/bloom.css` no app)
-Superfícies (elevação por luminosidade, não por sombra):
-- `--bg-abyss: #06080A` / `--bg-deep: #0A0E12` / `--bg-panel: #0F151A` / `--bg-raised: #151D24` / `--bg-overlay: #1B252D`
+Superfícies (elevação por luminosidade cósmica, não por sombras no chrome):
+- `--bg-abyss: #070A13` (abismo infinito e fundo do Kanvas)
+- `--bg-deep: #0B0F19` (noite cósmica de Tethys, fundo principal)
+- `--bg-panel: #101626` (painéis e superfícies de leitura em índigo-ardósia)
+- `--bg-raised: #162035` (elevação funcional, hover de registros e nós de grafo)
+- `--bg-overlay: #1D2A45` (menus suspensos, modais, tooltips e gaveta da IA)
 
-Linhas: `--line: #1A242C` / `--line-strong: #26343F` / `--line-focus: #33454F`
+Linhas: `--line: #1D2A44` / `--line-strong: #2A3C5F` / `--line-focus: #3E5685`
 
-Texto: `--text: #ECEFF1` / `--text-dim: #93A1AB` / `--text-faint: #5B6872` / `--ink-bone: #E6E1D6` (texto de lore, tom de papel quente)
+Texto: `--text: #F0F5FA` (branco perolado/seda lunar) / `--text-dim: #9EADC4` (ardósia celeste) / `--text-faint: #5B6C8A` (metadados e códigos técnicos) / `--ink-bone: #E8EEF5` (pergaminho estelar para crônicas e lore)
 
-Acentos (apenas dois, com regra semântica):
-- `--accent-tethys: #6FE3DC`: ação, foco, seleção, links, dados "ao vivo" (derivados: fill 12%, borda 32%, glow `rgba(111,227,220,.18)`).
-- `--accent-lament: #D1465A`: alerta, perigo, Fractsidus, Tacet Discord, spoiler (derivados análogos).
-- Nunca use os dois no mesmo componente, exceto em comparações.
+Acentos com regras semânticas estritas:
+- `--accent-tethys: #58C8F5`: ciano bioluminescente da borboleta espectral da Shorekeeper (ação, foco tátil, links internos, status ativo e telemetria viva; derivados: fill 12%, borda 35%, glow `rgba(88,200,245,.22)`).
+- `--accent-stellar: #EBC778`: ouro estelar das insígnias e joias da Shorekeeper (raridade 5★ e nós mestres de ressonância).
+- `--accent-lament: #E04B65`: alerta, perigo, Fractsidus, Tacet Discord, spoiler (derivados análogos).
+- Nunca use acento Tethys e Lament no mesmo componente, exceto em comparações analíticas.
 
-Camada de dados (só para visualização de dados, nunca para a UI): `--el-glacio #7FD0F2`, `--el-fusion #F0784A`, `--el-electro #B286F2`, `--el-aero #5EE0B0`, `--el-spectro #F2DC72`, `--el-havoc #D4467E`; raridade 5★ `#E3C27A`, 4★ `#A58BE8`. Ajuste para ficarem fiéis ao jogo e valide contraste AA contra `--bg-panel`.
+Camada de dados (só para visualização de dados, nunca para a UI): `--el-glacio #7FD0F2`, `--el-fusion #F0784A`, `--el-electro #B286F2`, `--el-aero #5EE0B0`, `--el-spectro #F2DC72`, `--el-havoc #D4467E`; raridade 5★ `#EBC778`, 4★ `#A58BE8`. Valide contraste AA contra `--bg-panel`.
 
 Forma e espaço: escala de 4 px; grid de 12 colunas, largura máxima 1440 px; trilho lateral de 72 px (recolhido) / 248 px (expandido); gaveta da IA de 420 px. Raio 0 em painéis e `2px` só em inputs e chips. Bordas de 1 px. Sombras só em overlays.
 
 Tipografia (self-hosted no app, `font-display: swap`):
-- **Cormorant Garamond**: títulos de dossiê e lore (hero 72/0.95, h1 48, h2 32; lore 19/1.7, peso 500, cor `--ink-bone`).
-- **Manrope**: UI (corpo 15/1.65, h3 22 semibold).
-- **JetBrains Mono**: dados, códigos e rótulos técnicos, 11 px em caixa alta com tracking `0.14em`, números tabulares.
+- **Cormorant Garamond**: títulos de dossiê e lore (hero 72/0.95, h1 48, h2 32; lore 19/1.75, peso 500, cor `--ink-bone`).
+- **Manrope**: UI (corpo 15/1.65, h3 22 semibold), com escrita humanizada em sentence case (sem ALL CAPS desnecessário).
+- **JetBrains Mono**: dados estritamente técnicos, códigos de registro e números tabulares (11 px em caixa alta com tracking `0.14em`).
 
 ### 7.3 Motivos de assinatura
-- **Cantos em colchete**: marcas em L nos 4 cantos de cada painel; no hover crescem de 8 para 14 px com easing de maré.
-- **Anéis de sonar**: círculos concêntricos finos que pulsam devagar no portrait do dossiê, na busca e nos estados de carregamento.
-- **Código de registro** em cada entidade (ex.: `ARQ-RES-0042`), em mono, grande e fantasma (opacidade 6%) atrás do nome no cabeçalho do dossiê.
-- **Black bloom** em SVG original como marca d'água discreta (desenhe uma flor estilizada própria; não copie o emblema oficial).
-- **Atmosfera**: lavagens radiais de cor no topo com no máximo 8% de opacidade e grão de filme sutil (2–3%). Sem gradientes chamativos.
-- **Ícones**: conjunto SVG próprio em grade de 24 px, traço de 1.5 px, pontas retas, incluindo glifos originais para elementos e tipos de arma (não copie os ícones do jogo).
-- **Barras de dados** finas (2 px) com marcas de régua e valores em mono.
+- **Kanvas Dot Grid & Spotlight**: matriz ortogonal de pontos regulares (24px) sobre o abismo, com iluminação radial suave (*spotlight*) onde o foco ou cursor ativo ilumina a matriz de dados, recriando o efeito de exploração astronômica e espectral.
+- **Cantos em colchete**: marcas discretas em L nos 4 cantos de cartões principais; no hover crescem de 8 para 14 px com easing de maré.
+- **Anéis de sonar**: círculos concêntricos finos pulsantes na busca e no retrato mestre do dossiê.
+- **Código de registro fantasma** em cada entidade (ex.: `ARQ-RES-0050`), em mono grande a 6% de opacidade como watermark estrutural.
+- **Arestas de ressonância com partículas em fluxo**: conexões curvas bezier dinâmicas no Kanvas.
+- **Véu de spoiler**: área desfocada com aviso confidencial em `--accent-lament` e revelação consentida.
+- **Barras de dados**: réguas milimétricas finas (2 px) com marcadores e valores tabulares.
 
-### 7.4 Movimento
-Easing de maré `cubic-bezier(.22,.61,.36,1)`; durações 200/400/600 ms. Entrada de dossiê como "revelar" (fade + 8 px de deslocamento vertical, blocos escalonados em 40 ms). Pulso de sonar na busca. Respeite `prefers-reduced-motion` em tudo.
+### 7.4 Movimento e Restrição
+"Gastar a audácia em um só lugar": o Kanvas de constelações com a iluminação focal dos pontos é a experiência marcante. O restante da interface é quieto, disciplinado e sem animações dispersas. Easing de maré `cubic-bezier(.22,.61,.36,1)`; durações 200/400 ms. Respeite sempre `prefers-reduced-motion`.
 
 ### 7.5 Componentes mínimos
-Shell (trilho de seções com códigos `ARQ-01…`, barra superior, gaveta da IA), Card de dossiê, Cabeçalho de dossiê, Tabs, Tabela de dados, Chip/Tag, Badge de elemento e de raridade, Paleta de comandos, Comparador, Grafo de relações, Linha do tempo, Véu de spoiler, Toast, Modal, Tooltip, Skeleton com anéis, Estado vazio, Estado de erro, Indicador de fonte/versão dos dados, Botões (primário, secundário, fantasma, ícone), Inputs, Select, Switch, Slider, Barra de progresso de sincronização.
+Shell (trilho recolhível, barra superior com breadcrumb, gaveta da IA), Kanvas de nós e arestas, Card de dossiê, Cabeçalho de dossiê, Tabs, Tabela de dados, Chip/Tag, Badge de elemento e de raridade, Paleta de comandos (Ctrl+K), Comparador, Véu de spoiler, Toast, Modal, Tooltip, Skeleton com sonar, Estado vazio, Estado de erro, Indicador de fonte/versão, Botões (primário, secundário, fantasma, ícone), Inputs, Select, Switch, Slider, Barra de progresso de sincronização.
 
-### 7.6 Checklist visual (usado na autocrítica e na verificação)
-Alinhamento na grade de 4 px; hierarquia clara (um foco por tela); nenhum elemento com estilo padrão do navegador; todos os estados de interação presentes; contraste AA; foco sempre visível (anel `--accent-tethys`); navegação 100% por teclado; densidade de informação confortável; consistência dos motivos de assinatura; nada cortado ou desalinhado em nenhuma das três resoluções; tipografia com ritmo vertical consistente; espaço em branco generoso.
+### 7.6 Checklist visual (critério de perfeição frontend-design)
+Alinhamento na grade de 4 px; hierarquia tipográfica evidente com um foco claro por tela; ausência de vícios de template (sem caixas empilhadas genéricas, sem numerações artificiais 01// 02// onde não há sequência, sem ALL CAPS decorativo, sem setas repetitivas em botões); contraste AA rigoroso; foco sempre visível com anel ciano; navegação 100% por teclado; linhas de texto de leitura confortáveis (< 75 caracteres); espaçamento generoso e intencional.
 
 ### 7.7 Do protótipo para o Rust
-Depois da aprovação, mova o CSS do `prototipo.html` aprovado **sem reescrevê-lo** para `assets/bloom.css` e converta cada componente para componentes Dioxus (RSX) com as mesmas classes. Crie a rota `/design` (somente em dev) com todos os componentes e estados e compare screenshots do app com as do protótipo aprovado, com tolerância pequena, corrigindo toda divergência.
+Depois da aprovação explícita, o CSS do `prototipo.html` aprovado vira `assets/bloom.css` sem alterações e cada componente é implementado em Dioxus (RSX) com as mesmas classes.
 
 ## 8. Telas
 
-1. **Início:** busca em destaque, indicador "Dados da versão X · verificados em DD/MM/AAAA · fonte", atalhos para seções, últimos dossiês vistos.
-2. **Lista de seção:** filtros (somente por campos que existem nos dados), ordenação, grade/tabela.
-3. **Dossiê:** cabeçalho de classificação, abas conforme os campos disponíveis (Visão geral, Habilidades, Materiais, Lore, Relações, **Fontes**), botão "Perguntar ao Tethys sobre isto".
-4. **Comparar:** 2 a 3 entidades do mesmo tipo.
-5. **Lore e linha do tempo:** só com dados reais.
-6. **Novidades:** diff entre sincronizações.
-7. **Sincronização de dados:** fontes, versão, progresso, conflitos, cache.
-8. **Configurações:** idioma, modelo de IA, pasta de cache de imagens, fontes, alto contraste, redução de movimento.
-9. **Sobre/Legal:** aviso de projeto de fã, créditos e licenças das fontes.
+1. **Início:** busca limpa com foco suave, indicador de proveniência dos dados, atalhos de seções integrados e dossiês recentes em rolo de arquivo.
+2. **Lista de seção:** filtros taxonômicos (elementos reais e raridade), ordenação, alternância grade/tabela.
+3. **Dossiê:** cabeçalho de classificação com watermark fantasma, abas (Visão geral, Habilidades, Materiais, Lore editorial em Cormorant Garamond, Relações, Fontes), botão "Consultar o Tethys sobre isto".
+4. **Comparar:** matriz comparativa lado a lado de 2 a 3 entidades com barras de dados e papéis táticos.
+5. **Kanvas Interativo:** grafo estelar de relações com Dot Matrix Grid (Imagem 1), nós da Shorekeeper e aliados, arestas bezier luminescentes e inspetor lateral.
+6. **Lore e linha do tempo:** só com dados reais.
+7. **Novidades:** diff entre sincronizações.
+8. **Sincronização de dados:** fontes, versão, progresso, conflitos, cache.
+9. **Configurações:** idioma, modelo de IA, pasta de cache, alto contraste, redução de movimento.
+10. **Sobre/Legal:** aviso de projeto de fã, créditos e licenças das fontes.
 
 ## 9. Documentação em `/docs` (PT-BR, mantida junto com o código)
 

@@ -3,29 +3,30 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>TETHYS — Protótipo de Interface (Design System Bloom // Shorekeeper Edition)</title>
+  <title>TETHYS — Arquivo de Dados da Black Shores</title>
   
-  <!-- Google Fonts: Cormorant Garamond, Manrope, JetBrains Mono -->
+  <!-- Tipografia Exclusiva: Cormorant Garamond, Manrope, JetBrains Mono -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500;1,600&family=JetBrains+Mono:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,400;1,500&family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600&display=swap" rel="stylesheet">
 
   <style>
     /* ==========================================================================
-       TOKENS CROMÁTICOS — BLOOM (SHOREKEEPER & BLACK SHORES EDITION)
+       DESIGN SYSTEM BLOOM — SHOREKEEPER & FRONTEND-DESIGN EDITION
+       Livre de clichês de IA: sem caixas repetitivas, sem ALL CAPS excessivo,
+       sem numerações decorativas artificiais. Alta costura digital e respiro.
        ========================================================================== */
     :root {
-      /* Superfícies Cósmicas & Abissais (Sem box-shadows em painéis) */
+      /* Superfícies Cósmicas e Abissais (Luminância pura, sem box-shadows em painéis) */
       --bg-abyss: #070A13;
       --bg-deep: #0B0F19;
       --bg-panel: #101626;
       --bg-raised: #162035;
       --bg-overlay: #1D2A45;
 
-      /* Linhas e Contornos */
+      /* Linhas Funcionais de Baixo Contraste */
       --line: #1D2A44;
       --line-strong: #2A3C5F;
-      --line-focus: #3E5685;
 
       /* Tipografia */
       --text: #F0F5FA;
@@ -33,21 +34,14 @@
       --text-faint: #5B6C8A;
       --ink-bone: #E8EEF5;
 
-      /* Acentos Semânticos */
+      /* Acentos Semânticos da Shorekeeper */
       --accent-tethys: #58C8F5;
-      --accent-tethys-bright: #78D8FA;
-      --accent-tethys-fill: rgba(88, 200, 245, 0.12);
-      --accent-tethys-border: rgba(88, 200, 245, 0.35);
-      --accent-tethys-glow: rgba(88, 200, 245, 0.22);
-
+      --accent-tethys-hover: #78D8FA;
+      --accent-tethys-dim: rgba(88, 200, 245, 0.12);
       --accent-stellar: #EBC778;
-      --accent-stellar-fill: rgba(235, 199, 120, 0.15);
-
       --accent-lament: #E04B65;
-      --accent-lament-fill: rgba(224, 75, 101, 0.12);
-      --accent-lament-border: rgba(224, 75, 101, 0.35);
 
-      /* Camada de Dados (Elementos e Raridades) */
+      /* Afinidades Elementais */
       --el-glacio: #7FD0F2;
       --el-fusion: #F0784A;
       --el-electro: #B286F2;
@@ -55,49 +49,39 @@
       --el-spectro: #F2DC72;
       --el-havoc: #D4467E;
 
-      --rarity-5: #EBC778;
-      --rarity-4: #A58BE8;
-      --rarity-3: #9EADC4;
-
-      /* Fontes */
-      --font-serif: "Cormorant Garamond", Georgia, serif;
-      --font-sans: "Manrope", -apple-system, sans-serif;
+      /* Tipografia */
+      --font-display: "Cormorant Garamond", Georgia, serif;
+      --font-ui: "Manrope", -apple-system, sans-serif;
       --font-mono: "JetBrains Mono", monospace;
 
-      /* Easing de Maré e Durações */
-      --ease-tide: cubic-bezier(0.22, 0.61, 0.36, 1);
-      --duration-fast: 200ms;
-      --duration-medium: 400ms;
+      /* Easing Suave */
+      --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+      --duration: 200ms;
 
-      /* Dot Grid Kanvas */
-      --dot-color: #3D4D6B;
-      --dot-active: #EBF5FF;
+      /* Dot Matrix Kanvas */
+      --dot-color: #2D3A54;
+      --dot-active: #F0F5FA;
       --dot-spacing: 24px;
     }
 
-    /* Modo Alto Contraste */
     body.high-contrast {
       --line: #3E5685;
       --line-strong: #F0F5FA;
       --text-dim: #F0F5FA;
       --text-faint: #9EADC4;
-      --bg-panel: #0D1424;
-      --bg-raised: #1A2742;
+      --bg-panel: #0E1524;
+      --bg-raised: #1A263E;
     }
 
-    /* Redução de Movimento */
     body.reduced-motion *,
     body.reduced-motion *::before,
     body.reduced-motion *::after {
       animation-duration: 0.001ms !important;
       animation-iteration-count: 1 !important;
       transition-duration: 0.001ms !important;
-      scroll-behavior: auto !important;
     }
 
-    /* ==========================================================================
-       RESET & BASE
-       ========================================================================== */
+    /* Reset */
     *, *::before, *::after {
       box-sizing: border-box;
       margin: 0;
@@ -107,570 +91,493 @@
     body {
       background-color: var(--bg-deep);
       color: var(--text);
-      font-family: var(--font-sans);
+      font-family: var(--font-ui);
       font-size: 14px;
       line-height: 1.6;
       -webkit-font-smoothing: antialiased;
       overflow-x: hidden;
     }
 
-    /* ==========================================================================
-       BARRA DE CONTROLE SUPERIOR DO PROTÓTIPO
-       ========================================================================== */
-    #prototype-nav {
+    /* Navegação Global de Demonstração */
+    #global-bar {
       position: sticky;
       top: 0;
       z-index: 1000;
-      background-color: rgba(11, 15, 25, 0.95);
-      backdrop-filter: blur(12px);
-      border-bottom: 1px solid var(--line-strong);
-      padding: 8px 16px;
+      background-color: rgba(11, 15, 25, 0.85);
+      backdrop-filter: blur(16px);
+      border-bottom: 1px solid var(--line);
+      padding: 10px 24px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      font-family: var(--font-mono);
-      font-size: 11px;
     }
 
-    .proto-nav-group {
+    .brand-mark {
       display: flex;
       align-items: center;
-      gap: 6px;
-      flex-wrap: wrap;
-    }
-
-    .proto-tab-btn {
-      background-color: var(--bg-panel);
-      color: var(--text-dim);
-      border: 1px solid var(--line);
-      padding: 6px 12px;
+      gap: 10px;
       font-family: var(--font-mono);
       font-size: 11px;
-      cursor: pointer;
-      border-radius: 0;
-      transition: all var(--duration-fast) var(--ease-tide);
+      color: var(--text-dim);
+      letter-spacing: 0.05em;
     }
 
-    .proto-tab-btn:hover {
-      background-color: var(--bg-raised);
-      color: var(--text);
-      border-color: var(--accent-tethys);
-    }
-
-    .proto-tab-btn.active {
-      background-color: var(--accent-tethys-fill);
-      color: var(--accent-tethys);
-      border-color: var(--accent-tethys);
-      font-weight: 600;
-    }
-
-    .proto-action-btn {
+    .brand-dot {
+      width: 7px;
+      height: 7px;
       background-color: var(--accent-tethys);
-      color: var(--bg-deep);
+      border-radius: 50%;
+      box-shadow: 0 0 8px var(--accent-tethys);
+    }
+
+    .view-switcher {
+      display: flex;
+      gap: 4px;
+      background-color: var(--bg-abyss);
+      padding: 3px;
+      border: 1px solid var(--line);
+    }
+
+    .view-btn {
+      background: transparent;
       border: none;
-      padding: 6px 12px;
-      font-family: var(--font-sans);
+      color: var(--text-dim);
+      font-family: var(--font-ui);
       font-size: 12px;
-      font-weight: 600;
+      font-weight: 500;
+      padding: 6px 14px;
       cursor: pointer;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      transition: background-color var(--duration-fast);
+      transition: all var(--duration) var(--ease);
     }
-    .proto-action-btn:hover { background-color: var(--accent-tethys-bright); }
 
-    /* ==========================================================================
-       PAINEL FIXO DE REVISÃO (CANTO INFERIOR ESQUERDO)
-       ========================================================================== */
-    #review-badge {
-      position: fixed;
-      bottom: 16px;
-      left: 16px;
-      z-index: 999;
+    .view-btn:hover {
+      color: var(--text);
+    }
+
+    .view-btn.active {
       background-color: var(--bg-panel);
-      border: 1px solid var(--line-strong);
-      padding: 12px 16px;
-      width: 290px;
-      font-family: var(--font-sans);
-      font-size: 12px;
-      box-shadow: 0 8px 32px rgba(0,0,0,0.6);
-    }
-
-    #review-badge::before {
-      content: "";
-      position: absolute;
-      top: -1px; left: -1px;
-      width: 8px; height: 8px;
-      border-top: 2px solid var(--accent-tethys);
-      border-left: 2px solid var(--accent-tethys);
-    }
-
-    .review-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 6px;
-      font-family: var(--font-mono);
-      font-size: 11px;
       color: var(--accent-tethys);
       font-weight: 600;
     }
 
-    .review-toggles {
+    .global-actions {
       display: flex;
-      gap: 6px;
-      margin-top: 10px;
-      padding-top: 8px;
-      border-top: 1px solid var(--line);
+      align-items: center;
+      gap: 10px;
     }
 
-    .review-toggle-btn {
-      background-color: var(--bg-raised);
+    .action-link {
+      background: transparent;
       border: 1px solid var(--line);
       color: var(--text-dim);
-      font-size: 10px;
-      padding: 4px 8px;
-      cursor: pointer;
       font-family: var(--font-mono);
-    }
-    .review-toggle-btn.active {
-      border-color: var(--accent-tethys);
-      color: var(--accent-tethys);
-    }
-
-    /* ==========================================================================
-       MOTIVOS DE ASSINATURA: BRACKETS & SONAR
-       ========================================================================== */
-    .bracket-box {
-      position: relative;
-      background-color: var(--bg-panel);
-      border: 1px solid var(--line);
-    }
-
-    .bracket-box::before,
-    .bracket-box::after {
-      content: "";
-      position: absolute;
-      width: 8px;
-      height: 8px;
-      border-color: var(--line-strong);
-      border-style: solid;
-      pointer-events: none;
-      transition: all var(--duration-fast) var(--ease-tide);
-    }
-
-    .bracket-box::before { top: -1px; left: -1px; border-width: 1.5px 0 0 1.5px; }
-    .bracket-box::after { bottom: -1px; right: -1px; border-width: 0 1.5px 1.5px 0; }
-
-    .bracket-box:hover::before,
-    .bracket-box:hover::after {
-      width: 14px;
-      height: 14px;
-      border-color: var(--accent-tethys);
-    }
-
-    .sonar-rings {
-      position: relative;
-      display: flex;
+      font-size: 11px;
+      padding: 6px 12px;
+      cursor: pointer;
+      display: inline-flex;
       align-items: center;
-      justify-content: center;
-      overflow: hidden;
+      gap: 6px;
+      transition: all var(--duration);
     }
 
-    .sonar-ring {
-      position: absolute;
-      border-radius: 50%;
-      border: 1px solid var(--accent-tethys);
-      opacity: 0.15;
-      animation: sonar-pulse 3s infinite var(--ease-tide);
-    }
-    .sonar-ring:nth-child(2) { animation-delay: 1s; }
-    .sonar-ring:nth-child(3) { animation-delay: 2s; }
-
-    @keyframes sonar-pulse {
-      0% { width: 30%; height: 30%; opacity: 0.35; }
-      100% { width: 100%; height: 100%; opacity: 0; }
+    .action-link:hover {
+      border-color: var(--accent-tethys);
+      color: var(--text);
     }
 
-    /* ==========================================================================
-       CONTAINERS DE TELAS
-       ========================================================================== */
-    .view-screen {
+    .btn-tethys {
+      background-color: var(--accent-tethys);
+      color: var(--bg-abyss);
+      border: none;
+      font-family: var(--font-ui);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 14px;
+      cursor: pointer;
+      transition: background-color var(--duration);
+    }
+
+    .btn-tethys:hover {
+      background-color: var(--accent-tethys-hover);
+    }
+
+    /* Telas / Views */
+    .screen-container {
       display: none;
-      min-height: calc(100vh - 48px);
-      padding: 32px 48px 80px 48px;
-      max-width: 1440px;
+      max-width: 1360px;
       margin: 0 auto;
+      padding: 48px 32px 96px;
     }
 
-    .view-screen.active {
+    .screen-container.active {
       display: block;
-      animation: fadeIn 300ms var(--ease-tide);
+      animation: softFadeIn 350ms var(--ease);
     }
 
-    @keyframes fadeIn {
-      from { opacity: 0; transform: translateY(6px); }
+    @keyframes softFadeIn {
+      from { opacity: 0; transform: translateY(8px); }
       to { opacity: 1; transform: translateY(0); }
     }
 
     /* ==========================================================================
-       VIEW 1: SHOWCASE DE COMPONENTES & TOKENS
+       VIEW 1: INÍCIO (HORIZONTE EDITORIAL DAS BLACK SHORES)
        ========================================================================== */
-    .showcase-section {
-      margin-bottom: 48px;
-      padding-bottom: 32px;
-      border-bottom: 1px solid var(--line);
+    .home-hero-editorial {
+      padding: 72px 0 56px;
+      max-width: 860px;
+      margin: 0 auto;
+      text-align: center;
     }
 
-    .showcase-title {
-      font-family: var(--font-serif);
-      font-size: 28px;
+    .hero-pretitle {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--accent-tethys);
+      letter-spacing: 0.16em;
+      margin-bottom: 16px;
+    }
+
+    .hero-h1 {
+      font-family: var(--font-display);
+      font-size: 64px;
+      font-weight: 400;
+      line-height: 1.05;
+      letter-spacing: -0.01em;
+      margin-bottom: 20px;
+      color: var(--text);
+    }
+
+    .hero-lead {
+      font-size: 17px;
+      line-height: 1.7;
+      color: var(--text-dim);
+      font-weight: 400;
+      margin-bottom: 40px;
+    }
+
+    .hero-search-wrapper {
+      max-width: 640px;
+      margin: 0 auto;
+      position: relative;
+    }
+
+    .hero-search-input {
+      width: 100%;
+      background-color: var(--bg-panel);
+      border: 1px solid var(--line-strong);
+      padding: 16px 20px 16px 48px;
+      color: var(--text);
+      font-family: var(--font-ui);
+      font-size: 15px;
+      outline: none;
+      transition: border-color var(--duration);
+    }
+
+    .hero-search-input:focus {
+      border-color: var(--accent-tethys);
+    }
+
+    .hero-search-icon {
+      position: absolute;
+      left: 18px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--accent-tethys);
+      pointer-events: none;
+    }
+
+    .hero-provenance-tag {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-faint);
+      margin-top: 14px;
+    }
+
+    /* Seções Integradas sem Caixas Confinantes */
+    .home-sections-flow {
+      margin-top: 72px;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 32px;
+    }
+
+    .section-flow-item {
+      padding-top: 20px;
+      border-top: 1px solid var(--line);
+      cursor: pointer;
+      transition: border-color var(--duration);
+    }
+
+    .section-flow-item:hover {
+      border-top-color: var(--accent-tethys);
+    }
+
+    .section-code {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--accent-tethys);
+      margin-bottom: 8px;
+    }
+
+    .section-name {
+      font-family: var(--font-display);
+      font-size: 26px;
+      font-weight: 500;
       margin-bottom: 8px;
       color: var(--text);
     }
 
-    .showcase-sub {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      color: var(--text-faint);
-      text-transform: uppercase;
-      letter-spacing: 0.14em;
-      margin-bottom: 24px;
-    }
-
-    .color-swatch-row {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-      gap: 16px;
-      margin-bottom: 24px;
-    }
-
-    .color-swatch {
-      padding: 16px;
-      border: 1px solid var(--line);
-      font-family: var(--font-mono);
-      font-size: 11px;
-    }
-    .color-swatch .hex { font-size: 13px; font-weight: 600; margin-top: 8px; }
-
-    .comp-grid-4 {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 16px;
-      align-items: center;
-    }
-
-    /* Botões */
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      padding: 10px 20px;
-      font-family: var(--font-sans);
+    .section-desc {
       font-size: 13px;
-      font-weight: 600;
-      border: none;
+      color: var(--text-dim);
+      line-height: 1.5;
+    }
+
+    /* Dossiês Recentes em Formato Rolo Arquivístico */
+    .recent-records-wrap {
+      margin-top: 80px;
+    }
+
+    .records-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--line);
+      margin-bottom: 24px;
+    }
+
+    .records-title {
+      font-family: var(--font-display);
+      font-size: 28px;
+      font-weight: 400;
+    }
+
+    .records-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 24px;
+    }
+
+    .record-card {
+      background-color: var(--bg-panel);
+      border: 1px solid var(--line);
+      padding: 24px;
       cursor: pointer;
-      transition: all var(--duration-fast) var(--ease-tide);
-      border-radius: 0;
-    }
-
-    .btn-pri { background-color: var(--accent-tethys); color: var(--bg-deep); }
-    .btn-pri:hover { background-color: var(--accent-tethys-bright); }
-    .btn-pri:focus-visible { outline: 2px solid var(--accent-tethys); outline-offset: 2px; }
-    .btn-pri:active { background-color: #40B4DE; }
-    .btn-pri:disabled { opacity: 0.35; cursor: not-allowed; }
-
-    .btn-sec { background: transparent; color: var(--text); border: 1px solid var(--line-strong); }
-    .btn-sec:hover { background-color: var(--bg-raised); border-color: var(--accent-tethys); }
-
-    .btn-gho { background: transparent; color: var(--text-dim); }
-    .btn-gho:hover { background-color: var(--bg-raised); color: var(--text); }
-
-    .btn-icon { width: 40px; height: 40px; padding: 0; }
-
-    /* Inputs */
-    .input-field {
-      width: 100%;
-      background-color: var(--bg-deep);
-      border: 1px solid var(--line-strong);
-      border-radius: 2px;
-      padding: 10px 14px;
-      color: var(--text);
-      font-family: var(--font-sans);
-      font-size: 14px;
-      outline: none;
-      transition: border-color var(--duration-fast);
-    }
-    .input-field:focus { border-color: var(--accent-tethys); box-shadow: 0 0 0 1px var(--accent-tethys); }
-    .input-field.error { border-color: var(--accent-lament); }
-
-    /* Badges Elementais */
-    .badge-el {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 4px 10px;
-      font-family: var(--font-mono);
-      font-size: 11px;
-      font-weight: 600;
-      text-transform: uppercase;
-      border-radius: 2px;
-    }
-    .badge-glacio { background: rgba(127,208,242,0.15); color: var(--el-glacio); border: 1px solid rgba(127,208,242,0.3); }
-    .badge-fusion { background: rgba(240,120,74,0.15); color: var(--el-fusion); border: 1px solid rgba(240,120,74,0.3); }
-    .badge-electro { background: rgba(178,134,242,0.15); color: var(--el-electro); border: 1px solid rgba(178,134,242,0.3); }
-    .badge-aero { background: rgba(94,224,176,0.15); color: var(--el-aero); border: 1px solid rgba(94,224,176,0.3); }
-    .badge-spectro { background: rgba(242,220,114,0.15); color: var(--el-spectro); border: 1px solid rgba(242,220,114,0.3); }
-    .badge-havoc { background: rgba(212,70,126,0.15); color: var(--el-havoc); border: 1px solid rgba(212,70,126,0.3); }
-
-    /* ==========================================================================
-       VIEW 2: TELA INÍCIO (HOME ARCHIVE TERMINAL)
-       ========================================================================== */
-    .home-hero {
-      text-align: center;
-      padding: 64px 0 48px;
+      transition: all var(--duration) var(--ease);
       position: relative;
     }
-    .home-hero::before {
-      content: "";
-      position: absolute;
-      top: -20px; left: 50%;
-      transform: translateX(-50%);
-      width: 700px; height: 350px;
-      background: radial-gradient(circle, rgba(88,200,245,0.08) 0%, transparent 70%);
-      pointer-events: none;
+
+    .record-card:hover {
+      background-color: var(--bg-raised);
+      border-color: var(--accent-tethys);
     }
 
-    .home-tagline {
-      font-family: var(--font-mono);
+    .record-avatar {
+      height: 140px;
+      background-color: var(--bg-deep);
+      border: 1px solid var(--line);
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+
+    .sonar-disk {
+      width: 70px;
+      height: 70px;
+      border: 1px solid var(--accent-tethys);
+      border-radius: 50%;
+      opacity: 0.25;
+    }
+
+    .record-name {
+      font-family: var(--font-display);
+      font-size: 22px;
+      margin: 8px 0 4px;
+    }
+
+    /* ==========================================================================
+       VIEW 2: LISTA DE RESONATORS (ARQ-02)
+       ========================================================================== */
+    .filter-bar-clean {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding-bottom: 24px;
+      border-bottom: 1px solid var(--line);
+      margin-bottom: 32px;
+      flex-wrap: wrap;
+    }
+
+    .filter-chip {
+      background: transparent;
+      border: 1px solid var(--line);
+      color: var(--text-dim);
       font-size: 12px;
-      text-transform: uppercase;
-      letter-spacing: 0.18em;
+      font-family: var(--font-ui);
+      padding: 6px 14px;
+      cursor: pointer;
+      transition: all var(--duration);
+    }
+
+    .filter-chip:hover {
+      color: var(--text);
+      border-color: var(--line-strong);
+    }
+
+    .filter-chip.active {
+      border-color: var(--accent-tethys);
       color: var(--accent-tethys);
+      background-color: var(--accent-tethys-dim);
+    }
+
+    /* ==========================================================================
+       VIEW 3: DOSSIÊ INDIVIDUAL (LORE EDITORIAL PURA)
+       ========================================================================== */
+    .dossier-layout {
+      display: grid;
+      grid-template-columns: 2fr 1fr;
+      gap: 64px;
+      align-items: start;
+    }
+
+    .dossier-headline {
+      margin-bottom: 32px;
+    }
+
+    .dossier-h1 {
+      font-family: var(--font-display);
+      font-size: 56px;
+      font-weight: 400;
+      line-height: 1.05;
       margin-bottom: 12px;
     }
 
-    .home-title {
-      font-family: var(--font-serif);
-      font-size: 56px;
-      font-weight: 500;
-      line-height: 1.1;
-      margin-bottom: 16px;
-    }
-
-    .home-desc {
-      font-size: 16px;
-      color: var(--text-dim);
-      max-width: 620px;
-      margin: 0 auto 36px;
-    }
-
-    .home-search-box {
-      max-width: 720px;
-      margin: 0 auto;
-      background-color: var(--bg-panel);
-      border: 1px solid var(--line-strong);
-      padding: 14px 20px;
+    .dossier-meta-row {
       display: flex;
       align-items: center;
       gap: 16px;
-      cursor: pointer;
-      position: relative;
-    }
-    .home-search-box:hover { border-color: var(--accent-tethys); }
-
-    .home-shortcuts-grid {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 16px;
-      margin: 48px 0;
-    }
-
-    .shortcut-card {
-      padding: 24px;
-      background-color: var(--bg-panel);
-      cursor: pointer;
-      transition: all var(--duration-fast) var(--ease-tide);
-    }
-    .shortcut-card:hover {
-      background-color: var(--bg-raised);
-    }
-
-    /* ==========================================================================
-       VIEW 3: LISTA DE RESONATORS (ARQ-02)
-       ========================================================================== */
-    .filter-bar {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 12px;
-      align-items: center;
-      margin-bottom: 24px;
-      padding: 16px;
-      background-color: var(--bg-panel);
-      border: 1px solid var(--line);
-    }
-
-    .cards-grid {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 20px;
-    }
-
-    .entity-card {
-      padding: 20px;
-      background-color: var(--bg-panel);
-      position: relative;
-      cursor: pointer;
-      transition: all var(--duration-fast);
-    }
-    .entity-card:hover { background-color: var(--bg-raised); }
-
-    .entity-card-avatar {
-      height: 160px;
-      background-color: var(--bg-deep);
-      border: 1px solid var(--line);
-      margin-bottom: 16px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      position: relative;
-      overflow: hidden;
-    }
-
-    /* ==========================================================================
-       VIEW 4: DOSSIÊ INDIVIDUAL (EDITORIAL LORE)
-       ========================================================================== */
-    .dossier-header {
-      display: grid;
-      grid-template-columns: 1fr 240px;
-      gap: 32px;
-      padding-bottom: 28px;
-      border-bottom: 1px solid var(--line);
-      margin-bottom: 24px;
-      position: relative;
-    }
-
-    .dossier-watermark {
-      position: absolute;
       font-family: var(--font-mono);
-      font-size: 80px;
-      font-weight: 700;
-      color: var(--text);
-      opacity: 0.04;
-      top: -10px; left: 0;
-      pointer-events: none;
-    }
-
-    .dossier-title {
-      font-family: var(--font-serif);
-      font-size: 48px;
-      margin: 8px 0 12px;
-    }
-
-    .dossier-tabs {
-      display: flex;
-      gap: 28px;
-      border-bottom: 1px solid var(--line);
-      margin-bottom: 32px;
-      font-family: var(--font-sans);
-      font-weight: 600;
-      font-size: 14px;
-    }
-
-    .dossier-tab-item {
-      padding: 12px 4px;
+      font-size: 11px;
       color: var(--text-dim);
-      cursor: pointer;
-      position: relative;
-    }
-    .dossier-tab-item.active {
-      color: var(--text);
-    }
-    .dossier-tab-item.active::after {
-      content: "";
-      position: absolute;
-      bottom: -1px; left: 0; right: 0;
-      height: 2px;
-      background-color: var(--accent-tethys);
     }
 
-    .dossier-content-grid {
-      display: grid;
-      grid-template-columns: 1.8fr 1fr;
-      gap: 40px;
+    .element-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 2px;
+      font-weight: 600;
     }
+    .pill-spectro { background: rgba(242,220,114,0.12); color: var(--el-spectro); border: 1px solid rgba(242,220,114,0.3); }
 
-    .lore-text-block {
-      font-family: var(--font-serif);
-      font-size: 19px;
+    .lore-passage {
+      font-family: var(--font-display);
+      font-size: 20px;
       line-height: 1.8;
       color: var(--ink-bone);
+      max-width: 68ch;
     }
 
-    .pull-quote {
-      margin: 32px 0;
-      padding-left: 24px;
-      border-left: 3px solid var(--accent-tethys);
-      font-family: var(--font-serif);
-      font-size: 22px;
+    .lore-passage p {
+      margin-bottom: 24px;
+    }
+
+    .editorial-quote {
+      margin: 40px 0;
+      padding-left: 28px;
+      border-left: 2px solid var(--accent-tethys);
+      font-family: var(--font-display);
+      font-size: 26px;
       font-style: italic;
+      line-height: 1.5;
       color: var(--text);
     }
 
-    /* Spoiler Veil */
-    .spoiler-container {
-      margin: 28px 0;
-      padding: 20px;
+    .spoiler-block {
+      margin: 40px 0;
+      padding: 24px;
       background-color: var(--bg-panel);
-      border: 1px solid var(--accent-lament-border);
-      position: relative;
+      border-left: 3px solid var(--accent-lament);
     }
-    .spoiler-content {
-      transition: filter 300ms var(--ease-tide);
+
+    .spoiler-text-blur {
+      transition: filter 250ms var(--ease);
     }
-    .spoiler-content.blurred {
-      filter: blur(8px);
+    .spoiler-text-blur.hidden {
+      filter: blur(7px);
       user-select: none;
       pointer-events: none;
     }
 
-    /* ==========================================================================
-       VIEW 5: COMPARADOR
-       ========================================================================== */
-    .comparator-grid {
-      display: grid;
-      grid-template-columns: 240px repeat(3, 1fr);
-      gap: 16px;
+    /* Especificações Técnicas Laterais */
+    .specs-panel {
+      padding-left: 32px;
+      border-left: 1px solid var(--line);
     }
-    .comp-col-header {
-      padding: 20px;
-      background-color: var(--bg-panel);
-      border: 1px solid var(--line);
-    }
-    .comp-row-label {
-      padding: 12px 16px;
+
+    .specs-title {
       font-family: var(--font-mono);
       font-size: 11px;
-      color: var(--text-faint);
-      text-transform: uppercase;
+      color: var(--accent-tethys);
+      letter-spacing: 0.12em;
+      margin-bottom: 20px;
+    }
+
+    .spec-item {
+      display: flex;
+      justify-content: space-between;
+      padding: 12px 0;
+      border-bottom: 1px solid var(--line);
+      font-size: 13px;
+    }
+    .spec-item span:first-child { color: var(--text-dim); }
+    .spec-item span:last-child { font-family: var(--font-mono); font-weight: 500; }
+
+    /* ==========================================================================
+       VIEW 4: COMPARADOR DE FREQUÊNCIAS
+       ========================================================================== */
+    .comparator-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 24px;
+    }
+
+    .comparator-table th,
+    .comparator-table td {
+      padding: 16px 20px;
+      text-align: left;
       border-bottom: 1px solid var(--line);
     }
-    .comp-cell {
-      padding: 12px 16px;
-      font-family: var(--font-mono);
-      font-size: 13px;
-      border-bottom: 1px solid var(--line);
+
+    .comparator-table th {
+      font-family: var(--font-display);
+      font-size: 20px;
+      font-weight: 400;
       background-color: var(--bg-panel);
     }
 
+    .comparator-table td {
+      font-size: 13px;
+    }
+
+    .comparator-table td.stat-val {
+      font-family: var(--font-mono);
+      font-size: 13px;
+    }
+
+    .dominant-stat {
+      color: var(--accent-tethys);
+      font-weight: 600;
+    }
+
     /* ==========================================================================
-       VIEW 6: TELA KANVAS INTERATIVO COM DOT GRID (IMAGEM 1)
+       VIEW 5: KANVAS INTERATIVO COM DOT MATRIX & SPOTLIGHT (IMAGEM 1)
        ========================================================================== */
-    #kanvas-viewport {
+    #kanvas-wrapper {
       position: relative;
       height: 720px;
       background-color: var(--bg-abyss);
@@ -679,185 +586,160 @@
       cursor: crosshair;
     }
 
-    /* Grade de Pontos Base */
-    .dot-matrix-bg {
+    /* Matriz de Pontos do Kanvas */
+    .kanvas-dot-matrix {
       position: absolute;
       inset: 0;
       background-image: radial-gradient(var(--dot-color) 1.5px, transparent 1.5px);
       background-size: var(--dot-spacing) var(--dot-spacing);
-      background-position: 0 0;
     }
 
-    /* Lanterna / Spotlight Interativo (segue o mouse) */
-    .dot-matrix-spotlight {
+    /* Lanterna / Spotlight Radial (Efeito da Imagem 1) */
+    .kanvas-spotlight-layer {
       position: absolute;
       inset: 0;
       pointer-events: none;
       background-image: radial-gradient(var(--dot-active) 1.8px, transparent 1.8px);
       background-size: var(--dot-spacing) var(--dot-spacing);
-      mask-image: radial-gradient(circle 280px at var(--mx, 50%) var(--my, 50%), black 30%, transparent 100%);
+      mask-image: radial-gradient(circle 260px at var(--mouse-x, 50%) var(--mouse-y, 50%), black 30%, transparent 100%);
       opacity: 0.85;
-      transition: opacity var(--duration-fast);
     }
 
-    /* Glow de Fundo */
-    .dot-matrix-glow {
+    .kanvas-glow-layer {
       position: absolute;
       inset: 0;
       pointer-events: none;
-      background: radial-gradient(circle 340px at var(--mx, 50%) var(--my, 50%), rgba(88,200,245,0.12) 0%, transparent 100%);
+      background: radial-gradient(circle 320px at var(--mouse-x, 50%) var(--mouse-y, 50%), rgba(88,200,245,0.09) 0%, transparent 100%);
     }
 
-    /* Nós do Grafo no Canvas */
-    .canvas-node-item {
+    /* Nós do Grafo */
+    .kanvas-node {
       position: absolute;
       background-color: var(--bg-panel);
       border: 1px solid var(--line-strong);
-      padding: 14px 18px;
-      border-radius: 0;
-      cursor: pointer;
+      padding: 16px 20px;
       user-select: none;
-      transition: transform var(--duration-fast) var(--ease-tide);
-    }
-    .canvas-node-item:hover, .canvas-node-item.selected {
-      border-color: var(--accent-tethys);
-      background-color: var(--bg-raised);
-      transform: scale(1.03);
+      cursor: pointer;
+      transition: all var(--duration) var(--ease);
+      width: 220px;
     }
 
-    .canvas-hud-toolbar {
+    .kanvas-node:hover,
+    .kanvas-node.active-node {
+      border-color: var(--accent-tethys);
+      background-color: var(--bg-raised);
+      transform: translateY(-2px);
+    }
+
+    .node-header {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-faint);
+      margin-bottom: 4px;
+    }
+
+    .node-title {
+      font-family: var(--font-display);
+      font-size: 19px;
+      font-weight: 500;
+      margin-bottom: 6px;
+    }
+
+    /* HUD Flutuante */
+    .kanvas-hud {
       position: absolute;
-      top: 16px; left: 16px;
-      background-color: rgba(16, 22, 38, 0.92);
-      backdrop-filter: blur(8px);
-      border: 1px solid var(--line-strong);
+      top: 16px;
+      left: 16px;
+      background-color: rgba(16, 22, 38, 0.9);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--line);
+      padding: 8px;
       display: flex;
       flex-direction: column;
       gap: 4px;
-      padding: 6px;
-      z-index: 20;
+      z-index: 10;
     }
 
-    .canvas-inspector {
+    .hud-btn {
+      width: 36px;
+      height: 36px;
+      background: transparent;
+      border: none;
+      color: var(--text-dim);
+      font-size: 14px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: color var(--duration);
+    }
+    .hud-btn:hover { color: var(--accent-tethys); }
+
+    .kanvas-inspector-card {
       position: absolute;
-      top: 16px; right: 16px;
+      top: 16px;
+      right: 16px;
       width: 320px;
       background-color: rgba(16, 22, 38, 0.94);
-      backdrop-filter: blur(12px);
+      backdrop-filter: blur(16px);
       border: 1px solid var(--line-strong);
-      padding: 20px;
-      z-index: 20;
+      padding: 24px;
+      z-index: 10;
     }
 
     /* ==========================================================================
-       MODAL: COMMAND PALETTE (CTRL+K)
+       VIEW 6: TOKENS & GUIA DO DESIGN SYSTEM
        ========================================================================== */
-    #cmd-palette-modal {
+    .token-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 16px;
+      margin-bottom: 32px;
+    }
+
+    .token-box {
+      padding: 16px;
+      border: 1px solid var(--line);
+      font-family: var(--font-mono);
+      font-size: 11px;
+    }
+
+    /* Modais e Drawers */
+    #cmd-dialog {
       position: fixed;
       inset: 0;
-      background-color: rgba(7, 10, 19, 0.75);
-      backdrop-filter: blur(8px);
+      background-color: rgba(7, 10, 19, 0.8);
+      backdrop-filter: blur(12px);
       z-index: 2000;
       display: none;
       align-items: flex-start;
       justify-content: center;
-      padding-top: 120px;
+      padding-top: 100px;
     }
-    #cmd-palette-modal.open { display: flex; }
+    #cmd-dialog.active { display: flex; }
 
-    .cmd-box {
-      width: 640px;
+    .cmd-surface {
+      width: 600px;
       background-color: var(--bg-panel);
       border: 1px solid var(--line-strong);
     }
 
-    .cmd-search-input {
-      width: 100%;
-      background: transparent;
-      border: none;
-      border-bottom: 1px solid var(--line);
-      padding: 16px 20px;
-      color: var(--text);
-      font-size: 16px;
-      outline: none;
-      font-family: var(--font-sans);
-    }
-
-    .cmd-results-list {
-      max-height: 380px;
-      overflow-y: auto;
-      padding: 8px 0;
-    }
-
-    .cmd-item {
-      padding: 10px 20px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      cursor: pointer;
-      font-size: 13px;
-    }
-    .cmd-item:hover, .cmd-item.selected {
-      background-color: var(--bg-raised);
-      color: var(--accent-tethys);
-    }
-
-    /* ==========================================================================
-       GAVETA DA IA ("CONSULTAR O TETHYS")
-       ========================================================================== */
-    #ai-drawer {
+    #ai-panel {
       position: fixed;
-      top: 0; right: -440px;
+      top: 0;
+      right: -440px;
       width: 420px;
       height: 100vh;
       background-color: var(--bg-panel);
       border-left: 1px solid var(--line-strong);
       z-index: 1500;
-      transition: right var(--duration-medium) var(--ease-tide);
+      transition: right var(--duration) var(--ease);
       display: flex;
       flex-direction: column;
-      box-shadow: -8px 0 32px rgba(0,0,0,0.7);
     }
-    #ai-drawer.open { right: 0; }
+    #ai-panel.active { right: 0; }
 
-    .ai-drawer-header {
-      padding: 16px 20px;
-      border-bottom: 1px solid var(--line);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-
-    .ai-chat-area {
-      flex: 1;
-      padding: 20px;
-      overflow-y: auto;
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-    }
-
-    .ai-msg-bubble {
-      padding: 12px 16px;
-      font-size: 13px;
-      line-height: 1.5;
-    }
-    .ai-msg-user {
-      align-self: flex-end;
-      background-color: var(--bg-raised);
-      border: 1px solid var(--line);
-      max-width: 85%;
-    }
-    .ai-msg-bot {
-      align-self: flex-start;
-      background-color: var(--bg-deep);
-      border: 1px solid var(--line);
-      border-left: 2px solid var(--accent-tethys);
-      max-width: 90%;
-    }
-
-    /* Toasts */
-    #toast-container {
+    #toast-shelf {
       position: fixed;
       bottom: 24px;
       right: 24px;
@@ -866,771 +748,560 @@
       flex-direction: column;
       gap: 8px;
     }
-    .toast-item {
-      background-color: var(--bg-overlay);
-      border: 1px solid var(--line-strong);
-      border-left: 4px solid var(--accent-tethys);
-      padding: 12px 16px;
-      font-size: 13px;
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      animation: slideInRight 200ms var(--ease-tide);
-    }
-    @keyframes slideInRight {
-      from { transform: translateX(100%); opacity: 0; }
-      to { transform: translateX(0); opacity: 1; }
-    }
   </style>
 </head>
 <body>
 
-  <!-- BARRA DE CONTROLE SUPERIOR DO PROTÓTIPO -->
-  <header id="prototype-nav">
-    <div class="proto-nav-group">
-      <span style="color: var(--accent-tethys); font-weight: 700; margin-right: 8px;">TETHYS // BLOOM v2.0</span>
-      <button class="proto-tab-btn active" onclick="switchView('view-tokens')">01 // TOKENS & COMPONENTES</button>
-      <button class="proto-tab-btn" onclick="switchView('view-home')">02 // INÍCIO (HOME)</button>
-      <button class="proto-tab-btn" onclick="switchView('view-list')">03 // LISTA RESONATORS</button>
-      <button class="proto-tab-btn" onclick="switchView('view-dossier')">04 // DOSSIÊ INDIVIDUAL</button>
-      <button class="proto-tab-btn" onclick="switchView('view-comparator')">05 // COMPARADOR</button>
-      <button class="proto-tab-btn" onclick="switchView('view-kanvas')">06 // KANVAS (DOT MATRIX)</button>
+  <!-- BARRA DE NAVEGAÇÃO GLOBAL -->
+  <nav id="global-bar">
+    <div class="brand-mark">
+      <div class="brand-dot"></div>
+      <span>TETHYS · TERMINAL BLACK SHORES</span>
     </div>
 
-    <div class="proto-nav-group">
-      <button class="proto-tab-btn" onclick="toggleCmdPalette()">⌘K PALETA</button>
-      <button class="proto-action-btn" onclick="toggleAIDrawer()">✦ CONSULTAR O TETHYS</button>
+    <div class="view-switcher">
+      <button class="view-btn active" onclick="navigate('home')">Início</button>
+      <button class="view-btn" onclick="navigate('dossier')">Dossiê</button>
+      <button class="view-btn" onclick="navigate('list')">Operadores</button>
+      <button class="view-btn" onclick="navigate('comparator')">Comparador</button>
+      <button class="view-btn" onclick="navigate('kanvas')">Kanvas</button>
+      <button class="view-btn" onclick="navigate('tokens')">Tokens</button>
     </div>
-  </header>
 
-  <!-- PAINEL FIXO DE REVISÃO (PROTOTYPE REVIEW BADGE) -->
-  <aside id="review-badge" class="bracket-box">
-    <div class="review-header">
-      <span>PAINEL DE REVISÃO</span>
-      <span>v02.04</span>
+    <div class="global-actions">
+      <button class="action-link" onclick="openCmd()">Buscar ⌘K</button>
+      <button class="btn-tethys" onclick="toggleAI()">Consultar Tethys</button>
     </div>
-    <p style="color: var(--text-dim); font-size: 11px; margin-bottom: 4px;">
-      <strong>Status:</strong> Homologação de Design System
-    </p>
-    <p style="color: var(--text-faint); font-size: 11px; line-height: 1.4;">
-      Paleta extraída da Shorekeeper. Efeito Dot Matrix Grid adicionado.
-    </p>
-    <div class="review-toggles">
-      <button id="toggle-contrast-btn" class="review-toggle-btn" onclick="toggleContrast()">ALTO CONTRASTE: OFF</button>
-      <button id="toggle-motion-btn" class="review-toggle-btn" onclick="toggleMotion()">REDUZIR MOV: OFF</button>
-    </div>
-  </aside>
+  </nav>
 
   <!-- =========================================================================
-       VIEW 1: SHOWCASE DE COMPONENTES & TOKENS
+       VIEW 1: INÍCIO (HOME ARCHIVE TERMINAL)
        ========================================================================= -->
-  <main id="view-tokens" class="view-screen active">
-    <div class="showcase-section">
-      <h1 class="showcase-title">01 // Paleta Cósmica & Superfícies (Shorekeeper Edition)</h1>
-      <div class="showcase-sub">Elevação por luminância abissal — Sem box-shadows em painéis</div>
-      <div class="color-swatch-row">
-        <div class="color-swatch" style="background-color: var(--bg-abyss);">
-          <span style="color: var(--text-faint);">--bg-abyss</span>
-          <div class="hex" style="color: var(--text);">#070A13</div>
-        </div>
-        <div class="color-swatch" style="background-color: var(--bg-deep);">
-          <span style="color: var(--text-faint);">--bg-deep</span>
-          <div class="hex" style="color: var(--text);">#0B0F19</div>
-        </div>
-        <div class="color-swatch" style="background-color: var(--bg-panel);">
-          <span style="color: var(--text-faint);">--bg-panel</span>
-          <div class="hex" style="color: var(--text);">#101626</div>
-        </div>
-        <div class="color-swatch" style="background-color: var(--bg-raised);">
-          <span style="color: var(--text-faint);">--bg-raised</span>
-          <div class="hex" style="color: var(--text);">#162035</div>
-        </div>
-        <div class="color-swatch" style="background-color: var(--bg-overlay);">
-          <span style="color: var(--text-faint);">--bg-overlay</span>
-          <div class="hex" style="color: var(--text);">#1D2A45</div>
-        </div>
-      </div>
-
-      <div class="showcase-sub">Acentos Semânticos da Shorekeeper & Black Shores</div>
-      <div class="color-swatch-row">
-        <div class="color-swatch" style="background-color: var(--accent-tethys); color: var(--bg-deep);">
-          <span>--accent-tethys (Ciano Estelar)</span>
-          <div class="hex">#58C8F5</div>
-        </div>
-        <div class="color-swatch" style="background-color: var(--accent-stellar); color: var(--bg-deep);">
-          <span>--accent-stellar (Ouro 5★)</span>
-          <div class="hex">#EBC778</div>
-        </div>
-        <div class="color-swatch" style="background-color: var(--accent-lament); color: #FFF;">
-          <span>--accent-lament (Alerta)</span>
-          <div class="hex">#E04B65</div>
-        </div>
-        <div class="color-swatch" style="background-color: var(--bg-panel); border-color: var(--line-strong);">
-          <span style="color: var(--text-faint);">--ink-bone (Lore Quente)</span>
-          <div class="hex" style="color: var(--ink-bone);">#E8EEF5</div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Seção de Botões em Todos os Estados -->
-    <div class="showcase-section">
-      <h2 class="showcase-title">02 // Botões & Estados de Ação</h2>
-      <div class="showcase-sub">Padrão, Hover, Foco, Ativo e Desabilitado</div>
-      <div class="comp-grid-4">
-        <div>
-          <p style="font-family: var(--font-mono); font-size: 11px; margin-bottom: 8px; color: var(--text-faint);">PRIMÁRIO (DEFAULT)</p>
-          <button class="btn btn-pri">Acessar Arquivo</button>
-        </div>
-        <div>
-          <p style="font-family: var(--font-mono); font-size: 11px; margin-bottom: 8px; color: var(--text-faint);">SECUNDÁRIO</p>
-          <button class="btn btn-sec">Filtrar Dados</button>
-        </div>
-        <div>
-          <p style="font-family: var(--font-mono); font-size: 11px; margin-bottom: 8px; color: var(--text-faint);">FANTASMA (GHOST)</p>
-          <button class="btn btn-gho">Limpar Parâmetros</button>
-        </div>
-        <div>
-          <p style="font-family: var(--font-mono); font-size: 11px; margin-bottom: 8px; color: var(--text-faint);">DESABILITADO</p>
-          <button class="btn btn-pri" disabled>Operação Bloqueada</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Badges e Chips -->
-    <div class="showcase-section">
-      <h2 class="showcase-title">03 // Matriz Elemental & Raridades</h2>
-      <div class="showcase-sub">6 Afinidades do Jogo + Rótulos de Raridade</div>
-      <div style="display: flex; gap: 12px; flex-wrap: wrap;">
-        <span class="badge-el badge-glacio">✦ Glacio</span>
-        <span class="badge-el badge-fusion">✦ Fusion</span>
-        <span class="badge-el badge-electro">✦ Electro</span>
-        <span class="badge-el badge-aero">✦ Aero</span>
-        <span class="badge-el badge-spectro">✦ Spectro</span>
-        <span class="badge-el badge-havoc">✦ Havoc</span>
-        <span class="badge-el" style="background: rgba(235,199,120,0.15); color: var(--rarity-5); border: 1px solid var(--rarity-5);">★★★★★ 5-STAR GOLD</span>
-        <span class="badge-el" style="background: rgba(165,139,232,0.15); color: var(--rarity-4); border: 1px solid var(--rarity-4);">★★★★☆ 4-STAR PURPLE</span>
-      </div>
-    </div>
-
-    <!-- Inputs & Feedback -->
-    <div class="showcase-section">
-      <h2 class="showcase-title">04 // Entradas & Feedback do Sistema</h2>
-      <div class="comp-grid-4">
-        <div>
-          <label style="font-family: var(--font-mono); font-size: 11px; color: var(--text-faint); display: block; margin-bottom: 6px;">CAMPO DE ENTRADA</label>
-          <input type="text" class="input-field" placeholder="Buscar identificador ARQ-...">
-        </div>
-        <div>
-          <label style="font-family: var(--font-mono); font-size: 11px; color: var(--accent-lament); display: block; margin-bottom: 6px;">ESTADO DE ERRO</label>
-          <input type="text" class="input-field error" value="PROTOCOLO_INVALIDO">
-        </div>
-        <div>
-          <label style="font-family: var(--font-mono); font-size: 11px; color: var(--text-faint); display: block; margin-bottom: 6px;">DISPARAR TOAST</label>
-          <button class="btn btn-sec" onclick="showToast('Sincronização com o terminal Tethys confirmada!')">Disparar Notificação</button>
-        </div>
-      </div>
-    </div>
-  </main>
-
-  <!-- =========================================================================
-       VIEW 2: TELA INÍCIO (HOME ARCHIVE TERMINAL)
-       ========================================================================= -->
-  <main id="view-home" class="view-screen">
-    <div class="home-hero">
-      <div class="home-tagline">OBSERVAR. REGISTRAR. LEMBRAR.</div>
-      <h1 class="home-title">Arquivo de Dados da Black Shores</h1>
-      <p class="home-desc">
-        Terminal central de observação e catalogação de ressonâncias, frequências e crônicas do Lament.
+  <main id="screen-home" class="screen-container active">
+    <section class="home-hero-editorial">
+      <div class="hero-pretitle">SISTEMA CENTRAL DE DADOS · BLACK SHORES</div>
+      <h1 class="hero-h1">Observar. Registrar. Lembrar.</h1>
+      <p class="hero-lead">
+        Arquivo canônico de frequências, operadores e crônicas do Lament. Todas as memórias permanecem inalteradas sob a vigilância das marés.
       </p>
 
-      <div class="home-search-box bracket-box" onclick="toggleCmdPalette()">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent-tethys)" stroke-width="2">
+      <div class="hero-search-wrapper" onclick="openCmd()">
+        <svg class="hero-search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
         </svg>
-        <span style="color: var(--text-dim); font-size: 15px;">Pesquisar Resonators, Armas, Echoes, Facções ou Lore...</span>
-        <span style="margin-left: auto; font-family: var(--font-mono); font-size: 11px; color: var(--text-faint); background: var(--bg-deep); padding: 4px 8px; border: 1px solid var(--line);">⌘K</span>
+        <input type="text" class="hero-search-input" placeholder="Pesquisar operadores, armas ou crônicas de lore..." readonly>
       </div>
-
-      <div style="font-family: var(--font-mono); font-size: 11px; color: var(--text-faint); margin-top: 14px;">
+      <div class="hero-provenance-tag">
         DADOS DA VERSÃO X.X · VERIFICADOS EM DD/MM/AAAA · FONTE: ARIKATSU/WUTHERINGWAVES_DATA
       </div>
-    </div>
+    </section>
 
-    <!-- Grid de Atalhos -->
-    <div class="home-shortcuts-grid">
-      <div class="shortcut-card bracket-box" onclick="switchView('view-list')">
-        <div style="font-family: var(--font-mono); font-size: 11px; color: var(--accent-tethys); margin-bottom: 8px;">ARQ-02 // OPERADORES</div>
-        <h3 style="font-family: var(--font-serif); font-size: 22px; margin-bottom: 6px;">Resonators</h3>
-        <p style="color: var(--text-dim); font-size: 13px;">Dossiês completos e cadeias de ressonância.</p>
+    <!-- Fluxo das Seções -->
+    <section class="home-sections-flow">
+      <div class="section-flow-item" onclick="navigate('list')">
+        <div class="section-code">ARQ-02</div>
+        <h2 class="section-name">Resonators</h2>
+        <p class="section-desc">Operadores sincronizados, frequências e cadeias de combate.</p>
       </div>
 
-      <div class="shortcut-card bracket-box">
-        <div style="font-family: var(--font-mono); font-size: 11px; color: var(--text-faint); margin-bottom: 8px;">ARQ-03 // ARSENAL</div>
-        <h3 style="font-family: var(--font-serif); font-size: 22px; margin-bottom: 6px;">Armas</h3>
-        <p style="color: var(--text-dim); font-size: 13px;">Projeções de atributos e materiais de ascensão.</p>
+      <div class="section-flow-item">
+        <div class="section-code">ARQ-03</div>
+        <h2 class="section-name">Arsenal</h2>
+        <p class="section-desc">Armamento homologado, projeções de escalonamento e atributos.</p>
       </div>
 
-      <div class="shortcut-card bracket-box">
-        <div style="font-family: var(--font-mono); font-size: 11px; color: var(--text-faint); margin-bottom: 8px;">ARQ-04 // FREQUÊNCIAS</div>
-        <h3 style="font-family: var(--font-serif); font-size: 22px; margin-bottom: 6px;">Echoes</h3>
-        <p style="color: var(--text-dim); font-size: 13px;">Matriz de habilidades e Sonata Effects.</p>
+      <div class="section-flow-item">
+        <div class="section-code">ARQ-04</div>
+        <h2 class="section-name">Echoes</h2>
+        <p class="section-desc">Matriz de ressonância de frequências e Sonata Effects.</p>
       </div>
 
-      <div class="shortcut-card bracket-box" onclick="switchView('view-kanvas')">
-        <div style="font-family: var(--font-mono); font-size: 11px; color: var(--accent-tethys); margin-bottom: 8px;">ARQ-KNV-01 // REDE</div>
-        <h3 style="font-family: var(--font-serif); font-size: 22px; margin-bottom: 6px;">Kanvas Estelar</h3>
-        <p style="color: var(--text-dim); font-size: 13px;">Grafo interativo com Dot Matrix Grid.</p>
+      <div class="section-flow-item" onclick="navigate('kanvas')">
+        <div class="section-code">ARQ-KNV-01</div>
+        <h2 class="section-name">Kanvas Estelar</h2>
+        <p class="section-desc">Grafo relacional de conexões com matriz de pontos e iluminação.</p>
       </div>
-    </div>
-  </main>
+    </section>
 
-  <!-- =========================================================================
-       VIEW 3: LISTA DE RESONATORS (ARQ-02)
-       ========================================================================= -->
-  <main id="view-list" class="view-screen">
-    <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 24px;">
-      <div>
-        <div style="font-family: var(--font-mono); font-size: 11px; color: var(--accent-tethys);">SEÇÃO ARQ-02 // ARQUIVO DE OPERADORES</div>
-        <h1 style="font-family: var(--font-serif); font-size: 40px;">Dossiês de Resonators</h1>
-      </div>
-      <div style="font-family: var(--font-mono); font-size: 11px; color: var(--text-faint);">
-        TOTAL: 08 REGISTROS HOMOLOGADOS
-      </div>
-    </div>
-
-    <!-- Filtros -->
-    <div class="filter-bar bracket-box">
-      <input type="text" class="input-field" placeholder="Filtrar por nome ou código..." style="max-width: 320px;">
-      <span class="badge-el badge-spectro" style="cursor: pointer;">Spectro</span>
-      <span class="badge-el badge-glacio" style="cursor: pointer;">Glacio</span>
-      <span class="badge-el badge-fusion" style="cursor: pointer;">Fusion</span>
-      <span class="badge-el badge-electro" style="cursor: pointer;">Electro</span>
-      <span class="badge-el badge-aero" style="cursor: pointer;">Aero</span>
-      <span class="badge-el badge-havoc" style="cursor: pointer;">Havoc</span>
-      <div style="margin-left: auto; display: flex; gap: 8px;">
-        <button class="btn btn-sec" style="padding: 6px 12px; font-size: 11px;">5★ OURO</button>
-        <button class="btn btn-sec" style="padding: 6px 12px; font-size: 11px;">4★ PÚRPURA</button>
-      </div>
-    </div>
-
-    <!-- Cards Grid -->
-    <div class="cards-grid">
-      <!-- Card Shorekeeper -->
-      <div class="entity-card bracket-box" onclick="switchView('view-dossier')">
-        <div class="entity-card-avatar sonar-rings">
-          <div class="sonar-ring"></div>
-          <div class="sonar-ring"></div>
-          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--accent-tethys)" stroke-width="1.5">
-            <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2z"></path>
-            <path d="M8 12c2-3 6-3 8 0"></path>
-          </svg>
-        </div>
-        <span class="badge-el badge-spectro">Spectro</span>
-        <h3 style="font-family: var(--font-serif); font-size: 22px; margin: 8px 0 4px;">The Shorekeeper</h3>
-        <p style="font-family: var(--font-mono); font-size: 11px; color: var(--accent-stellar); margin-bottom: 8px;">★★★★★ 5-STAR GOLD</p>
-        <div style="font-family: var(--font-mono); font-size: 10px; color: var(--text-faint);">CÓDIGO: ARQ-RES-0050</div>
+    <!-- Dossiês em Destaque -->
+    <section class="recent-records-wrap">
+      <div class="records-header">
+        <h3 class="records-title">Consultados Recentemente</h3>
+        <span style="font-family: var(--font-mono); font-size: 11px; color: var(--text-faint);">04 REGISTROS ATIVOS</span>
       </div>
 
-      <!-- Card Exemplo 01 -->
-      <div class="entity-card bracket-box" onclick="switchView('view-dossier')">
-        <div class="entity-card-avatar">
-          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--text-faint)" stroke-width="1.5">
-            <circle cx="12" cy="8" r="4"></circle><path d="M6 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2"></path>
-          </svg>
-        </div>
-        <span class="badge-el badge-glacio">Glacio</span>
-        <h3 style="font-family: var(--font-serif); font-size: 22px; margin: 8px 0 4px;">Entidade Exemplo 01</h3>
-        <p style="font-family: var(--font-mono); font-size: 11px; color: var(--rarity-5); margin-bottom: 8px;">★★★★★ 5-STAR GOLD</p>
-        <div style="font-family: var(--font-mono); font-size: 10px; color: var(--text-faint);">CÓDIGO: ARQ-RES-0001</div>
-      </div>
-
-      <!-- Card Exemplo 02 -->
-      <div class="entity-card bracket-box" onclick="switchView('view-dossier')">
-        <div class="entity-card-avatar">
-          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--text-faint)" stroke-width="1.5">
-            <circle cx="12" cy="8" r="4"></circle><path d="M6 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2"></path>
-          </svg>
-        </div>
-        <span class="badge-el badge-fusion">Fusion</span>
-        <h3 style="font-family: var(--font-serif); font-size: 22px; margin: 8px 0 4px;">Entidade Exemplo 02</h3>
-        <p style="font-family: var(--font-mono); font-size: 11px; color: var(--rarity-4); margin-bottom: 8px;">★★★★☆ 4-STAR PURPLE</p>
-        <div style="font-family: var(--font-mono); font-size: 10px; color: var(--text-faint);">CÓDIGO: ARQ-RES-0002</div>
-      </div>
-
-      <!-- Card Exemplo 03 -->
-      <div class="entity-card bracket-box" onclick="switchView('view-dossier')">
-        <div class="entity-card-avatar">
-          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--text-faint)" stroke-width="1.5">
-            <circle cx="12" cy="8" r="4"></circle><path d="M6 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2"></path>
-          </svg>
-        </div>
-        <span class="badge-el badge-aero">Aero</span>
-        <h3 style="font-family: var(--font-serif); font-size: 22px; margin: 8px 0 4px;">Entidade Exemplo 03</h3>
-        <p style="font-family: var(--font-mono); font-size: 11px; color: var(--rarity-5); margin-bottom: 8px;">★★★★★ 5-STAR GOLD</p>
-        <div style="font-family: var(--font-mono); font-size: 10px; color: var(--text-faint);">CÓDIGO: ARQ-RES-0003</div>
-      </div>
-    </div>
-  </main>
-
-  <!-- =========================================================================
-       VIEW 4: DOSSIÊ INDIVIDUAL (EDITORIAL LORE)
-       ========================================================================= -->
-  <main id="view-dossier" class="view-screen">
-    <div class="dossier-header">
-      <div class="dossier-watermark">ARQ-RES-0050</div>
-      <div>
-        <div style="font-family: var(--font-mono); font-size: 11px; color: var(--accent-tethys);">
-          CLASSIFICAÇÃO // OPERADOR CENTRAL DAS BLACK SHORES
-        </div>
-        <h1 class="dossier-title">The Shorekeeper</h1>
-        <div style="display: flex; gap: 10px; align-items: center; margin-bottom: 12px;">
-          <span class="badge-el badge-spectro">Spectro</span>
-          <span class="badge-el" style="background: rgba(235,199,120,0.15); color: var(--rarity-5); border: 1px solid var(--rarity-5);">★★★★★ 5-STAR</span>
-          <span style="font-family: var(--font-mono); font-size: 11px; color: var(--text-dim);">ARMA: RECTIFIER</span>
-        </div>
-      </div>
-
-      <div style="display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-end;">
-        <button class="btn btn-pri" onclick="toggleAIDrawer()">✦ Perguntar ao Tethys sobre isto</button>
-      </div>
-    </div>
-
-    <!-- Abas -->
-    <div class="dossier-tabs">
-      <div class="dossier-tab-item active">REGISTROS DE LORE</div>
-      <div class="dossier-tab-item">HABILIDADES & FORTE</div>
-      <div class="dossier-tab-item">MATERIAIS DE ASCENSÃO</div>
-      <div class="dossier-tab-item">RELAÇÕES DA LORE</div>
-      <div class="dossier-tab-item">FONTES & PROVENIÊNCIA</div>
-    </div>
-
-    <!-- Conteúdo 2 Colunas -->
-    <div class="dossier-content-grid">
-      <div>
-        <h2 style="font-family: var(--font-serif); font-size: 28px; margin-bottom: 16px;">
-          Crônica: O Guardião Silencioso das Marés
-        </h2>
-        <div class="lore-text-block">
-          <p style="margin-bottom: 20px;">
-            Nas profundezas da Black Shores, as marés do oceano cósmico não seguem as leis ordinárias da gravidade. Cada frequência emitida por um Resonator converge para a matriz central do sistema Tethys, preservada eternamente contra as mutações e a corrupção do Lament.
-          </p>
-          <div class="pull-quote">
-            "The Shorekeeper... Este nome me convém. Alinha-se ao meu propósito: eles apenas existem por causa de você."
+      <div class="records-grid">
+        <div class="record-card" onclick="navigate('dossier')">
+          <div class="record-avatar">
+            <div class="sonar-disk"></div>
+            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="var(--accent-tethys)" stroke-width="1.5">
+              <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2z"></path>
+            </svg>
           </div>
-          <p style="margin-bottom: 20px;">
+          <span class="element-pill pill-spectro">Spectro</span>
+          <h4 class="record-name">The Shorekeeper</h4>
+          <span style="font-family: var(--font-mono); font-size: 11px; color: var(--accent-stellar);">★★★★★ 5-STAR</span>
+        </div>
+
+        <div class="record-card" onclick="navigate('dossier')">
+          <div class="record-avatar">
+            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="var(--text-faint)" stroke-width="1.5">
+              <circle cx="12" cy="8" r="4"></circle><path d="M6 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2"></path>
+            </svg>
+          </div>
+          <span class="element-pill" style="background: rgba(127,208,242,0.12); color: var(--el-glacio); border: 1px solid rgba(127,208,242,0.3);">Glacio</span>
+          <h4 class="record-name">Entidade Exemplo Alpha</h4>
+          <span style="font-family: var(--font-mono); font-size: 11px; color: var(--accent-stellar);">★★★★★ 5-STAR</span>
+        </div>
+
+        <div class="record-card" onclick="navigate('dossier')">
+          <div class="record-avatar">
+            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="var(--text-faint)" stroke-width="1.5">
+              <circle cx="12" cy="8" r="4"></circle><path d="M6 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2"></path>
+            </svg>
+          </div>
+          <span class="element-pill" style="background: rgba(240,120,74,0.12); color: var(--el-fusion); border: 1px solid rgba(240,120,74,0.3);">Fusion</span>
+          <h4 class="record-name">Entidade Exemplo Beta</h4>
+          <span style="font-family: var(--font-mono); font-size: 11px; color: var(--text-dim);">★★★★☆ 4-STAR</span>
+        </div>
+
+        <div class="record-card" onclick="navigate('dossier')">
+          <div class="record-avatar">
+            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="var(--text-faint)" stroke-width="1.5">
+              <circle cx="12" cy="8" r="4"></circle><path d="M6 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2"></path>
+            </svg>
+          </div>
+          <span class="element-pill" style="background: rgba(94,224,176,0.12); color: var(--el-aero); border: 1px solid rgba(94,224,176,0.3);">Aero</span>
+          <h4 class="record-name">Entidade Exemplo Gamma</h4>
+          <span style="font-family: var(--font-mono); font-size: 11px; color: var(--accent-stellar);">★★★★★ 5-STAR</span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- =========================================================================
+       VIEW 2: DOSSIÊ INDIVIDUAL (LORE EDITORIAL PURA)
+       ========================================================================= -->
+  <main id="screen-dossier" class="screen-container">
+    <div class="dossier-layout">
+      <div>
+        <header class="dossier-headline">
+          <div style="font-family: var(--font-mono); font-size: 11px; color: var(--accent-tethys); margin-bottom: 8px;">
+            ARQ-RES-0050 · OPERADOR CENTRAL
+          </div>
+          <h1 class="dossier-h1">The Shorekeeper</h1>
+          <div class="dossier-meta-row">
+            <span class="element-pill pill-spectro">Spectro</span>
+            <span style="color: var(--accent-stellar);">★★★★★ 5-Star Gold</span>
+            <span>Arma: Rectifier</span>
+            <span>Desde versão 1.0</span>
+          </div>
+        </header>
+
+        <article class="lore-passage">
+          <p>
+            Nas profundezas da Black Shores, as marés do oceano cósmico não seguem as leis ordinárias da gravidade. Cada frequência emitida por um operador converge para a matriz central do sistema Tethys, preservada eternamente contra as mutações do Lament.
+          </p>
+
+          <blockquote class="editorial-quote">
+            "The Shorekeeper... Este nome me convém. Alinha-se ao meu propósito: eles apenas existem por causa de você."
+          </blockquote>
+
+          <p>
             Sob o véu estrelado de seu manto, repousa o registro primordial de todas as ressonâncias catalisadas no arquipélago. O fluxo de dados permanece calmo, como a água que antecede a primeira maré reversa.
           </p>
 
-          <!-- Spoiler Veil Interativo -->
-          <div class="spoiler-container bracket-box">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+          <!-- Véu de Spoiler Consentido -->
+          <div class="spoiler-block">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
               <span style="font-family: var(--font-mono); font-size: 11px; color: var(--accent-lament); font-weight: 600;">
-                CONFIDENCIAL // REGISTRO CLASSIFICADO DO LAMENT
+                Registro Confidencial do Lament
               </span>
-              <button class="btn btn-sec" style="padding: 4px 10px; font-size: 11px;" onclick="toggleSpoiler(this)">REVELAR CONTEÚDO</button>
+              <button class="action-link" style="font-size: 10px;" onclick="revealSpoiler(this)">Revelar registro</button>
             </div>
-            <div class="spoiler-content blurred" id="spoiler-text">
-              "A ativação do Núcleo Tethys exige sincronia direta com a frequência da borboleta espectral. Em caso de colapso de barreira, a consciência da guardiã assume o controle das rotas de quarentena do Setor Abissal."
-            </div>
+            <p id="spoiler-text" class="spoiler-text-blur hidden" style="font-size: 16px; line-height: 1.6; color: var(--text-dim);">
+              A ativação do Núcleo Tethys exige sincronia direta com a frequência da borboleta espectral. Em caso de colapso de barreira, a consciência da guardiã assume o controle das rotas de quarentena do Setor Abissal.
+            </p>
           </div>
-        </div>
+        </article>
       </div>
 
-      <!-- Coluna Lateral de Metadados -->
-      <div class="bracket-box" style="padding: 24px;">
-        <h3 style="font-family: var(--font-mono); font-size: 12px; color: var(--accent-tethys); margin-bottom: 16px;">
-          TELEMETRIA & PROVENIÊNCIA
-        </h3>
-        <div style="display: flex; flex-direction: column; gap: 14px; font-family: var(--font-mono); font-size: 12px;">
-          <div>
-            <div style="color: var(--text-faint); margin-bottom: 4px;">FREQUÊNCIA ESPECTRAL</div>
-            <div style="height: 4px; background: var(--line-strong); width: 100%;">
-              <div style="width: 88%; height: 100%; background: var(--accent-tethys);"></div>
-            </div>
-            <span style="color: var(--accent-tethys); font-size: 11px;">88.4% (CALIBRADO)</span>
-          </div>
-
-          <div style="border-top: 1px solid var(--line); padding-top: 12px;">
-            <div style="color: var(--text-faint);">PROVENIÊNCIA DE DADOS</div>
-            <div style="color: var(--text); font-size: 11px; margin-top: 4px;">Arikatsu/WutheringWaves_Data</div>
-            <div style="color: var(--text-dim); font-size: 10px;">COMMIT: 7a8f9b4 · HASH: blake3:9af2</div>
-          </div>
+      <!-- Especificações Laterais -->
+      <aside class="specs-panel">
+        <div class="specs-title">ESPECIFICAÇÕES DE CAMPO</div>
+        
+        <div class="spec-item">
+          <span>Sincronia</span>
+          <span>Nível 90 / 90</span>
         </div>
+        <div class="spec-item">
+          <span>Ataque Base</span>
+          <span>412 pts</span>
+        </div>
+        <div class="spec-item">
+          <span>Vida Máxima</span>
+          <span>12,450 pts</span>
+        </div>
+        <div class="spec-item">
+          <span>Taxa Crítica</span>
+          <span>24.5%</span>
+        </div>
+        <div class="spec-item">
+          <span>Dano Crítico</span>
+          <span>168.0%</span>
+        </div>
+        <div class="spec-item">
+          <span>Regeneração</span>
+          <span>125.0%</span>
+        </div>
+
+        <div style="margin-top: 36px; padding-top: 24px; border-top: 1px solid var(--line);">
+          <div class="specs-title">PROVENIÊNCIA</div>
+          <p style="font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); line-height: 1.6;">
+            Arikatsu/WutheringWaves_Data<br>
+            Commit: 7a8f9b4 · blake3:9af2<br>
+            Verificado em DD/MM/AAAA
+          </p>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <!-- =========================================================================
+       VIEW 3: LISTA DE OPERADORES (ARQ-02)
+       ========================================================================= -->
+  <main id="screen-list" class="screen-container">
+    <div style="margin-bottom: 24px;">
+      <h1 style="font-family: var(--font-display); font-size: 40px; margin-bottom: 8px;">Dossiês de Resonators</h1>
+      <p style="color: var(--text-dim); font-size: 15px;">Operadores e frequências catalogadas pelo terminal.</p>
+    </div>
+
+    <div class="filter-bar-clean">
+      <button class="filter-chip active">Todos</button>
+      <button class="filter-chip">Spectro</button>
+      <button class="filter-chip">Glacio</button>
+      <button class="filter-chip">Fusion</button>
+      <button class="filter-chip">Electro</button>
+      <button class="filter-chip">Aero</button>
+      <button class="filter-chip">Havoc</button>
+      <span style="margin-left: auto; font-family: var(--font-mono); font-size: 11px; color: var(--text-faint);">08 OPERADORES</span>
+    </div>
+
+    <div class="records-grid">
+      <div class="record-card" onclick="navigate('dossier')">
+        <div class="record-avatar">
+          <div class="sonar-disk"></div>
+        </div>
+        <span class="element-pill pill-spectro">Spectro</span>
+        <h4 class="record-name">The Shorekeeper</h4>
+        <span style="font-family: var(--font-mono); font-size: 11px; color: var(--accent-stellar);">★★★★★ 5-STAR</span>
+      </div>
+
+      <div class="record-card" onclick="navigate('dossier')">
+        <div class="record-avatar"></div>
+        <span class="element-pill" style="background: rgba(127,208,242,0.12); color: var(--el-glacio); border: 1px solid rgba(127,208,242,0.3);">Glacio</span>
+        <h4 class="record-name">Entidade Alpha</h4>
+        <span style="font-family: var(--font-mono); font-size: 11px; color: var(--accent-stellar);">★★★★★ 5-STAR</span>
+      </div>
+
+      <div class="record-card" onclick="navigate('dossier')">
+        <div class="record-avatar"></div>
+        <span class="element-pill" style="background: rgba(240,120,74,0.12); color: var(--el-fusion); border: 1px solid rgba(240,120,74,0.3);">Fusion</span>
+        <h4 class="record-name">Entidade Beta</h4>
+        <span style="font-family: var(--font-mono); font-size: 11px; color: var(--text-dim);">★★★★☆ 4-STAR</span>
+      </div>
+
+      <div class="record-card" onclick="navigate('dossier')">
+        <div class="record-avatar"></div>
+        <span class="element-pill" style="background: rgba(178,134,242,0.12); color: var(--el-electro); border: 1px solid rgba(178,134,242,0.3);">Electro</span>
+        <h4 class="record-name">Entidade Gamma</h4>
+        <span style="font-family: var(--font-mono); font-size: 11px; color: var(--accent-stellar);">★★★★★ 5-STAR</span>
       </div>
     </div>
   </main>
 
   <!-- =========================================================================
-       VIEW 5: COMPARADOR
+       VIEW 4: COMPARADOR
        ========================================================================= -->
-  <main id="view-comparator" class="view-screen">
-    <h1 style="font-family: var(--font-serif); font-size: 36px; margin-bottom: 24px;">Matriz Comparativa de Frequências</h1>
-    <div class="comparator-grid">
-      <!-- Coluna Rótulos -->
-      <div>
-        <div class="comp-col-header" style="font-family: var(--font-mono); font-size: 11px; color: var(--text-faint);">PARÂMETRO</div>
-        <div class="comp-row-label">AFINIDADE</div>
-        <div class="comp-row-label">RARIDADE</div>
-        <div class="comp-row-label">ATK BASE (NV 90)</div>
-        <div class="comp-row-label">HP MÁXIMO</div>
-        <div class="comp-row-label">CRIT RATE</div>
-        <div class="comp-row-label">PAPEL TÁTICO</div>
-      </div>
-
-      <!-- Entidade 1 -->
-      <div>
-        <div class="comp-col-header bracket-box">
-          <h4 style="font-family: var(--font-serif); font-size: 18px;">The Shorekeeper</h4>
-          <span style="font-family: var(--font-mono); font-size: 10px; color: var(--accent-tethys);">ARQ-RES-0050</span>
-        </div>
-        <div class="comp-cell"><span class="badge-el badge-spectro">Spectro</span></div>
-        <div class="comp-cell" style="color: var(--rarity-5);">★★★★★ 5★</div>
-        <div class="comp-cell">412 ATK</div>
-        <div class="comp-cell" style="color: var(--accent-tethys);">12,450 HP [MAIOR]</div>
-        <div class="comp-cell">24.5%</div>
-        <div class="comp-cell" style="color: var(--text-dim); font-size: 11px;">Suporte de Ressonância / Buffer</div>
-      </div>
-
-      <!-- Entidade 2 -->
-      <div>
-        <div class="comp-col-header bracket-box">
-          <h4 style="font-family: var(--font-serif); font-size: 18px;">Entidade Exemplo 01</h4>
-          <span style="font-family: var(--font-mono); font-size: 10px; color: var(--text-faint);">ARQ-RES-0001</span>
-        </div>
-        <div class="comp-cell"><span class="badge-el badge-glacio">Glacio</span></div>
-        <div class="comp-cell" style="color: var(--rarity-5);">★★★★★ 5★</div>
-        <div class="comp-cell" style="color: var(--accent-tethys);">437 ATK [MAIOR]</div>
-        <div class="comp-cell">10,240 HP</div>
-        <div class="comp-cell">22.0%</div>
-        <div class="comp-cell" style="color: var(--text-dim); font-size: 11px;">DPS Principal / Dano Glacio</div>
-      </div>
-
-      <!-- Entidade 3 -->
-      <div>
-        <div class="comp-col-header bracket-box">
-          <h4 style="font-family: var(--font-serif); font-size: 18px;">Entidade Exemplo 02</h4>
-          <span style="font-family: var(--font-mono); font-size: 10px; color: var(--text-faint);">ARQ-RES-0002</span>
-        </div>
-        <div class="comp-cell"><span class="badge-el badge-fusion">Fusion</span></div>
-        <div class="comp-cell" style="color: var(--rarity-4);">★★★★☆ 4★</div>
-        <div class="comp-cell">380 ATK</div>
-        <div class="comp-cell">9,850 HP</div>
-        <div class="comp-cell" style="color: var(--accent-tethys);">28.0% [MAIOR]</div>
-        <div class="comp-cell" style="color: var(--text-dim); font-size: 11px;">Sub-DPS / Aplicação Térmica</div>
-      </div>
-    </div>
+  <main id="screen-comparator" class="screen-container">
+    <h1 style="font-family: var(--font-display); font-size: 40px; margin-bottom: 24px;">Matriz Comparativa</h1>
+    
+    <table class="comparator-table">
+      <thead>
+        <tr>
+          <th>Atributo</th>
+          <th>The Shorekeeper</th>
+          <th>Entidade Alpha</th>
+          <th>Entidade Beta</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td style="color: var(--text-dim);">Afinidade Elemental</td>
+          <td><span class="element-pill pill-spectro">Spectro</span></td>
+          <td><span class="element-pill" style="background: rgba(127,208,242,0.12); color: var(--el-glacio); border: 1px solid rgba(127,208,242,0.3);">Glacio</span></td>
+          <td><span class="element-pill" style="background: rgba(240,120,74,0.12); color: var(--el-fusion); border: 1px solid rgba(240,120,74,0.3);">Fusion</span></td>
+        </tr>
+        <tr>
+          <td style="color: var(--text-dim);">Raridade</td>
+          <td style="color: var(--accent-stellar);">★★★★★</td>
+          <td style="color: var(--accent-stellar);">★★★★★</td>
+          <td style="color: var(--text-dim);">★★★★☆</td>
+        </tr>
+        <tr>
+          <td style="color: var(--text-dim);">Ataque Base (Nível 90)</td>
+          <td class="stat-val">412 pts</td>
+          <td class="stat-val dominant-stat">437 pts [Maior]</td>
+          <td class="stat-val">380 pts</td>
+        </tr>
+        <tr>
+          <td style="color: var(--text-dim);">Vida Máxima</td>
+          <td class="stat-val dominant-stat">12,450 pts [Maior]</td>
+          <td class="stat-val">10,240 pts</td>
+          <td class="stat-val">9,850 pts</td>
+        </tr>
+        <tr>
+          <td style="color: var(--text-dim);">Taxa Crítica</td>
+          <td class="stat-val">24.5%</td>
+          <td class="stat-val">22.0%</td>
+          <td class="stat-val dominant-stat">28.0% [Maior]</td>
+        </tr>
+        <tr>
+          <td style="color: var(--text-dim);">Papel Tático</td>
+          <td>Buffer / Ressonância</td>
+          <td>DPS Principal</td>
+          <td>Sub-DPS Térmico</td>
+        </tr>
+      </tbody>
+    </table>
   </main>
 
   <!-- =========================================================================
-       VIEW 6: TELA KANVAS INTERATIVO COM DOT GRID (IMAGEM 1)
+       VIEW 5: KANVAS INTERATIVO COM DOT MATRIX & SPOTLIGHT (IMAGEM 1)
+       "Gastar a audácia em um só lugar"
        ========================================================================= -->
-  <main id="view-kanvas" class="view-screen" style="max-width: 100%; padding: 0 24px;">
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+  <main id="screen-kanvas" class="screen-container" style="max-width: 100%; padding: 0 32px;">
+    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 16px;">
       <div>
-        <div style="font-family: var(--font-mono); font-size: 11px; color: var(--accent-tethys);">ARQ-KNV-01 // MAPA ESPECTRAL DE RESSONÂNCIAS</div>
-        <h1 style="font-family: var(--font-serif); font-size: 32px;">Kanvas de Conexões do Arquivo</h1>
+        <div style="font-family: var(--font-mono); font-size: 11px; color: var(--accent-tethys);">ARQ-KNV-01</div>
+        <h1 style="font-family: var(--font-display); font-size: 36px;">Kanvas de Conexões</h1>
       </div>
-      <div style="font-family: var(--font-mono); font-size: 11px; color: var(--text-dim);">
-        Mova o cursor para ativar a lanterna radial sobre o Dot Grid
+      <div style="font-family: var(--font-mono); font-size: 11px; color: var(--text-faint);">
+        Mova o cursor para navegar na matriz de dados iluminada
       </div>
     </div>
 
-    <!-- Kanvas Viewport com Efeito Dot Matrix da Imagem 1 -->
-    <div id="kanvas-viewport" onmousemove="updateKanvasSpotlight(event)">
-      <!-- Fundo de Pontos Estáticos -->
-      <div class="dot-matrix-bg"></div>
+    <div id="kanvas-wrapper" onmousemove="handleKanvasMouseMove(event)">
+      <!-- Matriz de Pontos Regular da Imagem 1 -->
+      <div class="kanvas-dot-matrix"></div>
       
-      <!-- Lanterna Radial que Ilumina os Pontos sob o Cursor -->
-      <div class="dot-matrix-spotlight" id="kanvas-spotlight"></div>
-      <div class="dot-matrix-glow" id="kanvas-glow"></div>
+      <!-- Lanterna Radial que Ilumina os Pontos sob o Foco -->
+      <div class="kanvas-spotlight-layer" id="k-spot"></div>
+      <div class="kanvas-glow-layer" id="k-glow"></div>
 
-      <!-- SVG das Linhas de Conexão Bezier -->
+      <!-- Arestas de Ressonância em Vetor Curvo -->
       <svg style="position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;">
-        <path d="M 580 320 Q 420 220 320 200" stroke="rgba(88,200,245,0.4)" stroke-width="2" fill="none" stroke-dasharray="4 8"></path>
-        <path d="M 580 320 Q 720 200 840 240" stroke="rgba(88,200,245,0.4)" stroke-width="2" fill="none" stroke-dasharray="4 8"></path>
-        <path d="M 580 320 Q 520 480 380 500" stroke="rgba(88,200,245,0.4)" stroke-width="2" fill="none" stroke-dasharray="4 8"></path>
-        <path d="M 580 320 Q 740 460 860 480" stroke="rgba(88,200,245,0.4)" stroke-width="2" fill="none" stroke-dasharray="4 8"></path>
+        <path d="M 580 320 Q 420 220 320 180" stroke="rgba(88,200,245,0.4)" stroke-width="1.5" fill="none" stroke-dasharray="4 8"></path>
+        <path d="M 580 320 Q 720 200 840 220" stroke="rgba(88,200,245,0.4)" stroke-width="1.5" fill="none" stroke-dasharray="4 8"></path>
+        <path d="M 580 320 Q 520 480 360 480" stroke="rgba(88,200,245,0.4)" stroke-width="1.5" fill="none" stroke-dasharray="4 8"></path>
+        <path d="M 580 320 Q 740 460 880 460" stroke="rgba(88,200,245,0.4)" stroke-width="1.5" fill="none" stroke-dasharray="4 8"></path>
       </svg>
 
-      <!-- Toolbar Flutuante -->
-      <div class="canvas-hud-toolbar">
-        <button class="btn btn-gho btn-icon" title="Mover Canvas">✋</button>
-        <button class="btn btn-gho btn-icon" title="Seleção">↖</button>
-        <button class="btn btn-gho btn-icon" title="Conectar">☍</button>
-        <button class="btn btn-gho btn-icon" title="Zoom +">+</button>
-        <button class="btn btn-gho btn-icon" title="Zoom -">-</button>
+      <!-- Barra HUD de Controle -->
+      <div class="kanvas-hud">
+        <button class="hud-btn" title="Navegar">✋</button>
+        <button class="hud-btn" title="Seleção">↖</button>
+        <button class="hud-btn" title="Aproximar">+</button>
+        <button class="hud-btn" title="Afastar">-</button>
       </div>
 
       <!-- Nó Central: The Shorekeeper -->
-      <div class="canvas-node-item bracket-box selected" style="left: 480px; top: 270px; width: 220px;" onclick="inspectNode('The Shorekeeper', 'Spectro', 'ARQ-RES-0050')">
-        <div style="display: flex; align-items: center; gap: 8px;">
-          <span class="badge-el badge-spectro" style="font-size: 9px; padding: 2px 6px;">Spectro</span>
-          <span style="font-family: var(--font-mono); font-size: 10px; color: var(--accent-stellar);">★★★★★</span>
-        </div>
-        <h4 style="font-family: var(--font-serif); font-size: 18px; margin: 4px 0;">The Shorekeeper</h4>
-        <div style="font-family: var(--font-mono); font-size: 10px; color: var(--accent-tethys);">NÓ CENTRAL HOMOLOGADO</div>
+      <div class="kanvas-node active-node" style="left: 480px; top: 270px;" onclick="inspect('The Shorekeeper', 'Spectro', 'ARQ-RES-0050')">
+        <div class="node-header">OPERADOR CENTRAL</div>
+        <h4 class="node-title">The Shorekeeper</h4>
+        <span class="element-pill pill-spectro" style="font-size: 10px;">Spectro · 5★</span>
       </div>
 
-      <!-- Nós Conectados -->
-      <div class="canvas-node-item bracket-box" style="left: 200px; top: 160px;" onclick="inspectNode('Entidade Exemplo 01', 'Glacio', 'ARQ-RES-0001')">
-        <span class="badge-el badge-glacio" style="font-size: 9px; padding: 2px 6px;">Glacio</span>
-        <h5 style="font-family: var(--font-serif); font-size: 15px; margin-top: 4px;">Entidade Exemplo 01</h5>
+      <!-- Nós Periféricos -->
+      <div class="kanvas-node" style="left: 200px; top: 140px;" onclick="inspect('Entidade Alpha', 'Glacio', 'ARQ-RES-0001')">
+        <div class="node-header">ARQ-RES-0001</div>
+        <h4 class="node-title">Entidade Alpha</h4>
+        <span style="font-size: 11px; color: var(--el-glacio);">Glacio</span>
       </div>
 
-      <div class="canvas-node-item bracket-box" style="left: 800px; top: 200px;" onclick="inspectNode('Arsenal Estelar', 'Arma 5★', 'ARQ-WPN-0050')">
-        <span style="font-family: var(--font-mono); font-size: 9px; color: var(--accent-stellar);">ARMA 5★</span>
-        <h5 style="font-family: var(--font-serif); font-size: 15px; margin-top: 4px;">Espada Estelar</h5>
+      <div class="kanvas-node" style="left: 800px; top: 180px;" onclick="inspect('Espada Estelar', 'Arma 5★', 'ARQ-WPN-0050')">
+        <div class="node-header">ARSENAL</div>
+        <h4 class="node-title">Espada Estelar</h4>
+        <span style="font-size: 11px; color: var(--accent-stellar);">Arma 5★</span>
       </div>
 
-      <div class="canvas-node-item bracket-box" style="left: 260px; top: 480px;" onclick="inspectNode('Black Shores Central', 'Facção', 'ARQ-FAC-0001')">
-        <span style="font-family: var(--font-mono); font-size: 9px; color: var(--text-faint);">FACÇÃO</span>
-        <h5 style="font-family: var(--font-serif); font-size: 15px; margin-top: 4px;">Black Shores Central</h5>
+      <div class="kanvas-node" style="left: 240px; top: 460px;" onclick="inspect('Black Shores Central', 'Facção', 'ARQ-FAC-0001')">
+        <div class="node-header">ORGANIZAÇÃO</div>
+        <h4 class="node-title">Black Shores</h4>
+        <span style="font-size: 11px; color: var(--text-dim);">Sede Central</span>
       </div>
 
-      <div class="canvas-node-item bracket-box" style="left: 820px; top: 460px;" onclick="inspectNode('Primeira Maré', 'Lore', 'ARQ-LORE-0012')">
-        <span style="font-family: var(--font-mono); font-size: 9px; color: var(--accent-lament);">ALERTA LAMENT</span>
-        <h5 style="font-family: var(--font-serif); font-size: 15px; margin-top: 4px;">Primeira Maré do Lament</h5>
+      <div class="kanvas-node" style="left: 840px; top: 440px;" onclick="inspect('Primeira Maré', 'Alerta', 'ARQ-LORE-0012')">
+        <div class="node-header">LORE DO LAMENT</div>
+        <h4 class="node-title">Primeira Maré</h4>
+        <span style="font-size: 11px; color: var(--accent-lament);">Alerta Crítico</span>
       </div>
 
-      <!-- Inspetor Lateral Flutuante -->
-      <div class="canvas-inspector bracket-box" id="node-inspector">
-        <div style="font-family: var(--font-mono); font-size: 10px; color: var(--accent-tethys); margin-bottom: 4px;">INSPEÇÃO DE NÓ</div>
-        <h3 id="insp-title" style="font-family: var(--font-serif); font-size: 20px; margin-bottom: 6px;">The Shorekeeper</h3>
-        <p id="insp-code" style="font-family: var(--font-mono); font-size: 11px; color: var(--text-faint); margin-bottom: 12px;">ARQ-RES-0050</p>
-        <p style="font-size: 12px; color: var(--text-dim); margin-bottom: 16px;">
-          Entidade conectada a 4 vértices do arquivo. Sincronia de dados validada pelo sistema Tethys.
+      <!-- Prancheta Inspetora Lateral -->
+      <aside class="kanvas-inspector-card">
+        <div style="font-family: var(--font-mono); font-size: 10px; color: var(--accent-tethys); margin-bottom: 6px;">INSPEÇÃO DE NÓ</div>
+        <h3 id="insp-name" style="font-family: var(--font-display); font-size: 24px; margin-bottom: 4px;">The Shorekeeper</h3>
+        <p id="insp-code" style="font-family: var(--font-mono); font-size: 11px; color: var(--text-faint); margin-bottom: 16px;">ARQ-RES-0050</p>
+        <p style="font-size: 13px; color: var(--text-dim); line-height: 1.6; margin-bottom: 20px;">
+          Guardiã das Black Shores. Ponto de convergência das marés espectrais do sistema Tethys.
         </p>
-        <button class="btn btn-pri" style="width: 100%; font-size: 12px;" onclick="switchView('view-dossier')">Abrir Dossiê Completo →</button>
-      </div>
+        <button class="btn-tethys" style="width: 100%;" onclick="navigate('dossier')">Abrir dossiê completo</button>
+      </aside>
     </div>
   </main>
 
   <!-- =========================================================================
-       MODAL: COMMAND PALETTE (CTRL+K)
+       VIEW 6: TOKENS DO DESIGN SYSTEM
        ========================================================================= -->
-  <div id="cmd-palette-modal" onclick="closeCmdOnBackdrop(event)">
-    <div class="cmd-box bracket-box">
-      <input type="text" id="cmd-input" class="cmd-search-input" placeholder="Digite para buscar nos registros do Tethys..." oninput="filterCmd(this.value)">
-      <div class="cmd-results-list" id="cmd-results">
-        <div class="cmd-item selected" onclick="cmdSelect('view-dossier')">
-          <span><strong>The Shorekeeper</strong> <small style="color: var(--text-faint);">// ARQ-RES-0050</small></span>
-          <span class="badge-el badge-spectro" style="font-size: 9px;">Spectro</span>
-        </div>
-        <div class="cmd-item" onclick="cmdSelect('view-list')">
-          <span><strong>Dossiês de Resonators</strong> <small style="color: var(--text-faint);">// SEÇÃO ARQ-02</small></span>
-          <span style="font-family: var(--font-mono); font-size: 10px; color: var(--text-faint);">[IR]</span>
-        </div>
-        <div class="cmd-item" onclick="cmdSelect('view-kanvas')">
-          <span><strong>Kanvas de Conexões</strong> <small style="color: var(--text-faint);">// ARQ-KNV-01</small></span>
-          <span style="font-family: var(--font-mono); font-size: 10px; color: var(--accent-tethys);">[MAPA]</span>
-        </div>
-        <div class="cmd-item" onclick="cmdSelect('view-comparator')">
-          <span><strong>Matriz Comparativa</strong> <small style="color: var(--text-faint);">// ARQ-CMP-01</small></span>
-          <span style="font-family: var(--font-mono); font-size: 10px; color: var(--text-faint);">[TOOL]</span>
-        </div>
+  <main id="screen-tokens" class="screen-container">
+    <h1 style="font-family: var(--font-display); font-size: 40px; margin-bottom: 12px;">Tokens & Identidade</h1>
+    <p style="color: var(--text-dim); margin-bottom: 32px;">Paleta pura baseada na The Shorekeeper e tipografia editorial.</p>
+
+    <div class="token-grid">
+      <div class="token-box" style="background: var(--bg-abyss); color: var(--text);">
+        <span>--bg-abyss</span>
+        <div style="font-weight: 600; margin-top: 8px;">#070A13</div>
       </div>
-      <div style="padding: 10px 20px; font-family: var(--font-mono); font-size: 10px; color: var(--text-faint); border-top: 1px solid var(--line); display: flex; justify-content: space-between;">
-        <span>↑↓ NAVEGAR · ↵ SELECIONAR</span>
-        <span>ESC PARA FECHAR</span>
+      <div class="token-box" style="background: var(--bg-deep); color: var(--text);">
+        <span>--bg-deep</span>
+        <div style="font-weight: 600; margin-top: 8px;">#0B0F19</div>
+      </div>
+      <div class="token-box" style="background: var(--bg-panel); color: var(--text);">
+        <span>--bg-panel</span>
+        <div style="font-weight: 600; margin-top: 8px;">#101626</div>
+      </div>
+      <div class="token-box" style="background: var(--accent-tethys); color: #000;">
+        <span>--accent-tethys</span>
+        <div style="font-weight: 600; margin-top: 8px;">#58C8F5</div>
+      </div>
+      <div class="token-box" style="background: var(--accent-stellar); color: #000;">
+        <span>--accent-stellar</span>
+        <div style="font-weight: 600; margin-top: 8px;">#EBC778</div>
+      </div>
+    </div>
+  </main>
+
+  <!-- MODAL: PALETA DE COMANDOS (CTRL+K) -->
+  <div id="cmd-dialog" onclick="if(event.target.id==='cmd-dialog') closeCmd()">
+    <div class="cmd-surface">
+      <input type="text" id="cmd-query" class="hero-search-input" style="border: none; border-bottom: 1px solid var(--line);" placeholder="Pesquisar..." oninput="searchCmd(this.value)">
+      <div id="cmd-list" style="padding: 12px 0;">
+        <div style="padding: 12px 20px; cursor: pointer;" onclick="navigate('dossier'); closeCmd();">
+          The Shorekeeper <small style="color: var(--accent-tethys); font-family: var(--font-mono);">ARQ-RES-0050</small>
+        </div>
+        <div style="padding: 12px 20px; cursor: pointer;" onclick="navigate('kanvas'); closeCmd();">
+          Kanvas de Conexões <small style="color: var(--text-faint); font-family: var(--font-mono);">ARQ-KNV-01</small>
+        </div>
+        <div style="padding: 12px 20px; cursor: pointer;" onclick="navigate('comparator'); closeCmd();">
+          Matriz Comparativa <small style="color: var(--text-faint); font-family: var(--font-mono);">ARQ-CMP-01</small>
+        </div>
       </div>
     </div>
   </div>
 
-  <!-- =========================================================================
-       GAVETA DA IA ("CONSULTAR O TETHYS")
-       ========================================================================= -->
-  <aside id="ai-drawer">
-    <div class="ai-drawer-header">
+  <!-- GAVETA DA IA ("CONSULTAR O TETHYS") -->
+  <aside id="ai-panel">
+    <div style="padding: 20px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center;">
       <div>
-        <h3 style="font-family: var(--font-serif); font-size: 20px;">Consultar o Tethys</h3>
-        <span style="font-family: var(--font-mono); font-size: 10px; color: var(--accent-tethys);">● IA LOCAL // QWEN3 RAG ATIVO</span>
+        <h3 style="font-family: var(--font-display); font-size: 20px;">Consultar o Tethys</h3>
+        <span style="font-family: var(--font-mono); font-size: 10px; color: var(--accent-tethys);">IA LOCAL · BANCO DE DADOS OFICIAL</span>
       </div>
-      <button class="btn btn-gho" onclick="toggleAIDrawer()">✕</button>
+      <button class="action-link" onclick="toggleAI()">✕</button>
     </div>
 
-    <div class="ai-chat-area" id="ai-chat-list">
-      <div class="ai-msg-bubble ai-msg-bot">
-        Olá, operador. Eu sou o Arquivista do Tethys. Todas as minhas respostas são fundamentadas estritamente nos dados oficiais da Black Shores. Em que posso auxiliá-lo?
-      </div>
-      <div class="ai-msg-bubble ai-msg-user">
-        Quem é a guardiã das Black Shores e qual é a sua ressonância?
-      </div>
-      <div class="ai-msg-bubble ai-msg-bot">
-        Com base no dossiê <strong>[ARQ-RES-0050]</strong>, a entidade catalogada é <strong>The Shorekeeper</strong>, possuindo afinidade com o elemento <strong>Spectro</strong> e atribuição como guardiã suprema do arquipélago.<br><br>
-        <small style="color: var(--accent-tethys); font-family: var(--font-mono);">CITANDO: [ARQ-RES-0050] · DADOS VERIFICADOS</small>
+    <div style="flex: 1; padding: 20px; overflow-y: auto;">
+      <div style="background: var(--bg-deep); border-left: 2px solid var(--accent-tethys); padding: 12px 16px; margin-bottom: 16px; font-size: 13px;">
+        Olá, operador. Todas as respostas são extraídas diretamente dos registros catalogados da Black Shores. Em que posso auxiliá-lo?
       </div>
     </div>
 
-    <div style="padding: 16px; border-top: 1px solid var(--line); background-color: var(--bg-deep);">
-      <div style="display: flex; gap: 8px;">
-        <input type="text" id="ai-input" class="input-field" placeholder="Pergunte aos arquivos..." onkeydown="if(event.key==='Enter') sendAIMessage()">
-        <button class="btn btn-pri" onclick="sendAIMessage()">Enviar</button>
-      </div>
+    <div style="padding: 16px; border-top: 1px solid var(--line);">
+      <input type="text" class="hero-search-input" style="padding: 12px;" placeholder="Digite sua consulta...">
     </div>
   </aside>
 
-  <!-- CONTAINER DE TOASTS -->
-  <div id="toast-container"></div>
+  <div id="toast-shelf"></div>
 
-  <!-- =========================================================================
-       SCRIPT INTERATIVO
-       ========================================================================= -->
+  <!-- SCRIPTS FUNCIONAIS -->
   <script>
-    // Alternância de Telas/Views
-    function switchView(viewId) {
-      document.querySelectorAll('.view-screen').forEach(el => el.classList.remove('active'));
-      document.querySelectorAll('.proto-tab-btn').forEach(btn => btn.classList.remove('active'));
+    function navigate(screenId) {
+      document.querySelectorAll('.screen-container').forEach(el => el.classList.remove('active'));
+      document.querySelectorAll('.view-btn').forEach(btn => btn.classList.remove('active'));
       
-      const target = document.getElementById(viewId);
+      const target = document.getElementById(`screen-${screenId}`);
       if (target) target.classList.add('active');
 
-      const activeBtn = Array.from(document.querySelectorAll('.proto-tab-btn')).find(b => b.getAttribute('onclick')?.includes(viewId));
-      if (activeBtn) activeBtn.classList.add('active');
+      const btn = Array.from(document.querySelectorAll('.view-btn')).find(b => b.getAttribute('onclick')?.includes(screenId));
+      if (btn) btn.classList.add('active');
 
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
-    // Command Palette Modal
-    function toggleCmdPalette() {
-      const modal = document.getElementById('cmd-palette-modal');
-      const isOpen = modal.classList.toggle('open');
-      if (isOpen) {
-        setTimeout(() => document.getElementById('cmd-input').focus(), 50);
-      }
+    function openCmd() {
+      const modal = document.getElementById('cmd-dialog');
+      modal.classList.add('active');
+      setTimeout(() => document.getElementById('cmd-query').focus(), 50);
     }
 
-    function closeCmdOnBackdrop(e) {
-      if (e.target.id === 'cmd-palette-modal') toggleCmdPalette();
+    function closeCmd() {
+      document.getElementById('cmd-dialog').classList.remove('active');
     }
 
-    function cmdSelect(viewId) {
-      toggleCmdPalette();
-      switchView(viewId);
-    }
-
-    function filterCmd(val) {
-      const list = document.getElementById('cmd-results');
-      const items = list.querySelectorAll('.cmd-item');
-      items.forEach(item => {
-        const text = item.textContent.toLowerCase();
-        item.style.display = text.includes(val.toLowerCase()) ? 'flex' : 'none';
-      });
-    }
-
-    // Atalho global Ctrl+K / Cmd+K e ESC
     window.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        toggleCmdPalette();
+        openCmd();
       }
       if (e.key === 'Escape') {
-        document.getElementById('cmd-palette-modal').classList.remove('open');
-        document.getElementById('ai-drawer').classList.remove('open');
+        closeCmd();
+        document.getElementById('ai-panel').classList.remove('active');
       }
     });
 
-    // Gaveta da IA
-    function toggleAIDrawer() {
-      const drawer = document.getElementById('ai-drawer');
-      drawer.classList.toggle('open');
+    function toggleAI() {
+      document.getElementById('ai-panel').classList.toggle('active');
     }
 
-    function sendAIMessage() {
-      const input = document.getElementById('ai-input');
-      const text = input.value.trim();
-      if (!text) return;
-
-      const chatList = document.getElementById('ai-chat-list');
-      
-      // Mensagem do Usuário
-      const userMsg = document.createElement('div');
-      userMsg.className = 'ai-msg-bubble ai-msg-user';
-      userMsg.textContent = text;
-      chatList.appendChild(userMsg);
-      input.value = '';
-
-      // Resposta Simulada do Tethys
-      setTimeout(() => {
-        const botMsg = document.createElement('div');
-        botMsg.className = 'ai-msg-bubble ai-msg-bot';
-        botMsg.innerHTML = `Consulta processada para: "<em>${text}</em>". Os registros arquivísticos indicam parâmetros em total conformidade com o sistema Tethys.<br><small style="color: var(--accent-tethys); font-family: var(--font-mono);">CITANDO: [ARQ-SYS-INDEX] · DADOS VERIFICADOS</small>`;
-        chatList.appendChild(botMsg);
-        chatList.scrollTop = chatList.scrollHeight;
-      }, 500);
-
-      chatList.scrollTop = chatList.scrollHeight;
-    }
-
-    // Spoiler Veil Interativo
-    function toggleSpoiler(btn) {
+    function revealSpoiler(btn) {
       const text = document.getElementById('spoiler-text');
-      const isBlurred = text.classList.contains('blurred');
-      if (isBlurred) {
-        text.classList.remove('blurred');
-        btn.textContent = 'OCULTAR';
-        btn.style.color = 'var(--accent-lament)';
+      const isHidden = text.classList.contains('hidden');
+      if (isHidden) {
+        text.classList.remove('hidden');
+        btn.textContent = 'Ocultar registro';
       } else {
-        text.classList.add('blurred');
-        btn.textContent = 'REVELAR CONTEÚDO';
-        btn.style.color = '';
+        text.classList.add('hidden');
+        btn.textContent = 'Revelar registro';
       }
     }
 
-    // Lanterna / Spotlight do Kanvas (Dot Matrix Grid da Imagem 1)
-    function updateKanvasSpotlight(e) {
+    function handleKanvasMouseMove(e) {
       const rect = e.currentTarget.getBoundingClientRect();
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;
-      
-      const spotlight = document.getElementById('kanvas-spotlight');
-      const glow = document.getElementById('kanvas-glow');
-      
-      if (spotlight && glow) {
-        spotlight.style.setProperty('--mx', `${x}px`);
-        spotlight.style.setProperty('--my', `${y}px`);
-        glow.style.setProperty('--mx', `${x}px`);
-        glow.style.setProperty('--my', `${y}px`);
+
+      const spot = document.getElementById('k-spot');
+      const glow = document.getElementById('k-glow');
+      if (spot && glow) {
+        spot.style.setProperty('--mouse-x', `${x}px`);
+        spot.style.setProperty('--mouse-y', `${y}px`);
+        glow.style.setProperty('--mouse-x', `${x}px`);
+        glow.style.setProperty('--mouse-y', `${y}px`);
       }
     }
 
-    // Inspeção de Nós no Kanvas
-    function inspectNode(name, category, code) {
-      document.getElementById('insp-title').textContent = name;
-      document.getElementById('insp-code').textContent = `${category} // ${code}`;
-      showToast(`Nó inspecionado: ${name}`);
-    }
-
-    // Toasts Notificações
-    function showToast(msg) {
-      const container = document.getElementById('toast-container');
-      const toast = document.createElement('div');
-      toast.className = 'toast-item';
-      toast.innerHTML = `<span>✦</span><span>${msg}</span>`;
-      container.appendChild(toast);
-      setTimeout(() => {
-        toast.style.opacity = '0';
-        toast.style.transition = 'opacity 300ms';
-        setTimeout(() => toast.remove(), 300);
-      }, 3500);
-    }
-
-    // Toggles de Acessibilidade
-    function toggleContrast() {
-      const body = document.body;
-      const btn = document.getElementById('toggle-contrast-btn');
-      const isActive = body.classList.toggle('high-contrast');
-      btn.textContent = `ALTO CONTRASTE: ${isActive ? 'ON' : 'OFF'}`;
-      btn.classList.toggle('active', isActive);
-      showToast(`Modo Alto Contraste: ${isActive ? 'Ativado' : 'Desativado'}`);
-    }
-
-    function toggleMotion() {
-      const body = document.body;
-      const btn = document.getElementById('toggle-motion-btn');
-      const isActive = body.classList.toggle('reduced-motion');
-      btn.textContent = `REDUZIR MOV: ${isActive ? 'ON' : 'OFF'}`;
-      btn.classList.toggle('active', isActive);
-      showToast(`Redução de Movimento: ${isActive ? 'Ativada' : 'Desativada'}`);
+    function inspect(name, cat, code) {
+      document.getElementById('insp-name').textContent = name;
+      document.getElementById('insp-code').textContent = `${cat} · ${code}`;
     }
   </script>
 </body>
