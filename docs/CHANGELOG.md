@@ -4,6 +4,30 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ---
 
+## [2026-11-22] — Bloom 6.0.0: Shorekeeper Obsidian & Starlight Violet
+
+### Adicionado
+- **Paleta Shorekeeper Obsidian & Starlight Violet**:
+  - Transição de superfícies para grafite-ametista profundo e acolhedor (`--bg-void: #09050d`, `--bg-shell: #0f0916`, `--bg-base: #150d1f`, `--surface-1: #1d122b`, `--surface-2: #261838`), eliminando de vez o tom azul/índigo fosco rejeitado.
+  - Acento primário luminoso no violeta/lavanda cósmico `#B7A0FF` (assinatura da Shorekeeper), com ciano estelar `#5DE0E6` e ouro celestial `#F5C869` (5★).
+- **Cards com Retratos Artísticos SVG e Auras de 40%+**:
+  - Remoção completa de iniciais de texto (SK, JH, etc.). Cada card agora possui um emblema ilustrado vetorial de alta precisão (Borboleta e anéis orbitais para Shorekeeper, Brasão solar do dragão para Jinhsi, Fênix para Changli, Rosa carmesim para Camellya, Lâmina de gelo para Sanhua e Marionete elétrica para Yinlin).
+  - Auras elementais saturadas e vívidas em `rgba(var(--el-rgb), 0.42)`, com molduras geométricas orbitais e marca d'água técnica.
+- **Toggle Fixo com Indicador de Anel Verde "0px"**:
+  - Implementação fiel à referência visual do usuário: botão em `x:0, y:0` com anel concêntrico de pulso verde e badge `0px`, imune a saltos durante o colapso da sidebar.
+- **Fusão Perfeita da Aba Ativa com Filetes Côncavos**:
+  - Aba ativa com curvatura côncava milimétrica (`box-shadow: 6px 6px 0 6px var(--bg-base)`), fundindo-se sem costura com a área de trabalho.
+- **Calculadora Interativa de Dano**:
+  - Campos em tempo real para ATK, Multiplicador, Taxa Crítica e Dano Crítico com recálculo instantâneo de golpe crítico e dano médio.
+- **Slider Dinâmico de Habilidade no Dossiê**:
+  - Controle deslizante de nível (1 a 10) que recalcula dinamicamente multiplicadores e cura contínua.
+
+### Alterado
+- **Cores & Contraste**: Relação de contraste drasticamente ampliada; títulos em branco puro (`#FFFFFF`), texto primário em `#F6F0FC`, textos secundários em lavanda prateado (`#C9BDD8`) e bordas em `rgba(183, 160, 255, 0.16)`.
+- **Kanvas Tethys**: Lanterna radial sintonizada no espectro de Tethys (`#B7A0FF` / `#5DE0E6`) com leitura de coordenadas em tempo real.
+
+---
+
 ## [2026-11-22] — Bloom 5.0.0: Obsidian Depth — Redesign Premium Completo
 
 ### Adicionado

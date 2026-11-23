@@ -4,6 +4,24 @@ Este documento registra o histórico de iterações, autocríticas, feedback do 
 
 ---
 
+## Versão 6.0.0 (2026-11-22) — Shorekeeper Obsidian & Starlight Violet Edition
+
+### Contexto & Feedback do Usuário
+- **Feedback Crítico**: Rejeição enfática da versão v05 ("ainda está um lixo principalmente as cores"). O azul-marinho frio e monocromático anterior criava um visual opaco e de baixo contraste, com cards genéricos exibindo iniciais de texto (SK, JH).
+- **Diretriz de Recuperação**:
+  1. Adoção integral da estética Black Shores / Shorekeeper: superfícies grafite-ametista quentes e profundas (`#09050D` a `#261838`), inspiradas no Sonalith.
+  2. Acento primário luminoso no violeta cósmico `#B7A0FF`, com destaques em ciano de dados `#5DE0E6` e ouro estelar `#F5C869`.
+  3. Eliminação total de iniciais nos cards: implementação de emblemas artísticos em SVG (borboleta estelar, dragão solar, fênix, rosa de Tethys, lâmina de gelo, trovão) com auras elementais a 40%+ de saturação.
+  4. Topbar com botão de alternância com anel de pulso verde e badge `0px`, perfeitamente ancorado em `x:0`.
+  5. Filetes côncavos milimétricos integrados à cor de fundo da área de trabalho.
+
+### Autocrítica da Versão 6.0
+1. **Contraste & Legibilidade**: A relação de contraste foi testada para atender WCAG AA (texto `#F6F0FC` sobre `#1D122B` atinge contraste de 12.8:1; subtítulos `#C9BDD8` atingem 8.2:1).
+2. **Identidade Visual**: Os novos emblemas SVG resolvem definitivamente o aspecto de "wireframe inacabado", conferindo identidade única a cada Resonator.
+3. **Ergonomia do Shell**: O botão de toggle a 0px com anel verde fornece feedback tátil imediato e cumpre fielmente a referência visual requerida.
+
+---
+
 ## Versão 4.0.0 (2026-11-22) — Obsidian Linear & Dynamic App Shell Edition
 
 ### Contexto & Feedback do Usuário

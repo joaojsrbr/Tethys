@@ -1,64 +1,71 @@
 /* ==========================================================================
-   BLOOM DESIGN SYSTEM — OBSIDIAN LINEAR & DYNAMIC APP SHELL EDITION
+   BLOOM DESIGN SYSTEM — SHOREKEEPER OBSIDIAN & STARLIGHT VIOLET EDITION
    "Observar. Registrar. Lembrar."
-   Versão: 4.0.0
+   Versão: 6.0.0
    ========================================================================== */
 
 :root {
   /* ------------------------------------------------------------------------
-     1. Superfícies (Obsidian Linear — Preto Grafite Profundo e Camadas Táteis)
+     1. Superfícies (Obsidian Violeta Quente — Ametista & Grafite Profundo)
      ------------------------------------------------------------------------ */
-  --bg-void: #08090C;       /* Fundo absoluto da topbar e canvas exterior */
-  --bg-base: #0E1015;       /* Fundo principal da área de trabalho e aba ativa */
-  --bg-surface: #14171F;    /* Fundo de cards, painéis e sidebar */
-  --bg-raised: #1C202B;     /* Fundo de elementos elevados e hover */
-  --bg-overlay: #222736;    /* Modais, popovers, tooltips e dropdowns */
+  --bg-void: #09050D;       /* Fundo cósmico do canvas e áreas externas */
+  --bg-shell: #0F0916;      /* Topbar, frame exterior e sidebar */
+  --bg-base: #150D1F;       /* Área de trabalho principal e fundo da aba ativa */
+  --surface-1: #1D122B;     /* Cards, painéis e cabeçalhos de seção */
+  --surface-2: #261838;     /* Sub-painéis, inputs inativos, tags e slots */
+  --surface-hover: #321F4A; /* Hover de itens, botões e linhas de lista */
+  --surface-active: #3D265A;/* Itens ativamente selecionados */
 
   /* ------------------------------------------------------------------------
      2. Bordas e Divisores Funcionais (1px ultra-fino)
      ------------------------------------------------------------------------ */
-  --border: rgba(255, 255, 255, 0.08); /* Borda padrão de cards e inputs */
-  --border-strong: rgba(255, 255, 255, 0.16); /* Borda visível de elementos ativos */
-  --border-active: #00F2FE; /* Anel de foco acessível */
-  --ring: #00F2FE;
+  --border-subtle: rgba(183, 160, 255, 0.08); /* Separação de baixa ênfase */
+  --border: rgba(183, 160, 255, 0.16);        /* Borda padrão de cards e inputs */
+  --border-strong: rgba(183, 160, 255, 0.38); /* Borda visível de elementos ativos */
+  --border-active: #B7A0FF;                   /* Anel de foco acessível */
+  --ring: #B7A0FF;
 
   /* ------------------------------------------------------------------------
      3. Tipografia (Interface Moderna + Lore Editorial)
      ------------------------------------------------------------------------ */
-  --text: #F4F5F8;          /* Texto principal de alto contraste */
-  --text-muted: #8B92A5;    /* Texto secundário e legendas */
-  --text-faint: #52586B;    /* Placeholders e metadados secundários */
-  --ink-lore: #EAE6DF;      /* Tom pergaminho/seda para crônicas em Garamond */
+  --text-pure: #FFFFFF;
+  --text: #F6F0FC;          /* Texto principal de alto contraste */
+  --text-muted: #C9BDD8;    /* Texto secundário e legendas */
+  --text-faint: #88799C;    /* Placeholders e metadados secundários */
+  --ink-lore: #F2EBDF;      /* Tom pergaminho/seda para crônicas em Garamond */
 
   /* ------------------------------------------------------------------------
-     4. Acentos Tecnológicos Semânticos
+     4. Acentos Tecnológicos Semânticos (Shorekeeper & Black Shores)
      ------------------------------------------------------------------------ */
-  --accent-cyan: #00F2FE;   /* Ciano Tecnológico Frio (Tethys / Ação / Foco) */
-  --accent-cyan-dim: rgba(0, 242, 254, 0.12);
-  --accent-cyan-border: rgba(0, 242, 254, 0.35);
+  --accent-primary: #B7A0FF;   /* Violeta / Lavanda Cósmico da Shorekeeper */
+  --accent-dim: rgba(183, 160, 255, 0.12);
+  --accent-glow: rgba(183, 160, 255, 0.35);
 
-  --accent-gold: #F5C842;   /* Ouro Estelar (5★ e nós mestres) */
-  --accent-gold-dim: rgba(245, 200, 66, 0.12);
+  --accent-stream: #5DE0E6;    /* Ciano de transmissão de dados de Tethys */
+  --accent-stream-dim: rgba(93, 224, 230, 0.12);
 
-  --accent-purple: #A58BE8; /* Púrpura 4★ */
-  --accent-purple-dim: rgba(165, 139, 232, 0.12);
+  --accent-gold: #F5C869;      /* Ouro Estelar (5★ e nós mestres) */
+  --accent-gold-dim: rgba(245, 200, 105, 0.14);
 
-  --accent-lament: #FF3B5C; /* Alerta Lament / Perigo / Erro */
-  --accent-lament-dim: rgba(255, 59, 92, 0.12);
+  --accent-purple: #C084FC;    /* Púrpura 4★ */
+  --accent-purple-dim: rgba(192, 132, 252, 0.14);
+
+  --accent-lament: #FF6584;    /* Alerta Lament / Perigo / Erro */
+  --accent-lament-dim: rgba(255, 101, 132, 0.14);
 
   /* ------------------------------------------------------------------------
      5. Afinidades Elementais (Wuthering Waves)
      ------------------------------------------------------------------------ */
-  --el-glacio: #7FD0F2;
-  --el-fusion: #F0784A;
-  --el-electro: #B286F2;
-  --el-aero: #5EE0B0;
-  --el-spectro: #F2DC72;
-  --el-havoc: #D4467E;
+  --el-glacio: #67E8F9;
+  --el-fusion: #FF6B5B;
+  --el-electro: #B7A0FF;
+  --el-aero: #4FE8B7;
+  --el-spectro: #FFD166;
+  --el-havoc: #F472B6;
 
-  --rarity-5: #F5C842;
-  --rarity-4: #A58BE8;
-  --rarity-3: #8B92A5;
+  --rarity-5: #F5C869;
+  --rarity-4: #C084FC;
+  --rarity-3: #88799C;
 
   /* ------------------------------------------------------------------------
      6. Fontes
