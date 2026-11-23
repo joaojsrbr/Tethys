@@ -4,6 +4,26 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ---
 
+## [2026-11-22] — Bloom 5.0.0: Obsidian Depth — Redesign Premium Completo
+
+### Adicionado
+- **Paleta Indigo-Abissal com Profundidade**: Superfícies com subtons de índigo quente (`#060911`, `#0B0F1A`, `#101624`), eliminando pretos puros sem vida. Bordas em camadas translúcidas (`rgba(148,163,194,0.09)`) em vez de hex sólido.
+- **Acento Bioluminescente (`#58C8F5`)**: Substituiu o neon agressivo `#00F2FE` por um ciano suave e sofisticado, fiel ao briefing da Shorekeeper. Ouro champagne (`#D4A85B`) para 5★.
+- **Cards com Portrait Gradiente de Elemento**: Cada card de Resonator usa `color-mix()` com a cor do elemento para gerar um gradiente radial único no retrato, com moldura interna de borda sutil.
+- **Iniciais Tipográficas em vez de Emoji**: Símbolos geométricos (SK, JH, CL, CM) substituíram os emoji genéricos nos retratos.
+- **Código de Registro Fantasma**: Watermark `ARQ-RES-XXXX` a 3% de opacidade como marca d'água estrutural nos cards.
+- **Concave Fillets via box-shadow**: Técnica de pseudo-elementos com `box-shadow` para curvas côncavas perfeitas nas abas ativas.
+- **Lore em Cormorant Garamond**: Bloco narrativo com tipografia serifada quente (`--ink-lore: #E0D9CE`) e espaçamento editorial generoso.
+
+### Alterado
+- **Componentes inteiramente refeitos**: Todos os cards, botões, filtros, barras de progresso, skill cards e painéis foram redesenhados do zero, sem nenhuma dependência de lib externa (CSS puro).
+- **Sidebar com identidade**: Logo da marca com gradiente ciano-púrpura, gradiente linear no item ativo, indicador lateral de 2.5px e tooltips flutuantes quando colapsada.
+
+### Removido
+- Tokens de cor mortos (`#08090C`, `#00F2FE`) e estética genérica de dashboard SaaS.
+
+---
+
 ## [2026-11-22] — Bloom 4.0.0: Obsidian Linear & Dynamic App Shell Edition
 
 ### Adicionado
