@@ -4,6 +4,21 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ---
 
+## [2026-11-22] — Bloom 4.0.0: Obsidian Linear & Dynamic App Shell Edition
+
+### Adicionado
+- **Topbar com Sidebar Toggle Fixo (`0px jump`)**: Controle de colapso ancorado no topo esquerdo que nunca se desloca horizontalmente quando a sidebar abre ou fecha.
+- **Dynamic Tabs com Cantos Invertidos (*Concave Fillets*)**: Sistema de abas dinâmicas estilo Linear / Arc com fusão perfeita à superfície de trabalho via gradientes radiais invertidos.
+- **Multi-Tab Workspace**: Permite abrir e manter instâncias simultâneas de Personagens, Dossiês, Builds, Calculadora e Pity Tracker.
+- **Escopo Integral Sonalith**: Catálogo de Resonators, Dossiê com Skill Tree e Resonance Chain, Armas, Echoes (custos 1/3/4), Compositor de Builds (limite custo 12), Equipes, Calculadora de Dano determinística e Convene Ledger (pity até 80).
+- **Kanvas Interativo Tethys (Shorekeeper)**: Matriz de pontos de 24px com lanterna radial estelar e nós de constelação responsivos ao cursor.
+
+### Alterado
+- **Paleta Cromática Obsidian Linear**: Superfícies escuras refinadas (`#08090C`, `#0E1015`, `#14171F`, `#1C202B`), eliminando excessos decorativos e priorizando clareza e densidade operacional.
+- **Responsividade Total**: Todos os grids, cards e painéis adaptáveis com `minmax` e `clamp()`.
+
+---
+
 ## [2026-11-20] — Bloom 3.0.0: Black Shores Terminal Puro & Shadcn / Radix Edition
 
 ### Adicionado

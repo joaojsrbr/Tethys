@@ -1,28 +1,29 @@
 /* ==========================================================================
-   BLOOM DESIGN SYSTEM — BLACK SHORES TERMINAL PURO (SHADCN / RADIX EDITION)
+   BLOOM DESIGN SYSTEM — OBSIDIAN LINEAR & DYNAMIC APP SHELL EDITION
    "Observar. Registrar. Lembrar."
-   Versão: 3.0.0
+   Versão: 4.0.0
    ========================================================================== */
 
 :root {
   /* ------------------------------------------------------------------------
-     1. Superfícies (Black Shores Terminal Puro — Carvão e Preto Absoluto)
+     1. Superfícies (Obsidian Linear — Preto Grafite Profundo e Camadas Táteis)
      ------------------------------------------------------------------------ */
-  --bg-abyss: #050508;      /* Fundo absoluto do Kanvas e canvas exterior */
-  --bg-deep: #090A0F;       /* Fundo principal da aplicação */
-  --bg-card: #0F1117;       /* Fundo de cards, painéis e tabelas Shadcn */
-  --bg-raised: #161922;     /* Fundo de elementos elevados e hover */
-  --bg-overlay: #1C1F2B;    /* Modais, popovers, tooltips e dropdowns */
+  --bg-void: #08090C;       /* Fundo absoluto da topbar e canvas exterior */
+  --bg-base: #0E1015;       /* Fundo principal da área de trabalho e aba ativa */
+  --bg-surface: #14171F;    /* Fundo de cards, painéis e sidebar */
+  --bg-raised: #1C202B;     /* Fundo de elementos elevados e hover */
+  --bg-overlay: #222736;    /* Modais, popovers, tooltips e dropdowns */
 
   /* ------------------------------------------------------------------------
      2. Bordas e Divisores Funcionais (1px ultra-fino)
      ------------------------------------------------------------------------ */
-  --border: #1F222E;        /* Borda padrão de cards e inputs */
-  --border-strong: #2E3344; /* Borda visível de elementos ativos */
-  --ring: #00F2FE;          /* Anel de foco acessível */
+  --border: rgba(255, 255, 255, 0.08); /* Borda padrão de cards e inputs */
+  --border-strong: rgba(255, 255, 255, 0.16); /* Borda visível de elementos ativos */
+  --border-active: #00F2FE; /* Anel de foco acessível */
+  --ring: #00F2FE;
 
   /* ------------------------------------------------------------------------
-     3. Tipografia (Shadcn UI + Lore Editorial)
+     3. Tipografia (Interface Moderna + Lore Editorial)
      ------------------------------------------------------------------------ */
   --text: #F4F5F8;          /* Texto principal de alto contraste */
   --text-muted: #8B92A5;    /* Texto secundário e legendas */
@@ -30,20 +31,23 @@
   --ink-lore: #EAE6DF;      /* Tom pergaminho/seda para crônicas em Garamond */
 
   /* ------------------------------------------------------------------------
-     4. Acentos Semânticos Cirúrgicos
+     4. Acentos Tecnológicos Semânticos
      ------------------------------------------------------------------------ */
-  --accent-cyan: #00F2FE;   /* Ciano Cirúrgico Frio (Tethys / Ação / Foco) */
-  --accent-cyan-dim: rgba(0, 242, 254, 0.1);
+  --accent-cyan: #00F2FE;   /* Ciano Tecnológico Frio (Tethys / Ação / Foco) */
+  --accent-cyan-dim: rgba(0, 242, 254, 0.12);
   --accent-cyan-border: rgba(0, 242, 254, 0.35);
 
   --accent-gold: #F5C842;   /* Ouro Estelar (5★ e nós mestres) */
   --accent-gold-dim: rgba(245, 200, 66, 0.12);
 
+  --accent-purple: #A58BE8; /* Púrpura 4★ */
+  --accent-purple-dim: rgba(165, 139, 232, 0.12);
+
   --accent-lament: #FF3B5C; /* Alerta Lament / Perigo / Erro */
   --accent-lament-dim: rgba(255, 59, 92, 0.12);
 
   /* ------------------------------------------------------------------------
-     5. Afinidades Elementais
+     5. Afinidades Elementais (Wuthering Waves)
      ------------------------------------------------------------------------ */
   --el-glacio: #7FD0F2;
   --el-fusion: #F0784A;
@@ -64,22 +68,26 @@
   --font-mono: "JetBrains Mono", Consolas, monospace;
 
   /* ------------------------------------------------------------------------
-     7. Raios de Borda (Tático Cirúrgico Shadcn: 4px)
+     7. Raios de Borda e Dimensões do Shell
      ------------------------------------------------------------------------ */
-  --radius: 4px;
-  --radius-sm: 2px;
-  --radius-lg: 6px;
+  --radius: 6px;
+  --radius-sm: 4px;
+  --radius-lg: 10px;
+  --radius-tab: 8px;
+  --sidebar-w: 240px;
+  --sidebar-collapsed-w: 60px;
+  --header-h: 46px;
 
   /* ------------------------------------------------------------------------
      8. Transições
      ------------------------------------------------------------------------ */
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
-  --duration: 150ms;
+  --duration: 180ms;
 
   /* ------------------------------------------------------------------------
-     9. Kanvas Dot Matrix (Imagem 1)
+     9. Kanvas Dot Matrix
      ------------------------------------------------------------------------ */
-  --dot-color: #1F212A;
+  --dot-color: #171A23;
   --dot-active: #00F2FE;
   --dot-spacing: 24px;
 }
@@ -424,6 +432,230 @@ body {
   border-radius: 9999px;
   box-shadow: 0 0 8px rgba(0, 242, 254, 0.4);
 }
+
+/* ==========================================================================
+   COMPONENTES EXPANDIDOS SHADCN / RADIX PRIMITIVES
+   ========================================================================== */
+
+/* 1. Alert (Shadcn Alert) */
+.alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background-color: var(--bg-card);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.alert-icon {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.alert-title {
+  font-weight: 600;
+  margin-bottom: 2px;
+  color: var(--text);
+}
+.alert-description {
+  color: var(--text-muted);
+}
+.alert-cyan {
+  border-color: var(--accent-cyan-border);
+  background-color: rgba(0, 242, 254, 0.04);
+}
+.alert-cyan .alert-title {
+  color: var(--accent-cyan);
+}
+.alert-lament {
+  border-color: rgba(255, 59, 92, 0.35);
+  background-color: var(--accent-lament-dim);
+}
+.alert-lament .alert-title {
+  color: var(--accent-lament);
+}
+.alert-gold {
+  border-color: rgba(245, 200, 66, 0.35);
+  background-color: var(--accent-gold-dim);
+}
+.alert-gold .alert-title {
+  color: var(--accent-gold);
+}
+
+/* 2. Skeleton Loader (Shadcn Skeleton) */
+.skeleton {
+  background-color: var(--border);
+  border-radius: var(--radius);
+  animation: skeleton-pulse 1.8s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+@keyframes skeleton-pulse {
+  0%, 100% { opacity: 0.8; }
+  50% { opacity: 0.3; }
+}
+
+/* 3. Progress Bar (Radix Progress) */
+.progress-root {
+  position: relative;
+  height: 8px;
+  width: 100%;
+  overflow: hidden;
+  background-color: var(--border-strong);
+  border-radius: 9999px;
+}
+.progress-indicator {
+  height: 100%;
+  background-color: var(--accent-cyan);
+  border-radius: 9999px;
+  transition: width 300ms var(--ease);
+}
+
+/* 4. Breadcrumb */
+.breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.breadcrumb-item {
+  color: var(--text-muted);
+  text-decoration: none;
+  cursor: pointer;
+  transition: color var(--duration) var(--ease);
+}
+.breadcrumb-item:hover {
+  color: var(--accent-cyan);
+}
+.breadcrumb-item.active {
+  color: var(--text);
+  font-weight: 500;
+  cursor: default;
+}
+.breadcrumb-separator {
+  color: var(--text-faint);
+}
+
+/* 5. Checkbox (Radix Checkbox) */
+.checkbox-root {
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-deep);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all var(--duration) var(--ease);
+}
+.checkbox-root:hover {
+  border-color: var(--accent-cyan-border);
+}
+.checkbox-root.checked {
+  background-color: var(--accent-cyan);
+  border-color: var(--accent-cyan);
+  color: #050508;
+}
+
+/* 6. Tooltip (Radix Tooltip) */
+.tooltip-container {
+  position: relative;
+  display: inline-block;
+}
+.tooltip-content {
+  visibility: hidden;
+  opacity: 0;
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  background-color: var(--bg-overlay);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  font-size: 11px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  white-space: nowrap;
+  z-index: 1000;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+  transition: opacity var(--duration) var(--ease), visibility var(--duration) var(--ease);
+  pointer-events: none;
+}
+.tooltip-container:hover .tooltip-content {
+  visibility: visible;
+  opacity: 1;
+}
+
+/* 7. Pagination */
+.pagination {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.pagination-item {
+  min-width: 32px;
+  height: 32px;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  border: 1px solid var(--border);
+  background-color: var(--bg-deep);
+  border-radius: var(--radius);
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all var(--duration) var(--ease);
+}
+.pagination-item:hover {
+  border-color: var(--accent-cyan-border);
+  color: var(--text);
+}
+.pagination-item.active {
+  background-color: var(--bg-raised);
+  border-color: var(--accent-cyan);
+  color: var(--accent-cyan);
+  font-weight: 600;
+}
+
+/* 8. Metric Card / Stat Widget */
+.metric-card {
+  padding: 16px 20px;
+  border: 1px solid var(--border);
+  background-color: var(--bg-card);
+  border-radius: var(--radius);
+}
+.metric-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.metric-label {
+  font-size: 11px;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.metric-value {
+  font-size: 26px;
+  font-weight: 600;
+  font-family: var(--font-mono);
+  color: var(--text);
+}
+.metric-trend {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-family: var(--font-mono);
+  margin-top: 6px;
+}
+.trend-up { color: var(--accent-cyan); }
+.trend-warning { color: var(--accent-gold); }
+.trend-danger { color: var(--accent-lament); }
 
 /* ==========================================================================
    KANVAS DOT MATRIX & SPOTLIGHT (IMAGEM 1 DE REFERÊNCIA)

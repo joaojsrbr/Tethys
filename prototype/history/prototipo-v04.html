@@ -1,0 +1,2345 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TETHYS — Terminal de Dados da Black Shores (Obsidian Linear Edition)</title>
+  
+  <!-- Fontes Oficiais -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <style>
+    /* ==========================================================================
+       TOKENS — OBSIDIAN LINEAR & DYNAMIC APP SHELL
+       ========================================================================== */
+    :root {
+      --bg-void: #08090C;
+      --bg-base: #0E1015;
+      --bg-surface: #14171F;
+      --bg-raised: #1C202B;
+      --bg-overlay: #222736;
+
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --border-active: #00F2FE;
+      --ring: #00F2FE;
+
+      --text: #F4F5F8;
+      --text-muted: #8B92A5;
+      --text-faint: #52586B;
+      --ink-lore: #EAE6DF;
+
+      --accent-cyan: #00F2FE;
+      --accent-cyan-dim: rgba(0, 242, 254, 0.12);
+      --accent-cyan-border: rgba(0, 242, 254, 0.35);
+
+      --accent-gold: #F5C842;
+      --accent-gold-dim: rgba(245, 200, 66, 0.12);
+
+      --accent-purple: #A58BE8;
+      --accent-purple-dim: rgba(165, 139, 232, 0.12);
+
+      --accent-lament: #FF3B5C;
+      --accent-lament-dim: rgba(255, 59, 92, 0.12);
+
+      --el-glacio: #7FD0F2;
+      --el-fusion: #F0784A;
+      --el-electro: #B286F2;
+      --el-aero: #5EE0B0;
+      --el-spectro: #F2DC72;
+      --el-havoc: #D4467E;
+
+      --font-sans: "Manrope", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-serif: "Cormorant Garamond", Georgia, serif;
+      --font-mono: "JetBrains Mono", Consolas, monospace;
+
+      --radius-sm: 4px;
+      --radius: 6px;
+      --radius-lg: 10px;
+      --radius-tab: 8px;
+
+      --header-h: 46px;
+      --sidebar-w: 240px;
+      --sidebar-collapsed-w: 60px;
+
+      --ease: cubic-bezier(0.16, 1, 0.3, 1);
+      --duration: 180ms;
+    }
+
+    body.high-contrast {
+      --border: rgba(255, 255, 255, 0.25);
+      --border-strong: #FFFFFF;
+      --text-muted: #D1D5DB;
+      --text-faint: #9CA3AF;
+      --bg-surface: #0E1015;
+    }
+
+    body.reduced-motion *,
+    body.reduced-motion *::before,
+    body.reduced-motion *::after {
+      animation-duration: 0.001ms !important;
+      transition-duration: 0.001ms !important;
+    }
+
+    /* Reset */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      height: 100%;
+      background-color: var(--bg-void);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      overflow: hidden;
+    }
+
+    button, input, select {
+      font: inherit;
+      color: inherit;
+    }
+
+    /* Scrollbars elegantes */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.12);
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(255, 255, 255, 0.22);
+    }
+
+    /* ==========================================================================
+       APP LAYOUT SHELL
+       ========================================================================== */
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      width: 100vw;
+      background: var(--bg-void);
+    }
+
+    /* --------------------------------------------------------------------------
+       TOPBAR & DYNAMIC TABS (STOP MAKING YOUR SIDEBAR JUMP AROUND)
+       -------------------------------------------------------------------------- */
+    .app-header {
+      height: var(--header-h);
+      background: var(--bg-void);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: flex-end;
+      padding: 0 12px 0 0;
+      position: relative;
+      z-index: 100;
+      flex-shrink: 0;
+      user-select: none;
+    }
+
+    /* O botão de toggle FICA RIGIDAMENTE EM 0px, SEM PULAR! */
+    .sidebar-toggle-fixed {
+      width: 48px;
+      height: var(--header-h);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      cursor: pointer;
+      position: relative;
+      border-right: 1px solid var(--border);
+      color: var(--text-muted);
+      transition: color var(--duration) var(--ease);
+    }
+
+    .sidebar-toggle-fixed:hover {
+      color: var(--accent-cyan);
+    }
+
+    /* Anéis táteis de foco/hover inspirados no print do usuário */
+    .toggle-ring {
+      position: relative;
+      width: 30px;
+      height: 30px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      transition: all var(--duration) var(--ease);
+    }
+
+    .sidebar-toggle-fixed:hover .toggle-ring {
+      border-color: var(--accent-cyan-border);
+      box-shadow: 0 0 10px rgba(0, 242, 254, 0.25), inset 0 0 8px rgba(0, 242, 254, 0.15);
+    }
+
+    .toggle-badge-pos {
+      position: absolute;
+      bottom: 2px;
+      font-size: 8px;
+      font-family: var(--font-mono);
+      color: var(--accent-cyan);
+      opacity: 0.7;
+      letter-spacing: -0.5px;
+    }
+
+    /* Trilha de Dynamic Tabs com curvas côncavas */
+    .tabs-track {
+      flex: 1;
+      display: flex;
+      align-items: flex-end;
+      height: 100%;
+      padding-left: 6px;
+      overflow-x: auto;
+      overflow-y: hidden;
+      scrollbar-width: none;
+    }
+    .tabs-track::-webkit-scrollbar {
+      display: none;
+    }
+
+    .dynamic-tabs-list {
+      display: flex;
+      align-items: flex-end;
+      height: 100%;
+      gap: 2px;
+    }
+
+    /* Estrutura de cada Aba */
+    .tab-item {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      height: 36px;
+      padding: 0 12px;
+      border-top-left-radius: var(--radius-tab);
+      border-top-right-radius: var(--radius-tab);
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 500;
+      white-space: nowrap;
+      transition: all var(--duration) var(--ease);
+      border: 1px solid transparent;
+      border-bottom: none;
+    }
+
+    .tab-item:hover:not(.active) {
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.03);
+    }
+
+    /* Aba Ativa com Curvas Côncavas Invertidas (Inverted Fillets) */
+    .tab-item.active {
+      background-color: var(--bg-base);
+      color: var(--text);
+      border-color: var(--border);
+      border-bottom: 1px solid var(--bg-base); /* Mascara a borda inferior com a cor da área de trabalho */
+      box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.3);
+      z-index: 2;
+    }
+
+    /* Curva côncava à esquerda da aba ativa */
+    .tab-item.active::before {
+      content: '';
+      position: absolute;
+      bottom: -1px;
+      left: -8px;
+      width: 8px;
+      height: 8px;
+      pointer-events: none;
+      background: radial-gradient(circle at 0 0, transparent 8px, var(--bg-base) 8.5px);
+    }
+
+    /* Curva côncava à direita da aba ativa */
+    .tab-item.active::after {
+      content: '';
+      position: absolute;
+      bottom: -1px;
+      right: -8px;
+      width: 8px;
+      height: 8px;
+      pointer-events: none;
+      background: radial-gradient(circle at 100% 0, transparent 8px, var(--bg-base) 8.5px);
+    }
+
+    .tab-icon {
+      display: flex;
+      align-items: center;
+      color: var(--accent-cyan);
+    }
+
+    .tab-close {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 16px;
+      height: 16px;
+      border-radius: 4px;
+      border: none;
+      background: transparent;
+      color: var(--text-faint);
+      cursor: pointer;
+      font-size: 12px;
+      transition: all 120ms ease;
+      margin-left: 4px;
+    }
+    .tab-close:hover {
+      background: rgba(255, 255, 255, 0.1);
+      color: var(--accent-lament);
+    }
+
+    .tab-add-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 6px;
+      border: 1px dashed var(--border);
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      margin-left: 6px;
+      margin-bottom: 4px;
+      transition: all var(--duration) var(--ease);
+    }
+    .tab-add-btn:hover {
+      color: var(--accent-cyan);
+      border-color: var(--accent-cyan-border);
+      background: var(--accent-cyan-dim);
+    }
+
+    /* Ações da Direita na Topbar */
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      height: 100%;
+      margin-left: auto;
+      padding-bottom: 4px;
+    }
+
+    .cmd-search-btn {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      height: 28px;
+      padding: 0 10px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 12px;
+      transition: all var(--duration) var(--ease);
+    }
+    .cmd-search-btn:hover {
+      border-color: var(--accent-cyan-border);
+      color: var(--text);
+    }
+    .cmd-search-btn kbd {
+      background: var(--bg-raised);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      padding: 1px 4px;
+      font-size: 10px;
+      font-family: var(--font-mono);
+      color: var(--text-faint);
+    }
+
+    .status-pill {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-family: var(--font-mono);
+      color: var(--text-muted);
+      padding: 3px 8px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border);
+    }
+    .status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent-cyan);
+      box-shadow: 0 0 6px var(--accent-cyan);
+    }
+
+    /* --------------------------------------------------------------------------
+       APP BODY: SIDEBAR + CONTENT VIEWPORT
+       -------------------------------------------------------------------------- */
+    .app-body {
+      display: flex;
+      flex: 1;
+      height: calc(100vh - var(--header-h));
+      overflow: hidden;
+      background: var(--bg-base);
+    }
+
+    /* Sidebar Colapsável */
+    .app-sidebar {
+      width: var(--sidebar-w);
+      background: var(--bg-void);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      transition: width var(--duration) var(--ease);
+      overflow-x: hidden;
+      overflow-y: auto;
+      flex-shrink: 0;
+      user-select: none;
+      z-index: 10;
+    }
+
+    .app-sidebar.collapsed {
+      width: var(--sidebar-collapsed-w);
+    }
+
+    .sidebar-section {
+      padding: 12px 8px 6px;
+    }
+
+    .sidebar-section-title {
+      font-size: 10px;
+      font-family: var(--font-mono);
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--text-faint);
+      padding: 0 8px;
+      margin-bottom: 6px;
+      white-space: nowrap;
+      transition: opacity var(--duration) var(--ease);
+    }
+    .app-sidebar.collapsed .sidebar-section-title {
+      opacity: 0;
+      pointer-events: none;
+      height: 0;
+      margin: 0;
+      overflow: hidden;
+    }
+
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      height: 36px;
+      padding: 0 10px;
+      border-radius: var(--radius-sm);
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 500;
+      transition: all var(--duration) var(--ease);
+      white-space: nowrap;
+      position: relative;
+    }
+
+    .nav-item:hover {
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.04);
+    }
+
+    .nav-item.active {
+      color: var(--accent-cyan);
+      background: var(--accent-cyan-dim);
+      font-weight: 600;
+    }
+
+    .nav-item.active::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      top: 6px;
+      bottom: 6px;
+      width: 3px;
+      border-radius: 0 2px 2px 0;
+      background: var(--accent-cyan);
+    }
+
+    .nav-item-icon {
+      width: 18px;
+      height: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .nav-item-label {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: opacity var(--duration) var(--ease);
+    }
+    .app-sidebar.collapsed .nav-item-label {
+      opacity: 0;
+      width: 0;
+      pointer-events: none;
+    }
+
+    .nav-item-count {
+      font-size: 10px;
+      font-family: var(--font-mono);
+      color: var(--text-faint);
+      padding: 2px 6px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.04);
+    }
+    .app-sidebar.collapsed .nav-item-count {
+      display: none;
+    }
+
+    /* Tooltip flutuante quando colapsado */
+    .app-sidebar.collapsed .nav-item:hover::after {
+      content: attr(data-title);
+      position: absolute;
+      left: calc(var(--sidebar-collapsed-w) + 6px);
+      top: 50%;
+      transform: translateY(-50%);
+      background: var(--bg-overlay);
+      color: var(--text);
+      font-size: 12px;
+      padding: 4px 8px;
+      border-radius: 4px;
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+      white-space: nowrap;
+      z-index: 1000;
+      pointer-events: none;
+    }
+
+    .sidebar-footer {
+      margin-top: auto;
+      padding: 12px 8px;
+      border-top: 1px solid var(--border);
+    }
+
+    /* --------------------------------------------------------------------------
+       ÁREA DE CONTEÚDO PRINCIPAL (FUSÃO PERFEITA COM A ABA ATIVA)
+       -------------------------------------------------------------------------- */
+    .app-content {
+      flex: 1;
+      background: var(--bg-base);
+      overflow-y: auto;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .page-viewport {
+      display: none;
+      flex-direction: column;
+      flex: 1;
+      padding: 24px;
+      max-width: 1600px;
+      width: 100%;
+      margin: 0 auto;
+    }
+    .page-viewport.active {
+      display: flex;
+    }
+
+    /* Cabeçalho da Página */
+    .page-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 24px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .page-title-group h1 {
+      font-size: 24px;
+      font-weight: 700;
+      color: var(--text);
+      letter-spacing: -0.5px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .page-title-group p {
+      color: var(--text-muted);
+      font-size: 13px;
+      margin-top: 4px;
+    }
+
+    /* Controles de Filtros e Busca */
+    .filter-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      background: var(--bg-surface);
+      padding: 12px 16px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      margin-bottom: 20px;
+    }
+
+    .search-input-wrap {
+      position: relative;
+      flex: 1;
+      min-width: 220px;
+    }
+    .search-input-wrap input {
+      width: 100%;
+      height: 36px;
+      background: var(--bg-void);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 0 12px 0 34px;
+      color: var(--text);
+      font-size: 13px;
+      transition: all var(--duration) var(--ease);
+    }
+    .search-input-wrap input:focus {
+      outline: none;
+      border-color: var(--accent-cyan);
+      box-shadow: 0 0 0 1px var(--accent-cyan);
+    }
+    .search-input-wrap svg {
+      position: absolute;
+      left: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--text-faint);
+    }
+
+    .filter-pills-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .filter-pill {
+      height: 32px;
+      padding: 0 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg-void);
+      color: var(--text-muted);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      transition: all var(--duration) var(--ease);
+    }
+    .filter-pill:hover {
+      border-color: var(--border-strong);
+      color: var(--text);
+    }
+    .filter-pill.active {
+      border-color: var(--accent-cyan);
+      background: var(--accent-cyan-dim);
+      color: var(--accent-cyan);
+    }
+
+    /* Grids Responsivos */
+    .responsive-card-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 16px;
+    }
+
+    /* Card de Resonator / Arma / Eco */
+    .tech-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      transition: all var(--duration) var(--ease);
+      cursor: pointer;
+    }
+    .tech-card:hover {
+      border-color: var(--border-strong);
+      background: var(--bg-raised);
+      transform: translateY(-2px);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+    }
+
+    .tech-card-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+
+    .avatar-wrap {
+      width: 48px;
+      height: 48px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-void);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 22px;
+      position: relative;
+      overflow: hidden;
+    }
+    .avatar-wrap.rarity-5 {
+      border-color: rgba(245, 200, 66, 0.4);
+      box-shadow: inset 0 0 12px rgba(245, 200, 66, 0.15);
+    }
+    .avatar-wrap.rarity-4 {
+      border-color: rgba(165, 139, 232, 0.4);
+      box-shadow: inset 0 0 12px rgba(165, 139, 232, 0.15);
+    }
+
+    .card-meta {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 4px;
+    }
+
+    .badge-tag {
+      font-size: 11px;
+      font-family: var(--font-mono);
+      padding: 2px 6px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+    }
+
+    .card-body h3 {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--text);
+      margin-bottom: 2px;
+    }
+    .card-body .card-subtitle {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-bottom: 12px;
+    }
+
+    .stats-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      padding: 10px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-void);
+      margin-bottom: 12px;
+    }
+    .stat-item {
+      display: flex;
+      flex-direction: column;
+    }
+    .stat-label {
+      font-size: 10px;
+      font-family: var(--font-mono);
+      color: var(--text-faint);
+      text-transform: uppercase;
+    }
+    .stat-val {
+      font-size: 13px;
+      font-weight: 600;
+      font-family: var(--font-mono);
+      color: var(--text);
+    }
+
+    .card-footer-action {
+      margin-top: auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+    }
+
+    .btn-action-sm {
+      height: 28px;
+      padding: 0 10px;
+      font-size: 12px;
+      font-weight: 500;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      transition: all var(--duration) var(--ease);
+    }
+    .btn-action-sm:hover {
+      background: var(--accent-cyan);
+      color: #000;
+      border-color: var(--accent-cyan);
+    }
+
+    /* --------------------------------------------------------------------------
+       TELA DE DOSSIÊ COMPLETO (INCLUI CRÔNICA LORE & SKILL TREE)
+       -------------------------------------------------------------------------- */
+    .dossier-hero {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 24px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px;
+      margin-bottom: 24px;
+      position: relative;
+    }
+
+    .dossier-portrait {
+      width: 140px;
+      height: 180px;
+      border-radius: var(--radius);
+      background: var(--bg-void);
+      border: 1px solid rgba(245, 200, 66, 0.4);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-size: 48px;
+      box-shadow: 0 0 24px rgba(245, 200, 66, 0.1);
+      position: relative;
+    }
+
+    .dossier-info {
+      flex: 1;
+      min-width: 300px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .dossier-title-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 6px;
+    }
+    .dossier-title-row h2 {
+      font-size: 26px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .dossier-code {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--accent-cyan);
+      padding: 2px 8px;
+      border-radius: 4px;
+      background: var(--accent-cyan-dim);
+      border: 1px solid var(--accent-cyan-border);
+    }
+
+    .dossier-quote {
+      font-family: var(--font-serif);
+      font-size: 16px;
+      font-style: italic;
+      color: var(--ink-lore);
+      margin: 10px 0 16px;
+      line-height: 1.4;
+    }
+
+    .dossier-subtabs {
+      display: flex;
+      gap: 4px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 20px;
+    }
+    .dossier-subtab {
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-muted);
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+      transition: all var(--duration) var(--ease);
+    }
+    .dossier-subtab:hover {
+      color: var(--text);
+    }
+    .dossier-subtab.active {
+      color: var(--accent-cyan);
+      border-bottom-color: var(--accent-cyan);
+    }
+
+    .subtab-content {
+      display: none;
+    }
+    .subtab-content.active {
+      display: block;
+    }
+
+    /* Skill Tree & Sliders */
+    .skill-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      margin-bottom: 12px;
+    }
+    .skill-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+    .skill-level-slider {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+    }
+    .skill-level-slider input[type="range"] {
+      accent-color: var(--accent-cyan);
+      cursor: pointer;
+    }
+
+    /* --------------------------------------------------------------------------
+       TELA DE COMPOSIÇÃO DE BUILDS (TEORIA & TEATRO OPERACIONAL)
+       -------------------------------------------------------------------------- */
+    .build-composer-layout {
+      display: grid;
+      grid-template-columns: 1fr 340px;
+      gap: 20px;
+    }
+    @media (max-width: 1024px) {
+      .build-composer-layout {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .build-slots-container {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .echo-slot-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+      gap: 10px;
+    }
+
+    .echo-slot-card {
+      background: var(--bg-surface);
+      border: 1px dashed var(--border-strong);
+      border-radius: var(--radius);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      cursor: pointer;
+      transition: all var(--duration) var(--ease);
+    }
+    .echo-slot-card:hover {
+      border-color: var(--accent-cyan);
+      background: var(--bg-raised);
+    }
+    .echo-slot-card.filled {
+      border-style: solid;
+      border-color: var(--border);
+    }
+
+    .cost-counter-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 4px;
+      background: var(--accent-cyan-dim);
+      border: 1px solid var(--accent-cyan-border);
+      color: var(--accent-cyan);
+    }
+
+    .stats-summary-panel {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      height: fit-content;
+    }
+
+    .stat-progress-bar {
+      height: 6px;
+      border-radius: 3px;
+      background: var(--bg-void);
+      overflow: hidden;
+      margin-top: 4px;
+    }
+    .stat-progress-fill {
+      height: 100%;
+      background: var(--accent-cyan);
+      border-radius: 3px;
+    }
+
+    /* --------------------------------------------------------------------------
+       CONVENE LEDGER (PITY TRACKER & HISTÓRICO GACHA)
+       -------------------------------------------------------------------------- */
+    .pity-dashboard-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .pity-stat-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .pity-radial-gauge {
+      width: 68px;
+      height: 68px;
+      border-radius: 50%;
+      background: conic-gradient(var(--accent-gold) 85%, var(--bg-void) 0);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+    .pity-radial-gauge::before {
+      content: '';
+      position: absolute;
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      background: var(--bg-surface);
+    }
+    .pity-radial-val {
+      position: relative;
+      font-family: var(--font-mono);
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--accent-gold);
+    }
+
+    /* --------------------------------------------------------------------------
+       KANVAS TETHYS (DOT MATRIX & LANTERNA RADIAL SHOREKEEPER)
+       -------------------------------------------------------------------------- */
+    .kanvas-viewport {
+      flex: 1;
+      height: 600px;
+      background: var(--bg-void);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      position: relative;
+      overflow: hidden;
+      cursor: crosshair;
+    }
+
+    #kanvasCanvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .kanvas-overlay-hud {
+      position: absolute;
+      top: 16px;
+      left: 16px;
+      background: rgba(14, 16, 21, 0.85);
+      backdrop-filter: blur(8px);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 16px;
+      font-size: 12px;
+      font-family: var(--font-mono);
+      color: var(--text-muted);
+      pointer-events: none;
+    }
+    .kanvas-overlay-hud strong {
+      color: var(--accent-cyan);
+    }
+
+    /* --------------------------------------------------------------------------
+       PALETA DE COMANDOS (CTRL+K) MODAL
+       -------------------------------------------------------------------------- */
+    .cmd-dialog-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.7);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 10000;
+    }
+    .cmd-dialog-backdrop.open {
+      display: flex;
+    }
+
+    .cmd-dialog {
+      width: 100%;
+      max-width: 560px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
+      overflow: hidden;
+      animation: dialogPop 150ms var(--ease);
+    }
+    @keyframes dialogPop {
+      from { transform: scale(0.97); opacity: 0; }
+      to { transform: scale(1); opacity: 1; }
+    }
+
+    .cmd-input-header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    .cmd-input-header input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      color: var(--text);
+      font-size: 15px;
+      outline: none;
+    }
+
+    .cmd-list {
+      max-height: 320px;
+      overflow-y: auto;
+      padding: 8px;
+    }
+    .cmd-group-label {
+      font-size: 10px;
+      font-family: var(--font-mono);
+      color: var(--text-faint);
+      padding: 6px 8px;
+      text-transform: uppercase;
+    }
+    .cmd-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      font-size: 13px;
+      color: var(--text-muted);
+      transition: all 100ms ease;
+    }
+    .cmd-item:hover, .cmd-item.selected {
+      background: var(--accent-cyan-dim);
+      color: var(--accent-cyan);
+    }
+
+    /* Painel de Revisão Flutuante (Review Badge) */
+    .review-floating-pill {
+      position: fixed;
+      bottom: 16px;
+      right: 16px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 20px;
+      padding: 6px 14px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+      z-index: 999;
+      cursor: pointer;
+    }
+    .review-floating-pill:hover {
+      border-color: var(--accent-cyan);
+      color: var(--text);
+    }
+  </style>
+</head>
+<body>
+
+<div class="app-shell">
+  <!-- ========================================================================
+       TOPBAR & DYNAMIC TABS BAR (TOGGLE RIGIDAMENTE FIXO EM 0px)
+       ======================================================================== -->
+  <header class="app-header">
+    <!-- Toggle da Sidebar FIXO (0px de deslocamento ao colapsar) -->
+    <div class="sidebar-toggle-fixed" id="sidebarToggle" title="Recolher / Expandir Menu Lateral (Toggle Fixo 0px)">
+      <div class="toggle-ring">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect width="18" height="18" x="3" y="3" rx="2"/>
+          <path d="M9 3v18"/>
+        </svg>
+      </div>
+      <span class="toggle-badge-pos">0px</span>
+    </div>
+
+    <!-- Dynamic Tabs com curvas côncavas fluidas -->
+    <div class="tabs-track">
+      <div class="dynamic-tabs-list" id="dynamicTabsList">
+        <div class="tab-item active" data-tab-id="resonators" data-target-page="page-resonators">
+          <span class="tab-icon">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/>
+              <circle cx="12" cy="7" r="4"/>
+            </svg>
+          </span>
+          <span class="tab-title">Resonators</span>
+          <button class="tab-close" title="Fechar aba">✕</button>
+        </div>
+
+        <div class="tab-item" data-tab-id="dossier-shorekeeper" data-target-page="page-dossier">
+          <span class="tab-icon" style="color: var(--el-spectro);">✦</span>
+          <span class="tab-title">The Shorekeeper</span>
+          <button class="tab-close" title="Fechar aba">✕</button>
+        </div>
+
+        <div class="tab-item" data-tab-id="builds" data-target-page="page-builds">
+          <span class="tab-icon" style="color: var(--accent-cyan);">⚡</span>
+          <span class="tab-title">Build — Shorekeeper</span>
+          <button class="tab-close" title="Fechar aba">✕</button>
+        </div>
+
+        <button class="tab-add-btn" id="tabAddBtn" title="Abrir nova aba">+</button>
+      </div>
+    </div>
+
+    <!-- Ações Globais na Topbar -->
+    <div class="header-actions">
+      <button class="cmd-search-btn" id="globalSearchBtn">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8"/>
+          <path d="m21 21-4.3-4.3"/>
+        </svg>
+        <span>Buscar...</span>
+        <kbd>Ctrl+K</kbd>
+      </button>
+
+      <div class="status-pill">
+        <span class="status-dot"></span>
+        <span>TETHYS v4.0</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- ========================================================================
+       CORPO DO APP: SIDEBAR + VIEWPORT DE CONTEÚDO
+       ======================================================================== -->
+  <div class="app-body">
+    <!-- Sidebar Colapsável (240px ↔ 60px) -->
+    <aside class="app-sidebar" id="appSidebar">
+      <!-- Grupo 1: Arquivo -->
+      <div class="sidebar-section">
+        <div class="sidebar-section-title">Arquivo</div>
+        <div class="nav-item active" data-page="page-resonators" data-title="Personagens (Resonators)">
+          <span class="nav-item-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/>
+              <circle cx="12" cy="7" r="4"/>
+            </svg>
+          </span>
+          <span class="nav-item-label">Personagens</span>
+          <span class="nav-item-count">10</span>
+        </div>
+
+        <div class="nav-item" data-page="page-weapons" data-title="Armas">
+          <span class="nav-item-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="14.5 17.5 3 6 3 3 6 3 17.5 14.5"/>
+              <line x1="13" y1="19" x2="19" y2="13"/>
+              <line x1="16" y1="16" x2="20" y2="20"/>
+              <line x1="19" y1="21" x2="21" y2="19"/>
+            </svg>
+          </span>
+          <span class="nav-item-label">Armas</span>
+          <span class="nav-item-count">24</span>
+        </div>
+
+        <div class="nav-item" data-page="page-echoes" data-title="Echoes & Sonatas">
+          <span class="nav-item-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M2 12h20"/>
+              <path d="M20 12v8H4v-8"/>
+              <path d="m4 4 8 8 8-8"/>
+            </svg>
+          </span>
+          <span class="nav-item-label">Echoes & Sonatas</span>
+          <span class="nav-item-count">38</span>
+        </div>
+      </div>
+
+      <!-- Grupo 2: Planejamento & Teoria -->
+      <div class="sidebar-section">
+        <div class="sidebar-section-title">Planejamento</div>
+        <div class="nav-item" data-page="page-builds" data-title="Compositor de Builds">
+          <span class="nav-item-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="m15 12-8.5 8.5c-.83.83-2.17.83-3 0 0 0 0 0 0 0a2.12 2.12 0 0 1 0-3L12 9"/>
+              <path d="M17.64 15 22 10.64"/>
+              <path d="m20.91 3.26-1.55-1.55a2 2 0 0 0-2.83 0l-1.55 1.55"/>
+            </svg>
+          </span>
+          <span class="nav-item-label">Builds & Teoria</span>
+        </div>
+
+        <div class="nav-item" data-page="page-teams" data-title="Deck de Equipes">
+          <span class="nav-item-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
+              <circle cx="9" cy="7" r="4"/>
+              <path d="M22 21v-2a4 4 0 0 0-3-3.87"/>
+              <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+            </svg>
+          </span>
+          <span class="nav-item-label">Equipes</span>
+        </div>
+
+        <div class="nav-item" data-page="page-calculator" data-title="Calculadora de Dano">
+          <span class="nav-item-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect width="16" height="20" x="4" y="2" rx="2"/>
+              <line x1="8" x2="16" y1="6" y2="6"/>
+              <line x1="16" x2="16" y1="14" y2="18"/>
+              <path d="M8 10h.01"/>
+              <path d="M12 10h.01"/>
+              <path d="M16 10h.01"/>
+              <path d="M8 14h.01"/>
+              <path d="M12 14h.01"/>
+              <path d="M8 18h.01"/>
+              <path d="M12 18h.01"/>
+            </svg>
+          </span>
+          <span class="nav-item-label">Calculadora</span>
+        </div>
+      </div>
+
+      <!-- Grupo 3: Sistema & Shorekeeper -->
+      <div class="sidebar-section">
+        <div class="sidebar-section-title">Sistema & Lore</div>
+        <div class="nav-item" data-page="page-convene" data-title="Histórico de Convene">
+          <span class="nav-item-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+              <path d="M3 3v5h5"/>
+              <path d="M12 7v5l4 2"/>
+            </svg>
+          </span>
+          <span class="nav-item-label">Convene (Pity)</span>
+        </div>
+
+        <div class="nav-item" data-page="page-kanvas" data-title="Kanvas Tethys (Shorekeeper)">
+          <span class="nav-item-icon" style="color: var(--accent-cyan);">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="3"/>
+              <path d="M12 3v3m0 12v3M3 12h3m12 0h3"/>
+            </svg>
+          </span>
+          <span class="nav-item-label">Kanvas Tethys</span>
+        </div>
+      </div>
+
+      <!-- Rodapé da Sidebar -->
+      <div class="sidebar-footer">
+        <div class="nav-item" data-title="Configurações">
+          <span class="nav-item-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/>
+              <circle cx="12" cy="12" r="3"/>
+            </svg>
+          </span>
+          <span class="nav-item-label">Sincronização</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- ========================================================================
+         VIEWPORTS DE CONTEÚDO (CONECTADOS DIRETAMENTE ÀS ABAS DINÂMICAS)
+         ======================================================================== -->
+    <main class="app-content">
+      <!-- --------------------------------------------------------------------
+           TELA 1: PERSONAGENS (CATÁLOGO RESPONSIVO)
+           -------------------------------------------------------------------- -->
+      <section class="page-viewport active" id="page-resonators">
+        <div class="page-header">
+          <div class="page-title-group">
+            <h1>
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--accent-cyan);">
+                <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/>
+                <circle cx="12" cy="7" r="4"/>
+              </svg>
+              Biblioteca de Resonators
+            </h1>
+            <p>Arquivo operacional de dados, kits de habilidades e ascensões sincronizados localmente.</p>
+          </div>
+          <div style="display: flex; gap: 8px;">
+            <button class="btn-action-sm" id="btnSyncArchive">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+                <path d="M3 3v5h5"/>
+              </svg>
+              Sincronizar Dados
+            </button>
+          </div>
+        </div>
+
+        <!-- Barra de Filtros Responsiva -->
+        <div class="filter-toolbar">
+          <div class="search-input-wrap">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8"/>
+              <path d="m21 21-4.3-4.3"/>
+            </svg>
+            <input type="text" id="characterSearchInput" placeholder="Filtrar por nome ou elemento...">
+          </div>
+
+          <!-- Filtros de Elementos -->
+          <div class="filter-pills-group" id="elementFilters">
+            <button class="filter-pill active" data-element="all">Todos</button>
+            <button class="filter-pill" data-element="Spectro" style="--accent-cyan: var(--el-spectro);">Spectro</button>
+            <button class="filter-pill" data-element="Glacio" style="--accent-cyan: var(--el-glacio);">Glacio</button>
+            <button class="filter-pill" data-element="Fusion" style="--accent-cyan: var(--el-fusion);">Fusion</button>
+            <button class="filter-pill" data-element="Electro" style="--accent-cyan: var(--el-electro);">Electro</button>
+            <button class="filter-pill" data-element="Aero" style="--accent-cyan: var(--el-aero);">Aero</button>
+            <button class="filter-pill" data-element="Havoc" style="--accent-cyan: var(--el-havoc);">Havoc</button>
+          </div>
+        </div>
+
+        <!-- Grid de Cards de Personagens -->
+        <div class="responsive-card-grid" id="charactersGrid">
+          <!-- Card 1: Shorekeeper -->
+          <div class="tech-card" data-name="The Shorekeeper" data-element="Spectro" onclick="openDossier('The Shorekeeper')">
+            <div class="tech-card-header">
+              <div class="avatar-wrap rarity-5">🦋</div>
+              <div class="card-meta">
+                <span class="badge-tag" style="color: var(--el-spectro); border-color: rgba(242, 220, 114, 0.3);">Spectro</span>
+                <span class="badge-tag" style="color: var(--accent-gold);">★★★★★</span>
+              </div>
+            </div>
+            <div class="card-body">
+              <h3>The Shorekeeper</h3>
+              <div class="card-subtitle">Retificador • Guardiã da Black Shores</div>
+              <div class="stats-row">
+                <div class="stat-item"><span class="stat-label">HP Base</span><span class="stat-val">10.840</span></div>
+                <div class="stat-item"><span class="stat-label">ATK Base</span><span class="stat-val">412</span></div>
+              </div>
+            </div>
+            <div class="card-footer-action">
+              <span style="font-size: 11px; font-family: var(--font-mono); color: var(--text-faint);">S0 • Nv. 90</span>
+              <button class="btn-action-sm">Abrir Dossiê →</button>
+            </div>
+          </div>
+
+          <!-- Card 2: Jinhsi -->
+          <div class="tech-card" data-name="Jinhsi" data-element="Spectro" onclick="openDossier('Jinhsi')">
+            <div class="tech-card-header">
+              <div class="avatar-wrap rarity-5">🐉</div>
+              <div class="card-meta">
+                <span class="badge-tag" style="color: var(--el-spectro); border-color: rgba(242, 220, 114, 0.3);">Spectro</span>
+                <span class="badge-tag" style="color: var(--accent-gold);">★★★★★</span>
+              </div>
+            </div>
+            <div class="card-body">
+              <h3>Jinhsi</h3>
+              <div class="card-subtitle">Espada Larga • Magistrada de Jinzhou</div>
+              <div class="stats-row">
+                <div class="stat-item"><span class="stat-label">HP Base</span><span class="stat-val">10.298</span></div>
+                <div class="stat-item"><span class="stat-label">ATK Base</span><span class="stat-val">437</span></div>
+              </div>
+            </div>
+            <div class="card-footer-action">
+              <span style="font-size: 11px; font-family: var(--font-mono); color: var(--text-faint);">S1 • Nv. 90</span>
+              <button class="btn-action-sm">Abrir Dossiê →</button>
+            </div>
+          </div>
+
+          <!-- Card 3: Changli -->
+          <div class="tech-card" data-name="Changli" data-element="Fusion" onclick="openDossier('Changli')">
+            <div class="tech-card-header">
+              <div class="avatar-wrap rarity-5">🪶</div>
+              <div class="card-meta">
+                <span class="badge-tag" style="color: var(--el-fusion); border-color: rgba(240, 120, 74, 0.3);">Fusion</span>
+                <span class="badge-tag" style="color: var(--accent-gold);">★★★★★</span>
+              </div>
+            </div>
+            <div class="card-body">
+              <h3>Changli</h3>
+              <div class="card-subtitle">Espada • Conselheira de Jinzhou</div>
+              <div class="stats-row">
+                <div class="stat-item"><span class="stat-label">HP Base</span><span class="stat-val">10.450</span></div>
+                <div class="stat-item"><span class="stat-label">ATK Base</span><span class="stat-val">437</span></div>
+              </div>
+            </div>
+            <div class="card-footer-action">
+              <span style="font-size: 11px; font-family: var(--font-mono); color: var(--text-faint);">S0 • Nv. 90</span>
+              <button class="btn-action-sm">Abrir Dossiê →</button>
+            </div>
+          </div>
+
+          <!-- Card 4: Camellya -->
+          <div class="tech-card" data-name="Camellya" data-element="Havoc" onclick="openDossier('Camellya')">
+            <div class="tech-card-header">
+              <div class="avatar-wrap rarity-5">🥀</div>
+              <div class="card-meta">
+                <span class="badge-tag" style="color: var(--el-havoc); border-color: rgba(212, 70, 126, 0.3);">Havoc</span>
+                <span class="badge-tag" style="color: var(--accent-gold);">★★★★★</span>
+              </div>
+            </div>
+            <div class="card-body">
+              <h3>Camellya</h3>
+              <div class="card-subtitle">Espada • Botânica da Black Shores</div>
+              <div class="stats-row">
+                <div class="stat-item"><span class="stat-label">HP Base</span><span class="stat-val">10.120</span></div>
+                <div class="stat-item"><span class="stat-label">ATK Base</span><span class="stat-val">445</span></div>
+              </div>
+            </div>
+            <div class="card-footer-action">
+              <span style="font-size: 11px; font-family: var(--font-mono); color: var(--text-faint);">S2 • Nv. 90</span>
+              <button class="btn-action-sm">Abrir Dossiê →</button>
+            </div>
+          </div>
+
+          <!-- Card 5: Sanhua (4★) -->
+          <div class="tech-card" data-name="Sanhua" data-element="Glacio" onclick="openDossier('Sanhua')">
+            <div class="tech-card-header">
+              <div class="avatar-wrap rarity-4">❄️</div>
+              <div class="card-meta">
+                <span class="badge-tag" style="color: var(--el-glacio); border-color: rgba(127, 208, 242, 0.3);">Glacio</span>
+                <span class="badge-tag" style="color: var(--accent-purple);">★★★★</span>
+              </div>
+            </div>
+            <div class="card-body">
+              <h3>Sanhua</h3>
+              <div class="card-subtitle">Espada • Guarda de Jinzhou</div>
+              <div class="stats-row">
+                <div class="stat-item"><span class="stat-label">HP Base</span><span class="stat-val">9.120</span></div>
+                <div class="stat-item"><span class="stat-label">ATK Base</span><span class="stat-val">325</span></div>
+              </div>
+            </div>
+            <div class="card-footer-action">
+              <span style="font-size: 11px; font-family: var(--font-mono); color: var(--text-faint);">S6 • Nv. 90</span>
+              <button class="btn-action-sm">Abrir Dossiê →</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- --------------------------------------------------------------------
+           TELA 2: DOSSIÊ DO RESONATOR (KIT, SKILLS, SEQUÊNCIAS & LORE)
+           -------------------------------------------------------------------- -->
+      <section class="page-viewport" id="page-dossier">
+        <div class="dossier-hero">
+          <div class="dossier-portrait">🦋</div>
+          <div class="dossier-info">
+            <div class="dossier-title-row">
+              <div>
+                <h2>The Shorekeeper</h2>
+                <span style="font-size: 13px; color: var(--text-muted);">Guardiã Primária do Arquivo de Tethys</span>
+              </div>
+              <span class="dossier-code">ARQ-RES-0050</span>
+            </div>
+
+            <p class="dossier-quote">
+              "Observar. Registrar. Lembrar. As estrelas do mar profundo não se apagam enquanto houver alguém para lê-las."
+            </p>
+
+            <div style="display: flex; gap: 12px; margin-top: auto; flex-wrap: wrap;">
+              <span class="badge-tag" style="color: var(--el-spectro); border-color: rgba(242, 220, 114, 0.3);">Elemento: Spectro</span>
+              <span class="badge-tag">Arma: Retificador</span>
+              <span class="badge-tag" style="color: var(--accent-gold);">Raridade: 5 Estrelas</span>
+              <span class="badge-tag">Posse: Sequência S0</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sub-abas do Dossiê -->
+        <div class="dossier-subtabs">
+          <div class="dossier-subtab active" onclick="switchDossierSubtab('subtab-overview')">Visão Geral & Atributos</div>
+          <div class="dossier-subtab" onclick="switchDossierSubtab('subtab-skills')">Kit & Habilidades (Skill Tree)</div>
+          <div class="dossier-subtab" onclick="switchDossierSubtab('subtab-chain')">Cadeia de Ressonância (S1-S6)</div>
+          <div class="dossier-subtab" onclick="switchDossierSubtab('subtab-lore')">Crônica & Lore Confidencial</div>
+        </div>
+
+        <!-- Conteúdo Sub-aba 1: Visão Geral -->
+        <div class="subtab-content active" id="subtab-overview">
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 24px;">
+            <div class="tech-card">
+              <span class="stat-label">Vida Máxima (HP)</span>
+              <span style="font-size: 20px; font-weight: 700; font-family: var(--font-mono); color: var(--text);">10.840</span>
+            </div>
+            <div class="tech-card">
+              <span class="stat-label">Ataque Base (ATK)</span>
+              <span style="font-size: 20px; font-weight: 700; font-family: var(--font-mono); color: var(--accent-cyan);">412</span>
+            </div>
+            <div class="tech-card">
+              <span class="stat-label">Defesa Base (DEF)</span>
+              <span style="font-size: 20px; font-weight: 700; font-family: var(--font-mono); color: var(--text);">1.150</span>
+            </div>
+            <div class="tech-card">
+              <span class="stat-label">Recarga de Energia</span>
+              <span style="font-size: 20px; font-weight: 700; font-family: var(--font-mono); color: var(--accent-gold);">128.0%</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Conteúdo Sub-aba 2: Kit & Skills -->
+        <div class="subtab-content" id="subtab-skills">
+          <div class="skill-card">
+            <div class="skill-header">
+              <div>
+                <strong style="color: var(--text); font-size: 15px;">Habilidade de Ressonância: Chaos Star</strong>
+                <p style="font-size: 12px; color: var(--text-muted);">Gera uma borboleta espectral que persegue alvos e cura o grupo com base no HP Máximo.</p>
+              </div>
+              <div class="skill-level-slider">
+                <span>Nv. <strong id="skillLvlDisp">10</strong></span>
+                <input type="range" min="1" max="10" value="10" oninput="document.getElementById('skillLvlDisp').innerText = this.value">
+              </div>
+            </div>
+            <div style="background: var(--bg-void); padding: 8px 12px; border-radius: 4px; font-size: 12px; font-family: var(--font-mono); color: var(--accent-cyan);">
+              Multiplicador de Dano: 320.4% • Cura por Segundo: 4.8% HP + 520
+            </div>
+          </div>
+
+          <div class="skill-card">
+            <div class="skill-header">
+              <div>
+                <strong style="color: var(--text); font-size: 15px;">Liberação de Ressonância: End of Silence</strong>
+                <p style="font-size: 12px; color: var(--text-muted);">Cria um campo de domínio estelar que amplifica a Taxa Crítica de todos os membros em +12.5% e o Dano Crítico em +25%.</p>
+              </div>
+              <span class="badge-tag" style="color: var(--accent-gold);">Custo: 125 Energia</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Conteúdo Sub-aba 3: Cadeia de Ressonância -->
+        <div class="subtab-content" id="subtab-chain">
+          <div style="display: flex; flex-direction: column; gap: 10px;">
+            <div class="tech-card" style="border-left: 3px solid var(--accent-cyan);">
+              <strong>S1 — Despertar da Borboleta</strong>
+              <p style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">O raio do domínio de End of Silence é expandido em 150% e sua duração estendida em 10 segundos.</p>
+            </div>
+            <div class="tech-card" style="border-left: 3px solid var(--border);">
+              <strong>S2 — Eco da Noite Cósmica</strong>
+              <p style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">Quando membros do time estão sob o domínio estelar, o ATK de toda a equipe é amplificado em +40%.</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Conteúdo Sub-aba 4: Lore Editorial -->
+        <div class="subtab-content" id="subtab-lore">
+          <div class="tech-card" style="font-family: var(--font-serif); font-size: 16px; line-height: 1.8; color: var(--ink-lore); padding: 24px;">
+            <p style="margin-bottom: 16px;">
+              No coração abissal da Black Shores, onde os dados do mar de Tethys convergem em correntes luminescentes, repousa a figura da Guardiã. Ela não pertence ao fluxo convencional do tempo, mas sim à memória estática do mundo anterior ao Lament.
+            </p>
+            <p>
+              "Observar é o primeiro ato de misericórdia. Lembrar é a garantia de que nenhum sacrifício no mar de Tethys foi em vão." — Registro Confidencial ARQ-REC-001.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- --------------------------------------------------------------------
+           TELA 3: ARMAS (CATÁLOGO TÉCNICO)
+           -------------------------------------------------------------------- -->
+      <section class="page-viewport" id="page-weapons">
+        <div class="page-header">
+          <div class="page-title-group">
+            <h1>Arsenal de Armas</h1>
+            <p>Armas com parâmetros escalonados, refinos e materiais de forja.</p>
+          </div>
+        </div>
+
+        <div class="responsive-card-grid">
+          <div class="tech-card">
+            <div class="tech-card-header">
+              <div class="avatar-wrap rarity-5">📖</div>
+              <div class="card-meta">
+                <span class="badge-tag">Retificador</span>
+                <span class="badge-tag" style="color: var(--accent-gold);">★★★★★</span>
+              </div>
+            </div>
+            <div class="card-body">
+              <h3>Stellar Symphony</h3>
+              <div class="card-subtitle">Arma de Assinatura • Shorekeeper</div>
+              <div class="stats-row">
+                <div class="stat-item"><span class="stat-label">ATK Base</span><span class="stat-val">500</span></div>
+                <div class="stat-item"><span class="stat-label">Recarga</span><span class="stat-val">77.0%</span></div>
+              </div>
+              <p style="font-size: 11px; color: var(--text-muted);">Aumenta o HP Máximo em 12.5%. Ao liberar habilidade, restaura 8 pontos de Concerto para toda a equipe.</p>
+            </div>
+          </div>
+
+          <div class="tech-card">
+            <div class="tech-card-header">
+              <div class="avatar-wrap rarity-5">⚔️</div>
+              <div class="card-meta">
+                <span class="badge-tag">Espada Larga</span>
+                <span class="badge-tag" style="color: var(--accent-gold);">★★★★★</span>
+              </div>
+            </div>
+            <div class="card-body">
+              <h3>Ages of Harvest</h3>
+              <div class="card-subtitle">Arma de Assinatura • Jinhsi</div>
+              <div class="stats-row">
+                <div class="stat-item"><span class="stat-label">ATK Base</span><span class="stat-val">587</span></div>
+                <div class="stat-item"><span class="stat-label">Taxa Crítica</span><span class="stat-val">24.3%</span></div>
+              </div>
+              <p style="font-size: 11px; color: var(--text-muted);">Aumenta o dano de todos os elementos em +12% e adiciona acúmulos de bênção que amplificam a Habilidade em até +48%.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- --------------------------------------------------------------------
+           TELA 4: ECHOES & SONATAS
+           -------------------------------------------------------------------- -->
+      <section class="page-viewport" id="page-echoes">
+        <div class="page-header">
+          <div class="page-title-group">
+            <h1>Echoes & Efeitos de Sonata</h1>
+            <p>Catálogo de Tacet Discords com custo 1/3/4 e bônus de conjunto ativos.</p>
+          </div>
+        </div>
+
+        <div class="responsive-card-grid">
+          <div class="tech-card">
+            <div class="tech-card-header">
+              <div class="avatar-wrap rarity-5">🐢</div>
+              <div class="card-meta">
+                <span class="badge-tag" style="color: var(--accent-cyan);">Custo 4</span>
+                <span class="badge-tag">Calamidade</span>
+              </div>
+            </div>
+            <div class="card-body">
+              <h3>Bell-Borne Geochelone</h3>
+              <div class="card-subtitle">Sonata: Rejuvenating Glow / Moonlit Clouds</div>
+              <p style="font-size: 12px; color: var(--text-muted); margin-bottom: 8px;">Concede um escudo de proteção de 50% de DEF e amplifica o dano de toda a equipe em +10%.</p>
+            </div>
+          </div>
+
+          <div class="tech-card">
+            <div class="tech-card-header">
+              <div class="avatar-wrap rarity-5">🏍️</div>
+              <div class="card-meta">
+                <span class="badge-tag" style="color: var(--accent-cyan);">Custo 4</span>
+                <span class="badge-tag">Overlord</span>
+              </div>
+            </div>
+            <div class="card-body">
+              <h3>Inferno Rider</h3>
+              <div class="card-subtitle">Sonata: Molten Rift</div>
+              <p style="font-size: 12px; color: var(--text-muted); margin-bottom: 8px;">Desfere até 3 ataques cortantes de fogo com bônus de +12% de Dano Fusion para o próximo personagem.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- --------------------------------------------------------------------
+           TELA 5: COMPOSITOR DE BUILDS (TEORIA E LIMITES DE CUSTO)
+           -------------------------------------------------------------------- -->
+      <section class="page-viewport" id="page-builds">
+        <div class="page-header">
+          <div class="page-title-group">
+            <h1>Compositor de Builds</h1>
+            <p>Simulação precisa de atributos, alocação de 5 Echoes (Custo 12) e sonatas ativas.</p>
+          </div>
+          <div class="cost-counter-badge">
+            <span>Alocação de Echoes:</span>
+            <strong>12 / 12 Custo Máx (4-3-3-1-1)</strong>
+          </div>
+        </div>
+
+        <div class="build-composer-layout">
+          <!-- Coluna da Esquerda: Slots de Personagem, Arma e 5 Echoes -->
+          <div class="build-slots-container">
+            <div class="tech-card" style="display: flex; flex-direction: row; align-items: center; gap: 16px;">
+              <div class="avatar-wrap rarity-5">🦋</div>
+              <div>
+                <strong>The Shorekeeper (Nv. 90 • S0)</strong>
+                <p style="font-size: 12px; color: var(--text-muted);">Arma Equipada: Stellar Symphony (Nv. 90 • R1)</p>
+              </div>
+            </div>
+
+            <!-- Slots dos 5 Echoes -->
+            <div class="echo-slot-row">
+              <div class="echo-slot-card filled">
+                <span class="badge-tag" style="color: var(--accent-cyan); margin-bottom: 6px;">Custo 4</span>
+                <div style="font-size: 20px;">🐢</div>
+                <strong style="font-size: 12px; margin-top: 4px;">Bell-Borne</strong>
+                <span style="font-size: 10px; color: var(--accent-gold);">Taxa Crítica +22%</span>
+              </div>
+              <div class="echo-slot-card filled">
+                <span class="badge-tag" style="color: var(--accent-cyan); margin-bottom: 6px;">Custo 3</span>
+                <div style="font-size: 20px;">🕊️</div>
+                <strong style="font-size: 12px; margin-top: 4px;">Chaser</strong>
+                <span style="font-size: 10px; color: var(--accent-cyan);">Dano Spectro +30%</span>
+              </div>
+              <div class="echo-slot-card filled">
+                <span class="badge-tag" style="color: var(--accent-cyan); margin-bottom: 6px;">Custo 3</span>
+                <div style="font-size: 20px;">🪨</div>
+                <strong style="font-size: 12px; margin-top: 4px;">Rocksteady</strong>
+                <span style="font-size: 10px; color: var(--accent-cyan);">Recarga +32%</span>
+              </div>
+              <div class="echo-slot-card filled">
+                <span class="badge-tag" style="color: var(--accent-cyan); margin-bottom: 6px;">Custo 1</span>
+                <div style="font-size: 20px;">💫</div>
+                <strong style="font-size: 12px; margin-top: 4px;">Cruisewing</strong>
+                <span style="font-size: 10px; color: var(--text-muted);">HP +2.280</span>
+              </div>
+              <div class="echo-slot-card filled">
+                <span class="badge-tag" style="color: var(--accent-cyan); margin-bottom: 6px;">Custo 1</span>
+                <div style="font-size: 20px;">🌸</div>
+                <strong style="font-size: 12px; margin-top: 4px;">Whiff Whaff</strong>
+                <span style="font-size: 10px; color: var(--text-muted);">HP +2.280</span>
+              </div>
+            </div>
+
+            <div class="tech-card" style="background: var(--accent-cyan-dim); border-color: var(--accent-cyan-border);">
+              <strong style="color: var(--accent-cyan); font-size: 13px;">✓ Conjunto de Sonata Ativo: 5 Peças (Celestial Light)</strong>
+              <p style="font-size: 12px; color: var(--text); margin-top: 2px;">(2P) Aumenta o dano Spectro em +10%. (5P) Ao usar Intro Skill, amplifica o dano Spectro em +30% por 15s.</p>
+            </div>
+          </div>
+
+          <!-- Coluna da Direita: Atributos Finais Calculados -->
+          <div class="stats-summary-panel">
+            <h3 style="font-size: 15px; font-weight: 700;">Estatísticas Finais de Combate</h3>
+            
+            <div>
+              <div style="display: flex; justify-content: space-between; font-size: 12px;">
+                <span style="color: var(--text-muted);">Vida Máxima</span>
+                <strong style="font-family: var(--font-mono);">24.850</strong>
+              </div>
+              <div class="stat-progress-bar"><div class="stat-progress-fill" style="width: 80%;"></div></div>
+            </div>
+
+            <div>
+              <div style="display: flex; justify-content: space-between; font-size: 12px;">
+                <span style="color: var(--text-muted);">Ataque Total</span>
+                <strong style="font-family: var(--font-mono);">2.140</strong>
+              </div>
+              <div class="stat-progress-bar"><div class="stat-progress-fill" style="width: 65%;"></div></div>
+            </div>
+
+            <div>
+              <div style="display: flex; justify-content: space-between; font-size: 12px;">
+                <span style="color: var(--text-muted);">Taxa Crítica</span>
+                <strong style="font-family: var(--font-mono); color: var(--accent-gold);">74.8%</strong>
+              </div>
+              <div class="stat-progress-bar"><div class="stat-progress-fill" style="width: 74.8%; background: var(--accent-gold);"></div></div>
+            </div>
+
+            <div>
+              <div style="display: flex; justify-content: space-between; font-size: 12px;">
+                <span style="color: var(--text-muted);">Dano Crítico</span>
+                <strong style="font-family: var(--font-mono); color: var(--accent-gold);">258.4%</strong>
+              </div>
+              <div class="stat-progress-bar"><div class="stat-progress-fill" style="width: 86%; background: var(--accent-gold);"></div></div>
+            </div>
+
+            <div>
+              <div style="display: flex; justify-content: space-between; font-size: 12px;">
+                <span style="color: var(--text-muted);">Recarga de Energia</span>
+                <strong style="font-family: var(--font-mono); color: var(--accent-cyan);">245.0%</strong>
+              </div>
+              <div class="stat-progress-bar"><div class="stat-progress-fill" style="width: 90%; background: var(--accent-cyan);"></div></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- --------------------------------------------------------------------
+           TELA 6: EQUIPES (TEAMS & SYNERGY)
+           -------------------------------------------------------------------- -->
+      <section class="page-viewport" id="page-teams">
+        <div class="page-header">
+          <div class="page-title-group">
+            <h1>Deck de Equipes & Sinergias</h1>
+            <p>Configuração de esquadrão com 3 Resonators e análise de rotação de concerto.</p>
+          </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px;">
+          <div class="tech-card">
+            <span class="badge-tag" style="color: var(--accent-gold); margin-bottom: 8px;">Main DPS</span>
+            <h3>Jinhsi</h3>
+            <p style="font-size: 12px; color: var(--text-muted);">Gera acúmulos de Incandescência com danos de atributos de companheiros.</p>
+          </div>
+
+          <div class="tech-card">
+            <span class="badge-tag" style="color: var(--accent-cyan); margin-bottom: 8px;">Sub DPS / Coordinated</span>
+            <h3>Yinlin</h3>
+            <p style="font-size: 12px; color: var(--text-muted);">Fornece ataques coordenados de Electro a cada acerto da equipe.</p>
+          </div>
+
+          <div class="tech-card">
+            <span class="badge-tag" style="color: var(--el-spectro); margin-bottom: 8px;">Suporte & Buffer</span>
+            <h3>The Shorekeeper</h3>
+            <p style="font-size: 12px; color: var(--text-muted);">Cura contínua, amplificação de Taxa/Dano Crítico e regeneração de energia.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- --------------------------------------------------------------------
+           TELA 7: CALCULADORA DE DANO DETERMINÍSTICA
+           -------------------------------------------------------------------- -->
+      <section class="page-viewport" id="page-calculator">
+        <div class="page-header">
+          <div class="page-title-group">
+            <h1>Calculadora de Dano Determinística</h1>
+            <p>Fórmula matemática real do Wuthering Waves baseada em DEF e RES do inimigo.</p>
+          </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 340px; gap: 20px;">
+          <div class="tech-card">
+            <h3 style="margin-bottom: 16px;">Parâmetros de Entrada</h3>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+              <div>
+                <label style="font-size: 11px; color: var(--text-faint);">ATK Total</label>
+                <input type="number" id="calcAtk" value="2380" style="width: 100%; height: 36px; background: var(--bg-void); border: 1px solid var(--border); border-radius: 4px; padding: 0 10px; color: var(--text);">
+              </div>
+              <div>
+                <label style="font-size: 11px; color: var(--text-faint);">Multiplicador de Habilidade (%)</label>
+                <input type="number" id="calcMultiplier" value="680" style="width: 100%; height: 36px; background: var(--bg-void); border: 1px solid var(--border); border-radius: 4px; padding: 0 10px; color: var(--text);">
+              </div>
+              <div>
+                <label style="font-size: 11px; color: var(--text-faint);">Taxa Crítica (%)</label>
+                <input type="number" id="calcCritRate" value="75" style="width: 100%; height: 36px; background: var(--bg-void); border: 1px solid var(--border); border-radius: 4px; padding: 0 10px; color: var(--text);">
+              </div>
+              <div>
+                <label style="font-size: 11px; color: var(--text-faint);">Dano Crítico (%)</label>
+                <input type="number" id="calcCritDmg" value="260" style="width: 100%; height: 36px; background: var(--bg-void); border: 1px solid var(--border); border-radius: 4px; padding: 0 10px; color: var(--text);">
+              </div>
+            </div>
+          </div>
+
+          <div class="stats-summary-panel">
+            <h3>Resultado Estimado</h3>
+            <div class="tech-card" style="background: var(--bg-void); text-align: center;">
+              <span class="stat-label">Dano no Golpe Crítico</span>
+              <strong style="font-size: 28px; color: var(--accent-gold); font-family: var(--font-mono);">42.078</strong>
+            </div>
+            <div class="tech-card" style="background: var(--bg-void); text-align: center;">
+              <span class="stat-label">Dano Médio Esperado</span>
+              <strong style="font-size: 22px; color: var(--accent-cyan); font-family: var(--font-mono);">34.714</strong>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- --------------------------------------------------------------------
+           TELA 8: CONVENE LEDGER (PITY TRACKER DE 80 TIROS)
+           -------------------------------------------------------------------- -->
+      <section class="page-viewport" id="page-convene">
+        <div class="page-header">
+          <div class="page-title-group">
+            <h1>Histórico de Convene (Pity Tracker)</h1>
+            <p>Rastreamento offline de giros com cálculo de soft pity e status de 50/50.</p>
+          </div>
+        </div>
+
+        <div class="pity-dashboard-grid">
+          <div class="pity-stat-card">
+            <div class="pity-radial-gauge">
+              <span class="pity-radial-val">68</span>
+            </div>
+            <div>
+              <span class="stat-label">Pity Atual (Evento)</span>
+              <h3 style="font-size: 18px; color: var(--text);">68 / 80</h3>
+              <p style="font-size: 11px; color: var(--accent-gold);">⚡ Soft Pity Próximo (65-80)</p>
+            </div>
+          </div>
+
+          <div class="pity-stat-card">
+            <div>
+              <span class="stat-label">Status da Garantia</span>
+              <h3 style="font-size: 18px; color: var(--accent-cyan);">GARANTIDO (100%)</h3>
+              <p style="font-size: 11px; color: var(--text-muted);">Último 5★ obtido foi fora do banner.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="tech-card">
+          <h3 style="margin-bottom: 12px;">Últimos Puxadas Registradas</h3>
+          <div style="font-family: var(--font-mono); font-size: 12px; display: flex; flex-direction: column; gap: 8px;">
+            <div style="display: flex; justify-content: space-between; padding: 8px; background: var(--bg-void); border-radius: 4px;">
+              <span style="color: var(--accent-purple);">★★★★ Sanhua</span>
+              <span style="color: var(--text-faint);">Pity 8 • 20/11/2026</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; padding: 8px; background: var(--bg-void); border-radius: 4px;">
+              <span style="color: var(--accent-gold);">★★★★★ The Shorekeeper</span>
+              <span style="color: var(--text-faint);">Pity 72 • 18/11/2026</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- --------------------------------------------------------------------
+           TELA 9: KANVAS TETHYS (DOT MATRIX & LANTERNA RADIAL SHOREKEEPER)
+           -------------------------------------------------------------------- -->
+      <section class="page-viewport" id="page-kanvas">
+        <div class="page-header">
+          <div class="page-title-group">
+            <h1>Kanvas de Dados de Tethys</h1>
+            <p>Matriz de dados ortogonal com lanterna radial interativa sobre as constelações de arquivo.</p>
+          </div>
+        </div>
+
+        <div class="kanvas-viewport" id="kanvasContainer">
+          <canvas id="kanvasCanvas"></canvas>
+          <div class="kanvas-overlay-hud">
+            <div>SENSOR ATIVO: <strong>TETHYS-CORE-01</strong></div>
+            <div>STATUS: <strong>SINCRONIZADO</strong></div>
+            <div>COORDENADAS: <span id="hudCoords">0, 0</span></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- ========================================================================
+     MODAL DE BUSCA GLOBAL (CTRL+K)
+     ======================================================================== -->
+<div class="cmd-dialog-backdrop" id="cmdDialog">
+  <div class="cmd-dialog">
+    <div class="cmd-input-header">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--accent-cyan);">
+        <circle cx="11" cy="11" r="8"/>
+        <path d="m21 21-4.3-4.3"/>
+      </svg>
+      <input type="text" id="cmdInput" placeholder="Buscar personagens, armas, builds ou telas..." autofocus>
+      <kbd style="font-size: 10px; font-family: var(--font-mono); color: var(--text-faint);">ESC</kbd>
+    </div>
+    <div class="cmd-list" id="cmdResultsList">
+      <div class="cmd-group-label">Navegação Rápida</div>
+      <div class="cmd-item" onclick="switchPage('page-resonators'); closeCmd();">👤 Personagens (Resonators)</div>
+      <div class="cmd-item" onclick="switchPage('page-weapons'); closeCmd();">⚔️ Armas</div>
+      <div class="cmd-item" onclick="switchPage('page-builds'); closeCmd();">⚡ Compositor de Builds</div>
+      <div class="cmd-item" onclick="switchPage('page-convene'); closeCmd();">📊 Histórico de Convene (Pity)</div>
+      <div class="cmd-item" onclick="switchPage('page-kanvas'); closeCmd();">🌌 Kanvas Tethys</div>
+    </div>
+  </div>
+</div>
+
+<!-- ========================================================================
+     PAINEL FLUTUANTE DE REVISÃO (REVIEW BADGE)
+     ======================================================================== -->
+<div class="review-floating-pill" id="reviewBadge" title="Visualizar Changelog">
+  <span style="color: var(--accent-cyan);">●</span>
+  <span>v4.0.0 Obsidian Linear</span>
+</div>
+
+<script>
+  /* ==========================================================================
+     CONTROLE DO APP SHELL: SIDEBAR TOGGLE FIXO (0px SHIFT) & MULTI-TABS
+     ========================================================================== */
+  const sidebarToggle = document.getElementById('sidebarToggle');
+  const appSidebar = document.getElementById('appSidebar');
+
+  // Toggle da sidebar sem que o botão mude de posição horizontal
+  sidebarToggle.addEventListener('click', () => {
+    appSidebar.classList.toggle('collapsed');
+  });
+
+  // Controle de Abas Dinâmicas
+  const dynamicTabsList = document.getElementById('dynamicTabsList');
+  
+  function initTabListeners() {
+    document.querySelectorAll('.tab-item').forEach(tab => {
+      tab.addEventListener('click', (e) => {
+        if (e.target.classList.contains('tab-close')) return;
+        
+        document.querySelectorAll('.tab-item').forEach(t => t.classList.remove('active'));
+        tab.classList.add('active');
+
+        const targetPage = tab.getAttribute('data-target-page');
+        if (targetPage) {
+          switchPage(targetPage, false);
+        }
+      });
+
+      const closeBtn = tab.querySelector('.tab-close');
+      if (closeBtn) {
+        closeBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (document.querySelectorAll('.tab-item').length > 1) {
+            const wasActive = tab.classList.contains('active');
+            tab.remove();
+            if (wasActive) {
+              const remainingTabs = document.querySelectorAll('.tab-item');
+              if (remainingTabs.length > 0) {
+                remainingTabs[remainingTabs.length - 1].click();
+              }
+            }
+          }
+        });
+      }
+    });
+  }
+  initTabListeners();
+
+  // Botão Nova Aba (+)
+  document.getElementById('tabAddBtn').addEventListener('click', () => {
+    openCmd();
+  });
+
+  // Navegação via Sidebar
+  document.querySelectorAll('.nav-item[data-page]').forEach(item => {
+    item.addEventListener('click', () => {
+      document.querySelectorAll('.nav-item').forEach(i => i.classList.remove('active'));
+      item.classList.add('active');
+      const targetPage = item.getAttribute('data-page');
+      switchPage(targetPage, true);
+    });
+  });
+
+  function switchPage(pageId, syncTab = true) {
+    document.querySelectorAll('.page-viewport').forEach(p => p.classList.remove('active'));
+    const target = document.getElementById(pageId);
+    if (target) {
+      target.classList.add('active');
+    }
+
+    if (syncTab) {
+      // Verifica se já existe uma aba para essa página
+      let existingTab = document.querySelector(`.tab-item[data-target-page="${pageId}"]`);
+      if (existingTab) {
+        document.querySelectorAll('.tab-item').forEach(t => t.classList.remove('active'));
+        existingTab.classList.add('active');
+      } else {
+        // Cria nova aba dinamicamente
+        const navItem = document.querySelector(`.nav-item[data-page="${pageId}"]`);
+        const title = navItem ? navItem.querySelector('.nav-item-label').innerText : 'Arquivo';
+        
+        const newTab = document.createElement('div');
+        newTab.className = 'tab-item active';
+        newTab.setAttribute('data-target-page', pageId);
+        newTab.innerHTML = `
+          <span class="tab-icon">⚡</span>
+          <span class="tab-title">${title}</span>
+          <button class="tab-close" title="Fechar aba">✕</button>
+        `;
+        document.querySelectorAll('.tab-item').forEach(t => t.classList.remove('active'));
+        dynamicTabsList.insertBefore(newTab, document.getElementById('tabAddBtn'));
+        initTabListeners();
+      }
+    }
+  }
+
+  // Abertura de Dossiê dinâmico ao clicar no Card
+  function openDossier(characterName) {
+    switchPage('page-dossier', true);
+    // Atualiza a aba com o nome do personagem
+    const activeTab = document.querySelector('.tab-item.active .tab-title');
+    if (activeTab) {
+      activeTab.innerText = characterName;
+    }
+  }
+
+  // Sub-abas do Dossiê
+  function switchDossierSubtab(subtabId) {
+    document.querySelectorAll('.dossier-subtab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.subtab-content').forEach(c => c.classList.remove('active'));
+
+    event.target.classList.add('active');
+    document.getElementById(subtabId).classList.add('active');
+  }
+
+  /* ==========================================================================
+     FILTROS DO CATÁLOGO DE PERSONAGENS
+     ========================================================================== */
+  const searchInput = document.getElementById('characterSearchInput');
+  const elementPills = document.querySelectorAll('#elementFilters .filter-pill');
+  const cards = document.querySelectorAll('#charactersGrid .tech-card');
+
+  function applyFilters() {
+    const query = searchInput.value.toLowerCase().trim();
+    const activePill = document.querySelector('#elementFilters .filter-pill.active');
+    const selectedElement = activePill ? activePill.getAttribute('data-element') : 'all';
+
+    cards.forEach(card => {
+      const name = card.getAttribute('data-name').toLowerCase();
+      const element = card.getAttribute('data-element');
+
+      const matchesQuery = name.includes(query);
+      const matchesElement = (selectedElement === 'all') || (element === selectedElement);
+
+      if (matchesQuery && matchesElement) {
+        card.style.display = 'flex';
+      } else {
+        card.style.display = 'none';
+      }
+    });
+  }
+
+  searchInput.addEventListener('input', applyFilters);
+  elementPills.forEach(pill => {
+    pill.addEventListener('click', () => {
+      elementPills.forEach(p => p.classList.remove('active'));
+      pill.classList.add('active');
+      applyFilters();
+    });
+  });
+
+  /* ==========================================================================
+     PALETA DE COMANDOS (CTRL+K)
+     ========================================================================== */
+  const cmdDialog = document.getElementById('cmdDialog');
+  const cmdInput = document.getElementById('cmdInput');
+  const globalSearchBtn = document.getElementById('globalSearchBtn');
+
+  function openCmd() {
+    cmdDialog.classList.add('open');
+    cmdInput.value = '';
+    cmdInput.focus();
+  }
+
+  function closeCmd() {
+    cmdDialog.classList.remove('open');
+  }
+
+  globalSearchBtn.addEventListener('click', openCmd);
+
+  window.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      openCmd();
+    }
+    if (e.key === 'Escape' && cmdDialog.classList.contains('open')) {
+      closeCmd();
+    }
+  });
+
+  cmdDialog.addEventListener('click', (e) => {
+    if (e.target === cmdDialog) closeCmd();
+  });
+
+  /* ==========================================================================
+     KANVAS INTERATIVO TETHYS (DOT MATRIX & SPOTLIGHT RADIAL)
+     ========================================================================== */
+  const canvas = document.getElementById('kanvasCanvas');
+  const ctx = canvas.getContext('2d');
+  let width, height;
+  let mouse = { x: -1000, y: -1000 };
+
+  function resizeCanvas() {
+    if (!canvas.parentElement) return;
+    width = canvas.width = canvas.parentElement.clientWidth;
+    height = canvas.height = canvas.parentElement.clientHeight;
+  }
+  window.addEventListener('resize', resizeCanvas);
+  resizeCanvas();
+
+  const SPACING = 24;
+  const nodes = [
+    { x: 200, y: 180, label: 'Shorekeeper [SPECTRO]', color: '#58C8F5' },
+    { x: 450, y: 150, label: 'Jinhsi [MAGISTRATE]', color: '#F2DC72' },
+    { x: 380, y: 320, label: 'Camellya [BOTANIST]', color: '#D4467E' },
+    { x: 180, y: 380, label: 'Black Shores Terminal', color: '#00F2FE' }
+  ];
+
+  function drawKanvas() {
+    ctx.clearRect(0, 0, width, height);
+
+    // 1. Grid ortogonal de pontos
+    const cols = Math.ceil(width / SPACING);
+    const rows = Math.ceil(height / SPACING);
+
+    for (let c = 0; c <= cols; c++) {
+      for (let r = 0; r <= rows; r++) {
+        const x = c * SPACING;
+        const y = r * SPACING;
+
+        const dist = Math.hypot(x - mouse.x, y - mouse.y);
+        const radiusSpotlight = 160;
+
+        if (dist < radiusSpotlight) {
+          const intensity = 1 - (dist / radiusSpotlight);
+          ctx.fillStyle = `rgba(0, 242, 254, ${0.15 + intensity * 0.7})`;
+          ctx.beginPath();
+          ctx.arc(x, y, 1.8, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+          ctx.beginPath();
+          ctx.arc(x, y, 1, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    // 2. Conexões de ressonância estelar
+    ctx.strokeStyle = 'rgba(0, 242, 254, 0.2)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(nodes[0].x, nodes[0].y);
+    ctx.lineTo(nodes[1].x, nodes[1].y);
+    ctx.lineTo(nodes[2].x, nodes[2].y);
+    ctx.lineTo(nodes[3].x, nodes[3].y);
+    ctx.closePath();
+    ctx.stroke();
+
+    // 3. Nós de Constelação
+    nodes.forEach(node => {
+      ctx.fillStyle = node.color;
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, 5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '11px "JetBrains Mono"';
+      ctx.fillText(node.label, node.x + 10, node.y + 4);
+    });
+
+    requestAnimationFrame(drawKanvas);
+  }
+  drawKanvas();
+
+  canvas.addEventListener('mousemove', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    mouse.x = e.clientX - rect.left;
+    mouse.y = e.clientY - rect.top;
+    document.getElementById('hudCoords').innerText = `${Math.round(mouse.x)}, ${Math.round(mouse.y)}`;
+  });
+  canvas.addEventListener('mouseleave', () => {
+    mouse.x = -1000;
+    mouse.y = -1000;
+  });
+</script>
+
+</body>
+</html>

@@ -1,67 +1,88 @@
-# Design System Bloom — Black Shores Terminal Puro (Shadcn / Radix Edition)
+# Design System Bloom — Obsidian Linear & Dynamic App Shell Edition
 
 > **Sistema Visual do TETHYS (Terminal de Arquivo de Dados da Black Shores)**  
-> **Direção de Design:** Terminal Puro de Inteligência & Componentes Shadcn / Radix  
-> **Versão:** 3.0.0  
+> **Direção de Design:** Obsidian Linear • App Shell Dinâmico • Multi-Tab Concave Fillets  
+> **Versão:** 4.0.0  
 > **Idiomas:** Português do Brasil (PT-BR) com suporte em Inglês (EN).
 
 ---
 
-## 1. Princípios de Frontend Design
+## 1. Princípios e Arquitetura do App Shell
 
-O **Bloom 3.0** foi totalmente reconstruído seguindo as diretrizes de **frontend-design** para eliminar vícios visuais de IA e entregar um terminal de arquivo clínico, elegante e funcional:
+O **Bloom 4.0** adota a arquitetura de desktop moderna inspirada em ferramentas como Linear, Arc e Raycast, integrando todas as features do ecossistema **Sonalith** com a identidade tecnológica da **Black Shores** e de **The Shorekeeper**:
 
-- **Componentes Shadcn / Radix:** Estrutura atômica (*Card*, *Button*, *Input*, *Badge*, *Dialog*, *Tabs*) com raio de borda tático cirúrgico (`4px`) e bordas funcionais de 1px.
-- **Preto Carvão Absoluto:** Superfícies neutras sem saturação azulada artificial (`#050508`, `#090A0F`, `#0F1117`, `#161922`), garantindo imersão no arquivo terminal.
-- **Acento Ciano Cirúrgico Frio (`#00F2FE`):** Ponto focal de ação e telemetria viva.
-- **Lore Editorial em Cormorant Garamond:** Contraste deliberado entre o terminal de precisão e a crônica de arquivo em tom pergaminho estelar (`#EAE6DF`).
-- **Gastar a audácia em um só lugar:** O **Kanvas Interativo** com a matriz de pontos (*Dot Matrix Grid*) e lanterna radial (*spotlight*) é o momento memorável da interface.
+1. **Sidebar Toggle Fixo (`0px Horizontal Jump`)**:
+   - O controle de recolher/expandir o menu lateral é posicionado na topbar fixa extrema à esquerda (`x: 0px` de deslocamento relativo).
+   - Ao expandir (240px) ou recolher (60px em modo compacto de ícones), **o botão de toggle nunca muda de posição**. O usuário pode clicar sucessivamente sem deslocar o cursor do mouse.
+   - Indicador de anéis concêntricos táteis (*glow rings*) no hover/foco.
+
+2. **Dynamic Tabs com Cantos Invertidos (*Concave Fillets*)**:
+   - Sistema de abas dinâmicas estilo browser/workspace moderno.
+   - A aba ativa conecta-se à área de trabalho principal através de curvas côncavas fluidas nos cantos inferiores (`radial-gradient` invertido), fundindo a cor da aba com a cor do canvas de conteúdo (`--bg-base`).
+   - Cada aba conta com ícone temático, título da instância, botão de fechar (`×`) e botão de nova aba (`+`).
+   - Permite manter instâncias simultâneas abertas (ex.: Catálogo de Resonators, Dossiê da Shorekeeper, Build de Combate, Calculadora e Pity Tracker) sem perda de contexto.
+
+3. **Responsividade Total e Densidade Fluida**:
+   - Layout construído com unidades relativas (`clamp()`, `minmax()`), grids responsivos e quebra inteligente para visualização impecável em 1280px, 1440px, 1920px e telas menores.
+   - Em telas < 1024px, a sidebar colapsa automaticamente para o modo de ícones compactos (60px).
+
+4. **Escopo Canônico Completo do Sonalith**:
+   - **Arquivo**: Resonators (Catálogo + Dossiê com Skill Tree e Resonance Chain), Armas, Echoes, Sonata Effects.
+   - **Planejamento**: Compositor de Builds (1 Arma + 5 Echoes respeitando custo 12), Equipes (3 Resonators + sinergias).
+   - **Análise**: Calculadora de Dano determinística.
+   - **Sistema**: Convene Ledger (Pity Tracker de 80 tiros e histórico), Busca Global (`Ctrl+K`), Kanvas Dot Matrix da Shorekeeper.
 
 ---
 
-## 2. Tokens Cromáticos
+## 2. Tokens Cromáticos — Obsidian Linear
 
 ### 2.1 Superfícies
 | Token | Hex | Função |
 |---|---|---|
-| `--bg-abyss` | `#050508` | Fundo absoluto do Kanvas e canvas exterior |
-| `--bg-deep` | `#090A0F` | Fundo base da janela do terminal |
-| `--bg-card` | `#0F1117` | Cards, painéis e tabelas Shadcn |
-| `--bg-raised` | `#161922` | Hover de cards, botões secundários e nós elevados |
-| `--bg-overlay` | `#1C1F2B` | Modais, popovers e gaveta da IA |
+| `--bg-void` | `#08090C` | Fundo absoluto da topbar e canvas externo |
+| `--bg-base` | `#0E1015` | Fundo principal da área de trabalho e aba ativa |
+| `--bg-surface` | `#14171F` | Fundo de cards, painéis e sidebar |
+| `--bg-raised` | `#1C202B` | Hover de itens, controles e sub-painéis |
+| `--bg-overlay` | `#222736` | Modais (`Ctrl+K`), menus suspensos e tooltips |
 
 ### 2.2 Bordas e Foco
-| Token | Hex | Função |
+| Token | Valor / Hex | Função |
 |---|---|---|
-| `--border` | `#1F222E` | Borda padrão de 1px em cards e inputs |
-| `--border-strong` | `#2E3344` | Borda de elementos selecionados |
-| `--ring` | `#00F2FE` | Anel de foco acessível |
+| `--border` | `rgba(255, 255, 255, 0.08)` | Bordas nítidas de 1px em painéis e inputs |
+| `--border-strong` | `rgba(255, 255, 255, 0.16)` | Elementos selecionados e hover de cards |
+| `--border-active` | `#00F2FE` | Contorno de foco tático e anel de seleção |
 
 ### 2.3 Tipografia
-| Token | Hex | Função |
-|---|---|---|
-| `--text` | `#F4F5F8` | Texto principal de alto contraste |
-| `--text-muted` | `#8B92A5` | Descrições e rótulos secundários |
-| `--text-faint` | `#52586B` | Metadados e placeholders atenuados |
-| `--ink-lore` | `#EAE6DF` | Tom de pergaminho editorial para crônicas de lore |
+| Família | Uso |
+|---|---|
+| `Manrope` | Interface principal, botões, títulos de abas e labels (400, 500, 600, 700) |
+| `JetBrains Mono` | Telemetria, códigos de registro (`ARQ-RES-01`), valores numéricos, stats e pity |
+| `Cormorant Garamond` | Crônicas, histórias e lore confidencial no dossiê |
 
-### 2.4 Acentos
-- **`--accent-cyan` (`#00F2FE`)**: Ciano cirúrgico de ação, seleção e dados ao vivo.
-- **`--accent-gold` (`#F5C842`)**: Ouro estelar para raridades 5★ e nós mestres.
-- **`--accent-lament` (`#FF3B5C`)**: Alerta de perigo, Tacet Discord e spoiler.
+### 2.4 Acentos Tecnológicos
+- **`--accent-cyan` (`#00F2FE` / `#38BDF8`)**: Ciano tecnológico de ação, dados ao vivo e abas ativas.
+- **`--accent-gold` (`#F5C842`)**: Ouro estelar para raridade 5★ e nós mestres de ressonância.
+- **`--accent-purple` (`#A58BE8`)**: Raridade 4★.
+- **`--accent-lament` (`#FF3B5C`)**: Alertas de quarentena, perigo e spoiler.
+
+### 2.5 Elementos de Wuthering Waves
+- **Glacio**: `#7FD0F2`
+- **Fusion**: `#F0784A`
+- **Electro**: `#B286F2`
+- **Aero**: `#5EE0B0`
+- **Spectro**: `#F2DC72`
+- **Havoc**: `#D4467E`
 
 ---
 
-## 3. Matriz de Componentes Shadcn / Radix
+## 3. Matriz de Componentes e Telas
 
-| Componente | Anatomia | Comportamento |
-|---|---|---|
-| **Button** | Variantes: `default` (ciano), `secondary`, `outline`, `ghost`, `destructive` | Altura de 36px, raio de 4px, foco acessível via ring, suporte a ícones Lucide |
-| **Input** | Altura de 36px, fundo `#090A0F`, borda `#1F222E` | Foco ciano com anel de 1px, estado de erro com `#FF3B5C` |
-| **Select** | Trigger com altura de 36px, chevron SVG e lista popover | Suporte a navegação por teclado e foco acessível |
-| **Switch** | Pílula com 40x22px, base `#2E3344` e estado ativo `#00F2FE` | Toggle tático para quarentena e filtros com transição suave |
-| **Slider** | Trilho de 6px com preenchimento em ciano e manípulo de 16px | Ajuste contínuo com feedback numérico em JetBrains Mono |
-| **Accordion** | Trigger com chevron rotativo 180° e container expansível | Colapso/expansão suave para diretrizes e manuais |
-| **Card** | `CardHeader`, `CardTitle`, `CardDescription`, `CardContent` | Borda 1px, sem colchetes decorativos desnecessários |
-| **Badge** | Pílula com raio de 4px, tipografia mono tabular de 11px | Variantes: `cyan`, `gold`, `lament`, `default` |
-| **Kanvas** | Fundo `#050508` com matriz de pontos em 24px | Spotlight radial que ilumina os pontos sob o cursor em `#00F2FE` (Imagem 1) |
+1. **App Shell**: Topbar fixa com botão de toggle estático (`0px`), trilha de Dynamic Tabs com abas em curvas côncavas (*fillets*), busca rápida `Ctrl+K` e indicador de sincronização.
+2. **Sidebar**: Colapsável (240px ↔ 60px) com grupos temáticos (Arquivo, Planejamento, Análise, Sistema), ícones alinhados e tooltips no estado recolhido.
+3. **Catálogo de Resonators**: Filtros múltiplos (elemento, arma, raridade, pesquisa), ordenação e grid responsivo de cartões técnicos.
+4. **Dossiê do Resonator**: Navegação por sub-abas (Visão Geral, Kit & Skill Tree, Resonance Chain S1-S6, Materiais e Lore).
+5. **Compositor de Builds**: Seleção de Resonator, Arma, 5 slots de Echoes com soma de custo (máximo 12) e cálculo automático de estatísticas finais.
+6. **Deck de Equipes**: Estrutura de 3 personagens com papéis (Main DPS, Sub DPS, Suporte) e análise de sinergias.
+7. **Calculadora de Dano**: Estimativa de dano por ataque, habilidade e liberação de ressonância.
+8. **Convene Ledger**: Pity tracker (contagem até 80 tiros), status do 50/50, histórico com badges de raridade.
+9. **Kanvas Tethys**: Matriz ortogonal de pontos com lanterna radial (*spotlight*) e nós de constelação estelar da Shorekeeper.
