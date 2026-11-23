@@ -86,3 +86,24 @@ O **Bloom 4.0** adota a arquitetura de desktop moderna inspirada em ferramentas 
 7. **Calculadora de Dano**: Estimativa de dano por ataque, habilidade e liberação de ressonância.
 8. **Convene Ledger**: Pity tracker (contagem até 80 tiros), status do 50/50, histórico com badges de raridade.
 9. **Kanvas Tethys**: Matriz ortogonal de pontos com lanterna radial (*spotlight*) e nós de constelação estelar da Shorekeeper.
+
+---
+
+## 4. Integração com Lucian UX/UI Prompt (`lucianlabs.dev/uxui-prompt`)
+
+O sistema adota elementos certificados da biblioteca **Lucian UX/UI Prompt** para elevar o acabamento tátil, as transições com física de mola (*spring*) e microinterações de alta precisão:
+
+| Elemento | ID | Localização no Protótipo | Adaptação Realizada |
+|---|---|---|---|
+| **Expanding side rail** | `#040` | Barra lateral (`sidebar`) | Mapeado para abas de trabalho Tethys, transição de largura via `--ux-spring` |
+| **Command palette** | `#046` | Busca Global (`Ctrl+K`) | Combobox tátil, filtragem com realce de caracteres e navegação por teclado |
+| **Spotlight-tilt news card** | `#050` | Catálogo de Operadores | Inclinação 3D sob o cursor, reflexo de *glare* e moldura radial de luz elemental |
+| **Live metric with rolling digits** | `#098` | Telemetria no Início | Odômetro que anima dígitos individualmente e sparkline interativa com dados de HP/ATK |
+| **Table relation map** | `#169` | Comparador & Sinergias | Mapa esquemático de relações de Concerto e suporte entre operadores |
+| **Living bento feature grid** | `#214` | Overview no Início | Grade bento interativa com microinterações distintas ao passar o mouse |
+| **Cursor-lit glowing card borders** | `#228` | Módulos de Exploração | Luz de cursor que se espalha pelas bordas e interiores dos cards vizinhos |
+| **Rotating-example AI prompt box** | `#233` | Terminal da IA | Digitação animada de sugestões, borda cônica giratória e feedback de consulta |
+| **Checkbox, radio and switch** | `#433` | Showcase & Filtros | Controles táteis com física elástica de mola para seleção de parâmetros |
+| **Stacking toasts** | `#070` | Notificações do Terminal | Toasts empilhados com swipe horizontal e auto-dismiss com barra de tempo |
+| **Pagination with spring** | `#449` | Paginação do Catálogo | Pílula com mola que salta entre páginas de dados |
+

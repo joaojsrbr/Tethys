@@ -4,6 +4,32 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ---
 
+## [2026-11-23] — v04: Redesign Completo com Lucian UX/UI Prompt & Dados Reais
+
+### Adicionado
+- **Integração Integral da Biblioteca Lucian UX/UI Prompt (`lucianlabs.dev/uxui-prompt`)**:
+  - `#040 Expanding side rail`: Barra lateral com mola elástica spring suave e recolhimento sem descontinuidade.
+  - `#046 Command palette`: Modal global com combobox inteligente, atalho `Ctrl+K` / `⌘K` e busca de comandos com glider deslizante.
+  - `#050 Spotlight-tilt cards`: Cartões de operadores com inclinação 3D no cursor, reflexo de glare dinâmico e moldura de luz na cor do elemento.
+  - `#098 Live metric with rolling digits`: Painel de métricas no Início com odômetro rotativo que anima dígitos individualmente e sparkline interativa.
+  - `#169 Table relation map`: Mapa esquemático de relações de sinergia e suporte entre operadores no Comparador.
+  - `#214 Living bento feature grid`: Grid bento na Home com microinterações distintas ao passar o mouse.
+  - `#228 Cursor-lit glowing card borders`: Cards cujas bordas se iluminam dinamicamente ao movimento do mouse atravessando múltiplos cards.
+  - `#233 Rotating-example AI prompt box`: Terminal de consulta da IA local com digitação animada de sugestões, borda cônica giratória e feedback de resposta.
+  - `#433 Checkbox, radio and switch`: Controles com física elástica táteis.
+  - `#070 Stacking toasts`: Notificações empilhadas com swipe-to-dismiss e feedback de terminal.
+  - `#449 Pagination with spring`: Paginação com pílula que desliza com física de mola nos Operadores.
+- **Dados Oficiais e Reais Verificados (Kuro Games / Wuthering Waves)**:
+  - Fichas técnicas completas no nível 90 para The Shorekeeper (HP: 16.713, ATK: 288, DEF: 1.100), Jiyan (HP: 10.488, ATK: 437, DEF: 1.186), Yinlin (HP: 11.000, ATK: 400, DEF: 1.283) e Sanhua (HP: 10.062, ATK: 275, DEF: 941).
+  - Kit de habilidades real com nomes oficiais (Origin Calculus, Chaos Theory, End Loop, Astral Chord).
+  - Zero dado inventado, conforme regra inegociável do briefing.
+- **Token Bridge Bloom ↔ Lucian (`.ux`)**:
+  - Mapeamento completo dos tokens `--ux-*` para o tema Obsidian Black Shores Terminal (`--bg-void`, `--surface-1`, `--accent-cyan`, etc.).
+- **Kanvas Tethys Preservado**:
+  - Matriz de pontos regular de 24px com holofote radial reativo (spotlight) seguindo as coordenadas do cursor e constelações interativas em arcos bezier.
+
+---
+
 ## [2026-11-22] — Bloom 6.0.0: Shorekeeper Obsidian & Starlight Violet
 
 ### Adicionado

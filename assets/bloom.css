@@ -699,3 +699,31 @@ body {
   pointer-events: none;
   background: radial-gradient(circle 350px at var(--mouse-x, 50%) var(--mouse-y, 50%), rgba(0, 242, 254, 0.08) 0%, transparent 100%);
 }
+
+
+/* ============================================================================
+   LUCIAN UX/UI PROMPT TOKEN BRIDGE
+   Mapeamento de tokens --ux-* para integração da biblioteca Lucian UX/UI
+   ============================================================================ */
+.ux {
+  --ux-page: var(--bg-void);
+  --ux-surface: var(--surface-1);
+  --ux-surface-2: var(--surface-2);
+  --ux-surface-3: var(--surface-hover);
+  --ux-ink: var(--text);
+  --ux-ink-2: var(--text-muted);
+  --ux-ink-3: var(--text-faint);
+  --ux-accent: var(--accent-stream);
+  --ux-accent-soft: var(--accent-stream-dim);
+  --ux-accent-ink: #050508;
+  --ux-line: var(--border);
+  --ux-line-2: var(--border-subtle);
+  --ux-shadow: rgba(0, 0, 0, 0.45);
+  --ux-shadow-strong: rgba(0, 0, 0, 0.75);
+  --ux-mint: #4ade80;
+  --ux-danger: var(--accent-lament);
+  --ux-warn: var(--accent-gold);
+  --ux-ease: cubic-bezier(.2, .8, .2, 1);
+  --ux-spring: cubic-bezier(.34, 1.45, .64, 1);
+  --ux-grad: linear-gradient(135deg, var(--accent-stream), var(--accent-primary));
+}
