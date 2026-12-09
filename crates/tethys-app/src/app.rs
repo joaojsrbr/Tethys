@@ -325,6 +325,13 @@ impl Store {
         }
     }
 
+    /// Bytes originais de um asset, lidos na hora (para quem precisa do desenho e não da textura,
+    /// como as figuras das constelações). `None` se o banco não tem o asset.
+    pub fn asset_bytes(&self, rel: &str) -> Option<Vec<u8>> {
+        let a = self.assets.get(rel)?;
+        tethys_sync::db::read_blob(self.db.as_ref()?, &a.sha256).ok().flatten()
+    }
+
     /// Ficha lida do banco uma vez e guardada por id.
     fn cached<T>(&self, cache: &RefCell<HashMap<u32, Option<Arc<T>>>>, id: u32, read: fn(&rusqlite::Connection, u32) -> anyhow::Result<Option<T>>) -> Option<Arc<T>> {
         if let Some(hit) = cache.borrow().get(&id) {

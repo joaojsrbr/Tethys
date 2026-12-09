@@ -197,9 +197,9 @@ pub fn show(
         }
         let mx = egui::lerp(hr.center().x..=(hr.left() + S3 + 8.0), k);
         theme::glow(&p, pos2(mx, hr.center().y), Vec2::splat(22.0), with_alpha(VIOLET, 0.35));
-        // Marca: o ícone do app (o horizonte da Costa Negra); pulsa enquanto sincroniza.
-        let tex = crate::icon::texture(&ctx);
+        // Marca: o ícone do app (o Pilar do Tethys); pulsa enquanto sincroniza.
         let ir = Rect::from_center_size(pos2(mx, hr.center().y), Vec2::splat(22.0));
+        let tex = crate::icon::texture(&ctx, ir.width());
         p.image(tex.id(), ir, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), mark);
         if k > 0.05 {
             p.text(pos2(mx + 18.0, hr.center().y), Align2::LEFT_CENTER, "TETHYS", FontId::new(FS_CONTROL, theme::strong()), with_alpha(STAR, la));

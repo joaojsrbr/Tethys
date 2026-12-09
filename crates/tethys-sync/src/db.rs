@@ -116,6 +116,8 @@ pub fn load_library(conn: &Connection) -> Result<Option<Library>> {
         echoes: list(conn, "echo")?,
         sonatas: list(conn, "sonata")?,
         monsters: list(conn, "monster")?,
+        // Fica em `meta` (lista pequena): não muda o esquema versionado. Sync antigo: vazio.
+        regions: meta_get(conn, "regions")?.map(|s| serde_json::from_str(&s)).transpose()?.unwrap_or_default(),
         index: Default::default(),
     };
     lib.build_index();
@@ -211,6 +213,7 @@ pub fn write_snapshot(conn: &mut Connection, s: Snapshot) -> Result<()> {
         tx.execute(&format!("DELETE FROM {t}"), [])?;
     }
     put_meta(&tx, "library_meta", &s.library.meta)?;
+    put_meta(&tx, "regions", &s.library.regions)?;
     let lib = s.library;
     put_list(&tx, "element", lib.elements.iter().map(|x| (x.id, x)))?;
     put_list(&tx, "weapon_type", lib.weapon_types.iter().map(|x| (x.id, x)))?;
@@ -313,6 +316,7 @@ mod tests {
             echoes: vec![],
             sonatas: vec![],
             monsters: vec![],
+            regions: vec![Region { id: 1, name: [("pt".into(), "Huanglong".into())].into(), logo: Some("assets/a.png".into()) }],
             index: Default::default(),
         };
         lib.build_index();
@@ -335,6 +339,7 @@ mod tests {
         let back = load_library(&r).unwrap().unwrap();
         assert_eq!(back.items.iter().map(|i| i.id).collect::<Vec<_>>(), vec![7, 3]);
         assert_eq!(back.item(3).map(|i| i.id), Some(3));
+        assert_eq!(back.regions, lib.regions);
         assert_eq!(load_echo_detail(&r, 9).unwrap(), Some(detail));
         assert_eq!(load_echo_detail(&r, 10).unwrap(), None);
         let idx = asset_index(&r).unwrap();

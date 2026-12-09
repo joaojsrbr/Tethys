@@ -174,6 +174,7 @@ pub fn sync_with(opts: &SyncOptions, sources: &[Box<dyn Source>], on_event: &(dy
         echoes: vec![],
         sonatas: vec![],
         monsters: vec![],
+        regions: vec![],
         index: Default::default(),
     };
     let mut details: Vec<ResonatorDetail> = vec![];
@@ -209,6 +210,7 @@ pub fn sync_with(opts: &SyncOptions, sources: &[Box<dyn Source>], on_event: &(dy
         lib.echoes.extend(batch.echoes);
         lib.sonatas.extend(batch.sonatas);
         lib.monsters.extend(batch.monsters);
+        lib.regions.extend(batch.regions);
         echo_details.extend(batch.echo_details);
         details_failed.extend(batch.details_failed);
         for a in batch.assets {
@@ -329,6 +331,7 @@ pub fn sync_with(opts: &SyncOptions, sources: &[Box<dyn Source>], on_event: &(dy
         ok(&mut m.icon);
         ok(&mut m.element_icon);
     });
+    lib.regions.iter_mut().for_each(|r| ok(&mut r.logo));
     for d in &mut echo_details {
         d.assets_mut().into_iter().for_each(ok);
     }

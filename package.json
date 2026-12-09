@@ -13,5 +13,6 @@
     "release:minor": "node scripts/release.js --bump minor",
     "sync": "node scripts/cargo.js run -p tethys-cli --",
     "prototype": "node prototype/tools/serve.js 5510"
-  }
+  },
+  "version": "0.1.2"
 }

@@ -12,6 +12,9 @@ node_modules/
 /data/cache/
 *.sqlite*
 
+# Ferramentas locais baixadas (ex.: tools/resvg/resvg.exe, conversor SVG → PNG da skill logo-designer)
+/tools/
+
 # Modelos de IA
 /models/*.gguf
 

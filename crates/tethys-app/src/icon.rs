@@ -1,155 +1,193 @@
-//! Ícone do app, desenhado em código (sem arquivo de imagem, nada de terceiros): o horizonte
-//! da Costa Negra. Num quadrado de obsidiana, um buraco negro visto quase de lado — disco de
-//! acreção inclinado (mais claro do lado que vem na nossa direção), a luz de trás dobrada num
-//! arco por cima do horizonte, anel de fótons fino — e uma estrela de quatro pontas no alto,
-//! caindo numa trilha em espiral: o Céu do Tethys em uma imagem. Em tamanhos pequenos (≤ 32 px)
-//! somem as estrelas de fundo, os sulcos do disco e a trilha, e os traços engrossam, para o
-//! desenho continuar legível na barra de tarefas.
+//! Ícone do app, desenhado em código (sem arquivo de imagem, nada de terceiros): **o Pilar do
+//! Tethys**. Num quadrado de céu noturno, um feixe de luz vertical desce até o mar e explode no
+//! horizonte; três colares escuros, cada um com um "olho" aceso, prendem o feixe; uma órbita fina
+//! cruza por trás e pela frente do pilar; a aurora azul corre rente ao horizonte e o feixe se
+//! reflete na água. Nos tamanhos grandes aparecem ainda os alvos concêntricos com seus fios de
+//! luz, o anel pontilhado e as estrelas.
+//!
+//! Em tamanhos pequenos (≤ 32 px) o desenho vira um glifo: feixe e órbita mais grossos, dois
+//! colares, sem estrelas, alvos nem texturas — legível na barra de tarefas.
 //!
 //! `tethys.exe --export-icon <pasta>` grava `tethys.ico` (16–256 px) e os PNGs.
 
-/// Cores (RGB lineares o bastante para um ícone; sem gestão de cor).
-const BG_TOP: [f32; 3] = [0x0E as f32, 0x14 as f32, 0x26 as f32];
-const BG_BOTTOM: [f32; 3] = [0x03 as f32, 0x05 as f32, 0x0B as f32];
-const STEEL: [f32; 3] = [0xC4 as f32, 0xD2 as f32, 0xE4 as f32];
-const TEAL: [f32; 3] = [0x4F as f32, 0xD8 as f32, 0xCB as f32];
-const HOT: [f32; 3] = [0xF4 as f32, 0xFB as f32, 0xFF as f32];
-const VIOLET: [f32; 3] = [0x7A as f32, 0x62 as f32, 0xE8 as f32];
+type Rgb = [f32; 3];
+
+const fn rgb(v: u32) -> Rgb {
+    [((v >> 16) & 0xFF) as f32, ((v >> 8) & 0xFF) as f32, (v & 0xFF) as f32]
+}
+
+const SKY_TOP: Rgb = rgb(0x03060F);
+const SKY_LOW: Rgb = rgb(0x0A1C46);
+const AURORA: Rgb = rgb(0x1F6BFF);
+const CYAN: Rgb = rgb(0x6FE0FF);
+const ICE: Rgb = rgb(0xD9F3FF);
+const HOT: Rgb = rgb(0xFFFFFF);
+const STEEL: Rgb = rgb(0xB9CBE6);
+const IRON: Rgb = rgb(0x070C1A);
+const SEA: Rgb = rgb(0x02060F);
+
+/// Centro do pilar e linha do horizonte (coordenadas normalizadas, y para baixo).
+const BEAM_X: f32 = 0.5;
+const HORIZON: f32 = 0.79;
 
 fn smooth(e0: f32, e1: f32, x: f32) -> f32 {
     let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
 
-/// Distância com sinal até um retângulo arredondado centrado em 0 (meia-largura `h`, raio `r`).
-fn sd_round_rect(x: f32, y: f32, h: f32, r: f32) -> f32 {
-    let qx = x.abs() - (h - r);
-    let qy = y.abs() - (h - r);
-    let ox = qx.max(0.0);
-    let oy = qy.max(0.0);
+fn gauss(d: f32, s: f32) -> f32 {
+    (-(d / s) * (d / s)).exp()
+}
+
+/// Distância com sinal até um retângulo arredondado centrado em 0 (meias-medidas `hx`, `hy`).
+fn sd_box(x: f32, y: f32, hx: f32, hy: f32, r: f32) -> f32 {
+    let qx = x.abs() - (hx - r);
+    let qy = y.abs() - (hy - r);
+    let (ox, oy) = (qx.max(0.0), qy.max(0.0));
     (ox * ox + oy * oy).sqrt() + qx.max(qy).min(0.0) - r
 }
 
-/// Distância até um segmento.
-fn sd_segment(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
-    let (pax, pay, bax, bay) = (px - ax, py - ay, bx - ax, by - ay);
-    let h = ((pax * bax + pay * bay) / (bax * bax + bay * bay)).clamp(0.0, 1.0);
-    let (dx, dy) = (pax - bax * h, pay - bay * h);
-    (dx * dx + dy * dy).sqrt()
+/// Distância (aproximada, com sinal) até uma elipse de semieixos `rx`, `ry`.
+fn sd_ellipse(dx: f32, dy: f32, rx: f32, ry: f32) -> f32 {
+    let k = ((dx / rx).powi(2) + (dy / ry).powi(2)).sqrt();
+    let gx = dx / (rx * rx);
+    let gy = dy / (ry * ry);
+    let g = (gx * gx + gy * gy).sqrt() / k.max(1e-4);
+    (k - 1.0) / g.max(1e-4)
 }
 
-/// Brilho de quatro pontas: distância até a estrela (raio `l`, espessura das pontas `w`).
-fn sd_sparkle(x: f32, y: f32, l: f32, w: f32) -> f32 {
-    let (ax, ay) = (x.abs(), y.abs());
-    // Duas "agulhas" em losango (horizontal e vertical) unidas.
-    let h = ax / l + ay / w - 1.0;
-    let v = ay / l + ax / w - 1.0;
-    h.min(v) * w
+fn over(c: &mut Rgb, col: Rgb, a: f32) {
+    let a = a.clamp(0.0, 1.0);
+    for i in 0..3 {
+        c[i] = c[i] * (1.0 - a) + col[i] * a;
+    }
+}
+
+fn mix3(a: Rgb, b: Rgb, t: f32) -> Rgb {
+    let t = t.clamp(0.0, 1.0);
+    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+}
+
+/// Traço: opacidade de uma linha de meia-espessura `w` a uma distância `d`.
+fn stroke(d: f32, w: f32, aa: f32) -> f32 {
+    1.0 - smooth(-aa, aa, d.abs() - w)
 }
 
 /// Cor (RGB 0–255, alfa 0–1) num ponto de coordenadas normalizadas (0–1), para um ícone de
 /// `size` px. `aa` é a largura da borda suave em unidades normalizadas (~1 px).
-fn shade(x: f32, y: f32, size: f32, aa: f32) -> ([f32; 3], f32) {
+fn shade(x: f32, y: f32, size: f32, aa: f32) -> (Rgb, f32) {
     let small = size <= 32.0;
-    // Fundo: quadrado arredondado de obsidiana.
-    let d_bg = sd_round_rect(x - 0.5, y - 0.5, 0.47, 0.11);
+    // Fundo: quadrado arredondado.
+    let d_bg = sd_box(x - 0.5, y - 0.5, 0.47, 0.47, 0.11);
     let a_bg = 1.0 - smooth(-aa, aa, d_bg);
     if a_bg <= 0.0 {
         return ([0.0; 3], 0.0);
     }
-    let mut c = [0.0f32; 3];
-    for i in 0..3 {
-        c[i] = BG_TOP[i] + (BG_BOTTOM[i] - BG_TOP[i]) * y;
-    }
-    let over = |c: &mut [f32; 3], col: [f32; 3], a: f32| {
-        let a = a.clamp(0.0, 1.0);
-        for i in 0..3 {
-            c[i] = c[i] * (1.0 - a) + col[i] * a;
-        }
-    };
-    let mix3 = |a: [f32; 3], b: [f32; 3], t: f32| [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+    let dx = x - BEAM_X;
 
-    // Névoa violeta embaixo à esquerda e um campo de estrelas fixo (só nos tamanhos grandes).
-    let dv = ((x - 0.18).powi(2) + (y - 0.86).powi(2)).sqrt();
-    over(&mut c, VIOLET, 0.22 * (1.0 - smooth(0.0, 0.5, dv)));
+    // Céu: noite funda no alto, azul-marinho perto do horizonte.
+    let mut c = mix3(SKY_TOP, SKY_LOW, smooth(0.05, HORIZON, y));
+
+    // Aurora: faixa ondulada rente ao horizonte, mais forte perto do pilar.
+    let wave = if small { 0.0 } else { 0.025 * (x * 8.0 + 1.1).sin() + 0.012 * (x * 19.0).sin() };
+    let ay = HORIZON - 0.12 + wave;
+    let a_aur = gauss(y - ay, if small { 0.1 } else { 0.07 }) * (0.45 + 0.4 * gauss(dx, 0.35));
+    over(&mut c, mix3(AURORA, CYAN, gauss(y - ay, 0.03)), 0.75 * a_aur);
+
     if !small {
-        for (sx, sy, r) in [(0.17, 0.2, 0.006), (0.31, 0.12, 0.004), (0.88, 0.62, 0.005), (0.2, 0.66, 0.004), (0.66, 0.86, 0.005), (0.85, 0.85, 0.003), (0.1, 0.42, 0.003)] {
+        // Estrelas fixas.
+        for (sx, sy, r) in [(0.12, 0.1, 0.005), (0.36, 0.07, 0.004), (0.66, 0.11, 0.004), (0.9, 0.34, 0.005), (0.14, 0.46, 0.003), (0.31, 0.33, 0.003), (0.72, 0.3, 0.003), (0.88, 0.07, 0.003)] {
             let d = ((x - sx).powi(2) + (y - sy).powi(2)).sqrt() - r;
-            over(&mut c, STEEL, 0.75 * (1.0 - smooth(-aa, aa, d)));
+            over(&mut c, ICE, 0.8 * (1.0 - smooth(-aa, aa, d)));
+        }
+        // Alvos concêntricos com o fio de luz que desce até o horizonte.
+        for (tx, ty, s) in [(0.22, 0.2, 1.0), (0.83, 0.17, 0.7)] {
+            let d = ((x - tx).powi(2) + (y - ty).powi(2)).sqrt();
+            let a = stroke(d - 0.075 * s, 0.0035, aa) * 0.55 + stroke(d - 0.034 * s, 0.004, aa) * 0.8;
+            over(&mut c, STEEL, a);
+            over(&mut c, ICE, 1.0 - smooth(-aa, aa, d - 0.011 * s));
+            let line = stroke(x - tx, 0.0025, aa) * smooth(ty + 0.07 * s, ty + 0.12 * s, y) * (1.0 - smooth(HORIZON - 0.05, HORIZON, y));
+            over(&mut c, ICE, 0.45 * line);
         }
     }
 
-    // Buraco negro visto quase de lado (o horizonte de eventos da Costa Negra).
-    let (cx, cy) = (0.47, 0.55);
-    let (dx, dy) = (x - cx, y - cy);
-    let dist = (dx * dx + dy * dy).sqrt();
-    let hr = if small { 0.15 } else { 0.135 };
-    // Halo frio em volta.
-    over(&mut c, TEAL, 0.28 * (1.0 - smooth(0.0, 0.42, dist)));
-
-    // Disco de acreção: anel numa elipse inclinada (y achatado). O lado esquerdo vem na nossa
-    // direção e brilha mais (Doppler); o miolo é quase branco e esfria para o azul-petróleo.
-    let tilt = 0.28;
-    let (u, v) = (dx, dy / tilt);
-    let rd = (u * u + v * v).sqrt();
-    let (r_in, r_out) = (hr * 1.2, if small { 0.42 } else { 0.4 });
-    let band = smooth(r_in - 0.02, r_in + 0.01, rd) * (1.0 - smooth(r_in + 0.02, r_out, rd));
-    let heat = (1.0 - (rd - r_in) / (r_out - r_in)).clamp(0.0, 1.0).powi(2);
-    let dop = 0.55 + 0.45 * (-u / rd.max(1e-4));
-    let grooves = if small { 1.0 } else { 0.86 + 0.14 * (rd * 120.0).sin() };
-    let disk_col = mix3(TEAL, HOT, heat);
-    let disk_a = band * dop * grooves;
-    // (1) metade de trás do disco (acima do centro).
-    if dy < 0.0 {
-        over(&mut c, disk_col, disk_a);
-    }
-    // (2) a luz do disco de trás, dobrada por cima do horizonte: um arco em volta do buraco,
-    // mais forte em cima e sumindo nas laterais.
-    let lens_r = hr * 1.42;
-    let lens_w = if small { 0.05 } else { 0.03 };
-    let top = smooth(0.02, -0.12, dy);
-    let d_lens = (dist - lens_r).abs() - lens_w / 2.0;
-    over(&mut c, mix3(TEAL, HOT, 0.55), 0.9 * top * (1.0 - smooth(-aa, aa * 2.0, d_lens)));
-    // (3) horizonte: disco preto absoluto, com o anel de fótons fino na borda.
-    let d_h = dist - hr;
-    over(&mut c, [1.0, 2.0, 5.0], 1.0 - smooth(-aa, aa, d_h));
-    let ring = d_h.abs() - if small { 0.012 } else { 0.006 };
-    over(&mut c, HOT, 0.85 * (1.0 - smooth(-aa, aa, ring)));
-    // (4) metade da frente do disco, passando por cima do horizonte.
-    if dy >= 0.0 {
-        over(&mut c, disk_col, disk_a);
+    // Órbita (elipse vista de baixo): a metade de trás passa atrás do pilar.
+    let (ocx, ocy, orx, ory) = (0.5, 0.47, 0.43, 0.125);
+    let (odx, ody) = (x - ocx, y - ocy);
+    let ow = if small { 0.018 } else { 0.006 };
+    let orbit = stroke(sd_ellipse(odx, ody, orx, ory), ow, aa);
+    let dotted = if small {
+        0.0
+    } else {
+        let th = (ody / ory).atan2(odx / orx);
+        stroke(sd_ellipse(odx, ody, orx * 0.84, ory * 0.84), 0.004, aa) * smooth(0.2, 0.7, (th * 64.0).sin())
+    };
+    if ody < 0.0 {
+        over(&mut c, STEEL, 0.75 * orbit + 0.4 * dotted);
     }
 
-    // A estrela capturada: brilho de quatro pontas no alto à direita, com halo — o Resonator
-    // que o Céu guarda. Em tamanho pequeno ela cresce para continuar visível.
-    let (px, py) = (0.77, 0.24);
-    let (l, w) = if small { (0.16, 0.05) } else { (0.13, 0.024) };
-    let dp = ((x - px).powi(2) + (y - py).powi(2)).sqrt();
-    over(&mut c, TEAL, 0.35 * (1.0 - smooth(0.0, l * 1.1, dp)));
-    let d_sp = sd_sparkle(x - px, y - py, l, w);
-    over(&mut c, HOT, 1.0 - smooth(-aa, aa, d_sp));
-    // Trilha fina da estrela caindo em espiral rumo ao disco (só em tamanhos grandes).
-    if !small {
-        let mut best = f32::MAX;
-        let n = 24;
-        let pt = |k: f32| {
-            let th = -0.9 + k * 1.5;
-            let r = 0.36 - k * 0.12;
-            (cx + th.cos() * r * 1.0, cy + th.sin() * r * 0.75)
-        };
-        for j in 0..n {
-            let (a0, a1) = (j as f32 / n as f32, (j + 1) as f32 / n as f32);
-            let (ax, ay) = pt(a0);
-            let (bx, by) = pt(a1);
-            best = best.min(sd_segment(x, y, ax, ay, bx, by));
+    // Mar abaixo do horizonte, com o reflexo do pilar.
+    if y > HORIZON {
+        let t = smooth(HORIZON, 1.0, y);
+        over(&mut c, SEA, 0.75 + 0.25 * t);
+        over(&mut c, CYAN, 0.55 * gauss(dx, if small { 0.07 } else { 0.035 + 0.04 * t }) * (1.0 - t));
+    }
+    over(&mut c, ICE, 0.35 * stroke(y - HORIZON, 0.002, aa) * (1.0 - smooth(0.0, 0.45, dx.abs())));
+
+    // O pilar: brilho largo azul e núcleo branco, do alto até o horizonte.
+    let above = 1.0 - smooth(HORIZON - 0.01, HORIZON + 0.01, y);
+    over(&mut c, CYAN, 0.6 * gauss(dx, if small { 0.12 } else { 0.09 }) * above);
+    let core_w = if small { 0.05 } else { 0.03 };
+    let core = 1.0 - smooth(-aa, aa, dx.abs() - core_w);
+    over(&mut c, mix3(ICE, HOT, gauss(dx, core_w * 0.6)), core * above);
+
+    // Impacto no horizonte: explosão de luz e um rasgo horizontal.
+    let dp = (dx * dx + (y - HORIZON).powi(2)).sqrt();
+    over(&mut c, CYAN, 0.7 * (1.0 - smooth(0.0, 0.26, dp)).powi(2));
+    over(&mut c, HOT, (1.0 - smooth(0.0, 0.1, dp)).powi(2));
+    over(&mut c, ICE, 0.8 * gauss(y - HORIZON, 0.008) * gauss(dx, 0.22));
+
+    // Colares: anéis escuros em volta do feixe, levemente curvos (um cilindro visto de baixo),
+    // com uma grade de furos e um olho aceso no meio.
+    let collars: &[f32] = if small { &[0.28, 0.54] } else { &[0.21, 0.385, 0.56] };
+    let (bw, bh) = if small { (0.15, 0.05) } else { (0.11, 0.03) };
+    for &cy in collars {
+        let yy = y - cy - 1.1 * dx * dx;
+        let d = sd_box(dx, yy, bw, bh, 0.008);
+        let fill = 1.0 - smooth(-aa, aa, d);
+        if fill > 0.0 {
+            let mut col = IRON;
+            if !small {
+                // Furos hexagonais: pontos claros em linhas alternadas.
+                let row = (yy / 0.012).floor();
+                let off = if row as i32 % 2 == 0 { 0.0 } else { 0.006 };
+                let hx = ((dx + off) / 0.012).fract().abs() - 0.5;
+                let hy = (yy / 0.012).fract().abs() - 0.5;
+                let hole = 1.0 - smooth(0.18, 0.32, (hx * hx + hy * hy).sqrt());
+                col = mix3(IRON, STEEL, 0.22 * hole);
+            }
+            over(&mut c, col, 0.96 * fill);
         }
-        let fade = smooth(0.95, 0.35, ((x - px).powi(2) + (y - py).powi(2)).sqrt() / 0.4);
-        over(&mut c, TEAL, 0.5 * fade * (1.0 - smooth(0.0, 0.006, best - 0.002)));
+        // Aro de cima e de baixo, refletindo o feixe.
+        over(&mut c, STEEL, 0.65 * stroke(d, if small { 0.006 } else { 0.0025 }, aa) * (0.4 + 0.6 * gauss(dx, 0.08)));
+        // Olho: anel aceso com núcleo.
+        let de = (dx * dx + (y - cy).powi(2)).sqrt();
+        let er = if small { 0.03 } else { 0.019 };
+        over(&mut c, CYAN, 0.5 * (1.0 - smooth(0.0, er * 2.4, de)));
+        over(&mut c, HOT, stroke(de - er, if small { 0.009 } else { 0.0045 }, aa));
+        if small {
+            over(&mut c, HOT, 1.0 - smooth(-aa, aa, de - er * 0.35));
+        }
+    }
+
+    // Metade da frente da órbita, passando por cima do pilar.
+    if ody >= 0.0 {
+        over(&mut c, STEEL, 0.85 * orbit + 0.45 * dotted);
     }
 
     // Borda interna de 1 px (vidro) no topo do quadrado.
     let rim = (d_bg + aa * 1.5).abs() - aa * 0.6;
-    over(&mut c, STEEL, 0.20 * (1.0 - y) * (1.0 - smooth(-aa, aa, rim)));
+    over(&mut c, STEEL, 0.22 * (1.0 - y) * (1.0 - smooth(-aa, aa, rim)));
 
     (c, a_bg)
 }
@@ -190,17 +228,25 @@ pub fn window_icon() -> egui::IconData {
     egui::IconData { rgba: rgba(size), width: size, height: size }
 }
 
-/// O mesmo ícone como textura, para a marca da barra lateral (gerado uma vez por sessão).
-pub fn texture(ctx: &egui::Context) -> egui::TextureHandle {
-    let id = egui::Id::unique("tethys_app_icon_tex");
+/// O ícone como textura, renderizado no tamanho exato em pixels físicos (o desenho pequeno e o
+/// grande são diferentes; nada de reduzir uma imagem grande). Fica em cache por tamanho.
+pub fn texture(ctx: &egui::Context, size_pt: f32) -> egui::TextureHandle {
+    let px = (size_pt * ctx.pixels_per_point()).round().clamp(16.0, 512.0) as u32;
+    let id = egui::Id::unique(("tethys_app_icon_tex", px));
     if let Some(t) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
         return t;
     }
-    let size = 96;
-    let img = egui::ColorImage::from_rgba_unmultiplied([size as usize, size as usize], &rgba(size));
-    let t = ctx.load_texture("tethys_app_icon", img, egui::TextureOptions::LINEAR);
+    let img = egui::ColorImage::from_rgba_unmultiplied([px as usize, px as usize], &rgba(px));
+    let t = ctx.load_texture(format!("tethys_app_icon_{px}"), img, egui::TextureOptions::LINEAR);
     ctx.data_mut(|d| d.insert_temp(id, t.clone()));
     t
+}
+
+/// Pinta o ícone em `rect` (quadrado), com `tint` multiplicando as cores.
+pub fn paint(ui: &egui::Ui, rect: egui::Rect, tint: egui::Color32) {
+    let tex = texture(ui.ctx(), rect.width());
+    let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+    ui.painter().image(tex.id(), rect, uv, tint);
 }
 
 /// Grava `tethys.ico` (entradas PNG de 16 a 256 px) e `tethys-<n>.png` em `dir`.

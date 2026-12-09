@@ -126,7 +126,9 @@ pub fn chip(ui: &mut egui::Ui, store: &Store, selected: bool, icon: Option<&str>
 pub fn empty_state(ui: &mut egui::Ui, title: &str, body: &str) {
     ui.vertical(|ui| {
         ui.add_space(S4);
-        ui.label(RichText::new("✿").size(22.0).color(FAINT));
+        // A marca do app, apagada: o vazio ainda é o TETHYS.
+        let (r, _) = ui.allocate_exact_size(Vec2::splat(28.0), egui::Sense::hover());
+        crate::icon::paint(ui, r, theme::with_alpha(Color32::WHITE, 0.45));
         ui.label(theme::title(title, FS_PANEL_TITLE));
         ui.label(RichText::new(body).color(MUTED));
     });

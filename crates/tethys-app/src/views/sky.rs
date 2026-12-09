@@ -184,6 +184,107 @@ pub struct Synergy {
     rank: HashMap<u32, f32>,
     /// Posição no ranking de centralidade (1 = mais central).
     place: HashMap<u32, usize>,
+    /// Figura de cada constelação (mesma ordem de `groups`), quando a região tem emblema oficial.
+    figures: Vec<Option<Figure>>,
+}
+
+/// Constelação desenhada no emblema oficial da região (Encore, `IconForceLogo`): as estrelas
+/// ficam em pontos do contorno da silhueta e o emblema aparece fraco por trás, como as figuras de
+/// uma carta celeste. Sem emblema no dado, a constelação fica no arranjo de sempre.
+pub struct Figure {
+    /// Asset do emblema (branco com transparência).
+    logo: String,
+    /// Onde cada estrela fica no emblema (0–1, y para baixo).
+    at: HashMap<u32, Pos2>,
+}
+
+/// Com menos estrelas que isso a silhueta não se lê: a constelação fica no arranjo de sempre.
+const FIGURE_MIN: usize = 5;
+
+/// Pinta o emblema de uma figura onde as estrelas estão agora. `at` = (ponto no emblema 0–1,
+/// posição na tela) de cada estrela visível. A transformação é a semelhança (translação, escala
+/// e rotação) que melhor leva os pontos do emblema às estrelas (Procrustes, mínimos quadrados):
+/// o desenho acompanha a órbita, o giro do céu e o zoom sem se deformar.
+fn paint_figure(ctx: &egui::Context, p: &egui::Painter, uri: &str, at: &[(Pos2, Pos2)], tint: Color32) {
+    if at.len() < 3 || tint.a() == 0 {
+        return;
+    }
+    let k = at.len() as f32;
+    let bc = at.iter().fold(Vec2::ZERO, |s, (b, _)| s + b.to_vec2()) / k;
+    let qc = at.iter().fold(Vec2::ZERO, |s, (_, q)| s + q.to_vec2()) / k;
+    let (mut dot, mut cross, mut norm) = (0.0, 0.0, 0.0);
+    for (b, q) in at {
+        let (b, q) = (b.to_vec2() - bc, q.to_vec2() - qc);
+        dot += b.x * q.x + b.y * q.y;
+        cross += b.x * q.y - b.y * q.x;
+        norm += b.length_sq();
+    }
+    if norm < 1e-6 {
+        return;
+    }
+    let (cs, sn) = (dot / norm, cross / norm);
+    let side = (cs * cs + sn * sn).sqrt();
+    if side < 8.0 {
+        return;
+    }
+    let Some(tex) = crate::assets::texture(ctx, uri, Vec2::splat(side), crate::assets::Fit::Contain) else { return };
+    let map = |u: Vec2| -> Pos2 {
+        let d = u - bc;
+        (qc + vec2(cs * d.x - sn * d.y, sn * d.x + cs * d.y)).to_pos2()
+    };
+    let mut mesh = egui::Mesh::with_texture(tex.id);
+    for u in [vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 1.0)] {
+        mesh.vertices.push(egui::epaint::Vertex { pos: map(u), uv: u.to_pos2(), color: tint });
+    }
+    mesh.indices.extend([0, 1, 2, 0, 2, 3]);
+    p.add(egui::Shape::mesh(mesh));
+}
+
+/// `n` pontos do contorno da silhueta de um emblema (alfa), bem espalhados, e o centro de massa
+/// do desenho, tudo em 0–1. Os traços finos são engrossados 1 px antes, para o contorno seguir a
+/// forma e não cada fio do desenho. A escolha é a do mais distante (começa no ponto mais alto e
+/// cada próximo é o mais longe dos já escolhidos): pega as pontas primeiro e é determinística.
+fn emblem_points(bytes: &[u8], n: usize) -> Option<(Vec<Pos2>, Pos2)> {
+    const S: usize = 96;
+    let img = image::load_from_memory(bytes).ok()?.to_rgba8();
+    let small = image::imageops::resize(&img, S as u32, S as u32, image::imageops::FilterType::Triangle);
+    let solid: Vec<bool> = small.pixels().map(|p| p[3] > 110).collect();
+    let at = |m: &[bool], x: i32, y: i32| x >= 0 && y >= 0 && (x as usize) < S && (y as usize) < S && m[y as usize * S + x as usize];
+    let mut fat = vec![false; S * S];
+    for y in 0..S as i32 {
+        for x in 0..S as i32 {
+            fat[y as usize * S + x as usize] = (-1..=1).any(|dy| (-1..=1).any(|dx| at(&solid, x + dx, y + dy)));
+        }
+    }
+    let (mut edge, mut sum, mut cnt) = (vec![], Vec2::ZERO, 0.0);
+    for y in 0..S as i32 {
+        for x in 0..S as i32 {
+            if !at(&fat, x, y) {
+                continue;
+            }
+            let q = vec2(x as f32 + 0.5, y as f32 + 0.5) / S as f32;
+            sum += q;
+            cnt += 1.0;
+            if !at(&fat, x - 1, y) || !at(&fat, x + 1, y) || !at(&fat, x, y - 1) || !at(&fat, x, y + 1) {
+                edge.push(q.to_pos2());
+            }
+        }
+    }
+    if edge.len() < n * 3 {
+        return None;
+    }
+    let mut dist = vec![f32::INFINITY; edge.len()];
+    let mut next = 0; // `edge` está em ordem de linha: o primeiro é o mais alto.
+    let mut out = Vec::with_capacity(n);
+    for _ in 0..n {
+        let q = edge[next];
+        out.push(q);
+        for (d, e) in dist.iter_mut().zip(&edge) {
+            *d = d.min(e.distance_sq(q));
+        }
+        next = (0..edge.len()).max_by(|a, b| dist[*a].total_cmp(&dist[*b])).unwrap_or(0);
+    }
+    Some((out, (sum / cnt).to_pos2()))
 }
 
 impl Synergy {
@@ -416,9 +517,26 @@ fn build_synergy(store: &Store, lib: &Library) -> Synergy {
         cp[c] = best.map_or(center, |b| b.0);
     }
     let mut p = vec![Vec2::ZERO; n];
+    // Emblemas: região com 5+ estrelas cujo país a Encore lista com emblema. A constelação tem o
+    // nome da Origem do perfil, comparado com o nome do país em qualquer idioma do sync.
+    let mut shapes: Vec<Option<(String, Vec<Pos2>, Pos2)>> = groups
+        .iter()
+        .enumerate()
+        .map(|(g, (_, members, name))| {
+            if kinds[g] != "região" || members.len() < FIGURE_MIN {
+                return None;
+            }
+            let key = name.to_lowercase();
+            let logo = lib.regions.iter().find(|r| r.name.values().any(|v| v.to_lowercase() == key))?.logo.clone()?;
+            let (pts, center) = emblem_points(&store.asset_bytes(&logo)?, members.len())?;
+            Some((logo, pts, center))
+        })
+        .collect();
+    let mut figures: Vec<Option<Figure>> = (0..groups.len()).map(|_| None).collect();
     // Dentro da região, cada casa (afiliação) ganha uma fatia do disco proporcional ao tamanho, e
     // os membros preenchem a fatia (raio ~ √ da ordem, ângulo pela razão áurea dentro dela): a
-    // região se lê inteira e as casas aparecem como gomos vizinhos.
+    // região se lê inteira e as casas aparecem como gomos vizinhos. Região com emblema: as
+    // estrelas vão para o contorno do emblema (ver `Figure`).
     for (c, (_, m)) in clusters.iter().enumerate() {
         let rot = Rng::new(c as u64 * 31 + 5).next() * TAU;
         let step = radius[c] / (m.len() as f32).sqrt().max(1.0);
@@ -436,6 +554,29 @@ fn build_synergy(store: &Store, lib: &Library) -> Synergy {
             }
         }
         houses.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then(a.0.cmp(&b.0)));
+        if let Some((logo, pts, center)) = shapes.get_mut(c).and_then(Option::take) {
+            // A estrela-guia fica no ponto mais perto do centro do desenho; as outras seguem o
+            // contorno em volta dele, casa por casa (as casas viram trechos vizinhos da figura).
+            let hub_k = (0..pts.len()).min_by(|a, b| pts[*a].distance_sq(center).total_cmp(&pts[*b].distance_sq(center))).unwrap_or(0);
+            let ang = |q: &Pos2| (q.y - center.y).atan2(q.x - center.x);
+            let mut ring: Vec<Pos2> = pts.iter().enumerate().filter(|(k, _)| *k != hub_k).map(|(_, q)| *q).collect();
+            ring.sort_by(|a, b| ang(a).total_cmp(&ang(b)));
+            let mut at: HashMap<u32, Pos2> = HashMap::new();
+            at.insert(ids[m[0]], pts[hub_k]);
+            for (i, q) in houses.iter().flat_map(|h| h.1.iter()).zip(&ring) {
+                at.insert(ids[*i], *q);
+            }
+            // O ponto mais longe do meio da figura encosta na borda do disco do aglomerado.
+            let mid = Rect::from_points(&pts).center();
+            let reach = at.values().map(|q| q.distance(mid)).fold(0.0, f32::max).max(1e-3);
+            for i in m {
+                if let Some(q) = at.get(&ids[*i]) {
+                    p[*i] = cp[c] + (*q - mid) * (radius[c] / reach);
+                }
+            }
+            figures[c] = Some(Figure { logo, at });
+            continue;
+        }
         let mut start = rot;
         for (_, hm) in &houses {
             let width = TAU * hm.len() as f32 / rest.len() as f32;
@@ -473,7 +614,7 @@ fn build_synergy(store: &Store, lib: &Library) -> Synergy {
             prim_tree(&pts).into_iter().map(|(u, v)| (ids[m[u]], ids[m[v]], link.get(&(m[u], m[v])).copied().unwrap_or(0.0))).collect()
         })
         .collect();
-    Synergy { pos, edges, max_w, comm: comm_of, groups, kinds, house, why, bones, rank, place }
+    Synergy { pos, edges, max_w, comm: comm_of, groups, kinds, house, why, bones, rank, place, figures }
 }
 
 /// O que o perfil oficial diz de cada estrela, para montar as constelações.
@@ -2131,6 +2272,10 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
             // Névoa em duas camadas, centrada no grupo.
             radial(&p, c, Vec2::splat(spread * 2.4 + 40.0), with_alpha(col, 0.05 * a));
             radial(&p, c, Vec2::splat(spread * 1.1 + 16.0), with_alpha(col, 0.045 * a));
+            if let Some(f) = graph.figures.get(g).and_then(Option::as_ref) {
+                let at: Vec<(Pos2, Pos2)> = ids.iter().filter_map(|i| Some((*f.at.get(&stars[*i].r.id)?, screen[*i]))).collect();
+                paint_figure(ui.ctx(), &p, &cx.store.asset_uri(&f.logo), &at, with_alpha(mix(col, STAR, 0.3), (if mine { 0.2 } else { 0.13 }) * a));
+            }
             // Traçado da figura (árvore mínima, calculada uma vez no grafo). Linha fina sempre;
             // onde os dois também jogam juntos nos guias, mais grossa e com brilho. Cada traço
             // para a 7 px das estrelas, como numa carta celeste.
@@ -4032,6 +4177,37 @@ fn inspector(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore]
+    fn previa_emblemas_tmp() {
+        let dir = std::path::PathBuf::from(std::env::var("EMB_DIR").unwrap());
+        for (f, n) in [("T_Logo_03.webp", 23), ("T_Logo_13.webp", 12), ("T_Logo_02.webp", 6)] {
+            let bytes = std::fs::read(dir.join(f)).unwrap();
+            let (pts, c) = emblem_points(&bytes, n).unwrap();
+            let mut img = image::load_from_memory(&bytes).unwrap().to_rgba8();
+            for px in img.pixels_mut() {
+                let a = px[3] as u32;
+                *px = image::Rgba([(a * 60 / 255) as u8 + 20, (a * 60 / 255) as u8 + 25, (a * 70 / 255) as u8 + 30, 255]);
+            }
+            let (w, h) = img.dimensions();
+            let mut dot = |q: Pos2, col: [u8; 4]| {
+                for dy in -3..=3 {
+                    for dx in -3..=3 {
+                        let (x, y) = ((q.x * w as f32) as i32 + dx, (q.y * h as f32) as i32 + dy);
+                        if x >= 0 && y >= 0 && (x as u32) < w && (y as u32) < h && dx * dx + dy * dy <= 9 {
+                            img.put_pixel(x as u32, y as u32, image::Rgba(col));
+                        }
+                    }
+                }
+            };
+            for q in &pts {
+                dot(*q, [255, 230, 120, 255]);
+            }
+            dot(c, [255, 60, 60, 255]);
+            img.save(dir.join(format!("prev_{f}.png"))).unwrap();
+        }
+    }
 
     /// Facções: artigo, aspas e afiliações múltiplas não separam a mesma facção; desconhecida e
     /// censurada não formam constelação.

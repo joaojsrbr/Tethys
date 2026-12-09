@@ -25,6 +25,7 @@ pub struct Batch {
     pub echo_details: Vec<EchoDetail>,
     pub sonatas: Vec<Sonata>,
     pub monsters: Vec<Monster>,
+    pub regions: Vec<Region>,
     pub assets: Vec<AssetRequest>,
     /// Complementos de uma fonte secundária, aplicados por id às fichas de outra fonte.
     pub resonator_extras: Vec<ResonatorExtra>,

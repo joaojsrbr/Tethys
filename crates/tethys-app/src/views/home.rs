@@ -22,10 +22,9 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx) {
 
             // --- saudação ---
             ui.horizontal(|ui| {
+                // O ícone do app (o Pilar do Tethys) abre a saudação.
                 let (r, _) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
-                ui.painter().circle_filled(r.center(), 22.0, with_alpha(SKY, 0.10));
-                ui.painter().circle_stroke(r.center(), 22.0, Stroke::new(1.0, with_alpha(SKY, 0.4)));
-                ui.painter().text(r.center(), Align2::CENTER_CENTER, "✿", FontId::proportional(22.0), SKY);
+                crate::icon::paint(ui, r, Color32::WHITE);
                 ui.add_space(S2);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;

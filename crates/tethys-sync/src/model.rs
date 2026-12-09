@@ -30,6 +30,9 @@ pub struct Library {
     pub sonatas: Vec<Sonata>,
     #[serde(default)]
     pub monsters: Vec<Monster>,
+    /// Países do jogo com o emblema oficial (Encore, relatórios de exploração).
+    #[serde(default)]
+    pub regions: Vec<Region>,
     /// Posição de cada id nas listas (montado ao carregar; não é gravado).
     #[serde(skip)]
     pub index: LibIndex,
@@ -525,4 +528,13 @@ pub struct Monster {
     pub icon: Option<AssetPath>,
     pub description: Option<Rich>,
     pub source_order: u32,
+}
+
+/// País do jogo como a Encore lista nos relatórios de exploração (`/api/{lang}/arearp`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Region {
+    pub id: u32,
+    pub name: Localized,
+    /// Emblema da facção do país (`IconForceLogo`), branco com transparência.
+    pub logo: Option<AssetPath>,
 }

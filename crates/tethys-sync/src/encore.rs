@@ -152,7 +152,7 @@ impl Source for Encore {
             id: "encore".into(),
             name: "Encore API".into(),
             base_url: self.base_url.clone(),
-            endpoints: langs.iter().flat_map(|l| [Self::endpoint(l), format!("/api/{l}/weapon"), format!("/api/{l}/echo"), format!("/api/{l}/monster"), format!("/api/{l}/item")]).collect(),
+            endpoints: langs.iter().flat_map(|l| [Self::endpoint(l), format!("/api/{l}/weapon"), format!("/api/{l}/echo"), format!("/api/{l}/monster"), format!("/api/{l}/item"), format!("/api/{l}/arearp")]).collect(),
         }
     }
 
@@ -177,6 +177,9 @@ impl Source for Encore {
         }
         if let Err(e) = self.fetch_monsters(http, langs, raw_sink, &mut batch) {
             batch.details_failed.push(format!("inimigos: {e:#}"));
+        }
+        if let Err(e) = self.fetch_regions(http, langs, raw_sink, &mut batch) {
+            batch.details_failed.push(format!("regiões: {e:#}"));
         }
         // Por último: os itens dependem dos custos coletados acima.
         if let Err(e) = self.fetch_items(http, langs, raw_sink, &mut batch) {

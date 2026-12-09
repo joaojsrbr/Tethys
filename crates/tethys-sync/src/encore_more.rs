@@ -266,6 +266,25 @@ impl Encore {
         }
         Ok(())
     }
+
+    /// Países (relatórios de exploração): nome em cada idioma e o emblema oficial (`Logo`).
+    pub(crate) fn fetch_regions(&self, http: &reqwest::blocking::Client, langs: &[String], raw_sink: RawSink, batch: &mut Batch) -> Result<()> {
+        let mut by_lang = vec![];
+        for lang in langs {
+            let v = self.get_list(http, &format!("/api/{lang}/arearp"), &format!("raw/encore/arearp.{lang}.json"), raw_sink)?;
+            by_lang.push((lang.clone(), list_of(&v)));
+        }
+        let Some((_, primary)) = by_lang.first() else { return Ok(()) };
+        for c in primary {
+            let Some(id) = c["Id"].as_u64() else { continue };
+            let logo = s(&c["Logo"]).and_then(|p| self.asset(&p));
+            if let Some(a) = &logo {
+                batch.assets.push(a.clone());
+            }
+            batch.regions.push(Region { id: id as u32, name: Self::localized(&by_lang, id, "Title"), logo: logo.map(|a| a.path) });
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
