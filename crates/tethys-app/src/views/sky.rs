@@ -198,15 +198,16 @@ pub struct Figure {
     at: HashMap<u32, Pos2>,
 }
 
-/// Com menos estrelas que isso a silhueta não se lê: a constelação fica no arranjo de sempre.
-const FIGURE_MIN: usize = 5;
+/// Menor constelação com figura. Com poucas estrelas o contorno não se lê sozinho, mas o emblema
+/// ao fundo (encaixado nelas) mostra a forma; duas estrelas já fixam posição, escala e giro.
+const FIGURE_MIN: usize = 2;
 
 /// Pinta o emblema de uma figura onde as estrelas estão agora. `at` = (ponto no emblema 0–1,
 /// posição na tela) de cada estrela visível. A transformação é a semelhança (translação, escala
 /// e rotação) que melhor leva os pontos do emblema às estrelas (Procrustes, mínimos quadrados):
 /// o desenho acompanha a órbita, o giro do céu e o zoom sem se deformar.
 fn paint_figure(ctx: &egui::Context, p: &egui::Painter, uri: &str, at: &[(Pos2, Pos2)], tint: Color32) {
-    if at.len() < 3 || tint.a() == 0 {
+    if at.len() < 2 || tint.a() == 0 {
         return;
     }
     let k = at.len() as f32;
@@ -4178,35 +4179,21 @@ fn inspector(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, 
 mod tests {
     use super::*;
 
+    /// Anel de 64 px: os pontos saem do contorno, espalhados e na quantidade pedida.
     #[test]
-    #[ignore]
-    fn previa_emblemas_tmp() {
-        let dir = std::path::PathBuf::from(std::env::var("EMB_DIR").unwrap());
-        for (f, n) in [("T_Logo_03.webp", 23), ("T_Logo_13.webp", 12), ("T_Logo_02.webp", 6)] {
-            let bytes = std::fs::read(dir.join(f)).unwrap();
-            let (pts, c) = emblem_points(&bytes, n).unwrap();
-            let mut img = image::load_from_memory(&bytes).unwrap().to_rgba8();
-            for px in img.pixels_mut() {
-                let a = px[3] as u32;
-                *px = image::Rgba([(a * 60 / 255) as u8 + 20, (a * 60 / 255) as u8 + 25, (a * 70 / 255) as u8 + 30, 255]);
-            }
-            let (w, h) = img.dimensions();
-            let mut dot = |q: Pos2, col: [u8; 4]| {
-                for dy in -3..=3 {
-                    for dx in -3..=3 {
-                        let (x, y) = ((q.x * w as f32) as i32 + dx, (q.y * h as f32) as i32 + dy);
-                        if x >= 0 && y >= 0 && (x as u32) < w && (y as u32) < h && dx * dx + dy * dy <= 9 {
-                            img.put_pixel(x as u32, y as u32, image::Rgba(col));
-                        }
-                    }
-                }
-            };
-            for q in &pts {
-                dot(*q, [255, 230, 120, 255]);
-            }
-            dot(c, [255, 60, 60, 255]);
-            img.save(dir.join(format!("prev_{f}.png"))).unwrap();
-        }
+    fn emblema_vira_pontos_no_contorno() {
+        let img = image::RgbaImage::from_fn(64, 64, |x, y| {
+            let d = ((x as f32 - 31.5).powi(2) + (y as f32 - 31.5).powi(2)).sqrt();
+            image::Rgba([255, 255, 255, if (18.0..26.0).contains(&d) { 255 } else { 0 }])
+        });
+        let mut png = vec![];
+        img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        let (pts, c) = emblem_points(&png, 8).unwrap();
+        assert_eq!(pts.len(), 8);
+        assert!(c.distance(pos2(0.5, 0.5)) < 0.02);
+        let min_gap = (0..8).flat_map(|i| (i + 1..8).map(move |j| (i, j))).map(|(i, j)| pts[i].distance(pts[j])).fold(f32::MAX, f32::min);
+        assert!(min_gap > 0.1, "pontos amontoados: {min_gap}");
+        assert!(emblem_points(&png, 400).is_none(), "mais estrelas que contorno não vira figura");
     }
 
     /// Facções: artigo, aspas e afiliações múltiplas não separam a mesma facção; desconhecida e
@@ -4279,6 +4266,9 @@ mod tests {
         for (k, (hub, m, faction)) in g.groups.iter().enumerate() {
             let real = g.bones[k].iter().filter(|b| b.2 > 0.0).count();
             println!("  [{}] {faction} · ✦ {} · {} estrelas · {real}/{} traços também jogam juntos · {}", g.kinds[k], name(*hub), m.len(), g.bones[k].len(), m.iter().map(|i| name(*i)).collect::<Vec<_>>().join(", "));
+            if let Some(f) = &g.figures[k] {
+                println!("      figura: {} ({} estrelas no emblema)", f.logo, f.at.len());
+            }
         }
         let open: Vec<String> = lib.sonatas.iter().flat_map(|s| s.effects.iter().filter(|e| crate::views::unfilled_params(&e.text).1).map(move |e| format!("{}: {}", loc(&s.name), e.text))).collect();
         println!("\nefeitos de Sonata com marcador sem valor: {}", open.len());

@@ -28,6 +28,15 @@ Um Resonator entra em **uma** constelação, pelo primeiro passo que se aplica:
 
 Grupos precisam de 2 ou mais membros. Quem não se encaixa fica solto. O cartão de hover mostra o caminho ("por região", "pela afiliação"…). Dentro de uma região, as casas ocupam setores próprios. O traçado é a **árvore geradora mínima** (Prim) nas posições de tela.
 
+### Figuras (emblema da região)
+
+Uma constelação de região com emblema oficial vira a figura desse emblema (`Figure`, `emblem_points`, `paint_figure`):
+
+- **Fonte do emblema.** O sync guarda os países em `Library.regions`, na tabela `meta` (chave `regions`), sem mudar o esquema. Huanglong, Rinascita e Costa Negra vêm da Encore (`/api/{lang}/arearp`, campo `Logo` = `IconForceLogo/T_Logo_NN_UI`). Nova Federação (`T_Logo_23`) e Lahai-Roi (`T_Logo_18`) não aparecem ali: a ligação vem da navegação "Resonators" da wiki (wutheringwaves.fandom.com) e a imagem continua sendo a oficial, servida pela Encore (`WIKI_REGIONS` em `encore_more.rs`). A CDN de imagens da wiki recusa clientes que não são navegador; o sync não tenta contornar isso.
+- **Estrelas no contorno.** O emblema é reduzido a 96 px, os traços finos são engrossados 1 px e as bordas da silhueta viram candidatos. Escolhe-se um ponto por estrela, sempre o mais distante dos já escolhidos (as pontas saem primeiro). A estrela-guia fica no ponto mais perto do centro do desenho. As outras seguem o contorno em volta dela, casa por casa.
+- **Emblema ao fundo.** É desenhado fraco atrás das estrelas, encaixado nelas pela semelhança de mínimos quadrados (Procrustes: posição, escala e giro). Assim acompanha órbitas, o giro do céu e o zoom sem se deformar.
+- **Quem fica de fora.** Regiões sem emblema no dado (Ashinohara, Mengzhou), Rover e casas ficam no arranjo de sempre.
+
 Diagnóstico com os dados reais:
 
 ```

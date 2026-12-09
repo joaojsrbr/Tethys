@@ -4,6 +4,15 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ---
 
+## [Não lançado]
+
+### Adicionado
+- **Constelações com a figura do emblema da região.** Huanglong, Rinascita, Nova Federação, Lahai-Roi e Costa Negra:
+  - as estrelas ficam no contorno do emblema oficial;
+  - o emblema aparece fraco ao fundo e acompanha órbitas, giro e zoom.
+  
+  O sync passa a trazer os países com o emblema: Encore `arearp`, mais duas ligações conferidas na navegação "Resonators" da wiki. Ver docs/SKY.md.
+
 ## [0.1.0 · 2026-12-08] — Céu com órbitas, Sentinela, ícone novo e release
 
 ### Adicionado

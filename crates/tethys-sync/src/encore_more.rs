@@ -1,4 +1,4 @@
-//! Encore: materiais (itens), Echoes + Sonatas e Inimigos.
+//! Encore: materiais (itens), Echoes + Sonatas, Inimigos e Regiões (emblemas).
 
 use crate::encore::Encore;
 use crate::model::*;
@@ -283,9 +283,33 @@ impl Encore {
             }
             batch.regions.push(Region { id: id as u32, name: Self::localized(&by_lang, id, "Title"), logo: logo.map(|a| a.path) });
         }
+        // Regiões que a Encore não lista nos relatórios. A ligação região → emblema vem da wiki
+        // (navegação "Resonators" de wutheringwaves.fandom.com, que mostra o emblema de cada
+        // região); a imagem é a oficial do jogo, servida pela Encore. Os nomes são os da Origem
+        // no perfil oficial de cada idioma.
+        for (id, names, logo) in WIKI_REGIONS {
+            if batch.regions.iter().any(|r| r.name.values().any(|n| names.iter().any(|(_, x)| n == x))) {
+                continue;
+            }
+            let logo = self.asset(&format!("{FORCE_LOGO}/{logo}"));
+            if let Some(a) = &logo {
+                batch.assets.push(a.clone());
+            }
+            let name = names.iter().filter(|(l, _)| langs.iter().any(|x| x == l)).map(|(l, n)| (l.to_string(), n.to_string())).collect();
+            batch.regions.push(Region { id: *id, name, logo: logo.map(|a| a.path) });
+        }
         Ok(())
     }
 }
+
+const FORCE_LOGO: &str = "/Game/Aki/UI/UIResources/Common/Image/IconForceLogo";
+
+/// (id próprio, nome por idioma, textura do emblema) de uma região cuja ligação vem da wiki.
+type WikiRegion = (u32, &'static [(&'static str, &'static str)], &'static str);
+const WIKI_REGIONS: &[WikiRegion] = &[
+    (90_001, &[("pt", "Nova Federação"), ("en", "New Federation")], "T_Logo_23_UI"),
+    (90_002, &[("pt", "Lahai-Roi"), ("en", "Lahai-Roi")], "T_Logo_18_UI"),
+];
 
 #[cfg(test)]
 mod param_tests {
