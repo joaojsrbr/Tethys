@@ -7,6 +7,13 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [0.1.0 · 2026-12-08] — Céu com órbitas, Sentinela, ícone novo e release
 
 ### Adicionado
+- **Fundo vivo na ficha do Resonator**, tirado do banner:
+  - paleta de 4 cores (dominante, secundária, destaque e sombra) por histograma de matiz, usada na luz do fundo e na aurora do hero;
+  - o banner desfocado e escuro (25%) cobre a página; ao rolar, o desfoque leve vira profundo junto com o hero que encolhe;
+  - profundidade pelo mouse: fundo, banner e personagem se movem alguns pixels, o personagem ao contrário;
+  - trocar de Resonator derrete o fundo antigo no novo em 400 ms;
+  - a paleta e a miniatura desfocada (112 px, PNG) ficam no `tethys.db` (tabela `ambience`, chave sha256 do banner): a arte grande só é decodificada uma vez.
+  - Com "Reduzir movimento", não há paralaxe.
 - **Constelações por região → afiliação → casa → nome → time** (`sky_groups`, ver [SKY.md](SKY.md)). Substitui o agrupamento por modularidade (Louvain). Com os dados atuais: 9 constelações (ex.: Lahai-Roi com Lucy e Rebecca, Costa Negra com Guardiã e Camellya); só Lily fica solta. O hover mostra o caminho de cada estrela.
 - **Constelações do Sentinela**: Time 1 e Time 2 como figuras, integradas às Facções (chips "Time N · facções", facções aliadas acesas).
 - **Segundo time** na ficha do Resonator (seletor Time principal / Segundo time).

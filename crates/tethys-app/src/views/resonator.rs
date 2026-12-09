@@ -79,6 +79,33 @@ pub fn flight_q(p: f32) -> f32 {
     ((p - 0.2) / 0.6).clamp(0.0, 1.0)
 }
 
+/// Fundo da ficha a partir do ambiente do banner: miniatura desfocada cobrindo `area` a 25% de
+/// brilho (o desfoque profundo por baixo, o leve por cima sumindo com `deep_k`), a luz da paleta
+/// nos cantos e um esmaecimento embaixo para o texto. `off` é o deslocamento de profundidade.
+fn paint_ambience(p: &egui::Painter, a: &crate::assets::Ambience, area: Rect, deep_k: f32, alpha: f32, off: Vec2) {
+    if alpha <= 0.001 {
+        return;
+    }
+    // Margem para o paralaxe nunca mostrar a borda.
+    let rect = area.expand(12.0).translate(off);
+    for (tex, al) in [(&a.deep, alpha), (&a.soft, alpha * (1.0 - deep_k))] {
+        if al <= 0.001 {
+            continue;
+        }
+        let img = tex.resolution_vec2().max(Vec2::splat(1.0));
+        let s = (rect.width() / img.x).max(rect.height() / img.y);
+        let v = rect.size() / (img * s);
+        let uv = Rect::from_min_size(pos2((1.0 - v.x) * 0.5, (1.0 - v.y) * 0.3), v);
+        p.add(egui::epaint::RectShape::filled(rect, 0, with_alpha(Color32::from_gray(64), al)).with_texture(tex.id(), uv));
+    }
+    let [dom, sec, acc, shadow] = a.palette;
+    crate::backdrop::radial(p, area.left_top() + vec2(area.width() * 0.18, 0.0), vec2(area.width() * 0.55, area.height() * 0.5), with_alpha(dom, 0.16 * alpha));
+    crate::backdrop::radial(p, area.right_bottom() - vec2(area.width() * 0.15, area.height() * 0.1), vec2(area.width() * 0.5, area.height() * 0.45), with_alpha(sec, 0.12 * alpha));
+    crate::backdrop::radial(p, pos2(area.right() - area.width() * 0.2, area.top() + area.height() * 0.3), vec2(area.width() * 0.3, area.height() * 0.3), with_alpha(acc, 0.06 * alpha));
+    let low = Rect::from_min_max(pos2(area.left(), area.center().y), area.max);
+    vgradient(p, low, with_alpha(shadow, 0.0), with_alpha(BASE, 0.55 * alpha));
+}
+
 /// Títulos das seções, na ordem da página (índice usado por `Action::JumpSection`).
 pub fn sections() -> [&'static str; 7] {
     Sec::ALL.map(Sec::title)
@@ -138,7 +165,16 @@ pub struct PageState {
     /// (voltar a ela depois de outra tela toca a entrada de novo).
     opened: f64,
     seen: f64,
+    /// Fundo vivo pelo banner: o ambiente em uso e o da ficha anterior, que derrete por cima
+    /// do novo (início marcado quando o novo fica pronto).
+    bg: Option<crate::assets::Ambience>,
+    bg_prev: Option<(crate::assets::Ambience, Option<f64>)>,
+    /// Chegou de outra ficha: o fundo novo entra cheio (o derretimento faz a transição).
+    bg_swapped: bool,
 }
+
+/// Derretimento do fundo ao trocar de Resonator.
+const BG_SWAP: f64 = 0.4;
 
 /// Duração da entrada da ficha.
 const ENTER: f32 = 1.1;
@@ -154,7 +190,9 @@ impl PageState {
             } else {
                 None
             };
-            *self = PageState { id, swap, ..Default::default() };
+            let bg_prev = self.bg.take().map(|a| (a, None));
+            let bg_swapped = bg_prev.is_some();
+            *self = PageState { id, swap, bg_prev, bg_swapped, ..Default::default() };
             // Dev: `--scroll <px>` abre a página já rolada (capturas de tela).
             let args: Vec<String> = std::env::args().collect();
             if let Some(y) = args.iter().position(|a| a == "--scroll").and_then(|i| args.get(i + 1)).and_then(|v| v.parse::<f32>().ok()) {
@@ -259,6 +297,51 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
     let area = ui.available_rect_before_wrap();
     // Tema do elemento: seleção de texto e preenchimentos ativos na cor do elemento.
     ui.visuals_mut().selection.bg_fill = with_alpha(tint, 0.38);
+
+    // --- Fundo vivo pelo banner -------------------------------------------
+    // O banner da ficha, desfocado e escuro, cobre a página; a paleta tirada dele tinge a luz.
+    // Rolar troca o desfoque leve pelo profundo (junto com o hero que encolhe); o mouse move as
+    // camadas alguns pixels (profundidade); trocar de Resonator derrete o fundo antigo no novo.
+    if let Some(a) = d.and_then(|d| d.art.banner.as_deref()).and_then(|b| crate::assets::ambience(ui.ctx(), &cx.store.asset_uri(b))) {
+        page.bg = Some(a);
+    }
+    let par = {
+        let target = ui
+            .input(|i| i.pointer.hover_pos())
+            .filter(|q| area.contains(*q))
+            .map(|q| ((q - area.center()) / (area.size() * 0.5).max(Vec2::splat(1.0))).clamp(Vec2::splat(-1.0), Vec2::splat(1.0)))
+            .unwrap_or(Vec2::ZERO);
+        if reduced {
+            Vec2::ZERO
+        } else {
+            let x = ui.ctx().animate_value_with_time(ui.scope_id().with("bg_par_x"), target.x, 0.45);
+            let y = ui.ctx().animate_value_with_time(ui.scope_id().with("bg_par_y"), target.y, 0.45);
+            vec2(x, y)
+        }
+    };
+    let palette = page.bg.as_ref().map(|a| a.palette);
+    {
+        let bp = ui.painter_at(area);
+        let deep_k = (page.scroll_y / (HERO_MAX - HERO_MIN)).clamp(0.0, 1.0);
+        let appear = if page.bg_swapped { 1.0 } else { phase(0.0, 0.8) };
+        if let Some(a) = &page.bg {
+            paint_ambience(&bp, a, area, deep_k, appear, -par * 3.0);
+        }
+        if let Some((old, t0)) = &mut page.bg_prev {
+            // Só começa a derreter quando o novo está pronto (sem buraco escuro no meio).
+            if t0.is_none() && (page.bg.is_some() || d.is_some_and(|d| d.art.banner.is_none())) {
+                *t0 = Some(now);
+            }
+            let k = t0.map(|t| ((now - t) / BG_SWAP) as f32).unwrap_or(0.0);
+            if k < 1.0 {
+                let e = 1.0 - crate::motion::ease_in_out(k.clamp(0.0, 1.0));
+                paint_ambience(&bp, old, area, deep_k, e, -par * 3.0);
+                ui.ctx().request_repaint();
+            } else {
+                page.bg_prev = None;
+            }
+        }
+    }
     if std::mem::take(&mut page.want_top) {
         page.scroll_to(0.0, now);
         ui.ctx().request_repaint();
@@ -374,13 +457,15 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
     let art_in = phase(0.12, 0.8);
     if let Some(b) = d.and_then(|d| d.art.banner.as_deref()) {
         let br = Rect::from_min_size(pos2(hero.left(), hero.top() - shift), vec2(hero.width(), HERO_MAX));
-        let br = Rect::from_center_size(br.center(), br.size() * (1.0 + 0.06 * (1.0 - banner_in)));
+        // Folga de 12 px para a profundidade pelo mouse nunca mostrar a borda.
+        let br = Rect::from_center_size(br.center() - par * 5.0, br.size() * (1.0 + 0.06 * (1.0 - banner_in)) + Vec2::splat(24.0));
         paint_cover(ui, &cx.store.asset_uri(b), br, hero, vec2(0.5, 0.35), with_alpha(Color32::WHITE, (0.30 + 0.40 * t) * banner_in));
     }
     vgradient(&p, hero, with_alpha(tint, 0.10), with_alpha(tint, 0.0));
     if let Some(c) = d.and_then(|d| d.art.card.as_deref()) {
         let cw = (hero.width() * 0.42).min(560.0);
-        let cr = Rect::from_min_size(pos2(hero.right() - cw + 80.0 * (1.0 - art_in), hero.top() - shift * 0.6), vec2(cw, HERO_MAX + 40.0));
+        // O personagem fica "na frente": anda ao contrário do banner, um pouco mais.
+        let cr = Rect::from_min_size(pos2(hero.right() - cw + 80.0 * (1.0 - art_in), hero.top() - shift * 0.6), vec2(cw, HERO_MAX + 40.0)).translate(par * 6.0);
         paint_cover_faded(ui, &cx.store.asset_uri(c), cr, hero, vec2(0.5, 0.12), with_alpha(Color32::WHITE, t * art_in), 0.4);
     }
     // Entrada: uma faixa de luz na cor do elemento atravessa o hero uma vez.
@@ -396,11 +481,13 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
     hgradient(&p, Rect::from_min_size(hero.min, vec2(lw, h)), with_alpha(SHELL, 0.92), with_alpha(SHELL, 0.0));
     vgradient(&p, Rect::from_min_max(pos2(hero.left(), hero.bottom() - h * 0.5), hero.max), with_alpha(BASE, 0.0), BASE);
     {
-        // Aurora do hero: índigo no alto e a cor do elemento atrás do retrato.
+        // Aurora do hero: a dominante do banner no alto (índigo sem paleta), a cor do elemento
+        // atrás do retrato e o destaque do banner embaixo (violeta sem paleta).
         let hp = ui.painter_at(hero);
-        theme::glow(&hp, pos2(hero.left() + 80.0, hero.top()), vec2(560.0, 260.0), with_alpha(INDIGO, 0.40 * t));
+        let (top_c, low_c) = palette.map(|p| (p[0], p[2])).unwrap_or((INDIGO, VIOLET));
+        theme::glow(&hp, pos2(hero.left() + 80.0, hero.top()), vec2(560.0, 260.0), with_alpha(top_c, 0.40 * t));
         theme::glow(&hp, pos2(hero.left() + 190.0, hero.bottom() - 100.0), vec2(380.0, 220.0), with_alpha(tint, 0.24 * t));
-        theme::glow(&hp, pos2(hero.center().x, hero.bottom()), vec2(hero.width() * 0.5, 80.0), with_alpha(VIOLET, 0.10 * t));
+        theme::glow(&hp, pos2(hero.center().x, hero.bottom()), vec2(hero.width() * 0.5, 80.0), with_alpha(low_c, 0.12 * t));
     }
     let c = 1.0 - t;
     if c > 0.0 {

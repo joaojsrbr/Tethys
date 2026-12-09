@@ -162,6 +162,25 @@ pub fn read_blob(conn: &Connection, sha256: &str) -> Result<Option<Vec<u8>>> {
     Ok(conn.query_row("SELECT data FROM blob WHERE sha256 = ?1", [sha256], |r| r.get(0)).optional()?)
 }
 
+/// Ambiente de uma arte (fundo dinâmico da ficha): 4 cores RGB (12 bytes) e uma miniatura
+/// desfocada em PNG. Derivado do conteúdo (chave = sha256 do blob), então vale entre syncs e
+/// não entra no esquema versionado: a tabela é criada na primeira vez que alguém precisa dela.
+fn ensure_ambience(conn: &Connection) -> Result<()> {
+    conn.execute_batch("CREATE TABLE IF NOT EXISTS ambience (sha256 TEXT PRIMARY KEY, colors BLOB NOT NULL, thumb BLOB NOT NULL);")?;
+    Ok(())
+}
+
+pub fn read_ambience(conn: &Connection, sha256: &str) -> Result<Option<(Vec<u8>, Vec<u8>)>> {
+    ensure_ambience(conn)?;
+    Ok(conn.query_row("SELECT colors, thumb FROM ambience WHERE sha256 = ?1", [sha256], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
+}
+
+pub fn write_ambience(conn: &Connection, sha256: &str, colors: &[u8], thumb: &[u8]) -> Result<()> {
+    ensure_ambience(conn)?;
+    conn.execute("INSERT OR REPLACE INTO ambience (sha256, colors, thumb) VALUES (?1, ?2, ?3)", rusqlite::params![sha256, colors, thumb])?;
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------
 // Escrita (sync)
 // ---------------------------------------------------------------------------

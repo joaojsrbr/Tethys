@@ -8,7 +8,7 @@
 > - Pendências:
 >   - auto-update no app (ler `latest.json`, baixar, validar, trocar);
 >   - `LICENSE` na raiz (o Cargo declara MIT);
->   - fundo dinâmico pelo banner na ficha (só ideias por enquanto).
+>   - fundo vivo pelo banner: feito (paleta, desfoque, profundidade, derretimento e cache no banco); falta validar na tela. Partículas do elemento ficaram de fora.
 
 > **Atualização 2026-12-08 — farm, armas e acabamento.**
 > - **Mesa de farm** na página do Resonator: nível e habilidades atual → alvo e nós de atributo. Soma só o que falta, "Quem mais usa" pelo índice reverso `Store::usage()`. Trilho à direita a partir de 1400 px.

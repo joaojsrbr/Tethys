@@ -205,6 +205,186 @@ struct Shared {
     /// Artes de arma vêm numa tela grande e quase toda transparente, com a arma num canto:
     /// `Fit::Trim` centraliza e escala o conteúdo, não a tela.
     bounds: Mutex<HashMap<String, Rect>>,
+    /// Ambientes (paleta + miniaturas desfocadas) por sha256.
+    amb: Mutex<HashMap<String, AmbEntry>>,
+}
+
+// ---------------------------------------------------------------------------
+// Ambiente: paleta e fundo desfocado de uma arte (banner da ficha)
+// ---------------------------------------------------------------------------
+
+/// Cores tiradas da arte: dominante, secundária, destaque (a mais saturada, avivada) e sombra.
+#[derive(Clone)]
+pub struct Ambience {
+    pub palette: [Color32; 4],
+    /// Miniatura com desfoque leve e outra bem desfocada (troca conforme a rolagem).
+    pub soft: egui::TextureHandle,
+    pub deep: egui::TextureHandle,
+}
+
+enum AmbEntry {
+    Pending,
+    Ready(Box<([Color32; 4], ColorImage, ColorImage)>),
+    Failed,
+}
+
+const AMB_JOB: &str = "amb:";
+/// Largura da miniatura guardada no banco (o fundo é desfocado: mais que isso não aparece).
+const AMB_W: u32 = 112;
+
+/// Ambiente da arte `uri`, se já calculado. Na primeira vez enfileira o cálculo numa thread de
+/// imagens: lê do banco (`ambience`) ou, se não houver, decodifica a arte, calcula e grava lá.
+pub fn ambience(ctx: &Context, uri: &str) -> Option<Ambience> {
+    let sha = parse(base(uri))?.sha.to_owned();
+    let cache_id = egui::Id::unique("tethys_amb_tex");
+    if let Some(a) = ctx.data(|d| d.get_temp::<Arc<Mutex<HashMap<String, Ambience>>>>(cache_id)).and_then(|m| m.lock().unwrap().get(&sha).cloned()) {
+        return Some(a);
+    }
+    let s = shared(ctx)?;
+    let mut amb = s.amb.lock().unwrap();
+    match amb.get(&sha) {
+        Some(AmbEntry::Ready(_)) => {
+            let Some(AmbEntry::Ready(b)) = amb.remove(&sha) else { unreachable!() };
+            let (palette, soft, deep) = *b;
+            let a = Ambience {
+                palette,
+                soft: ctx.load_texture(format!("amb-soft-{sha}"), soft, TextureOptions::LINEAR),
+                deep: ctx.load_texture(format!("amb-deep-{sha}"), deep, TextureOptions::LINEAR),
+            };
+            let map = ctx.data_mut(|d| d.get_temp_mut_or_default::<Arc<Mutex<HashMap<String, Ambience>>>>(cache_id).clone());
+            map.lock().unwrap().insert(sha, a.clone());
+            Some(a)
+        }
+        Some(_) => None,
+        None => {
+            amb.insert(sha.clone(), AmbEntry::Pending);
+            drop(amb);
+            s.queue.lock().unwrap().push_back(format!("{AMB_JOB}{sha}"));
+            s.wake.notify_one();
+            None
+        }
+    }
+}
+
+fn rgb_to_hsv(r: f32, g: f32, b: f32) -> (f32, f32, f32) {
+    let mx = r.max(g).max(b);
+    let mn = r.min(g).min(b);
+    let d = mx - mn;
+    let h = if d <= 1e-5 {
+        0.0
+    } else if mx == r {
+        60.0 * ((g - b) / d).rem_euclid(6.0)
+    } else if mx == g {
+        60.0 * ((b - r) / d + 2.0)
+    } else {
+        60.0 * ((r - g) / d + 4.0)
+    };
+    (h, if mx <= 1e-5 { 0.0 } else { d / mx }, mx)
+}
+
+fn hsv_to_rgb(h: f32, s: f32, v: f32) -> [f32; 3] {
+    let c = v * s;
+    let x = c * (1.0 - ((h / 60.0).rem_euclid(2.0) - 1.0).abs());
+    let (r, g, b) = match (h / 60.0) as i32 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    let m = v - c;
+    [r + m, g + m, b + m]
+}
+
+/// Paleta por histograma de matiz (12 faixas de 30°) pesado pela cromaticidade (s·v): cores
+/// vivas e grandes vencem, cinzas quase não contam. Sem faixa viva, cai na média da imagem.
+fn palette_of(img: &image::RgbaImage) -> [Color32; 4] {
+    let mut bins = [[0.0f32; 4]; 12]; // r, g, b, peso
+    let mut sat = [0.0f32; 12];
+    let mut avg = [0.0f32; 4];
+    for p in img.pixels() {
+        if p[3] < 128 {
+            continue;
+        }
+        let a = p[3] as f32 / 255.0;
+        let (r, g, b) = (p[0] as f32 / 255.0 / a, p[1] as f32 / 255.0 / a, p[2] as f32 / 255.0 / a);
+        let (h, s, v) = rgb_to_hsv(r, g, b);
+        let w = s * v + 0.02;
+        let k = ((h / 30.0) as usize).min(11);
+        bins[k][0] += r * w;
+        bins[k][1] += g * w;
+        bins[k][2] += b * w;
+        bins[k][3] += w;
+        sat[k] += s * w;
+        avg[0] += r;
+        avg[1] += g;
+        avg[2] += b;
+        avg[3] += 1.0;
+    }
+    let to_c = |c: [f32; 3]| Color32::from_rgb((c[0].clamp(0.0, 1.0) * 255.0) as u8, (c[1].clamp(0.0, 1.0) * 255.0) as u8, (c[2].clamp(0.0, 1.0) * 255.0) as u8);
+    let mean = if avg[3] > 0.0 { [avg[0] / avg[3], avg[1] / avg[3], avg[2] / avg[3]] } else { [0.3, 0.35, 0.45] };
+    let mut order: Vec<usize> = (0..12).filter(|k| bins[*k][3] > 0.0).collect();
+    order.sort_by(|a, b| bins[*b][3].total_cmp(&bins[*a][3]));
+    let col = |k: usize| [bins[k][0] / bins[k][3], bins[k][1] / bins[k][3], bins[k][2] / bins[k][3]];
+    let dom = order.first().map(|k| col(*k)).unwrap_or(mean);
+    // Secundária: a próxima faixa forte a pelo menos 60° da dominante (senão, a própria dominante).
+    let sec = order.iter().skip(1).find(|k| order.first().is_some_and(|d| { let dd = (**k as i32 - *d as i32).rem_euclid(12); dd.min(12 - dd) >= 2 })).map(|k| col(*k)).unwrap_or(dom);
+    // Destaque: a faixa mais saturada entre as que têm peso, avivada para servir de acento.
+    let acc_k = order.iter().take(6).max_by(|a, b| (sat[**a] / bins[**a][3]).total_cmp(&(sat[**b] / bins[**b][3]))).copied();
+    let acc = acc_k.map(col).unwrap_or(dom);
+    let (h, s, v) = rgb_to_hsv(acc[0], acc[1], acc[2]);
+    let acc = hsv_to_rgb(h, s.clamp(0.45, 0.85), v.max(0.82));
+    let shadow = [mean[0] * 0.22, mean[1] * 0.22, mean[2] * 0.26];
+    [to_c(dom), to_c(sec), to_c(acc), to_c(shadow)]
+}
+
+fn compute_ambience(s: &Shared, conn: &mut Option<(u64, rusqlite::Connection)>, sha: &str) -> Result<([Color32; 4], ColorImage, ColorImage), String> {
+    use image::ImageEncoder;
+    // 1) Do banco, se já calculado antes (não precisa decodificar a arte grande).
+    let stored = {
+        let c = open_conn(s, conn)?;
+        tethys_sync::db::read_ambience(c, sha).ok().flatten()
+    };
+    let (palette, soft) = match stored.and_then(|(colors, png)| {
+        let img = image::load_from_memory(&png).ok()?.to_rgba8();
+        (colors.len() == 12).then(|| {
+            let p: [Color32; 4] = std::array::from_fn(|i| Color32::from_rgb(colors[i * 3], colors[i * 3 + 1], colors[i * 3 + 2]));
+            (p, img)
+        })
+    }) {
+        Some(x) => x,
+        None => {
+            // 2) Calcula a partir da arte e grava no banco.
+            let orig = original(s, conn, sha)?;
+            let (w, h) = orig.dimensions();
+            let th = ((h as f32 / w.max(1) as f32) * AMB_W as f32).round().max(1.0) as u32;
+            let small = image::imageops::thumbnail(orig.as_ref(), AMB_W, th);
+            let soft = image::imageops::blur(&small, 1.4);
+            let palette = palette_of(&small);
+            let colors: Vec<u8> = palette.iter().flat_map(|c| [c.r(), c.g(), c.b()]).collect();
+            let mut png = vec![];
+            if image::codecs::png::PngEncoder::new(&mut png).write_image(soft.as_raw(), soft.width(), soft.height(), image::ExtendedColorType::Rgba8).is_ok() {
+                if let Ok(c) = open_conn(s, conn) {
+                    let _ = tethys_sync::db::write_ambience(c, sha, &colors, &png);
+                }
+            }
+            (palette, soft)
+        }
+    };
+    let deep = image::imageops::blur(&soft, 5.0);
+    let ci = |i: &image::RgbaImage| ColorImage::from_rgba_premultiplied([i.width() as usize, i.height() as usize], i.as_raw());
+    Ok((palette, ci(&soft), ci(&deep)))
+}
+
+/// Conexão do worker com o banco (reaberta quando a pasta ou a geração muda).
+fn open_conn<'a>(s: &Shared, conn: &'a mut Option<(u64, rusqlite::Connection)>) -> Result<&'a rusqlite::Connection, String> {
+    let (dir, generation) = s.dir.lock().unwrap().clone();
+    if conn.as_ref().is_none_or(|(g, _)| *g != generation) {
+        let c = tethys_sync::db::open_read(&dir).map_err(|e| format!("{e:#}"))?.ok_or("tethys.db ausente")?;
+        *conn = Some((generation, c));
+    }
+    Ok(&conn.as_ref().expect("aberto acima").1)
 }
 
 /// Alfa mínimo para um pixel contar como conteúdo no recorte (`Fit::Trim`).
@@ -286,6 +466,7 @@ pub fn install(ctx: &Context, data_dir: &Path) {
         used: Mutex::default(),
         last_gc: Mutex::new(0.0),
         bounds: Mutex::default(),
+        amb: Mutex::default(),
     });
     for i in 0..WORKERS {
         let s = s.clone();
@@ -319,6 +500,15 @@ fn worker(s: &Shared) {
                 q = s.wake.wait(q).unwrap();
             }
         };
+        if let Some(sha) = uri.strip_prefix(AMB_JOB) {
+            let e = match compute_ambience(s, &mut conn, sha) {
+                Ok(x) => AmbEntry::Ready(Box::new(x)),
+                Err(_) => AmbEntry::Failed,
+            };
+            s.amb.lock().unwrap().insert(sha.to_owned(), e);
+            s.ctx.request_repaint();
+            continue;
+        }
         let result = decode(s, &mut conn, &uri);
         let mut cache = s.cache.lock().unwrap();
         // Esquecida enquanto decodificava: descarta.
@@ -376,12 +566,7 @@ fn original(s: &Shared, conn: &mut Option<(u64, rusqlite::Connection)>, sha: &st
             return Ok(img);
         }
     }
-    let (dir, generation) = s.dir.lock().unwrap().clone();
-    if conn.as_ref().is_none_or(|(g, _)| *g != generation) {
-        let c = tethys_sync::db::open_read(&dir).map_err(|e| format!("{e:#}"))?.ok_or("tethys.db ausente")?;
-        *conn = Some((generation, c));
-    }
-    let c = &conn.as_ref().expect("aberto acima").1;
+    let c = open_conn(s, conn)?;
     let bytes = tethys_sync::db::read_blob(c, sha).map_err(|e| format!("{e:#}"))?.ok_or("asset fora do banco")?;
     let mut img = image::load_from_memory(&bytes).map_err(|e| e.to_string())?.to_rgba8();
     for px in img.pixels_mut() {
@@ -442,6 +627,7 @@ impl ImageLoader for AssetLoader {
         self.0.cache.lock().unwrap().clear();
         self.0.ready.lock().unwrap().clear();
         self.0.originals.lock().unwrap().clear();
+        self.0.amb.lock().unwrap().retain(|_, e| matches!(e, AmbEntry::Pending));
     }
 
     fn byte_size(&self) -> usize {
@@ -452,5 +638,25 @@ impl ImageLoader for AssetLoader {
 
     fn has_pending(&self) -> bool {
         self.0.cache.lock().unwrap().values().any(|e| matches!(e, Entry::Pending))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paleta_segue_a_arte() {
+        // 70% azul vivo, 30% laranja: dominante azul, secundária laranja, sombra escura.
+        let img = image::RgbaImage::from_fn(100, 10, |x, _| if x < 70 { image::Rgba([30, 80, 230, 255]) } else { image::Rgba([240, 140, 30, 255]) });
+        let [dom, sec, acc, shadow] = palette_of(&img);
+        assert!(dom.b() > dom.r() && dom.b() > 180, "dominante azul: {dom:?}");
+        assert!(sec.r() > sec.b(), "secundária laranja: {sec:?}");
+        assert!(acc.r().max(acc.g()).max(acc.b()) >= 200, "destaque avivado: {acc:?}");
+        assert!(shadow.r().max(shadow.g()).max(shadow.b()) < 60, "sombra escura: {shadow:?}");
+        // Cinza puro: sem faixa viva, nada de cor inventada.
+        let gray = image::RgbaImage::from_pixel(8, 8, image::Rgba([120, 120, 120, 255]));
+        let [g0, ..] = palette_of(&gray);
+        assert_eq!((g0.r(), g0.g()), (g0.g(), g0.b()));
     }
 }
