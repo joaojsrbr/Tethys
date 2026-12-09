@@ -78,7 +78,7 @@ O quanto o céu já girou fica salvo nas preferências (`orbit_s`): ao voltar ou
 Garantias:
 
 - **Estrelas soltas** não têm órbita própria. Elas acompanham a constelação mais próxima, com o mesmo deslocamento, e não atravessam as vizinhas.
-- **Constelações como discos.** Cada constelação tem um raio: o membro mais distante da guia, mais o tamanho de uma estrela vezes a raiz do zoom (0,8–2,4). Um passe por grupo, que empurra mais quem tem menos estrelas, garante que os discos encostam de leve (`DISK_TOUCH = 0,9`) sem se sobrepor.
+- **Constelações como discos.** Cada constelação tem um raio: o membro mais distante da guia, mais o tamanho de uma estrela vezes a raiz do zoom (0,8–2,4). Um passe por grupo, que empurra mais quem tem menos estrelas, garante que os discos encostam de leve (`DISK_TOUCH = 0,9`) sem se sobrepor. Com a camada Constelações ligada, o disco passa a ser o que se vê: o emblema, o nome no arco e a etiqueta. A transição acompanha o peso da camada, então ligar e desligar não causa salto, e os desenhos não se cobrem.
 - Um **passe de separação** (até 4 iterações) garante que dois ícones nunca ocupem o mesmo lugar.
 - Há uma **zona proibida** elíptica em volta da singularidade: nenhuma estrela fica em cima dela.
 - **Câmera presa ao foco**: clicar numa constelação ou na busca centraliza a estrela onde ela está *agora* e segue a órbita. Arrastar, dar zoom com a roda ou enquadrar solta a câmera.

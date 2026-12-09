@@ -29,6 +29,7 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
   Os emblemas fornecidos vêm embutidos no app. Nenhuma estrela fica solta.
 
 ### Corrigido
+- **Órbita com a camada Constelações:** os discos passam a contar o emblema, o nome no arco e a etiqueta. Antes, as estrelas não se tocavam, mas os desenhos se cobriam, por exemplo o emblema de Lahai-Roi sobre o nome de Nova Federação.
 - **Passeio:** as setas ← → do teclado passam a navegar entre as constelações. Antes, o botão ✦ recém-clicado ficava com o foco e bloqueava as setas.
 
 ## [0.1.0 · 2026-12-08] — Céu com órbitas, Sentinela, ícone novo e release

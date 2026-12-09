@@ -2348,6 +2348,8 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         // o número de estrelas, então a grande do centro quase não se mexe. Só depende das
         // posições do quadro, então o movimento segue contínuo.
         let w_main = passes[main_pass].1;
+        let pass_is_sky = main_pass == 0;
+        let w_con_orb = if pass_is_sky { w_con } else { 0.0 };
         let disks: Vec<(usize, Vec<usize>, Pos2, f32, f32)> = passes[main_pass]
             .0
             .iter()
@@ -2360,7 +2362,22 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
                 let c = (ids.iter().fold(Vec2::ZERO, |a, i| a + screen[*i].to_vec2()) / ids.len() as f32).to_pos2();
                 // Raio = estrela mais longe + o tamanho dela na tela: acompanha o zoom (de longe e
                 // de perto a folga tem a mesma proporção, sem pixels fixos).
-                let r = ids.iter().map(|i| screen[*i].distance(c) + stars[*i].size * zoom.sqrt().clamp(0.8, 2.4)).fold(0.0, f32::max);
+                let r_stars = ids.iter().map(|i| screen[*i].distance(c) + stars[*i].size * zoom.sqrt().clamp(0.8, 2.4)).fold(0.0, f32::max);
+                // Com a camada Constelações, o disco é o que se vê: emblema, nome no arco (raio
+                // `paint_arc_name`) e a etiqueta embaixo. Sem isso as estrelas não se tocavam, mas
+                // os desenhos se cobriam; sem a camada, vale só o disco das estrelas. Mistura pelo
+                // peso da camada: ligar e desligar não dá salto.
+                let r_fig = (pass_is_sky && g < graph.figures.len())
+                    .then(|| graph.figures[g].as_ref())
+                    .flatten()
+                    .and_then(|f| {
+                        let at: Vec<(Pos2, Pos2)> = graph.groups[g].1.iter().filter_map(|m| Some((*f.at.get(m)?, screen[idx_of(*m)?]))).collect();
+                        let fit = figure_fit(&at)?;
+                        Some(fit.map(vec2(0.5, 0.5)).distance(c) + fit.side() * 0.56 + 22.0)
+                    })
+                    .unwrap_or(0.0);
+                let r_seen = r_stars.max(r_fig) + 18.0;
+                let r = r_stars + (r_seen - r_stars) * w_con_orb;
                 let mass = ids.len() as f32;
                 Some((g, ids, c, r, mass))
             })
