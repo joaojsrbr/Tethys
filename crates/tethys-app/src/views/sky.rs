@@ -1151,6 +1151,11 @@ pub struct SkyState {
     mode: Mode,
     mode_from: Mode,
     mode_t0: f64,
+    /// Onde cada estrela estava na tela (em unidades do céu) quando o arranjo mudou: o voo sai
+    /// daqui, não do começo do arranjo antigo. Trocar no meio do voo não dá salto.
+    mode_snap: HashMap<u32, Pos2>,
+    /// Posição mostrada no quadro anterior (fonte do `mode_snap`).
+    last_u: HashMap<u32, Pos2>,
     inspector: bool,
     graph: Option<Arc<Synergy>>,
     enter_t: f64,
@@ -1215,6 +1220,19 @@ pub struct SkyState {
     new_sync: u64,
 }
 
+impl SkyState {
+    /// Troca de arranjo: o voo parte de onde as estrelas estão agora.
+    fn switch_mode(&mut self, m: Mode, t: f64) {
+        if m == self.mode {
+            return;
+        }
+        self.mode_from = self.mode;
+        self.mode = m;
+        self.mode_t0 = t;
+        self.mode_snap = self.last_u.clone();
+    }
+}
+
 impl Default for SkyState {
     fn default() -> Self {
         Self {
@@ -1228,6 +1246,8 @@ impl Default for SkyState {
             mode: Mode::Synergy,
             mode_from: Mode::Synergy,
             mode_t0: -10.0,
+            mode_snap: HashMap::new(),
+            last_u: HashMap::new(),
             inspector: true,
             graph: None,
             enter_t: 0.0,
@@ -1650,6 +1670,92 @@ struct Star<'a> {
     delay: f32,
 }
 
+fn show_empty_sky(ui: &mut egui::Ui, cx: &mut Ctx, now: f64) {
+    egui::Frame::new().inner_margin(48).show(ui, |ui| {
+        theme::panel_frame().inner_margin(S5 as i8).show(ui, |ui| {
+            ui.set_max_width(520.0);
+            ui.spacing_mut().item_spacing.y = S2;
+
+            let pulse = if cx.sync.running && !theme::reduced(ui.ctx()) {
+                ui.ctx().request_repaint();
+                0.55 + 0.45 * ((now as f32 * 3.0).sin() * 0.5 + 0.5)
+            } else {
+                0.45
+            };
+            let (mark_rect, _) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover());
+            crate::icon::paint(ui, mark_rect, theme::with_alpha(Color32::WHITE, pulse));
+
+            if cx.sync.running {
+                ui.ctx().request_repaint();
+                ui.label(theme::title("Sincronizando biblioteca", FS_PANEL_TITLE));
+                match cx.sync.stage {
+                    Some(tethys_sync::Stage::Assets) if cx.sync.total > 0 => {
+                        let s = cx.sync;
+                        ui.label(RichText::new("Baixando imagens e ícones para a pasta local…").color(MUTED));
+                        let frac = s.done as f32 / s.total as f32;
+                        ui.add(egui::ProgressBar::new(frac).desired_height(4.0).fill(SKY));
+                        let mut line = format!("{} de {} assets · {} baixados · {} reaproveitados", s.done, s.total, s.downloaded, s.reused);
+                        if s.failed > 0 {
+                            line.push_str(&format!(" · {} falhas", s.failed));
+                        }
+                        ui.label(RichText::new(line).monospace().size(FS_LABEL).color(TEXT));
+                    }
+                    Some(tethys_sync::Stage::Writing) => {
+                        ui.horizontal(|ui| {
+                            ui.add(egui::Spinner::new().size(14.0).color(STAR));
+                            ui.label(RichText::new("Gravando índice e imagens em tethys.db…").color(MUTED));
+                        });
+                    }
+                    _ => {
+                        let msg = if cx.sync.fetched_files > 0 {
+                            format!(
+                                "Consultando {} · {} documentos recebidos…",
+                                cx.sync.source.as_deref().unwrap_or("fontes"),
+                                cx.sync.fetched_files
+                            )
+                        } else {
+                            "Conectando às fontes de dados…".to_string()
+                        };
+                        ui.horizontal(|ui| {
+                            ui.add(egui::Spinner::new().size(14.0).color(STAR));
+                            ui.label(RichText::new(msg).color(MUTED));
+                        });
+                    }
+                }
+            } else if let Some(err) = cx.sync.last_error.as_deref().or(cx.store.error.as_deref()) {
+                ui.label(theme::title("Não foi possível sincronizar", FS_PANEL_TITLE));
+                ui.label(RichText::new(err).color(LAMENT).size(FS_CONTROL));
+                ui.label(RichText::new("Verifique a conexão de rede ou altere a pasta em Fontes de dados.").color(MUTED).size(FS_LABEL));
+            } else {
+                ui.label(theme::title("Céu vazio", FS_PANEL_TITLE));
+                ui.label(RichText::new("Baixe os dados e assets das fontes para preencher o arquivo local.").color(MUTED));
+            }
+
+            ui.add_space(S1);
+            let rule = ui.available_rect_before_wrap();
+            ui.painter().hline(rule.x_range(), rule.top(), Stroke::new(1.0, LINE));
+            ui.add_space(S1);
+            ui.label(RichText::new(format!("Pasta: {}", cx.store.data_dir.display())).monospace().size(FS_LABEL).color(FAINT));
+
+            ui.add_space(S1);
+            ui.horizontal(|ui| {
+                if !cx.sync.running {
+                    let btn = egui::Button::new(RichText::new("⟳ Sincronizar agora").color(ON_SKY)).fill(SKY);
+                    if ui.add(btn).clicked() {
+                        cx.actions.push(Action::Sync { force_assets: false });
+                    }
+                }
+                if ui.button("Fontes de dados").clicked() {
+                    cx.actions.push(Action::Go(View::Sources));
+                }
+                if ui.button("Abrir pasta").clicked() {
+                    cx.actions.push(Action::OpenFolder(cx.store.data_dir.clone()));
+                }
+            });
+        });
+    });
+}
+
 pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState) {
     let now = ui.input(|i| i.time);
     // Preferências salvas: lidas uma vez; gravadas quando mudam (fim de `show`).
@@ -1694,12 +1800,7 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
         st.enter_t = -100.0;
     }
     let Some(lib) = cx.store.library.clone() else {
-        egui::Frame::new().inner_margin(48).show(ui, |ui| {
-            empty_state(ui, "Céu vazio", "Sincronize em Fontes de dados para preencher a biblioteca.");
-            if ui.button("⟳ Sincronizar agora").clicked() {
-                cx.actions.push(Action::Sync { force_assets: false });
-            }
-        });
+        show_empty_sky(ui, cx, now);
         return;
     };
     if st.graph.is_none() {
@@ -1751,10 +1852,8 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
                     st.insp_min = !st.insp_min;
                 }
                 for (k, key) in [egui::Key::Num1, egui::Key::Num2, egui::Key::Num3].into_iter().enumerate() {
-                    if i.key_pressed(key) && st.mode != Mode::ALL[k] {
-                        st.mode_from = st.mode;
-                        st.mode = Mode::ALL[k];
-                        st.mode_t0 = i.time;
+                    if i.key_pressed(key) {
+                        st.switch_mode(Mode::ALL[k], i.time);
                     }
                 }
             }
@@ -2108,16 +2207,15 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         Mode::Timeline => s.tl,
         Mode::Elements => s.el,
     };
-    let mode_w = |m: Mode| if st.mode == m { mk } else if st.mode_from == m && st.mode != m { 1.0 - mk } else { 0.0 };
-    let unit_of = |s: &Star| -> Pos2 {
-        let ks = smooth((mk - s.delay) / 0.7);
-        let a = unit_in(st.mode_from, s);
-        let b = unit_in(st.mode, s);
-        let lift = (ks * PI).sin() * -0.03;
-        a.lerp(b, ks) + vec2(0.0, lift)
-    };
+    // Peso de cada arranjo para a decoração (faixas, rótulos, singularidade). Cada um anima
+    // sozinho a partir do valor atual: trocar no meio do voo continua de onde estava.
+    let mode_w = |m: Mode| if reduced { if st.mode == m { 1.0 } else { 0.0 } } else { ui.ctx().animate_bool_with_time(egui::Id::unique(("sky_mode_w", m as usize)), st.mode == m, 1.15) };
+    // As posições são calculadas no arranjo de destino (órbitas incluídas); o voo mistura no fim,
+    // a partir do retrato de onde cada estrela estava na tela quando o arranjo mudou.
+    let fly_k = |s: &Star| smooth((mk - s.delay) / 0.7);
+    let fly_from = |s: &Star| st.mode_snap.get(&s.r.id).copied().unwrap_or_else(|| unit_in(st.mode_from, s));
     let world_of = |u: Pos2| plot.min + u.to_vec2() * plot.size();
-    let units: Vec<Pos2> = stars.iter().map(unit_of).collect();
+    let mut units: Vec<Pos2> = stars.iter().map(|s| unit_in(st.mode, s)).collect();
 
     // Voo da câmera pedido (busca, painel, mini-mapa).
     if let Some(id) = st.fly.take() {
@@ -2197,12 +2295,15 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     let w_amb = layer_k(Layer::Ambience);
     let w_bh = layer_k(Layer::BlackHole);
     // Órbitas valem no Céu (constelações) e em Elementos (aglomerados); na Linha do tempo, não.
-    let w_orb = if reduced { 0.0 } else { layer_k(Layer::Orbits) * (mode_w(Mode::Synergy) + mode_w(Mode::Elements)).min(1.0) };
+    // Posições: só o arranjo de destino (o voo cuida da passagem). Desenho: peso animado.
+    let to_w = |m: Mode| if st.mode == m { 1.0 } else { 0.0 };
+    let w_orb = if reduced { 0.0 } else { layer_k(Layer::Orbits) * (to_w(Mode::Synergy) + to_w(Mode::Elements)) };
+    let w_orb_draw = if reduced { 0.0 } else { layer_k(Layer::Orbits) * (mode_w(Mode::Synergy) + mode_w(Mode::Elements)).min(1.0) };
     // Em Elementos o buraco negro ocupa o centro (é ele que os aglomerados orbitam).
     let hole_center = mode_w(Mode::Elements);
     // Pesos dos passes de órbita (calculados aqui: o bloco das órbitas escreve em `st`).
     let k_orb = if reduced { 0.0 } else { layer_k(Layer::Orbits) };
-    let (w_orb_sky, w_orb_el) = (k_orb * mode_w(Mode::Synergy), k_orb * mode_w(Mode::Elements));
+    let (w_orb_sky, w_orb_el) = (k_orb * to_w(Mode::Synergy), k_orb * to_w(Mode::Elements));
 
     // --- Buraco negro ---
     // Quem não tem laço nenhum nos guias (ninguém leva para o time) e quem você jogou nele orbitam
@@ -2470,6 +2571,23 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         }
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
     }
+    // Voo entre arranjos: de onde a estrela estava (retrato na troca) até onde ela está agora no
+    // arranjo novo, com um arco leve para cima. Escalonado pelo `delay` de cada estrela.
+    if mk < 1.0 {
+        for (i, s) in stars.iter().enumerate() {
+            let ks = fly_k(s);
+            let a = fly_from(s);
+            let lift = (ks * PI).sin() * -0.03 * plot.height() * zoom;
+            screen[i] = to_screen(world_of(a)).lerp(screen[i], ks) + vec2(0.0, lift);
+            units[i] = a.lerp(units[i], ks);
+        }
+    }
+    // Retrato do quadro (antes da lente do buraco negro, que é refeita a cada quadro).
+    st.last_u.clear();
+    for (i, s) in stars.iter().enumerate() {
+        let w = c0 + (screen[i] - c0 - pan) / zoom;
+        st.last_u.insert(s.r.id, ((w - plot.min) / plot.size()).to_pos2());
+    }
     // Câmera presa ao foco: o alvo é onde a estrela está AGORA (depois das órbitas), não a
     // posição fixa do arranjo — senão o zoom mira um lugar de onde a constelação já saiu.
     if let Some((id, off)) = st.follow {
@@ -2483,8 +2601,8 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         }
     }
     // Singularidade central (buraco negro supermassivo) e os trilhos das órbitas em volta dela.
-    if w_orb > 0.01 {
-        let a = w_orb;
+    if w_orb_draw > 0.01 {
+        let a = w_orb_draw;
         for (r, col) in &tracks {
             let pts: Vec<Pos2> = (0..=96).map(|j| {
                 let t = j as f32 / 96.0 * TAU;
@@ -3975,9 +4093,7 @@ fn hud(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, area: 
                             let labels: Vec<&str> = Mode::ALL.iter().map(|m| m.label()).collect();
                             let cur = Mode::ALL.iter().position(|m| *m == st.mode).unwrap_or(0);
                             if let Some(i) = segmented(ui, &labels, cur, &Mode::ALL.map(|m| m.hint())) {
-                                st.mode_from = st.mode;
-                                st.mode = Mode::ALL[i];
-                                st.mode_t0 = now;
+                                st.switch_mode(Mode::ALL[i], now);
                             }
                             // Recolher/expandir a barra (camadas e filtros também estão no Observatório).
                             ui.add_space(2.0);
