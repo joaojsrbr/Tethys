@@ -186,6 +186,12 @@ pub struct Synergy {
     place: HashMap<u32, usize>,
     /// Figura de cada constelação (mesma ordem de `groups`), quando a região tem emblema oficial.
     figures: Vec<Option<Figure>>,
+    /// Pontes entre constelações (índices em `groups`, força 0–1): soma da associação dos guias
+    /// entre membros de uma e da outra, relativa à maior ponte.
+    bridges: Vec<(usize, usize, f32)>,
+    /// Temporada: constelação do Resonator mais recente (maior `source_order`) que está numa
+    /// constelação, e quem é ele. O fundo do céu ganha a cor dela.
+    season: Option<(usize, u32)>,
 }
 
 /// Constelação desenhada no emblema oficial da região (Encore, `IconForceLogo`): as estrelas
@@ -202,6 +208,13 @@ pub struct Figure {
 /// outras.
 const CENTER_GAP: f32 = 0.1;
 
+/// Na órbita, duas constelações ficam a pelo menos essa fração da soma dos raios: abaixo de 1,
+/// as bordas podem se tocar de leve, sem uma cobrir a outra.
+const DISK_TOUCH: f32 = 0.9;
+
+/// Pontes mais fracas que isso (relativas à maior) não aparecem: viraria uma teia.
+const BRIDGE_MIN: f32 = 0.2;
+
 /// Quanto o desenho de um emblema ocupa além do raio das suas estrelas, no empacotamento.
 const FIG_ROOM: f32 = 1.3;
 
@@ -213,9 +226,34 @@ const FIGURE_MIN: usize = 2;
 /// posição na tela) de cada estrela visível. A transformação é a semelhança (translação, escala
 /// e rotação) que melhor leva os pontos do emblema às estrelas (Procrustes, mínimos quadrados):
 /// o desenho acompanha a órbita, o giro do céu e o zoom sem se deformar.
-fn paint_figure(ctx: &egui::Context, p: &egui::Painter, uri: &str, at: &[(Pos2, Pos2)], tint: Color32) {
-    if at.len() < 2 || tint.a() == 0 {
-        return;
+#[derive(Clone, Copy)]
+struct Fit {
+    /// Centro dos pontos no emblema (0–1) e na tela.
+    bc: Vec2,
+    qc: Vec2,
+    /// Escala × (cos, sen) do giro: um lado do emblema mede `|(cs, sn)|` pontos na tela.
+    cs: f32,
+    sn: f32,
+}
+
+impl Fit {
+    fn map(&self, u: Vec2) -> Pos2 {
+        let d = u - self.bc;
+        (self.qc + vec2(self.cs * d.x - self.sn * d.y, self.sn * d.x + self.cs * d.y)).to_pos2()
+    }
+    fn side(&self) -> f32 {
+        self.cs.hypot(self.sn)
+    }
+    /// Giro do emblema na tela (rad).
+    fn angle(&self) -> f32 {
+        self.sn.atan2(self.cs)
+    }
+}
+
+/// Semelhança que leva os pontos do emblema às estrelas (ver `paint_figure`).
+fn figure_fit(at: &[(Pos2, Pos2)]) -> Option<Fit> {
+    if at.len() < 2 {
+        return None;
     }
     let k = at.len() as f32;
     let bc = at.iter().fold(Vec2::ZERO, |s, (b, _)| s + b.to_vec2()) / k;
@@ -228,10 +266,16 @@ fn paint_figure(ctx: &egui::Context, p: &egui::Painter, uri: &str, at: &[(Pos2, 
         norm += b.length_sq();
     }
     if norm < 1e-6 {
-        return;
+        return None;
     }
-    let (cs, sn) = (dot / norm, cross / norm);
-    if (cs * cs + sn * sn).sqrt() < 8.0 {
+    let fit = Fit { bc, qc, cs: dot / norm, sn: cross / norm };
+    (fit.side() >= 8.0).then_some(fit)
+}
+
+/// Pinta o emblema no encaixe `fit`. `sweep` < 1 desenha só a fatia de um giro de ponteiro (a
+/// partir do alto, no sentido horário) com a borda de tinta acesa: o emblema "se desenha".
+fn paint_figure(ctx: &egui::Context, p: &egui::Painter, uri: &str, fit: Fit, tint: Color32, sweep: f32) {
+    if tint.a() == 0 || sweep <= 0.0 {
         return;
     }
     // Sempre a mesma resolução (o emblema tem 256 px): sem troca de faixa no meio do zoom. E entra
@@ -240,16 +284,73 @@ fn paint_figure(ctx: &egui::Context, p: &egui::Painter, uri: &str, at: &[(Pos2, 
     let fade = ctx.animate_bool_with_time(egui::Id::unique(("figura", uri)), tex.is_some(), 0.4);
     let Some(tex) = tex else { return };
     let tint = tint.gamma_multiply(fade);
-    let map = |u: Vec2| -> Pos2 {
-        let d = u - bc;
-        (qc + vec2(cs * d.x - sn * d.y, sn * d.x + cs * d.y)).to_pos2()
-    };
     let mut mesh = egui::Mesh::with_texture(tex.id);
-    for u in [vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 1.0)] {
-        mesh.vertices.push(egui::epaint::Vertex { pos: map(u), uv: u.to_pos2(), color: tint });
+    let vert = |u: Vec2| egui::epaint::Vertex { pos: fit.map(u), uv: u.to_pos2(), color: tint };
+    if sweep >= 1.0 {
+        for u in [vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 1.0)] {
+            mesh.vertices.push(vert(u));
+        }
+        mesh.indices.extend([0, 1, 2, 0, 2, 3]);
+        p.add(egui::Shape::mesh(mesh));
+        return;
     }
-    mesh.indices.extend([0, 1, 2, 0, 2, 3]);
+    // Leque a partir do meio: cada raio vai até a borda do quadrado (os cantos entram inteiros).
+    let to_edge = |a: f32| -> Vec2 {
+        let d = vec2(a.sin(), -a.cos());
+        let t = 0.5 / d.x.abs().max(d.y.abs()).max(1e-4);
+        vec2(0.5, 0.5) + d * t
+    };
+    let steps = 72;
+    let end = sweep * TAU;
+    mesh.vertices.push(vert(vec2(0.5, 0.5)));
+    for k in 0..=steps {
+        mesh.vertices.push(vert(to_edge(end * k as f32 / steps as f32)));
+    }
+    for k in 0..steps as u32 {
+        mesh.indices.extend([0, k + 1, k + 2]);
+    }
     p.add(egui::Shape::mesh(mesh));
+    // Borda de tinta: o raio que avança, aceso e esmaecendo para fora.
+    let (c, e) = (fit.map(vec2(0.5, 0.5)), fit.map(to_edge(end)));
+    let ink = Color32::from_rgba_unmultiplied(tint.r(), tint.g(), tint.b(), 255);
+    p.line_segment([c, e], Stroke::new(3.0, with_alpha(ink, 0.12)));
+    p.line_segment([c, e], Stroke::new(1.0, with_alpha(ink, 0.55)));
+    p.circle_filled(e, 2.2, with_alpha(ink, 0.8));
+}
+
+/// Nome da região em arco por cima da figura, letra a letra e espaçado, como nas cartas celestes
+/// antigas. Gira junto com o emblema e fica sempre de pé (lê da esquerda para a direita).
+fn paint_arc_name(p: &egui::Painter, fit: Fit, name: &str, col: Color32) {
+    let side = fit.side();
+    if side < 70.0 || col.a() == 0 {
+        return;
+    }
+    let c = fit.map(vec2(0.5, 0.5));
+    let r = side * 0.56 + 8.0;
+    let font = FontId::new((side * 0.055).clamp(9.0, 13.0), theme::strong());
+    let glyphs: Vec<std::sync::Arc<egui::Galley>> = name.to_uppercase().chars().map(|ch| p.layout_no_wrap(ch.to_string(), font.clone(), col)).collect();
+    let track = font.size * 0.45;
+    let total: f32 = glyphs.iter().map(|g| g.size().x + track).sum::<f32>() - track;
+    if total > r * PI * 0.9 {
+        return;
+    }
+    // Topo do emblema na tela: segue o giro, mas o texto vira se ficaria de cabeça para baixo.
+    let up = fit.angle() - FRAC_PI_2;
+    let flip = up.sin() > 0.35;
+    let mid = if flip { up + PI } else { up };
+    let dir = if flip { -1.0 } else { 1.0 };
+    let mut a = mid - dir * total / 2.0 / r;
+    for g in glyphs {
+        let w = g.size().x;
+        let at = a + dir * w / 2.0 / r;
+        let pos = c + vec2(at.cos(), at.sin()) * r;
+        let rot = at + dir * FRAC_PI_2;
+        let off = vec2(-w / 2.0, -g.size().y / 2.0);
+        let (s, co) = rot.sin_cos();
+        let corner = pos + vec2(off.x * co - off.y * s, off.x * s + off.y * co);
+        p.add(egui::epaint::TextShape::new(corner, g, col).with_angle(rot));
+        a += dir * (w + track) / r;
+    }
 }
 
 /// `n` pontos do contorno da silhueta de um emblema (alfa), bem espalhados, e o centro de massa
@@ -517,6 +618,12 @@ fn build_synergy(store: &Store, lib: &Library) -> Synergy {
     let max_cw = cw.values().copied().fold(0.0, f32::max).max(1e-6);
     let mut cw: Vec<((usize, usize), f32)> = cw.into_iter().map(|(k, w)| (k, w / max_cw)).collect();
     cw.sort_by_key(|e| e.0);
+    // Pontes: só entre constelações (os aglomerados nomeados vêm primeiro, mesma ordem de `groups`).
+    let bridges: Vec<(usize, usize, f32)> = {
+        let v: Vec<(usize, usize, f32)> = cw.iter().filter(|((a, b), _)| *a < groups.len() && *b < groups.len()).map(|((a, b), w)| (*a, *b, *w)).collect();
+        let top = v.iter().map(|e| e.2).fold(0.0, f32::max).max(1e-6);
+        v.into_iter().map(|(a, b, w)| (a, b, w / top)).collect()
+    };
     let ax = 1.8;
     let center = vec2(ax / 2.0, 0.5);
     // Empacotamento guloso de círculos: a maior facção no centro; cada aglomerado seguinte (na
@@ -622,7 +729,13 @@ fn build_synergy(store: &Store, lib: &Library) -> Synergy {
     // 5) Traçado de cada constelação: árvore geradora mínima euclidiana (Prim) entre os membros,
     // como numa carta celeste: traços curtos e que nunca se cruzam (a árvore mínima no plano é
     // sempre plana). Cada traço leva a força do laço nos guias (0 = só história, sem time junto).
-    let link: HashMap<(usize, usize), f32> = assoc.iter().flat_map(|&(a, b, s)| [((a, b), s / max_s), ((b, a), s / max_s)]).collect();
+    let season = lib
+        .resonators
+        .iter()
+        .filter_map(|r| Some((r.source_order, groups.iter().position(|(_, m, _)| m.contains(&r.id))?, r.id)))
+        .max_by_key(|x| x.0)
+        .map(|(_, g, id)| (g, id));
+    let link: HashMap<(usize, usize), f32> =assoc.iter().flat_map(|&(a, b, s)| [((a, b), s / max_s), ((b, a), s / max_s)]).collect();
     let bones: Vec<Vec<(u32, u32, f32)>> = groups
         .iter()
         .map(|(_, members, _)| {
@@ -631,7 +744,7 @@ fn build_synergy(store: &Store, lib: &Library) -> Synergy {
             prim_tree(&pts).into_iter().map(|(u, v)| (ids[m[u]], ids[m[v]], link.get(&(m[u], m[v])).copied().unwrap_or(0.0))).collect()
         })
         .collect();
-    Synergy { pos, edges, max_w, comm: comm_of, groups, kinds, house, why, bones, rank, place, figures }
+    Synergy { pos, edges, max_w, comm: comm_of, groups, kinds, house, why, bones, rank, place, figures, bridges, season }
 }
 
 /// O que o perfil oficial diz de cada estrela, para montar as constelações.
@@ -887,6 +1000,11 @@ struct SkyPrefs {
     /// constelações continuam de onde pararam em vez de voltar à posição inicial.
     #[serde(default)]
     orbit_s: u32,
+    /// Estrelas novas já vistas e o sync (`synced_at_unix`) a que a lista se refere.
+    #[serde(default)]
+    new_seen: Vec<u32>,
+    #[serde(default)]
+    new_sync: u64,
 }
 
 const PREFS_KEY: &str = "sky_prefs";
@@ -904,6 +1022,8 @@ impl SkyState {
             swallowed: self.swallowed.clone(),
             rescued: self.rescued.clone(),
             orbit_s: self.orbit_t.max(0.0) as u32,
+            new_seen: self.new_seen.clone(),
+            new_sync: self.new_sync,
         }
     }
     fn apply(&mut self, p: SkyPrefs) {
@@ -929,6 +1049,8 @@ impl SkyState {
         self.swallowed = p.swallowed;
         self.rescued = p.rescued;
         self.orbit_t = p.orbit_s as f64;
+        self.new_seen = p.new_seen;
+        self.new_sync = p.new_sync;
         if layers.len() == N_LAYERS {
             self.layers.copy_from_slice(&layers);
         }
@@ -1005,6 +1127,13 @@ pub struct SkyState {
     rescued: Vec<u32>,
     drag_star: Option<u32>,
     hole_anim: HashMap<u32, (f64, bool)>,
+    /// Constelação em foco e quando entrou em foco (o emblema se desenha nesse instante).
+    fig_focus: Option<(usize, f64)>,
+    /// Passeio guiado: posição na ordem das constelações e início da parada atual.
+    tour: Option<(usize, f64)>,
+    /// Estrelas novas do último sync já vistas (focadas ou abertas) e de qual sync é a lista.
+    new_seen: Vec<u32>,
+    new_sync: u64,
 }
 
 impl Default for SkyState {
@@ -1051,6 +1180,10 @@ impl Default for SkyState {
             swallowed: vec![],
             rescued: vec![],
             drag_star: None,
+            fig_focus: None,
+            tour: None,
+            new_seen: vec![],
+            new_sync: 0,
             hole_anim: HashMap::new(),
         }
     }
@@ -1549,7 +1682,9 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
         });
     }
     if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-        if !st.query.is_empty() {
+        if st.tour.is_some() {
+            st.tour = None;
+        } else if !st.query.is_empty() {
             st.query.clear();
         } else if st.weapon.is_some() {
             st.weapon = None;
@@ -1560,7 +1695,7 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
         }
     }
 
-    let matches = search(&lib, &st.query);
+    let matches = search(&lib, &st.query, st.graph.as_deref());
 
     // Inspetor: flutua por cima do céu, à direita; o quadro das estrelas abre espaço para ele.
     // Recolhido, vira um mini-card no alto e devolve a largura ao céu.
@@ -1603,6 +1738,7 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
             }
         });
     }
+    tour_panel(ui, &lib, st, plot, now);
     // Sugestões da busca por último: ficam por cima do painel (desenho e cliques).
     if st.sugg_open {
         if let Some(anchor) = ui.ctx().data(|d| d.get_temp::<Rect>(egui::Id::unique("sky_search_rect"))) {
@@ -1611,15 +1747,122 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
     }
 }
 
+/// Quanto tempo o passeio fica em cada constelação (s).
+const TOUR_STEP: f64 = 6.0;
+
+/// Vai para a parada `k` do passeio: foca a estrela-guia e a câmera voa até ela (o emblema se
+/// desenha ao entrar em foco).
+fn tour_go(st: &mut SkyState, k: usize, now: f64) {
+    let Some(graph) = st.graph.clone() else { return };
+    let n = graph.groups.len();
+    if n == 0 {
+        st.tour = None;
+        return;
+    }
+    let k = k % n;
+    let hub = graph.groups[k].0;
+    st.tour = Some((k, now));
+    st.select(Some(hub), now);
+    st.fly = Some(hub);
+}
+
+/// Passeio guiado pelas constelações, da maior para a menor, como num planetário: cartão
+/// embaixo com a região, a guia e os membros, barra do tempo da parada e ◀ ▶ ✕. Para com Esc
+/// ou quando outra estrela entra em foco.
+fn tour_panel(ui: &mut egui::Ui, lib: &Library, st: &mut SkyState, plot: Rect, now: f64) {
+    let Some((k, t0)) = st.tour else { return };
+    let Some(graph) = st.graph.clone() else {
+        st.tour = None;
+        return;
+    };
+    let n = graph.groups.len();
+    let Some((hub, members, name)) = graph.groups.get(k) else {
+        st.tour = None;
+        return;
+    };
+    if st.sel.is_some_and(|s| s != *hub) || st.sel.is_none() {
+        st.tour = None;
+        return;
+    }
+    if now - t0 >= TOUR_STEP {
+        tour_go(st, k + 1, now);
+        return;
+    }
+    ui.ctx().request_repaint();
+    let col = CONSTELLATION[k % CONSTELLATION.len()];
+    let a = ui.ctx().animate_bool_with_time(egui::Id::unique("sky_tour_a"), true, 0.25);
+    let r = Rect::from_center_size(pos2(plot.center().x, plot.bottom() - 46.0), vec2(440.0, 84.0));
+    st.blocked.push(r);
+    let p = ui.painter().clone();
+    p.add(egui::epaint::Shadow { offset: [0, 8], blur: 24, spread: 0, color: with_alpha(Color32::BLACK, 0.45 * a) }.as_shape(r, 14.0));
+    p.rect(r, 14.0, with_alpha(theme::hex_color("#0B0D14").unwrap_or(BASE), 0.94 * a), Stroke::new(1.0, with_alpha(col, 0.45 * a)), egui::StrokeKind::Inside);
+    let x = r.left() + 18.0;
+    p.text(pos2(x, r.top() + 14.0), Align2::LEFT_CENTER, format!("PASSEIO · {}/{}", k + 1, n), FontId::proportional(FS_LABEL - 2.0), with_alpha(FAINT, a));
+    let title = p.text(pos2(x, r.top() + 34.0), Align2::LEFT_CENTER, name, FontId::new(FS_PANEL_TITLE, theme::strong()), with_alpha(mix(col, STAR, 0.35), a));
+    let guide = lib.resonator(*hub).map(|r| loc(&r.name)).unwrap_or("—");
+    p.text(pos2(title.right() + 10.0, r.top() + 35.0), Align2::LEFT_CENTER, format!("{} estrelas · ✦ {guide}", members.len()), FontId::proportional(FS_LABEL - 1.0), with_alpha(MUTED, a));
+    let names: Vec<&str> = members.iter().filter(|m| *m != hub).filter_map(|m| lib.resonator(*m)).map(|r| loc(&r.name)).collect();
+    let more = names.len().saturating_sub(6);
+    let list = format!("{}{}", names.iter().take(6).copied().collect::<Vec<_>>().join(" · "), if more > 0 { format!(" · +{more}") } else { String::new() });
+    let job = egui::text::LayoutJob {
+        wrap: egui::text::TextWrapping { max_width: r.width() - 130.0, max_rows: 1, break_anywhere: true, overflow_character: Some('…') },
+        ..egui::text::LayoutJob::simple_singleline(list, FontId::proportional(FS_LABEL - 1.0), with_alpha(TEXT, 0.85 * a))
+    };
+    p.galley(pos2(x, r.top() + 50.0), p.layout_job(job), TEXT);
+    // Tempo da parada.
+    let prog = ((now - t0) / TOUR_STEP).clamp(0.0, 1.0) as f32;
+    let bar = Rect::from_min_size(pos2(r.left() + 14.0, r.bottom() - 7.0), vec2(r.width() - 28.0, 2.0));
+    p.rect_filled(bar, 1.0, with_alpha(LINE, a));
+    p.rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * prog, 2.0)), 1.0, with_alpha(col, 0.9 * a));
+    // ◀ ▶ ✕ à direita.
+    let mut act: Option<i32> = None;
+    for (j, (glyph, tip, code)) in [("◀", "Anterior", -1), ("▶", "Próxima", 1), ("✕", "Parar o passeio (Esc)", 0)].into_iter().enumerate() {
+        let b = Rect::from_center_size(pos2(r.right() - 90.0 + j as f32 * 32.0, r.center().y - 4.0), Vec2::splat(28.0));
+        let resp = ui.interact(b, egui::Id::unique(("sky_tour_btn", j)), Sense::click());
+        let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
+        p.circle_filled(b.center(), 13.0, with_alpha(STAR, (0.05 + 0.10 * hov) * a));
+        p.text(b.center(), Align2::CENTER_CENTER, glyph, FontId::proportional(13.0), with_alpha(mix(MUTED, STAR, hov), a));
+        if resp.on_hover_text(tip).clicked() {
+            act = Some(code);
+        }
+    }
+    match act {
+        Some(0) => st.tour = None,
+        Some(d) => tour_go(st, (k as i32 + d).rem_euclid(n as i32) as usize, now),
+        None => {}
+    }
+}
+
 /// Altura do painel da direita recolhido.
 const MINI_H: f32 = 76.0;
 
 /// Busca do céu. Aceita nome (começo do nome, começo de uma palavra, depois qualquer trecho),
 /// elemento ("fusão", "aero") e raridade ("5★", "4"). Ordem: nome antes de elemento/raridade.
-fn search(lib: &Library, query: &str) -> Vec<u32> {
+/// Constelação cujo nome começa com a busca (3+ letras, sem acento): "rinas" → Rinascita.
+fn region_query(graph: &Synergy, query: &str) -> Option<usize> {
+    let q = fold(query.trim());
+    if q.chars().count() < 3 {
+        return None;
+    }
+    graph.groups.iter().position(|(_, _, name)| fold(name).starts_with(&q) || fold(name).split([' ', '-']).any(|w| w.starts_with(&q)))
+}
+
+fn search(lib: &Library, query: &str, graph: Option<&Synergy>) -> Vec<u32> {
     let q = fold(query.trim());
     if q.is_empty() {
         return vec![];
+    }
+    // Nome de uma constelação: os membros dela, a estrela-guia primeiro (Enter voa até ela e o
+    // emblema se desenha), depois quem bater pelo nome.
+    if let Some(g) = graph.and_then(|gr| region_query(gr, query).map(|g| (gr, g))) {
+        let (gr, g) = g;
+        let mut out: Vec<u32> = gr.groups[g].1.clone();
+        for id in search(lib, query, None) {
+            if !out.contains(&id) {
+                out.push(id);
+            }
+        }
+        return out;
     }
     let rarity: Option<u8> = match q.trim_end_matches(['★', '*', 'e', ' ']) {
         "5" => Some(5),
@@ -1936,6 +2179,8 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         let held = |i: usize| in_hole.contains(&i) || st.drag_star == Some(stars[i].r.id);
         let mut done = vec![false; stars.len()];
         let mut shifts: Vec<(Pos2, Vec2)> = vec![];
+        // Grupo de cada deslocamento em `shifts` (mesma ordem).
+        let mut shift_g: Vec<usize> = vec![];
         // Gira `q` em volta de `c` por `ang`, numa elipse achatada por `sq` (x / sq).
         let spin = |q: Pos2, c: Pos2, ang: f32, sq: f32| -> Pos2 {
             let d = q - c;
@@ -2000,8 +2245,66 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
                 }
                 if pi == main_pass {
                     shifts.push((units[hi], shift));
+                    shift_g.push(g);
                     tracks.push((((before - core).x / squash).hypot((before - core).y), *col));
                 }
+            }
+        }
+        // (3) Constelações nunca se encostam. A elipse da órbita aproxima do centro quem passa em
+        // cima ou embaixo, mas o tamanho da constelação não encolhe junto. Cada uma vira um disco
+        // (estrelas, emblema e o nome embaixo) e os discos se empurram até sobrar folga; o peso é
+        // o número de estrelas, então a grande do centro quase não se mexe. Só depende das
+        // posições do quadro, então o movimento segue contínuo.
+        let w_main = passes[main_pass].1;
+        let disks: Vec<(usize, Vec<usize>, Pos2, f32, f32)> = passes[main_pass]
+            .0
+            .iter()
+            .enumerate()
+            .filter_map(|(g, (_, members, _))| {
+                let ids: Vec<usize> = members.iter().filter_map(|m| idx_of(*m)).filter(|i| !held(*i)).collect();
+                if ids.len() < 2 {
+                    return None;
+                }
+                let c = (ids.iter().fold(Vec2::ZERO, |a, i| a + screen[*i].to_vec2()) / ids.len() as f32).to_pos2();
+                // Raio = estrela mais longe + o tamanho dela na tela: acompanha o zoom (de longe e
+                // de perto a folga tem a mesma proporção, sem pixels fixos).
+                let r = ids.iter().map(|i| screen[*i].distance(c) + stars[*i].size * zoom.sqrt().clamp(0.8, 2.4)).fold(0.0, f32::max);
+                let mass = ids.len() as f32;
+                Some((g, ids, c, r, mass))
+            })
+            .collect();
+        let mut push = vec![Vec2::ZERO; disks.len()];
+        for _ in 0..8 {
+            let mut moved = false;
+            for a in 0..disks.len() {
+                for b in a + 1..disks.len() {
+                    let (ca, cb) = (disks[a].2 + push[a], disks[b].2 + push[b]);
+                    // Podem se encostar de leve (as bordas das figuras se tocam), nunca se cobrir.
+                    let need = (disks[a].3 + disks[b].3) * DISK_TOUCH;
+                    let d = cb - ca;
+                    let len = d.length();
+                    if len >= need {
+                        continue;
+                    }
+                    let dir = if len > 0.01 { d / len } else { vec2(1.0, 0.0) };
+                    let (ma, mb) = (disks[a].4, disks[b].4);
+                    let over = (need - len) * 0.5;
+                    push[a] -= dir * over * 2.0 * mb / (ma + mb);
+                    push[b] += dir * over * 2.0 * ma / (ma + mb);
+                    moved = true;
+                }
+            }
+            if !moved {
+                break;
+            }
+        }
+        for ((g, ids, ..), off) in disks.iter().zip(&push) {
+            let off = *off * w_main;
+            for i in ids {
+                screen[*i] += off;
+            }
+            if let Some(k) = shift_g.iter().position(|x| x == g) {
+                shifts[k].1 += off;
             }
         }
         // Estrelas soltas não têm órbita própria (velocidade diferente = atravessar as vizinhas):
@@ -2260,6 +2563,14 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     // embaixo do grupo, desenhado depois dos nomes das estrelas e só onde couber. As 3 maiores
     // ganham ✦. Com uma estrela em foco, as outras facções recuam.
     let focus_comm = st.sel.and_then(|id| graph.comm.get(&id).copied());
+    // Constelação em foco: guarda quando entrou, para o emblema se desenhar naquele instante.
+    let focus_g = focus_comm.and_then(|fc| graph.groups.iter().position(|(h, _, _)| graph.comm.get(h) == Some(&fc)));
+    let clock = ui.input(|i| i.time);
+    if st.fig_focus.map(|f| f.0) != focus_g {
+        st.fig_focus = focus_g.map(|g| (g, clock));
+    }
+    // Busca com o nome de uma constelação: ela acende.
+    let search_g = region_query(&graph, &st.query);
     // Facções que o Time 1 e o Time 2 da selecionada tocam (Constelações do Sentinela): ficam
     // meio acesas, mostrando de onde o time vem.
     let sentinel_comms: Vec<usize> = if st.on(Layer::Team) {
@@ -2270,6 +2581,21 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     };
     // (contorno do grupo na tela, estrela-guia, índice do grupo, cor, membros visíveis, top 3, alfa)
     let mut const_labels: Vec<(Rect, u32, usize, Color32, usize, bool, f32)> = vec![];
+    // Disco de cada constelação desenhada (centro, raio, cor), para as pontes.
+    let mut g_disk: HashMap<usize, (Pos2, f32, Color32)> = HashMap::new();
+    // Céu sazonal: a região do Resonator mais recente tinge o fundo (névoa ampla e bem fraca) e
+    // respira devagar; perto da constelação dela, um pouco mais forte.
+    if let Some((sg, _)) = graph.season.filter(|_| w_con > 0.01) {
+        let col = CONSTELLATION[sg % CONSTELLATION.len()];
+        let breath = if reduced { 1.0 } else { 0.85 + 0.15 * ((ui.input(|i| i.time) * 0.25) as f32).sin() };
+        radial(&p, plot.center(), plot.size() * 0.75, with_alpha(col, 0.045 * w_con * breath));
+        let pts: Vec<Pos2> = graph.groups[sg].1.iter().filter_map(|id| idx_of(*id)).map(|i| screen[i]).collect();
+        if !pts.is_empty() {
+            let c = (pts.iter().fold(Vec2::ZERO, |a, q| a + q.to_vec2()) / pts.len() as f32).to_pos2();
+            let reach = pts.iter().map(|q| q.distance(c)).fold(0.0, f32::max);
+            radial(&p, c, Vec2::splat(reach * 3.2 + 80.0), with_alpha(col, 0.06 * w_con * breath));
+        }
+    }
     if w_con > 0.01 {
         let on = |s: &Star| !st.hidden.contains(&s.r.element_id) && (st.rarity == 0 || s.r.rarity == st.rarity);
         for (g, (hub, members, _)) in graph.groups.iter().enumerate() {
@@ -2287,11 +2613,25 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
             let top3 = g < 3;
             let a = w_con * dim;
             // Névoa em duas camadas, centrada no grupo.
+            g_disk.insert(g, (c, pts.iter().map(|q| q.distance(c)).fold(0.0, f32::max) + 14.0, col));
             radial(&p, c, Vec2::splat(spread * 2.4 + 40.0), with_alpha(col, 0.05 * a));
             radial(&p, c, Vec2::splat(spread * 1.1 + 16.0), with_alpha(col, 0.045 * a));
             if let Some(f) = graph.figures.get(g).and_then(Option::as_ref) {
                 let at: Vec<(Pos2, Pos2)> = ids.iter().filter_map(|i| Some((*f.at.get(&stars[*i].r.id)?, screen[*i]))).collect();
-                paint_figure(ui.ctx(), &p, &cx.store.asset_uri(&f.logo), &at, with_alpha(mix(col, STAR, 0.3), (if mine { 0.2 } else { 0.13 }) * a));
+                if let Some(fit) = figure_fit(&at) {
+                    let uri = cx.store.asset_uri(&f.logo);
+                    let lit = mine || search_g == Some(g);
+                    paint_figure(ui.ctx(), &p, &uri, fit, with_alpha(mix(col, STAR, 0.3), (if lit { 0.2 } else { 0.13 }) * a), 1.0);
+                    // Em foco: o emblema se desenha por cima, mais aceso, num giro de ~1,1 s.
+                    if let Some((_, t0)) = st.fig_focus.filter(|f| f.0 == g && !reduced) {
+                        let t = ((clock - t0) / 1.1) as f32;
+                        if t < 1.0 {
+                            ui.ctx().request_repaint();
+                            paint_figure(ui.ctx(), &p, &uri, fit, with_alpha(mix(col, STAR, 0.5), 0.32 * a), ease_out(t.max(0.01)));
+                        }
+                    }
+                    paint_arc_name(&p, fit, &graph.groups[g].2, with_alpha(mix(col, STAR, 0.45), (if lit { 0.75 } else { 0.42 }) * a));
+                }
             }
             // Traçado da figura (árvore mínima, calculada uma vez no grafo). Linha fina sempre;
             // onde os dois também jogam juntos nos guias, mais grossa e com brilho. Cada traço
@@ -2336,6 +2676,49 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
                 p.line_segment([q - d * s4, q + d * s4], Stroke::new(1.0, with_alpha(mix(col, STAR, 0.5), 0.55 * a)));
             }
             const_labels.push((Rect::from_points(&pts), stars[ni].r.id, g, col, pts.len(), top3, (0.6 + 0.4 * dim) * w_con));
+        }
+        // Pontes entre regiões: constelações cujos Resonators jogam juntos nos guias. Curva suave
+        // de borda a borda (arqueada para fora do centro do céu), nas cores das duas pontas, mais
+        // grossa quanto mais forte. Acende quando uma das pontas está em foco; as fracas somem.
+        for &(ga, gb, w) in graph.bridges.iter().filter(|e| e.2 >= BRIDGE_MIN) {
+            let (Some(&(ca, ra, cola)), Some(&(cb, rb, colb))) = (g_disk.get(&ga), g_disk.get(&gb)) else { continue };
+            let d = cb - ca;
+            let len = d.length();
+            if len < ra + rb + 12.0 {
+                continue;
+            }
+            let dir = d / len;
+            let (s, e) = (ca + dir * ra, cb - dir * rb);
+            let mid = s.lerp(e, 0.5);
+            let out = (mid - core).normalized();
+            let ctrl = mid + if out.is_finite() { out } else { dir.rot90() } * (s.distance(e) * 0.18);
+            let lit = focus_g.is_some_and(|f| f == ga || f == gb);
+            let alpha = w_con * (if lit { 0.55 } else if focus_g.is_some() { 0.08 } else { 0.16 + 0.2 * w });
+            let width = 0.8 + 2.2 * w;
+            let n = 28;
+            let pts: Vec<Pos2> = (0..=n)
+                .map(|k| {
+                    let t = k as f32 / n as f32;
+                    let u = 1.0 - t;
+                    (s.to_vec2() * u * u + ctrl.to_vec2() * 2.0 * u * t + e.to_vec2() * t * t).to_pos2()
+                })
+                .collect();
+            for k in 0..n {
+                let t = (k as f32 + 0.5) / n as f32;
+                // Esmaece nas pontas: a ponte nasce e morre na névoa de cada constelação.
+                let fade = (t * (1.0 - t) * 4.0).min(1.0).sqrt();
+                let base = mix(cola, colb, t);
+                let c = with_alpha(base, alpha * fade);
+                if lit {
+                    p.line_segment([pts[k], pts[k + 1]], Stroke::new(width + 4.0, with_alpha(base, 0.25 * alpha * fade)));
+                }
+                p.line_segment([pts[k], pts[k + 1]], Stroke::new(width, c));
+            }
+            // Força no meio da ponte: um ponto que cresce com a força, só na ponte acesa.
+            if lit {
+                let m = pts[n / 2];
+                p.circle_filled(m, 2.0 + 2.0 * w, with_alpha(mix(cola, colb, 0.5), 0.8 * w_con));
+            }
         }
     }
     if w_el > 0.01 {
@@ -2934,6 +3317,53 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
             label(*pos, rad_of(i), loc(&stars[i].r.name), "", FAINT, false);
         }
     }
+    // Estrelas novas (o último sync trouxe): brilho de nascimento ao entrar no céu e, até serem
+    // vistas (focadas ou abertas), um anel pulsando com a etiqueta "novo". A lista de vistas é
+    // por sync: um sync novo recomeça.
+    if let Some(last) = cx.store.manifest.as_ref().and_then(|m| m.last_sync.as_ref()) {
+        if st.new_sync != last.synced_at_unix {
+            st.new_sync = last.synced_at_unix;
+            st.new_seen.clear();
+        }
+        let t_now = ui.input(|i| i.time);
+        for (i, s) in stars.iter().enumerate() {
+            if !s.r.name.values().any(|n| last.added.contains(n)) || !visible(s) {
+                continue;
+            }
+            if st.sel == Some(s.r.id) || st.opened == Some(s.r.id) {
+                if !st.new_seen.contains(&s.r.id) {
+                    st.new_seen.push(s.r.id);
+                }
+                continue;
+            }
+            if st.new_seen.contains(&s.r.id) {
+                continue;
+            }
+            let (q, r) = (shown[i].0, rad_of(i));
+            if !rect.contains(q) {
+                continue;
+            }
+            // Nascimento: dois anéis que se abrem nos primeiros 2,4 s depois de entrar no céu.
+            let since = (t_now - st.enter_t.max(st.entered)) as f32;
+            if (0.0..2.4).contains(&since) && !reduced {
+                for k in 0..2 {
+                    let t = ((since - k as f32 * 0.5) / 1.6).clamp(0.0, 1.0);
+                    if t > 0.0 && t < 1.0 {
+                        p.circle_stroke(q, r + 6.0 + 60.0 * ease_out(t), Stroke::new(2.0 * (1.0 - t), with_alpha(s.color, 0.8 * (1.0 - t))));
+                    }
+                }
+                radial(&p, q, Vec2::splat(r * 6.0 * (1.0 - since / 2.4)), with_alpha(mix(s.color, STAR, 0.5), 0.3 * (1.0 - since / 2.4)));
+                ui.ctx().request_repaint();
+            }
+            let pulse = if reduced { 0.6 } else { 0.5 + 0.5 * ((t_now * 2.4) as f32).sin() };
+            p.circle_stroke(q, r + 5.0 + 2.0 * pulse, Stroke::new(1.2, with_alpha(SIGNAL, 0.35 + 0.4 * pulse)));
+            let tag = p.layout_no_wrap("novo".into(), FontId::new(FS_LABEL - 3.0, theme::strong()), STAR);
+            let tr = Rect::from_min_size(q + vec2(r * 0.7 + 2.0, -r - 12.0), tag.size() + vec2(10.0, 4.0));
+            p.rect_filled(tr, 6.0, with_alpha(SIGNAL, 0.85));
+            p.galley(tr.min + vec2(5.0, 2.0), tag, STAR);
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
+        }
+    }
     // Nomes das constelações: junto da estrela-nome (abaixo, à direita, à esquerda ou acima),
     // no primeiro lugar livre; sem lugar, não aparece (o nome nunca fica longe da estrela).
     // Clique: seleciona e voa até ela.
@@ -2970,7 +3400,11 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
             Some("personagem") => "variantes do mesmo personagem",
             _ => "região: a Origem do perfil oficial; sem Origem, entra pela afiliação, pela casa ou pela dupla de time — o hover de cada estrela diz o caminho",
         };
-        if resp.on_hover_text(format!("{faction}: {count} estrelas ({src}). ✦ {guide}, a mais votada, no centro. Clique para ir até lá.")).clicked() {
+        let season = match graph.season {
+            Some((sg, sid)) if sg == g => format!("\nTemporada: é a região de {}, o Resonator mais recente; o fundo do céu ganha a cor dela.", lib.resonator(sid).map(|r| loc(&r.name)).unwrap_or("—")),
+            _ => String::new(),
+        };
+        if resp.on_hover_text(format!("{faction}: {count} estrelas ({src}). ✦ {guide}, a mais votada, no centro. Clique para ir até lá.{season}")).clicked() {
             send(ui.ctx(), SkyCmd::Focus(id));
         }
     }
@@ -3515,7 +3949,7 @@ fn hud(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, area: 
                     let (ir, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
                     ui.painter().text(ir.center(), Align2::CENTER_CENTER, "⌕", FontId::proportional(16.0), MUTED);
                     let before = st.query.clone();
-                    let search = ui.add(egui::TextEdit::singleline(&mut st.query).id(egui::Id::unique("sky_search")).hint_text("Buscar estrela, elemento, 5★  ( / )").frame(egui::Frame::NONE).desired_width(196.0));
+                    let search = ui.add(egui::TextEdit::singleline(&mut st.query).id(egui::Id::unique("sky_search")).hint_text("Buscar estrela, região, 5★  ( / )").frame(egui::Frame::NONE).desired_width(168.0));
                     if ui.input(|i| i.key_pressed(egui::Key::Slash)) && ui.memory(|m| m.focused().is_none()) {
                         search.request_focus();
                     }
@@ -3548,6 +3982,19 @@ fn hud(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, area: 
                     }
                     if !st.query.is_empty() {
                         ui.label(RichText::new(matches.len().to_string()).monospace().size(FS_LABEL).color(if matches.is_empty() { LAMENT } else { SIGNAL }));
+                    }
+                    // Passeio guiado pelas constelações.
+                    let (tr, resp) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
+                    let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
+                    let touring = st.tour.is_some();
+                    ui.painter().rect_filled(tr, 8.0, with_alpha(STAR, if touring { 0.12 } else { 0.04 * hov }));
+                    ui.painter().text(tr.center(), Align2::CENTER_CENTER, if touring { "■" } else { "✦" }, FontId::proportional(13.0), if touring { STAR } else { MUTED });
+                    if super::action_tip(resp, if touring { "Parar o passeio" } else { "Passeio pelas constelações" }, Some("T")).clicked() || (ui.input(|i| i.key_pressed(egui::Key::T)) && ui.memory(|m| m.focused().is_none())) {
+                        if touring {
+                            st.tour = None;
+                        } else {
+                            tour_go(st, 0, now);
+                        }
                     }
                     let (br, resp) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
                     let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
@@ -4282,6 +4729,9 @@ mod tests {
         for (k, (hub, m, faction)) in g.groups.iter().enumerate() {
             let real = g.bones[k].iter().filter(|b| b.2 > 0.0).count();
             println!("  [{}] {faction} · ✦ {} · {} estrelas · {real}/{} traços também jogam juntos · {}", g.kinds[k], name(*hub), m.len(), g.bones[k].len(), m.iter().map(|i| name(*i)).collect::<Vec<_>>().join(", "));
+            for (a, b, w) in g.bridges.iter().filter(|e| e.0 == k && e.2 >= BRIDGE_MIN) {
+                println!("      ponte {} ↔ {} · {w:.2}", g.groups[*a].2, g.groups[*b].2);
+            }
             if let Some(f) = &g.figures[k] {
                 println!("      figura: {} ({} estrelas no emblema)", f.logo, f.at.len());
             }

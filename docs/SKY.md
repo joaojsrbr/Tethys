@@ -36,6 +36,15 @@ Uma constelação de região com emblema oficial vira a figura desse emblema (`F
 - **Estrelas no contorno.** O emblema é reduzido a 96 px, os traços finos são engrossados 1 px e as bordas da silhueta viram candidatos. Escolhe-se um ponto por estrela, sempre o mais distante dos já escolhidos (as pontas saem primeiro). A estrela-guia fica no ponto mais perto do centro do desenho. As outras seguem o contorno em volta dela, casa por casa.
 - **Emblema ao fundo.** É desenhado fraco atrás das estrelas, encaixado nelas pela semelhança de mínimos quadrados (Procrustes: posição, escala e giro). Assim acompanha órbitas, o giro do céu e o zoom sem se deformar.
 - **Quem fica de fora.** Regiões sem emblema no dado (Ashinohara, Mengzhou), Rover e casas ficam no arranjo de sempre.
+- **Revelação.** Com a constelação em foco (selecionada, no hover do nome ou achada pela busca), o emblema se desenha num giro de relógio em 1,1 s. O nome da região segue o arco de cima, sempre de pé.
+
+### Pontes, busca, passeio, novas e temporada
+
+- **Pontes.** São as regiões que dividem times oficiais (`Synergy.bridges`), normalizadas pela ponte mais forte, a partir de 0,2. Cada uma é uma curva que se afasta do centro, na mistura das duas cores.
+- **Busca por região.** A partir de 3 letras, um prefixo do nome ou de uma palavra dele (`region_query`) põe a estrela-guia e os membros no topo dos resultados.
+- **Passeio (T ou ✦).** Visita as constelações em sequência, 6 s cada. O cartão embaixo tem ◀ ▶ ✕. Termina com Esc ou quando a seleção muda.
+- **Estrelas novas.** São os nomes de `last_sync.added`. Elas ficam marcadas até serem selecionadas ou abertas (`new_seen`, salvo nas preferências e zerado a cada sync).
+- **Temporada.** A região do Resonator mais recente (maior `source_order`) recebe um halo fraco no céu e outro em volta da constelação. O hover do nome mostra isso.
 
 Diagnóstico com os dados reais:
 
@@ -61,6 +70,7 @@ O quanto o céu já girou fica salvo nas preferências (`orbit_s`): ao voltar ou
 Garantias:
 
 - **Estrelas soltas** não têm órbita própria. Elas acompanham a constelação mais próxima, com o mesmo deslocamento, e não atravessam as vizinhas.
+- **Constelações como discos.** Cada constelação tem um raio: o membro mais distante da guia, mais o tamanho de uma estrela vezes a raiz do zoom (0,8–2,4). Um passe por grupo, que empurra mais quem tem menos estrelas, garante que os discos encostam de leve (`DISK_TOUCH = 0,9`) sem se sobrepor.
 - Um **passe de separação** (até 4 iterações) garante que dois ícones nunca ocupem o mesmo lugar.
 - Há uma **zona proibida** elíptica em volta da singularidade: nenhuma estrela fica em cima dela.
 - **Câmera presa ao foco**: clicar numa constelação ou na busca centraliza a estrela onde ela está *agora* e segue a órbita. Arrastar, dar zoom com a roda ou enquadrar solta a câmera.

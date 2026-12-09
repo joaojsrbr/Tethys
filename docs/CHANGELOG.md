@@ -12,6 +12,14 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
   - o emblema aparece fraco ao fundo e acompanha órbitas, giro e zoom.
   
   O sync passa a trazer os países com o emblema: Encore `arearp`, mais duas ligações conferidas na navegação "Resonators" da wiki. Ver docs/SKY.md.
+- **Céu mais vivo**, com as constelações tratadas como discos:
+  - **Órbita sem atropelo.** As constelações podem encostar de leve, mas não se sobrepor, com ou sem zoom. O raio de cada disco acompanha o zoom.
+  - **Emblema revelado.** Ao focar uma região, o emblema se desenha num giro de relógio, e o nome da região corre pelo arco de cima.
+  - **Pontes entre regiões.** Curvas suaves ligam as regiões que mais jogam juntas nos times oficiais, na mistura das duas cores.
+  - **Busca por região.** "Rinascita" traz a estrela-guia e os membros primeiro.
+  - **Passeio (T).** Visita as constelações uma a uma, com ◀ ▶ e barra de progresso. Esc ou um clique encerram.
+  - **Estrelas novas.** Quem chegou no último sync nasce com anéis e ganha a etiqueta "novo" até ser aberta.
+  - **Temporada.** A região do Resonator mais recente tinge o céu de leve.
 
 ## [0.1.0 · 2026-12-08] — Céu com órbitas, Sentinela, ícone novo e release
 
