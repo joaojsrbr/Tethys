@@ -653,14 +653,43 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
         if let Some(w) = weapon(&lib, r.weapon_type_id) {
             row(&mut x, w.icon.as_deref(), loc(&w.name), TEXT);
         }
-        // Funções (tags) como pílulas
+        // Funções (tags) como pílulas. Quebram em até duas linhas dentro da área livre à esquerda
+        // da arte do personagem (antes iam numa linha só e passavam por cima da arte e para fora
+        // da tela com 7 funções, ex.: Lynae). O que não cabe vira "+N", com a lista no hover.
         if let Some(d) = d {
+            let art_w = (hero.width() * 0.42).min(560.0);
+            let max_x = (hero.right() - art_w - S4).max(nx + 320.0).min(hero.right() - S4);
+            let (row_h, gap) = (22.0, 6.0);
             let mut x = nx;
-            let y = y + 30.0;
-            for tag in &d.tags {
+            let mut y = y + 30.0;
+            let mut row = 0;
+            let font = FontId::proportional(FS_LABEL);
+            let pill_w = |text: &str| p.layout_no_wrap(text.to_owned(), font.clone(), MUTED).size().x + 22.0;
+            for (k, tag) in d.tags.iter().enumerate() {
+                let w = pill_w(&tag.name);
+                let rest = d.tags.len() - k;
+                // Na última linha, guarda lugar para o "+N" se ainda vier mais depois desta.
+                let more_w = if rest > 1 { pill_w(&format!("+{}", rest - 1)) + S2 } else { 0.0 };
+                let fits = |x: f32| x + w + if row == 1 { more_w } else { 0.0 } <= max_x;
+                if !fits(x) && x > nx {
+                    if row == 1 {
+                        // Sem lugar: "+N" com as funções restantes no hover.
+                        let names: Vec<&str> = d.tags[k..].iter().map(|t| t.name.as_str()).collect();
+                        let label = format!("+{}", names.len());
+                        let pr = Rect::from_min_size(pos2(x, y), vec2(pill_w(&label), row_h));
+                        p.rect_filled(pr, 11.0, with_alpha(CONTROL, 0.8 * a));
+                        p.rect_stroke(pr, 11.0, Stroke::new(1.0, with_alpha(LINE_STRONG, a)), egui::StrokeKind::Inside);
+                        p.text(pr.center(), Align2::CENTER_CENTER, label, font.clone(), with_alpha(TEXT, a));
+                        ui.interact(pr, ui.scope_id().with(("more_tags", id)), Sense::hover()).on_hover_text(names.join("\n"));
+                        break;
+                    }
+                    row += 1;
+                    x = nx;
+                    y += row_h + gap;
+                }
                 let c = tag.color.as_deref().and_then(hex_color).unwrap_or(MUTED);
-                let g = p.layout_no_wrap(tag.name.clone(), FontId::proportional(FS_LABEL), with_alpha(c, a));
-                let pr = Rect::from_min_size(pos2(x, y), vec2(g.size().x + 22.0, 22.0));
+                let g = p.layout_no_wrap(tag.name.clone(), font.clone(), with_alpha(c, a));
+                let pr = Rect::from_min_size(pos2(x, y), vec2(g.size().x + 22.0, row_h));
                 p.rect_filled(pr, 11.0, with_alpha(c, 0.10 * a));
                 p.rect_stroke(pr, 11.0, Stroke::new(1.0, with_alpha(c, 0.35 * a)), egui::StrokeKind::Inside);
                 p.circle_filled(pos2(pr.left() + 10.0, pr.center().y), 3.0, with_alpha(c, a));
