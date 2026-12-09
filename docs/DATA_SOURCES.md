@@ -1,0 +1,77 @@
+# Fontes de dados
+
+Toda informação de jogo do TETHYS vem destas fontes, pelo motor `tethys-sync`. Nada é escrito à mão (regra 0.1 do `PROMPT.md`).
+
+## Encore API — em uso
+
+- **Base:** `https://api-v2.encore.moe` (o alias `api.encore.moe` devolve o mesmo conteúdo)
+- **Tipo:** comunitária, com dados extraídos do cliente do jogo. Traz a localização oficial em vários idiomas.
+- **Descoberta:** 2026-12-07. As amostras estão em `data/samples/encore/`.
+
+| Endpoint | Uso | Campos usados |
+|---|---|---|
+| `GET /api/{lang}/character` | lista de Resonators (`pt`, `en`) | `Id`, `Name`, `QualityId`, `Element{Id,Name,Icon}`, `WeaponType{Id,Name,Icon}`, `RoleHeadIcon` |
+| `GET /api/{lang}/weapon[/id]` | Armas: lista e detalhe | lista: `Id`, `Name`, `QualityId`, `WeaponType`, `Icon`; detalhe: `Properties[].GrowthValues`, `ResonName`, `Desc` (valores por refinamento `a/b/c/d/e`), `BgDescription`, `IconBig`, `Breaches` |
+| `GET /api/{lang}/echo[/id]` | Echoes e Sonatas | lista: `Rarity` (classe 0–3), `Element`, `FetterGroups[{Id,Name,Icon,Fetters[{Id,EffectDescription}]}]`; detalhe: `FetterGroupDetails[].Group.FetterMap` (peças), `Skill{DescriptionEx,SimplyDescription,SkillCD,BattleViewIcon}`, `IconBig` |
+| `GET /api/{lang}/monster[/id]` | Inimigos | lista: `RarityId` (classe 1–4), `Element{Name,Icon}`, `Icon`; detalhe: `DiscoveredDes` |
+| `GET /api/{lang}/item` | Nomes e ícones dos materiais | `Id`, `Name`, `QualityId`, `Icon` (só os itens usados em algum custo entram na biblioteca) |
+| `GET /resource/Data/<caminho do jogo>.webp` | assets (retratos, ícones de elemento e de arma) | — |
+
+Observações do formato:
+- Os campos `Icon` vêm como caminho do jogo sem extensão (`/Game/Aki/UI/.../T_IconElementWind2`). O asset fica em `/resource/Data` + caminho + `.webp`. Não existe `.png`.
+- O Rover aparece duas vezes por elemento (variantes masculina e feminina, IDs diferentes). O motor junta as duas numa entrada com `variants`.
+- A fonte reutiliza o mesmo arquivo de ícone para mais de um Resonator. O motor baixa uma vez só.
+- Nomes em PT-BR são os oficiais da localização (ex.: Shorekeeper = "Guardiã da Costa"; Aero = "Pneumático").
+- O endpoint de detalhe `GET /api/{lang}/character/{id}` está integrado. O motor baixa um por Resonator (idioma principal, 8 em paralelo) e grava a ficha na tabela `resonator_detail` do `tethys.db` (chave = id). A resposta bruta fica em `raw/encore/character/{id}.{lang}.json`.
+  - Campos usados: `Introduction`, `GachaViewInfo[].UnderBgTexturePath` (banner), `RoleHeadIconLarge` (retrato), `FormationRoleCard` (arte de corpo), `Tags`, `favorRole` (ficha e vozes), `Properties` (atributos por nível), `Skills` + `SkillAttributes` (multiplicadores), `ResonantChain`, `SkillTree` (nós de atributo), `Stories`, `Words`, `Goods`, `SpecialCook`.
+  - O texto rico do jogo (`<te>`, `<span style=color>`, `<br>`, `{Male=;Female=}`) vira texto com quebras reais e destaques `**…**` (`tethys_sync::text`).
+  - Seção que a fonte não trouxe aparece como "Dado indisponível nesta versão".
+
+### Custos e materiais
+- Ascensão do Resonator: `Breaches[{MaxLevel, Items[{Key,Value,Icon,QualityId}]}]` no detalhe do personagem. O Crédito de Conchas é o item `2`.
+- Habilidades: `Skills[].Consumes[{SkillId = nível 2..10, Consume[...]}]`. As habilidades ativas usam a mesma tabela, então o app mostra o custo **por habilidade**.
+- Nós do circuito: `SkillTree[].Consume`.
+- Ascensão da arma: `Breaches[{LevelLimit, GoldConsume, Items}]`.
+
+### O que a fonte não traz
+- **Arma assinatura:** o detalhe do personagem traz `InitWeaponItemId` (gravado como `init_weapon`). Em 2026-12-07 ele devolve a arma de treino 1★ do tipo para os 61 Resonators (conferido em `/api/pt` e `/api/en`). A página só mostra a arma como assinatura quando o id é de uma arma 5★ da biblioteca. Com a Nanoka ligada, o lugar dela fica com "Recomendadas pelo jogo".
+- **Classe de Echo e de inimigo:** vem só como número. O app mostra pontos (◆), sem inventar nome ("Calamidade", "Elite"…) nem custo.
+- Não há endpoint de banners, gacha ou sonatas avulsas (as sonatas vêm dentro dos Echoes).
+
+## Nanoka — em uso (complementar)
+
+`https://static.nanoka.cc`, dados extraídos do jogo. Liga/desliga em **Configurações → Fontes de dados** (padrão: ligada; na CLI, `--no-nanoka`). Não tem português (só `en`, `ja`, `ko`…), então não substitui nenhum texto da Encore: entra só com números e ids, preenchendo campos vazios.
+
+- Versão: `manifest.json` → `ww.live`, a versão publicada. A `ww.latest` pode ser de uma versão ainda não lançada e **não** é usada.
+- `/ww/{live}/en/character/{id}.json`:
+  - `recommend.weapon` → `recommended_weapons`: armas que o jogo recomenda, na ordem dele. Os ids batem com os da Encore. Não é "assinatura": para um 4★ a lista começa por uma 5★ padrão.
+  - `level_exp` → `level_exp`: EXP de cada nível para o próximo (100 entradas).
+- `/ww/{live}/en/item_all.json`: o EXP de cada poção/núcleo (tag 11 = Resonator, 12 = arma) é lido do texto "Provides 20,000 Resonator EXP." → `Item.exp`. Os nomes em português dos mesmos itens vêm da Encore.
+- Ainda não usados, mas disponíveis: `tag` (rótulos de função), `stats_weakness` (quebra), `forte` (guia do circuito), `source` dos itens (onde farmar). Todos só em inglês.
+- Não traz tabela de EXP de arma: a Mesa de farm converte só o EXP de Resonator.
+
+## Guias oficiais da Kuro — em uso (complementar)
+
+`https://guide-server.aki-game.net`, a plataforma oficial de guias (escritos pela comunidade). Liga/desliga em **Configurações → Fontes de dados** (padrão: ligada; na CLI, `--no-guides`). Usamos só ids de personagem, autor e curtidas: os títulos dos guias não têm português.
+
+- `/role/avatar/list`: ids dos personagens (`roleGbId`, os mesmos ids do jogo).
+- `/introduction/list?roleGbId={id}` com o cabeçalho `x-language`: guias do personagem. Cada um traz `teammateRecommends`, duas vagas com `main` + `spares`.
+- `TeamRec` na ficha:
+  - a equipe do guia **mais curtido** (`slots`);
+  - autor e curtidas desse guia;
+  - quantos guias existem;
+  - `presence`, em quantos guias cada colega aparece.
+- A UI mostra "Equipe recomendada" no topo da seção **Equipe e armas**. Ids que a biblioteca não tem (algumas variantes do Rover) ficam de fora.
+- "O que a equipe cobre" soma as funções oficiais (`tags` da Encore) dos três membros. Não é dado desta fonte, só o cruzamento das duas.
+- Em 2026-12-08: 58 dos 61 Resonators têm equipe.
+
+## Fontes candidatas (não integradas)
+
+- [wuwa-character-build-db](https://github.com/TheInternetUse7/wuwa-character-build-db): JSON com atributos, multiplicadores e recomendações de build.
+- [Sjnn/resonance-data](https://github.com/Sjnn/resonance-data): personagens, armas, chefes e Echoes por pasta.
+- Arikatsu/WutheringWaves_Data: tabelas brutas do jogo (usado por outros projetos).
+- **Pasta do jogo** (instalação local): versão instalada e o log de Convene para o pity tracker. Ainda vai ser estudada.
+
+## Seções sem fonte
+
+Builds, Equipes, Calculadora de dano, Convene, Facções, Regiões, Linha do tempo e Glossário aparecem no app com o estado "Sem dados nesta versão" até uma fonte cobri-las.

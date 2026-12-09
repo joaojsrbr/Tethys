@@ -4,6 +4,130 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ---
 
+## [0.1.0 · 2026-12-08] — Céu com órbitas, Sentinela, ícone novo e release
+
+### Adicionado
+- **Constelações por região → afiliação → casa → nome → time** (`sky_groups`, ver [SKY.md](SKY.md)). Substitui o agrupamento por modularidade (Louvain). Com os dados atuais: 9 constelações (ex.: Lahai-Roi com Lucy e Rebecca, Costa Negra com Guardiã e Camellya); só Lily fica solta. O hover mostra o caminho de cada estrela.
+- **Constelações do Sentinela**: Time 1 e Time 2 como figuras, integradas às Facções (chips "Time N · facções", facções aliadas acesas).
+- **Segundo time** na ficha do Resonator (seletor Time principal / Segundo time).
+- **Órbitas** (camada nova): Kepler em dois níveis em volta de uma **singularidade central** (buraco negro supermassivo com disco, braços de matéria e anel de Einstein). Estrelas soltas acompanham a constelação vizinha, um passe de separação impede ícones sobrepostos e há uma zona proibida em volta do núcleo.
+- **Buraco negro** com novos recursos: arrastar para engolir (espaguetificação e jatos), resgatar com um clique, duplo clique ejeta todas com onda de choque, lente fraca permanente e nomes do disco no hover.
+- **Ícone do app novo**, desenhado em código: um buraco negro visto de lado (disco de acreção, arco de lente, anel de fótons) e uma estrela de quatro pontas caindo em espiral. Usado na janela, na barra de tarefas, na marca da barra lateral e no `tethys.ico` do pacote.
+- **Release automatizado** (`npm run release`, ver [BUILD.md](BUILD.md)): clippy `-D warnings`, testes, build, zip, `SHA256SUMS` e manifesto `latest.json` para o auto-update.
+
+### Corrigido
+- A entrada animada da ficha repetia ao minimizar e restaurar a janela. Agora toca só ao navegar até ela (`Ctx.entered`).
+- As camadas de céu (Sinergia, Constelações, Céu vivo) não funcionavam em Linha do tempo e Elementos.
+- O retrato do dock "flutuava" em páginas curtas, sem rolagem.
+- Sonatas com `?`: os efeitos usam o texto já preenchido da ficha do Echo quando a lista ainda tem `{n}`.
+- O time da Cartethyia (e o de outras variantes do Rover) só aparecia pelo Rover: as variantes publicadas com outro id são canonizadas. Auditoria: 61 de 61 Resonators com time.
+- No modo Órbitas, o zoom e o foco ao clicar numa constelação miravam a posição antiga, e a convocação e a volta da ficha erravam a estrela.
+- Elemento desconhecido ganha uma cor estável por hash, em vez de cinza.
+
+### Removido
+- O emblema "Tethys" (radiotelescópio) no centro do céu, trocado pela singularidade.
+
+---
+
+## [2026-12-08] — App Rust: farm, armas e acabamento
+
+### Adicionado
+- **Céu do Tethys é o Início** (`views/sky.rs`; o antigo painel em `views/home.rs` saiu do roteamento). O mapa ocupa a tela toda; os controles flutuam em vidro escuro por cima:
+  - arranjos **Sinergia** (grafo de forças pela coocorrência nos guias oficiais), **Linha do tempo** e **Elementos** (um aglomerado por elemento, em espiral), com as estrelas voando entre eles (teclas 1 2 3);
+  - camadas da estrela em foco, **uma ligação por par** (equipe + quem leva do mesmo par viram um arco só, com rótulo "vaga 1 · leva 6/6"; antes saíam dois arcos, ex.: Aemeath × Lynae);
+  - **Armas**: as recomendadas orbitam a estrela em foco como planetas (clique abre a arma) e as linhas vão a quem divide armas recomendadas;
+  - filtros de elemento (Shift+clique: só um) e de raridade; busca (`/`), Enter centraliza e seleciona;
+  - **Shift+clique** traça a rota de sinergia mais forte entre a estrela selecionada e outra;
+  - zoom de 50% a 800% (roda, + −, botões no canto), 0/F enquadra; todas as estrelas cabem no enquadramento, abrindo espaço para o painel;
+  - inspetor flutuante (I) com a arte do Resonator, números, favoritar, centralizar, rota, equipe, armas, mais ligados, quem leva e farm;
+  - entrada com pulso de calibração que sai da estrela em foco (selecionada ou vista por último), na cor do elemento dela, e acende as outras conforme passa; parado e sem seleção, o céu não pede quadros;
+  - painel de controles em duas linhas separadas por um fio: marca + "N estrelas" (ou "N de M" com filtro) + arranjos; embaixo, grupos rotulados **Camadas** (chips com quantas relações a estrela em foco tem em cada) e **Filtrar** (bandeja de elementos com ponto aceso, raridade Todas/5★/4★ com pílula deslizante, × limpa);
+  - rodapé com as teclas em keycaps; pontos de ligação marcados "◆ N"; "Mais ligados" com barra relativa no lugar do texto repetido.
+- **Observatório** na barra lateral (no lugar do "Aberto agora" quando o Céu está aberto): mini-mapa vivo com o retângulo da câmera (clique/arraste move, duplo clique enquadra), a estrela em foco e as camadas como índice que liga/desliga. Sem linha de título: "Observatório" e o arranjo ficam por cima do mapa, que cresceu (96 → 136 px) e repete o pulso de entrada do céu. A barra lateral não recolhe mais ao abrir o Céu.
+- **Outros times** (antes "Quem leva", no Céu e na ficha): todos os times de outros Resonators em que a estrela entra (sem o limite de 24 arcos); no time do guia mais curtido, um fio liga quem leva ao colega de vaga, que acende com "no time de X". O inspetor lista cada time com os dois retratos, o papel (titular/alternativa/só em outros guias), o colega e N/M guias.
+- Céu: chips e controles sem brilho (cor chapada discreta); ícones de elemento maiores (21 px numa bandeja de 30 px); clarão da entrada mais suave. Mini-mapa desenha as ligações da estrela em foco.
+- Céu do Tethys em **tela cheia**: a barra lateral fixa sai e o céu ocupa também esse espaço. O **Observatório** (mini-mapa sem deformar, estrela em foco e camadas) flutua em vidro escuro no canto de baixo à esquerda; logo acima dele, o botão **Menu** (com o chip de sincronização ao lado) abre a barra. Ela vira uma coluna de verdade, sem véu e sem nada por cima do mapa: a coluna abre em largura (o céu e os filtros se reposicionam) e o menu **sobe de baixo para cima** com uma crista de luz; o Observatório **voa num arco**, com rastro de faíscas, até o lugar do "Aberto agora" da barra (mini-mapa, foco e camadas como pontos) e pousa com uma onda no contorno; o botão desce para o canto e vira "Fechar" (as linhas giram em ×). Esc, Ctrl+B, o botão ou navegar fecham, pelo mesmo caminho de volta.
+- Céu: arranjo **Céu** (tecla 1): só as estrelas, espalhadas numa grade com tremor, sem ligações, constelações, planetas nem camadas; Sinergia, Linha do tempo e Elementos passam para 2–4.
+- Céu: **constelações** mais vivas: cor própria por grupo, traçado (árvore mínima entre os membros) com brilho, névoa em duas camadas e brilho nas estrelas; as 3 maiores ganham ✦ e destaque; rótulo em pílula com a contagem, que desvia dos outros rótulos e dos painéis; com uma estrela selecionada, as outras constelações recuam.
+- Céu: o botão **Fechar** pousa na barra, ao lado do título do Observatório; as dicas do rodapé começam depois do Observatório (não ficam mais por baixo dele); a barra aberta no Céu não reaproveita mais a animação de recolher da barra fixa (nada espremido ao abrir/fechar).
+- Céu: **convocação** ao abrir a ficha (duplo clique, "Abrir ficha" do painel ou da busca): cometa, impacto e o **retrato do Resonator nasce da estrela** com órbitas e satélites girando, raios e nome/elemento/raridade subindo; a noite fecha atrás dele e o próprio retrato voa para o hero da ficha. **Volta** ao céu pelo caminho inverso: a câmera parte do mergulho e recua até onde estava, o retrato encolhe girando de volta para a estrela e ela devolve a luz (onda e faíscas).
+- Céu: **busca /** com sugestões (retrato, elemento, raridade, posição no ranking de centralidade); campo vazio mostra os vistos por último; aceita nome, elemento ("fusão") e raridade ("5★"); ↑↓ passeiam com a câmera, Enter foca, Shift+Enter abre a ficha, duplo clique também.
+- Céu: **Sinergia virou camada** e o arranjo **Céu** passou a usar o arranjo de sinergia (quem anda junto nos guias fica perto; teclas 1–3 para Céu, Linha do tempo e Elementos). O arranjo antigo de estrelas soltas saiu, junto com o traçado por elemento, que cruzava o céu sem sentido. Três camadas novas de céu: **Sinergia** (teia de fundo, tamanho por centralidade, ◆ e "Mais ligados"), **Constelações** e **Céu vivo** (Via Láctea com paralaxe, cintilação e uma **estrela cadente** que, de tempos em tempos, cai numa estrela de verdade e mostra o nome). Desligando tudo, fica um céu limpo. Ligar e desligar esmaece em vez de piscar.
+- Céu: **constelações** com cara de carta celeste: o traço para antes de cada estrela; a estrela que dá nome ganha um brilho de quatro pontas. O **nome fica junto da própria estrela** (antes ficava no topo do grupo, longe dela). Ele é desenhado depois dos nomes das estrelas e só onde há lugar. **Clique no nome** seleciona e voa até a constelação.
+- Céu: barra em **três cápsulas** (Céu · Filtrar em cima, Relações embaixo), cada uma com o título dentro. Chips menores e sem borda quando desligados; contagem só nas relações. A barra tem no máximo ~740 px: os grupos quebram em linhas em vez de esticá-la.
+- Céu: constelações com algoritmos conhecidos, de ponta a ponta (*substituído na 0.1.0 pelo agrupamento por região/casa; ver acima*):
+  - **Louvain completo** (Blondel et al., 2008): fase local + agregação. Antes só a fase local rodava e o céu saía fragmentado.
+  - **Garantia de conexidade do Leiden** (Traag et al., 2019): cada comunidade é partida nas suas componentes conexas, então nenhuma constelação junta estrelas sem laço entre si.
+  - O traçado é a **árvore geradora máxima** (Prim) na associação: cada traço é um laço real dos guias, mais grosso quanto mais forte. Sem laço, o traço sai tracejado.
+  - Com os dados atuais: 8 constelações, 100% dos traços com laço.
+  - Testes do Louvain e da partição, mais um diagnóstico `constelacoes_reais` (ignorado; roda com `-- --ignored --nocapture` e `TETHYS_DATA_DIR`).
+- Céu: barra em duas linhas explícitas (Céu + Filtrar, Relações embaixo). A quebra automática cortava o grupo de Relações na borda.
+- Céu: **foco só na estrela selecionada** (ou sob o ponteiro). Sem seleção, nenhuma fica em foco; o "visto por último" não é mais puxado sozinho. Voltar de uma ficha deixa aquela estrela selecionada. No Observatório, as camadas de céu viram uma linha de três chips e as relações seguem como índice (a lista não passa mais do card).
+- Céu: painel da direita **recolhido por padrão**. Busca: trecho digitado em destaque no nome, ícone do elemento, ↵ na sugestão ativa e atalhos do rodapé como keycaps.
+- Céu: preferências **salvas entre sessões**: arranjo, barra e painel recolhidos, camadas e filtros. As de antes são convertidas. O botão de recolher a barra usa o chevron do Lucide, que gira.
+- Janela: **cantos arredondados** do Windows 11 (pedidos ao DWM, sem a borda colorida do sistema) e contorno fino do tema em volta da janela; maximizada, vai de ponta a ponta.
+- Céu: barra de cima **recolhível** (seta lateral, tecla H): recolhe da direita para a esquerda e depois fecha a altura; painel da direita recolhe num **mini-card** (retrato, nome, "Abrir ficha"; tecla M), devolvendo a largura ao céu.
+- Céu: ligações com **degradê** (cheias junto da estrela em foco, esmaecendo e afinando até o colega), fracas mais apagadas, anel de pouso na chegada; rótulos mais leves (ponto de cor + nome) e o detalhe só nas 10 primeiras.
+- Constelações levam o nome do membro **mais votado** pela comunidade (curtidas do guia mais curtido dele na plataforma da Kuro; empate: número de guias, depois a centralidade).
+- Céu: **duplo clique numa estrela** abre a ficha com uma estrela cadente na cor do elemento que cai nela, impacto, mergulho da câmera com riscos de velocidade e a noite fechando; o retrato voa da estrela até o hero.
+- Céu: **planetas (armas)**: um clique dá o minifoco (raios até quem a tem como recomendada, 1ª recomendada mais forte, e a seção "Arma em foco" no painel); duplo clique abre a arma. Esc limpa.
+- Céu: **matemática da sinergia**: a atração usa a associação normalizada (cosseno: guias juntos ÷ √(guias de cada um)), então suportes que entram em tudo não puxam o céu inteiro; **constelações** por modularidade (Louvain, fase local) com névoa e nome da estrela mais central; **centralidade** por PageRank define o tamanho das estrelas na Sinergia e os 5 "◆ #k"; o cartão de hover mostra constelação e posição no ranking.
+- Céu: **pulso inteligente**: toca na primeira visita e ao voltar depois de 45 s fora; voltas rápidas entram direto; qualquer gesto o encerra; botão ao lado do zoom liga/desliga (salvo).
+- **Escala da interface**: o padrão (0,8) agora aparece como **100%**; degraus 80/90/100/110/125/150/175/200%, e Ctrl+0 volta aos 100%.
+- **Entrada da ficha do Resonator**: o banner acende e assenta (106% → 100%), a arte do personagem entra pela direita, uma faixa de luz na cor do elemento atravessa o hero, dois anéis saem do retrato, o nome e os dados sobem, e as seções chegam em cascata. Toca ao abrir e ao voltar à ficha; com movimento reduzido, nada anima.
+- **Quem leva** na página do Resonator (seção Equipe e armas): o inverso da equipe recomendada (`Store::calls`). Resumo à esquerda (total e composição titular/alternativa/outros guias) e pílulas à direita com retrato, anel da fração de guias, papel e N/M; 18 visíveis e "+N" expande.
+- **Visão geral** refeita: introdução como abertura em serifa grande com aspas; funções em combate em blocos de mesma altura; ficha com ícone de elemento e arma, estrelas na cor da raridade, fatos de mesmo valor seguidos numa linha só (ex.: origem e afiliação) e vozes em blocos com o idioma como tecla. As duas colunas têm a mesma altura. O prato especial ficou só em Perfil e história.
+- Fundo **Meridiano** (novo padrão), com o tom **Modulação** (aço frio, puxa o elemento da página) ou **Lamento** (cinza rosado e carmim). Camadas:
+  - grade de coordenadas quase invisível;
+  - meridiano celeste enorme fora do centro, com marcas a cada 1°/5°/10° e graus;
+  - varredura de calibração a cada 10 s e ao abrir a página;
+  - holofote óptico no cursor: grade, cruzetas, losangos e coordenadas acendem por perto.
+  - Respeita "Reduzir movimento" (sem varredura e sem inércia).
+- Ícone do app desenhado em código (`icon.rs`, mesma linguagem do Meridiano): janela e barra de tarefas. `tethys.exe --export-icon <pasta>` grava `tethys.ico` (16–256 px) e PNGs, já exportados em `crates/tethys-app/assets/icon/`.
+- Céu do Tethys refeito:
+  - lente olho de peixe no cursor que transforma estrelas em retratos;
+  - constelação = equipe recomendada da estrela em foco (sem cursor, a do último visto), com alternativas tracejadas;
+  - rótulos com vaga, contagem por elemento e eixo com o primeiro e o mais recente pelo nome;
+  - saíram as linhas por elemento, que liam como gráfico.
+- Perfil e história:
+  - Avaliação como laudo e Prato especial com o prato grande, na mesma altura;
+  - leitor de Histórias e Lembranças: índice com número, tempo de leitura e prévia, texto em serifa com medida de leitura, e anterior/próxima;
+  - substitui as oito linhas recolhidas.
+- Prévia ao vivo do fundo em Configurações (três cards) e seletor de tom.
+- `action_tip` (tooltip de ação com atalho em teclas) e `keycap`.
+- Mesa de farm na página do Resonator (atual → alvo de nível, habilidades e nós; "Quem mais usa").
+- Plano de farm global (`--view farm`) com edição inline e total geral; contador na barra lateral.
+- `Store::usage()`: índice reverso material → Resonators/armas.
+- `theme::gradient_rounded` e o ícone `BACKPACK` no subset Lucide.
+- `scripts/cargo.js` e os scripts npm `test`, `build` e `sync`.
+- Fontes secundárias Nanoka (armas recomendadas, EXP por nível, poções de EXP) e guias oficiais da Kuro (equipe recomendada), ligáveis em Configurações → Fontes de dados.
+- Equipe recomendada: três cards com arte de corpo, elemento, funções oficiais (com selo "×N compartilhada"), concordância dos guias e alternativas.
+- "Funções da equipe" (ideia 4): matriz função × membro com as compartilhadas em destaque no topo, uma linha ligando quem divide a função, contagem N/3 e a descrição oficial.
+
+### Corrigido
+- Memória: renderizador glow (OpenGL) no lugar do wgpu e cache de originais de 160 → 24 MB. Memória privada medida de ~376–420 MB para ~205 MB.
+- Página do Resonator: as fichas de função sem quebra de linha alargavam a coluna de conteúdo, que passava por baixo da mesa de farm. Arsenal e carrossel iam junto.
+- Arsenal: arma assinatura com arte grande e atributos no nível máximo, e recomendadas pelo jogo em linhas com ordem, atributos e passiva, num painel só.
+- `Fit::Trim` (arte de objeto centrada pelo alfa) e `docs/DESIGN_QUALITY.md`.
+
+### Alterado
+- Links de termos nas habilidades: o pulo vai até a ocorrência exata do termo (não só ao topo da habilidade). O termo pisca na chegada e cliques seguidos percorrem as habilidades. O sublinhado fica colado no texto e é tênue nos termos sem destino.
+- Tooltips no padrão do app: margem de leitura, largura de 340 px, atraso de 0,25 s, título com rótulo, corpo com destaques, links de destino e dica no pé. A passiva cortada mostra o texto inteiro formatado e explica os valores R1/R5. Todas as telas (barra lateral, navegação, catálogo, Echoes, armas, farm, Início) usam o padrão; nenhum `on_hover_text` cru sobrou.
+- Barra de seções do Resonator no padrão "headroom": desliza para trás do hero ao rolar para baixo (180 ms) e volta ao rolar para cima, com o mouse no topo ou ao pular de seção. Não cobre mais o conteúdo.
+- Página da arma: hero no padrão do Echo, barra de ajuste única e ascensão em tabela.
+- Telas sem largura máxima; barra lateral com esmaecimento e pílula "Mais ⌄".
+- Fontes de dados: endpoints num "Detalhes técnicos" recolhido.
+- Início: o card "Fichas completas" virou "Armas".
+
+### Removido
+- Filetes coloridos no topo dos cards e bordas douradas de "concluído".
+- Placeholder do slot de arma de assinatura quando não há uma 5★ de assinatura.
+
+### Corrigido
+- `npm run check` falhava ("'cargo' não é reconhecido") por uma entrada malformada no PATH do Windows.
+
+---
+
 ## [2026-11-23] — v04: Redesign Completo com Lucian UX/UI Prompt & Dados Reais
 
 ### Adicionado

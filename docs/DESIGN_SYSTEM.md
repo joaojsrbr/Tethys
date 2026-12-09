@@ -1,3 +1,5 @@
+> **Obsoleto (Bloom 4.0).** Substituído em 2026-12-07 pelo Bloom 7 — ver `docs/DESIGN_DIRECTION.md`. Este arquivo será reescrito quando os componentes do Bloom 7 existirem.
+
 # Design System Bloom — Obsidian Linear & Dynamic App Shell Edition
 
 > **Sistema Visual do TETHYS (Terminal de Arquivo de Dados da Black Shores)**  

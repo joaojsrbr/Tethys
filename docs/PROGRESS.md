@@ -1,5 +1,40 @@
 # Diário de Retomada e Progresso — TETHYS
 
+> **Atualização 2026-12-08 — 0.1.0: Céu, Sentinela, ícone e release.**
+> - Constelações por região/afiliação/casa (`sky_groups`), Constelações do Sentinela (Time 1 e 2) e segundo time na ficha.
+> - Órbitas em volta da singularidade central, sem ícones sobrepostos e com câmera presa ao foco. Buraco negro com engolir, resgatar e ejetar.
+> - Bugs: animação ao restaurar, camadas em todos os arranjos, dock flutuando, Sonatas `?`, time das variantes do Rover.
+> - Ícone novo em código. `npm run release` gera zip + SHA256SUMS + `latest.json` (ver `docs/BUILD.md`).
+> - Pendências:
+>   - auto-update no app (ler `latest.json`, baixar, validar, trocar);
+>   - `LICENSE` na raiz (o Cargo declara MIT);
+>   - fundo dinâmico pelo banner na ficha (só ideias por enquanto).
+
+> **Atualização 2026-12-08 — farm, armas e acabamento.**
+> - **Mesa de farm** na página do Resonator: nível e habilidades atual → alvo e nós de atributo. Soma só o que falta, "Quem mais usa" pelo índice reverso `Store::usage()`. Trilho à direita a partir de 1400 px.
+> - **Plano de farm** (`--view farm`, item na barra lateral com contador): Resonators acompanhados, edição inline e total geral.
+> - **Página da arma** refeita: hero no padrão do Echo, barra de ajuste nível + R1–R5, ascensão em tabela material × etapa.
+> - Acabamento global:
+>   - `gradient_rounded` e imagens arredondadas, para que os cantos acompanhem a borda; sem filete no topo dos cards;
+>   - telas na largura toda;
+>   - barra lateral com esmaecimento e pílula "Mais";
+>   - `motion.rs` (linguagem de movimento única).
+> - `npm run`: os scripts usam `scripts/cargo.js`, que não depende do PATH do `cmd.exe`. Novos scripts: `test`, `build` e `sync`.
+> - Pendências:
+>   - EXP (livros de Resonator e de arma) e habilidades inerentes no farm;
+>   - plano de farm para armas;
+>   - validação visual de `motion.rs`.
+
+> **Atualização 2026-12-07 — virada para Rust.** O produto agora é um monorepo Rust (`crates/`):
+> - `tethys-sync`: motor único de sincronização com a Encore API, com cache de assets reaproveitável na pasta do app.
+> - `tethys-app`: app Windows (egui) com Catálogo de Resonators, Dossiê e Fontes de dados. Sem dock de abas.
+> - `tethys-cli`: sync sem interface.
+> - Design system Bloom 7 "Céu Subterrâneo" (`docs/DESIGN_DIRECTION.md`). Os HTMLs em `prototype/` são só demonstrações.
+> - Próximos passos: integrar o endpoint de detalhe (atributos, kit, cadeia, lore), empacotar IBM Plex, estudar a pasta do jogo para o pity tracker.
+>
+> O conteúdo abaixo é o histórico da Fase 1 (protótipos HTML).
+
+
 > **Documento canônico de retomada de sessão**  
 > Última atualização: 23/11/2026 (Fase 1: Protótipo e Design System Bloom v4.0 Lucian Edition)
 

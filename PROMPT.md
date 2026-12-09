@@ -31,7 +31,9 @@ Na lore, a Black Shores é uma organização secreta sediada num arquipélago re
 - "Novidades da versão X" (diff entre sincronizações).
 - Painel da IA ("Consultar o Tethys").
 
-**Fora:** simulador de gacha, calculadora de dano, editor de builds, histórico de pulls, login, contas, nuvem, telemetria.
+**Dentro (ampliação de 2026-12-07, decisão do usuário):** compositor de builds e equipes, calculadora de dano e pity tracker/histórico de Convene. Fórmulas e regras dessas ferramentas também seguem a regra 0.1: só valem com fonte documentada.
+
+**Fora:** simulador de gacha, login, contas, nuvem, telemetria.
 
 ## 3. Fase 1: ambiente, boas práticas para IA, protótipo HTML e portão de aprovação (bloqueante)
 
@@ -173,6 +175,8 @@ Regras do portão:
 Cada registro tem: `id` estável, `type`, nomes por idioma disponível, `summary` (só se a fonte tiver), campos tipados, `tags`, `region`, `faction`, `sinceVersion` (somente se derivável das fontes), `sources[]` e `lastVerified`. Vocabulário a respeitar: elementos (Glacio, Fusion, Electro, Aero, Spectro, Havoc), tipos de arma (Broadblade, Sword, Pistols, Gauntlets, Rectifier), Echoes com custo 1/3/4, Sonata Effects, Forte, Resonance Chain, Convene, Tacet Discord. O que as fontes não trouxerem não existe no app.
 
 ## 7. Design system "Bloom" (Shorekeeper Edition)
+
+> **Substituída em 2026-12-07** pelo Bloom 7 "Céu Subterrâneo" — ver `docs/DESIGN_DIRECTION.md` e `assets/bloom.css`. O texto abaixo fica só como histórico.
 
 ### 7.1 Direção de arte
 Arquivo clínico, silencioso e luxuoso de uma organização de pesquisa em ilha remota, sob a liderança e estética de **The Shorekeeper**. Abandonam-se pretos neutros e cinzas de template; o visual abraça as **superfícies cósmicas abissais e índigo-ardósia** do mar de Tethys, com a **lore em tipografia editorial quente** (Cormorant Garamond em tom pergaminho/seda lunar, criando o contraste de um dossiê confidencial impresso projetado sob um console estelar). A sensação é de alta costura digital (*Awwwards editorial*): muito respiro, hierarquia forte e humana, sem caixas repetitivas de dashboard SaaS, sem decorações artificiais. Tema **escuro apenas**, mais modo de alto contraste e redução de movimento.

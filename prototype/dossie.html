@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dossiê · Resonator de Exemplo — TETHYS</title>
+<!--
+  TETHYS · Tela-molde: Dossiê do Resonator
+  ------------------------------------------------------------------
+  Regras desta tela:
+  1. TODOS os valores de jogo aqui são FICTÍCIOS (marcados como exemplo).
+     Nada de nomes, números, citações ou relações reais escritos à mão.
+  2. Sem rede: nenhuma fonte/asset externo. Fontes reais (Manrope,
+     JetBrains Mono) serão empacotadas em assets/fonts/ — até lá, fallback local.
+  3. Todo valor visual vem dos tokens abaixo. Nada de px solto no CSS de componente.
+-->
+<style>
+/* =====================================================================
+   BLOOM · TOKENS (escala fechada)
+   ===================================================================== */
+:root {
+  /* Neutros — superfícies (do mais fundo ao mais alto) */
+  --n-0:  #07080B;   /* shell: topbar e sidebar */
+  --n-1:  #0B0D12;   /* área de trabalho */
+  --n-2:  #12151C;   /* painel */
+  --n-3:  #191D26;   /* sub-painel, input, hover de linha */
+  --n-4:  #222733;   /* hover de controle, selecionado */
+  --line:        rgba(255,255,255,.07);
+  --line-strong: rgba(255,255,255,.14);
+
+  /* Texto (contraste medido sobre --n-3, o pior caso) */
+  --text:       #E8ECF2;  /* 14.2:1 */
+  --text-muted: #A3ABBA;  /*  7.3:1 */
+  --text-faint: #858E9F;  /* ≥4.5:1 */
+
+  /* UM acento de interface */
+  --accent:      #5CD6E0;
+  --accent-soft: rgba(92,214,224,.12);
+  --accent-line: rgba(92,214,224,.35);
+  --on-accent:   #061214;
+
+  /* Semânticos */
+  --danger: #F07A86;
+  --warn:   #E9C46A;
+
+  /* Dados do jogo — usar SOMENTE para representar o dado */
+  --el-glacio:  #7FD0F2;
+  --el-fusion:  #F0845A;
+  --el-electro: #B794F2;
+  --el-aero:    #5EE0B0;
+  --el-spectro: #E8CF6A;
+  --el-havoc:   #D9608F;
+  --rarity-5:   #E9C46A;
+  --rarity-4:   #B794F2;
+
+  /* Tipografia — 6 tamanhos, 3 pesos, 2 famílias (+ serifada só em lore) */
+  --font-sans:  "Manrope", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono:  "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  --font-serif: "Cormorant Garamond", Georgia, serif;
+  --fs-xs: 12px;  /* rótulos, metadados */
+  --fs-sm: 13px;  /* texto de controle, tabela */
+  --fs-md: 14px;  /* corpo */
+  --fs-lg: 16px;  /* título de seção */
+  --fs-xl: 20px;  /* título de painel / lore */
+  --fs-2xl: 28px; /* nome no hero */
+  --fw-regular: 400; --fw-medium: 500; --fw-bold: 650;
+  --lh-tight: 1.25; --lh-body: 1.55;
+
+  /* Espaço — base 4 */
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px;
+  --s-5: 24px; --s-6: 32px; --s-7: 48px;
+
+  /* Raio — 3 + pílula */
+  --r-sm: 4px; --r-md: 8px; --r-lg: 12px; --r-pill: 999px;
+
+  /* Movimento — 2 durações, 1 curva */
+  --t-fast: 120ms; --t-base: 200ms;
+  --ease: cubic-bezier(.2,.8,.2,1);
+
+  /* Shell */
+  --topbar-h: 44px;
+  --sidebar-w: 232px;
+  --rail-w: 280px;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --t-fast: 0ms; --t-base: 0ms; }
+}
+
+/* =====================================================================
+   BASE
+   ===================================================================== */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--n-1);
+  color: var(--text);
+  font: var(--fw-regular) var(--fs-md)/var(--lh-body) var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
+.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.label {
+  font-size: var(--fs-xs); font-weight: var(--fw-medium);
+  color: var(--text-faint); letter-spacing: .04em; text-transform: uppercase;
+}
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* =====================================================================
+   SHELL
+   ===================================================================== */
+.app {
+  display: grid; height: 100vh;
+  grid-template: var(--topbar-h) 1fr / var(--sidebar-w) 1fr;
+  grid-template-areas: "brand tabs" "nav main";
+}
+.brand {
+  grid-area: brand; background: var(--n-0);
+  display: flex; align-items: center; gap: var(--s-2);
+  padding: 0 var(--s-4); border-right: 1px solid var(--line); border-bottom: 1px solid var(--line);
+  font-weight: var(--fw-bold); font-size: var(--fs-sm); letter-spacing: .12em;
+}
+.brand-mark { width: 18px; height: 18px; color: var(--accent); }
+
+.tabbar {
+  grid-area: tabs; background: var(--n-0); border-bottom: 1px solid var(--line);
+  display: flex; align-items: flex-end; gap: var(--s-1); padding: 0 var(--s-3);
+}
+.tab {
+  display: flex; align-items: center; gap: var(--s-2);
+  height: 34px; padding: 0 var(--s-2) 0 var(--s-3);
+  font-size: var(--fs-sm); color: var(--text-muted);
+  border-radius: var(--r-md) var(--r-md) 0 0; cursor: pointer;
+  border: 1px solid transparent; border-bottom: 0;
+}
+.tab:hover { color: var(--text); background: var(--n-2); }
+.tab[aria-current="page"] { background: var(--n-1); color: var(--text); border-color: var(--line); }
+.tab-close {
+  width: 20px; height: 20px; display: grid; place-items: center;
+  border: 0; background: none; color: var(--text-faint); border-radius: var(--r-sm); cursor: pointer;
+}
+.tab-close:hover { background: var(--n-4); color: var(--text); }
+.tabbar-spacer { flex: 1; }
+.search {
+  align-self: center; display: flex; align-items: center; gap: var(--s-2);
+  height: 30px; padding: 0 var(--s-2) 0 var(--s-3); width: 260px;
+  background: var(--n-2); border: 1px solid var(--line); border-radius: var(--r-md);
+  color: var(--text-faint); font-size: var(--fs-sm); cursor: pointer;
+}
+.search:hover { border-color: var(--line-strong); }
+kbd {
+  margin-left: auto; font: var(--fs-xs) var(--font-mono); color: var(--text-faint);
+  padding: 1px var(--s-1); border: 1px solid var(--line-strong); border-radius: var(--r-sm);
+}
+
+.nav {
+  grid-area: nav; background: var(--n-0); border-right: 1px solid var(--line);
+  display: flex; flex-direction: column; padding: var(--s-4) var(--s-2); gap: var(--s-1); overflow-y: auto;
+}
+.nav .label { padding: var(--s-3) var(--s-3) var(--s-1); }
+.nav a {
+  display: flex; align-items: center; gap: var(--s-3);
+  padding: 6px var(--s-3); border-radius: var(--r-md);
+  color: var(--text-muted); text-decoration: none; font-size: var(--fs-sm);
+}
+.nav a:hover { background: var(--n-2); color: var(--text); }
+.nav a[aria-current="true"] { background: var(--n-3); color: var(--text); box-shadow: inset 2px 0 0 var(--accent); }
+.nav svg { width: 16px; height: 16px; flex: none; opacity: .85; }
+.nav-foot { margin-top: auto; border-top: 1px solid var(--line); padding-top: var(--s-3); }
+.nav-foot a { color: var(--accent); }
+.data-status { padding: var(--s-3); font-size: var(--fs-xs); color: var(--text-faint); line-height: var(--lh-tight); }
+
+/* =====================================================================
+   MAIN
+   ===================================================================== */
+main { grid-area: main; overflow-y: auto; }
+.page { max-width: 1240px; margin: 0 auto; padding: var(--s-5) var(--s-6) var(--s-7); }
+
+.notice {
+  display: flex; gap: var(--s-2); align-items: center;
+  padding: var(--s-2) var(--s-3); margin-bottom: var(--s-4);
+  border: 1px dashed rgba(233,196,106,.4); border-radius: var(--r-md);
+  color: var(--warn); font-size: var(--fs-xs);
+}
+
+.crumbs { display: flex; gap: var(--s-2); font-size: var(--fs-sm); color: var(--text-faint); margin-bottom: var(--s-4); }
+.crumbs a { color: var(--text-muted); text-decoration: none; }
+.crumbs a:hover { color: var(--text); text-decoration: underline; }
+
+/* ---------- Hero compacto ---------- */
+.hero {
+  display: grid; grid-template-columns: 112px 1fr auto; gap: var(--s-5); align-items: center;
+  padding: var(--s-4); background: var(--n-2);
+  border: 1px solid var(--line); border-radius: var(--r-lg);
+  position: relative; overflow: hidden;
+}
+/* O único brilho da tela: a cor do elemento, baixa, atrás do retrato */
+.hero::before {
+  content: ""; position: absolute; inset: 0 auto 0 0; width: 320px; pointer-events: none;
+  background: radial-gradient(160px 140px at 72px 50%, color-mix(in srgb, var(--el) 18%, transparent), transparent 70%);
+}
+.portrait {
+  position: relative; width: 112px; aspect-ratio: 4/5;
+  background: var(--n-3); border: 1px solid var(--line-strong); border-radius: var(--r-md);
+  display: grid; place-items: center; text-align: center;
+  color: var(--text-faint); font-size: var(--fs-xs); padding: var(--s-2);
+}
+.portrait::after { /* filete do elemento */
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px;
+  background: var(--el); border-radius: 0 0 var(--r-md) var(--r-md);
+}
+.hero-body { position: relative; min-width: 0; }
+.hero h1 { margin: 0 0 var(--s-2); font-size: var(--fs-2xl); line-height: var(--lh-tight); font-weight: var(--fw-bold); letter-spacing: -.01em; }
+.chips { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 24px; padding: 0 var(--s-2);
+  font-size: var(--fs-xs); color: var(--text-muted);
+  background: var(--n-3); border: 1px solid var(--line); border-radius: var(--r-pill);
+}
+.chip-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--el); }
+.chip-stars { color: var(--rarity-5); letter-spacing: 1px; }
+.hero-meta { margin-top: var(--s-3); font-size: var(--fs-xs); color: var(--text-faint); }
+
+.actions { position: relative; display: flex; gap: var(--s-2); align-self: start; }
+.btn {
+  display: inline-flex; align-items: center; gap: var(--s-2);
+  height: 32px; padding: 0 var(--s-3); font-size: var(--fs-sm); font-weight: var(--fw-medium);
+  background: var(--n-3); border: 1px solid var(--line-strong); border-radius: var(--r-md);
+  cursor: pointer; transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+.btn:hover { background: var(--n-4); }
+.btn svg { width: 16px; height: 16px; }
+.btn-primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.btn-primary:hover { background: color-mix(in srgb, var(--accent) 88%, white); }
+.btn[aria-pressed="true"] { color: var(--rarity-5); border-color: rgba(233,196,106,.45); }
+.btn[aria-pressed="true"] svg { fill: currentColor; }
+.btn-icon { width: 32px; padding: 0; justify-content: center; }
+
+/* ---------- Sub-abas ---------- */
+.subtabs {
+  display: flex; gap: var(--s-5); margin: var(--s-5) 0 0;
+  border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 2;
+  background: var(--n-1);
+}
+.subtab {
+  position: relative; padding: var(--s-3) 0; background: none; border: 0;
+  font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--text-muted); cursor: pointer;
+}
+.subtab:hover { color: var(--text); }
+.subtab[aria-selected="true"] { color: var(--text); }
+.subtab[aria-selected="true"]::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--accent);
+}
+.subtab .count { margin-left: 6px; font: var(--fs-xs) var(--font-mono); color: var(--text-faint); }
+
+/* ---------- Corpo: conteúdo + trilho ---------- */
+.body { display: grid; grid-template-columns: minmax(0,1fr) var(--rail-w); gap: var(--s-5); margin-top: var(--s-5); align-items: start; }
+.panel { background: var(--n-2); border: 1px solid var(--line); border-radius: var(--r-lg); }
+.panel + .panel { margin-top: var(--s-4); }
+.panel-head {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--s-4);
+  padding: var(--s-3) var(--s-4); border-bottom: 1px solid var(--line);
+}
+.panel-head h2 { margin: 0; font-size: var(--fs-lg); font-weight: var(--fw-bold); }
+.panel-body { padding: var(--s-4); }
+.muted { color: var(--text-muted); }
+[hidden] { display: none !important; }
+
+/* Seletor de nível */
+.level { display: flex; align-items: center; gap: var(--s-3); font-size: var(--fs-sm); color: var(--text-muted); }
+.seg { display: inline-flex; padding: 2px; background: var(--n-3); border: 1px solid var(--line); border-radius: var(--r-md); }
+.seg button {
+  min-width: 34px; height: 26px; padding: 0 var(--s-2); border: 0; background: none; border-radius: 6px;
+  font: var(--fs-xs) var(--font-mono); color: var(--text-muted); cursor: pointer;
+}
+.seg button:hover { color: var(--text); }
+.seg button[aria-pressed="true"] { background: var(--n-4); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-strong); }
+
+/* Tabela de atributos */
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); }
+.stat { padding: var(--s-3) var(--s-4); border-top: 1px solid var(--line); }
+.stat:nth-child(-n+3) { border-top: 0; }
+.stat:not(:nth-child(3n+1)) { border-left: 1px solid var(--line); }
+.stat .label { display: block; margin-bottom: var(--s-1); }
+.stat .value { font: var(--fw-medium) var(--fs-xl)/var(--lh-tight) var(--font-mono); font-variant-numeric: tabular-nums; }
+.stat .delta { font: var(--fs-xs) var(--font-mono); color: var(--text-faint); margin-left: var(--s-2); }
+
+/* Lista de habilidades */
+.skill { display: grid; grid-template-columns: 140px 1fr; gap: var(--s-4); padding: var(--s-4); border-top: 1px solid var(--line); }
+.skill:first-child { border-top: 0; }
+.skill h3 { margin: 0 0 var(--s-1); font-size: var(--fs-md); font-weight: var(--fw-bold); }
+.skill p { margin: 0 0 var(--s-3); color: var(--text-muted); }
+.mult { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+.mult th, .mult td { padding: 6px var(--s-2); border-top: 1px solid var(--line); text-align: left; }
+.mult th { font-weight: var(--fw-regular); color: var(--text-muted); }
+.mult td { text-align: right; }
+
+/* Cadeia */
+.chain { list-style: none; margin: 0; padding: 0; }
+.chain li { display: grid; grid-template-columns: 40px 1fr; gap: var(--s-3); padding: var(--s-3) var(--s-4); border-top: 1px solid var(--line); }
+.chain li:first-child { border-top: 0; }
+.node {
+  width: 32px; height: 32px; display: grid; place-items: center;
+  font: var(--fw-medium) var(--fs-xs) var(--font-mono);
+  border: 1px solid var(--line-strong); border-radius: 50%; color: var(--text-muted);
+}
+.chain h3 { margin: 0; font-size: var(--fs-md); }
+.chain p { margin: 2px 0 0; color: var(--text-muted); font-size: var(--fs-sm); }
+
+/* Estado vazio — padrão do produto */
+.empty { display: grid; justify-items: start; gap: var(--s-2); padding: var(--s-6) var(--s-4); }
+.empty strong { font-weight: var(--fw-medium); }
+.empty p { margin: 0; color: var(--text-muted); font-size: var(--fs-sm); max-width: 52ch; }
+
+/* Lore */
+.lore { font-family: var(--font-serif); font-size: var(--fs-xl); line-height: 1.6; color: #E9E3D8; max-width: 62ch; }
+.lore p { margin: 0 0 var(--s-4); }
+.spoiler { position: relative; }
+.spoiler-veil {
+  position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: var(--s-3);
+  background: color-mix(in srgb, var(--n-2) 70%, transparent); backdrop-filter: blur(8px);
+  border-radius: var(--r-md); text-align: center; font-size: var(--fs-sm); color: var(--text-muted);
+}
+
+/* Trilho lateral */
+.rail { position: sticky; top: 64px; }
+.facts { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: var(--s-2) var(--s-4); font-size: var(--fs-sm); }
+.facts dt { color: var(--text-faint); }
+.facts dd { margin: 0; text-align: right; }
+.rail .panel-head h2 { font-size: var(--fs-sm); }
+.related { list-style: none; margin: 0; padding: 0; }
+.related li + li { border-top: 1px solid var(--line); }
+.related a { display: flex; justify-content: space-between; padding: var(--s-2) var(--s-4); color: var(--text-muted); text-decoration: none; font-size: var(--fs-sm); }
+.related a:hover { background: var(--n-3); color: var(--text); }
+.ask { display: grid; gap: var(--s-2); }
+.ask button {
+  text-align: left; padding: var(--s-2) var(--s-3); font-size: var(--fs-sm);
+  background: var(--n-3); border: 1px solid var(--line); border-radius: var(--r-md); color: var(--text-muted); cursor: pointer;
+}
+.ask button:hover { color: var(--text); border-color: var(--accent-line); }
+
+.foot { margin-top: var(--s-7); font-size: var(--fs-xs); color: var(--text-faint); }
+
+/* Responsivo */
+@media (max-width: 1180px) {
+  .body { grid-template-columns: 1fr; }
+  .rail { position: static; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px,1fr)); gap: var(--s-4); }
+  .rail .panel + .panel { margin-top: 0; }
+}
+@media (max-width: 900px) {
+  .app { grid-template-columns: 0 1fr; }
+  .nav, .brand { visibility: hidden; }
+  .page { padding: var(--s-4); }
+  .hero { grid-template-columns: 88px 1fr; }
+  .portrait { width: 88px; }
+  .actions { grid-column: 1 / -1; }
+  .stats { grid-template-columns: repeat(2, 1fr); }
+  .stat:nth-child(n) { border-left: 0; border-top: 1px solid var(--line); }
+  .skill { grid-template-columns: 1fr; gap: var(--s-2); }
+  .search { width: 32px; padding: 0; justify-content: center; font-size: 0; }
+  .search kbd { display: none; }
+  .tabbar { overflow: hidden; }
+  .tab { min-width: 0; white-space: nowrap; }
+  .subtabs { overflow-x: auto; gap: var(--s-4); scrollbar-width: none; }
+  .subtab { white-space: nowrap; }
+  .panel-head { flex-wrap: wrap; }
+  .level { max-width: 100%; }
+  .seg { overflow-x: auto; max-width: 100%; scrollbar-width: none; }
+}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-res" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></symbol>
+  <symbol id="i-wpn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6L9 21l-6-6z"/><path d="M7 13l4 4"/></symbol>
+  <symbol id="i-echo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M5 12a7 7 0 0 1 14 0M2 12a10 10 0 0 1 20 0"/></symbol>
+  <symbol id="i-foe" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/></symbol>
+  <symbol id="i-fac" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5"/></symbol>
+  <symbol id="i-time" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-gloss" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h10M4 17h13"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></symbol>
+  <symbol id="i-cmp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4v16M16 4v16M4 8h8M12 16h8"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h10l4 4v12H5z"/><path d="M9 12h6M9 16h4"/></symbol>
+  <symbol id="i-ask" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-bloom" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2c2 3 2 6 0 9-2-3-2-6 0-9zM12 22c-2-3-2-6 0-9 2 3 2 6 0 9zM2 12c3-2 6-2 9 0-3 2-6 2-9 0zM22 12c-3 2-6 2-9 0 3-2 6-2 9 0z" opacity=".9"/></symbol>
+</svg>
+
+<div class="app">
+  <div class="brand"><svg class="brand-mark"><use href="#i-bloom"/></svg>TETHYS</div>
+
+  <!-- Abas = instâncias abertas. Navegação por seção fica na sidebar. -->
+  <div class="tabbar" role="navigation" aria-label="Registros abertos">
+    <div class="tab">Resonators<button class="tab-close" aria-label="Fechar Resonators"><svg width="12" height="12"><use href="#i-x"/></svg></button></div>
+    <div class="tab" aria-current="page">Resonator de Exemplo<button class="tab-close" aria-label="Fechar Resonator de Exemplo"><svg width="12" height="12"><use href="#i-x"/></svg></button></div>
+    <div class="tabbar-spacer"></div>
+    <button class="search" aria-label="Buscar no arquivo (Ctrl+K)"><svg width="14" height="14"><use href="#i-search"/></svg>Buscar no arquivo<kbd>Ctrl K</kbd></button>
+  </div>
+
+  <nav class="nav" aria-label="Seções do arquivo">
+    <span class="label">Arquivo</span>
+    <a href="#" aria-current="true"><svg><use href="#i-res"/></svg>Resonators</a>
+    <a href="#"><svg><use href="#i-wpn"/></svg>Armas</a>
+    <a href="#"><svg><use href="#i-echo"/></svg>Echoes e Sonatas</a>
+    <a href="#"><svg><use href="#i-foe"/></svg>Inimigos</a>
+    <span class="label">Mundo</span>
+    <a href="#"><svg><use href="#i-fac"/></svg>Facções</a>
+    <a href="#"><svg><use href="#i-map"/></svg>Regiões</a>
+    <a href="#"><svg><use href="#i-time"/></svg>Linha do tempo</a>
+    <a href="#"><svg><use href="#i-gloss"/></svg>Glossário</a>
+    <span class="label">Meu arquivo</span>
+    <a href="#"><svg><use href="#i-star"/></svg>Favoritos</a>
+    <a href="#"><svg><use href="#i-note"/></svg>Notas</a>
+    <div class="nav-foot">
+      <a href="#"><svg><use href="#i-ask"/></svg>Consultar o Tethys</a>
+      <div class="data-status">Dados: versão —<br>Última sincronização: —</div>
+    </div>
+  </nav>
+
+  <main>
+    <div class="page">
+      <div class="notice" role="note">Protótipo · todos os valores de jogo nesta tela são fictícios e servem só para avaliar o layout.</div>
+
+      <nav class="crumbs" aria-label="Você está em"><a href="#">Resonators</a><span aria-hidden="true">/</span><span aria-current="page">Resonator de Exemplo</span></nav>
+
+      <!-- HERO compacto: identidade + ações. Nada de citação, nada de enfeite. -->
+      <header class="hero" style="--el: var(--el-spectro)">
+        <div class="portrait">Retrato<br>(arte da fonte)</div>
+        <div class="hero-body">
+          <h1>Resonator de Exemplo</h1>
+          <div class="chips">
+            <span class="chip"><span class="chip-stars" aria-hidden="true">★★★★★</span><span class="sr-only">Raridade</span>5</span>
+            <span class="chip"><span class="chip-dot"></span>Spectro</span>
+            <span class="chip">Arma: Retificador</span>
+            <span class="chip">Facção: —</span>
+          </div>
+          <div class="hero-meta">ID <span class="num">EX-0001</span> · Fonte: — · Adicionado na versão —</div>
+        </div>
+        <div class="actions">
+          <button class="btn btn-icon" id="fav" aria-pressed="false" aria-label="Favoritar"><svg><use href="#i-star"/></svg></button>
+          <button class="btn"><svg><use href="#i-note"/></svg>Nota</button>
+          <button class="btn btn-primary"><svg><use href="#i-cmp"/></svg>Comparar</button>
+        </div>
+      </header>
+
+      <div class="subtabs" role="tablist" aria-label="Seções do dossiê">
+        <button class="subtab" role="tab" id="t-overview" aria-controls="p-overview" aria-selected="true">Visão geral</button>
+        <button class="subtab" role="tab" id="t-kit" aria-controls="p-kit" aria-selected="false" tabindex="-1">Kit<span class="count">4</span></button>
+        <button class="subtab" role="tab" id="t-chain" aria-controls="p-chain" aria-selected="false" tabindex="-1">Cadeia de Ressonância<span class="count">6</span></button>
+        <button class="subtab" role="tab" id="t-mat" aria-controls="p-mat" aria-selected="false" tabindex="-1">Materiais</button>
+        <button class="subtab" role="tab" id="t-lore" aria-controls="p-lore" aria-selected="false" tabindex="-1">Lore</button>
+      </div>
+
+      <div class="body">
+        <div>
+          <!-- VISÃO GERAL -->
+          <section role="tabpanel" id="p-overview" aria-labelledby="t-overview">
+            <div class="panel">
+              <div class="panel-head">
+                <h2>Atributos</h2>
+                <div class="level">
+                  <span id="lvl-label">Nível</span>
+                  <div class="seg" role="group" aria-labelledby="lvl-label" id="lvl"></div>
+                </div>
+              </div>
+              <div class="stats" id="stats" aria-live="polite"></div>
+            </div>
+            <div class="panel">
+              <div class="panel-head"><h2>Resumo</h2></div>
+              <div class="panel-body muted">
+                Texto de apresentação vindo da fonte (descrição oficial do personagem). Ocupa 2–4 linhas e nunca é escrito à mão.
+                Quando a fonte não traz o campo, esta caixa mostra o estado vazio padrão.
+              </div>
+            </div>
+          </section>
+
+          <!-- KIT -->
+          <section role="tabpanel" id="p-kit" aria-labelledby="t-kit" hidden>
+            <div class="panel">
+              <div class="panel-head">
+                <h2>Habilidades</h2>
+                <div class="level">
+                  <span id="sk-label">Nível da habilidade</span>
+                  <div class="seg" role="group" aria-labelledby="sk-label" id="sklvl"></div>
+                </div>
+              </div>
+              <div id="skills"></div>
+            </div>
+          </section>
+
+          <!-- CADEIA -->
+          <section role="tabpanel" id="p-chain" aria-labelledby="t-chain" hidden>
+            <div class="panel">
+              <div class="panel-head"><h2>Cadeia de Ressonância</h2></div>
+              <ol class="chain" id="chain"></ol>
+            </div>
+          </section>
+
+          <!-- MATERIAIS: demonstra o estado vazio -->
+          <section role="tabpanel" id="p-mat" aria-labelledby="t-mat" hidden>
+            <div class="panel">
+              <div class="panel-head"><h2>Materiais de ascensão</h2></div>
+              <div class="empty">
+                <strong>Dado indisponível nesta versão</strong>
+                <p>As fontes sincronizadas não trazem materiais para este Resonator. A seção aparece preenchida assim que uma sincronização trouxer o dado.</p>
+                <button class="btn">Ver fontes de dados</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- LORE: único lugar com serifada; controle de spoiler -->
+          <section role="tabpanel" id="p-lore" aria-labelledby="t-lore" hidden>
+            <div class="panel">
+              <div class="panel-head"><h2>Histórias do personagem</h2><span class="label">Fonte: —</span></div>
+              <div class="panel-body">
+                <div class="lore">
+                  <p>Parágrafo de lore vindo da fonte. A tipografia serifada aparece apenas aqui, para marcar a mudança de “ficha técnica” para “leitura”.</p>
+                </div>
+                <div class="spoiler" id="spoiler">
+                  <div class="lore" aria-hidden="true">
+                    <p>Trecho marcado como spoiler pela fonte. Fica velado até o usuário escolher revelar.</p>
+                    <p>Segundo parágrafo de exemplo do mesmo trecho com spoiler.</p>
+                  </div>
+                  <div class="spoiler-veil">
+                    Contém spoiler da história principal
+                    <button class="btn" id="reveal">Revelar trecho</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- TRILHO: proveniência, relações e IA, sempre à mão -->
+        <aside class="rail" aria-label="Sobre este registro">
+          <div class="panel">
+            <div class="panel-head"><h2>Sobre este registro</h2></div>
+            <div class="panel-body">
+              <dl class="facts">
+                <dt>Fonte</dt><dd>—</dd>
+                <dt>Versão do jogo</dt><dd class="num">—</dd>
+                <dt>Sincronizado</dt><dd class="num">—</dd>
+                <dt>ID</dt><dd class="num">EX-0001</dd>
+              </dl>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h2>Relacionados</h2></div>
+            <ul class="related">
+              <li><a href="#">Arma de exemplo<span class="label">Arma</span></a></li>
+              <li><a href="#">Facção de exemplo<span class="label">Facção</span></a></li>
+              <li><a href="#">Região de exemplo<span class="label">Região</span></a></li>
+            </ul>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h2>Consultar o Tethys</h2></div>
+            <div class="panel-body ask">
+              <button>Qual o ATK no nível 90?</button>
+              <button>Compare com outro Resonator</button>
+              <button>Resuma a história sem spoiler</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      <p class="foot">Projeto de fã, sem afiliação com a Kuro Games. Wuthering Waves e seus materiais pertencem à Kuro Games.</p>
+    </div>
+  </main>
+</div>
+
+<script>
+/* ---------- Dados FICTÍCIOS para avaliar o layout ---------- */
+const LEVELS = [1, 20, 40, 50, 60, 70, 80, 90];
+const BASE = { hp: [1000, 12000], atk: [30, 400], def: [100, 1200] };   // [nv1, nv90], inventados
+const FIXED = { crit: '5,0%', critDmg: '150,0%', regen: '100,0%' };
+const SKILLS = [
+  { type: 'Ataque básico',            name: 'Habilidade de exemplo A', desc: 'Descrição vinda da fonte. Explica o que a habilidade faz em 1–3 frases.', rows: [['Dano do 1º golpe', 20], ['Dano do 2º golpe', 25]] },
+  { type: 'Habilidade de Ressonância', name: 'Habilidade de exemplo B', desc: 'Descrição vinda da fonte.', rows: [['Dano', 80], ['Tempo de recarga', null]] },
+  { type: 'Liberação de Ressonância',  name: 'Habilidade de exemplo C', desc: 'Descrição vinda da fonte.', rows: [['Dano', 300], ['Custo de energia', null]] },
+  { type: 'Circuito Forte',           name: 'Habilidade de exemplo D', desc: 'Descrição vinda da fonte.', rows: [['Dano', 120]] },
+];
+
+const fmt = n => Math.round(n).toLocaleString('pt-BR');
+const lerp = ([a, b], lv) => a + (b - a) * (lv - 1) / 89;
+
+function segmented(el, values, initial, onPick, prefix = '') {
+  values.forEach(v => {
+    const b = document.createElement('button');
+    b.textContent = prefix + v;
+    b.setAttribute('aria-pressed', v === initial);
+    b.onclick = () => {
+      el.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+      onPick(v);
+    };
+    el.appendChild(b);
+  });
+  onPick(initial);
+}
+
+/* Atributos */
+const statsEl = document.getElementById('stats');
+function renderStats(lv) {
+  const row = (label, val, delta = '') =>
+    `<div class="stat"><span class="label">${label}</span><span class="value">${val}</span>${delta}</div>`;
+  const d = k => lv === 90 ? '' : `<span class="delta">90: ${fmt(BASE[k][1])}</span>`;
+  statsEl.innerHTML =
+    row('HP', fmt(lerp(BASE.hp, lv)), d('hp')) +
+    row('ATK', fmt(lerp(BASE.atk, lv)), d('atk')) +
+    row('DEF', fmt(lerp(BASE.def, lv)), d('def')) +
+    row('Taxa crítica', FIXED.crit) +
+    row('Dano crítico', FIXED.critDmg) +
+    row('Regeneração de energia', FIXED.regen);
+}
+segmented(document.getElementById('lvl'), LEVELS, 90, renderStats);
+
+/* Habilidades */
+const skillsEl = document.getElementById('skills');
+function renderSkills(sl) {
+  skillsEl.innerHTML = SKILLS.map(s => `
+    <div class="skill">
+      <span class="label">${s.type}</span>
+      <div>
+        <h3>${s.name}</h3>
+        <p>${s.desc}</p>
+        <table class="mult"><tbody>
+          ${s.rows.map(([k, v]) => `<tr><th scope="row">${k}</th><td class="num">${
+            v === null ? '<span class="muted">—</span>' : (v * (1 + (sl - 1) * 0.1)).toFixed(1).replace('.', ',') + '%'
+          }</td></tr>`).join('')}
+        </tbody></table>
+      </div>
+    </div>`).join('');
+}
+segmented(document.getElementById('sklvl'), [1,2,3,4,5,6,7,8,9,10], 10, renderSkills);
+
+/* Cadeia */
+document.getElementById('chain').innerHTML = [1,2,3,4,5,6].map(i => `
+  <li><span class="node">S${i}</span><div><h3>Nó de exemplo ${i}</h3><p>Efeito do nó vindo da fonte.</p></div></li>`).join('');
+
+/* Sub-abas acessíveis (setas, Home, End) */
+const tabs = [...document.querySelectorAll('[role="tab"]')];
+function select(tab) {
+  tabs.forEach(t => {
+    const on = t === tab;
+    t.setAttribute('aria-selected', on);
+    t.tabIndex = on ? 0 : -1;
+    document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+  });
+  tab.focus();
+}
+tabs.forEach((t, i) => {
+  t.onclick = () => select(t);
+  t.onkeydown = e => {
+    const map = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 };
+    if (e.key in map) { e.preventDefault(); select(tabs[(map[e.key] + tabs.length) % tabs.length]); }
+  };
+});
+
+/* Favorito */
+const fav = document.getElementById('fav');
+fav.onclick = () => {
+  const on = fav.getAttribute('aria-pressed') !== 'true';
+  fav.setAttribute('aria-pressed', on);
+  fav.setAttribute('aria-label', on ? 'Remover dos favoritos' : 'Favoritar');
+};
+
+/* Spoiler */
+document.getElementById('reveal').onclick = () => {
+  const s = document.getElementById('spoiler');
+  s.querySelector('.spoiler-veil').remove();
+  s.querySelector('.lore').removeAttribute('aria-hidden');
+};
+</script>
+</body>
+</html>

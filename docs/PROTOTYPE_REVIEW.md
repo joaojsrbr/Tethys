@@ -4,6 +4,32 @@ Este documento registra o histórico de iterações, autocríticas, feedback do 
 
 ---
 
+## Tela-molde: Dossiê do Resonator (2026-12-07) — `prototype/dossie.html`
+
+### Motivação (crítica heurística do protótipo v04)
+- Dados e citações sem fonte apresentados como oficiais (viola regra 0.1).
+- Abas e sidebar duplicavam a navegação; "Dossiê da Shorekeeper" e "Showcase Lucian" como itens de menu.
+- Hero ocupava a tela toda; conteúdo útil abaixo da dobra.
+- Sem escala: 26 tamanhos de fonte, 30 hex, ~14 raios; fontes via Google Fonts (quebra o offline-first); sem `prefers-reduced-motion`.
+
+### Decisões
+- Todos os valores de jogo são fictícios e sinalizados por um aviso na tela. Campos sem fonte mostram "—" ou o estado vazio "Dado indisponível nesta versão".
+- Sidebar = seções do arquivo; abas = registros abertos.
+- Hero compacto (identidade + ações). O único brilho é a cor do elemento atrás do retrato.
+- Sub-abas acessíveis (setas/Home/End): Visão geral, Kit, Cadeia, Materiais, Lore.
+- Seletor de nível nos atributos e nas habilidades.
+- Trilho lateral fixo: proveniência, relacionados, Consultar o Tethys.
+- Lore é o único lugar com serifada; spoiler velado até revelar.
+- Escala fechada: 6 tamanhos de fonte, espaço base 4, 3 raios, 2 durações. Um acento de UI (ciano); cores de elemento e raridade só para dado.
+- Contraste medido: texto 14.2:1, muted 7.3:1, faint 5.1:1 no pior fundo.
+- Nenhuma requisição de rede.
+
+### Pendências
+- Empacotar Manrope e JetBrains Mono em `assets/fonts/`.
+- Levar os tokens para `assets/bloom.css`, que hoje está desalinhado (paleta violeta v6).
+
+---
+
 ## Versão v04 (2026-11-23) — Lucian UX/UI Prompt & Real Game Data Edition
 
 ### Contexto & Feedback do Usuário
