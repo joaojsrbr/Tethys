@@ -40,11 +40,17 @@ const CONCURRENCY: usize = 4;
 pub const PITY4: u32 = 10;
 
 /// 5★ do banner permanente de Ressonantes, pelo id da biblioteca: Lingyang, Encore, Calcharo,
-/// Jianxin e Verina. Vir uma delas no banner de destaque = 50/50 perdido.
-/// **[confirmar no primeiro import real]** que o `resourceId` da API é esse mesmo id, e se a lista
-/// mudou com as versões. Enquanto isso, o nome também vale (é igual em PT e EN).
+/// Jianxin e Verina. Vir uma delas num banner com 50/50 = 50/50 perdido.
+/// Conferido no primeiro import real (2026-12-09): o `resourceId` da API é o id da biblioteca, e
+/// Lingyang, Jianxin e Verina vieram como perdas seguidas de garantidas. O nome também vale (é
+/// igual em PT e EN), caso um id mude.
 pub const STANDARD_FIVE_STARS: [(&str, &str); 5] =
     [("1104", "lingyang"), ("1203", "encore"), ("1301", "calcharo"), ("1405", "jianxin"), ("1503", "verina")];
+
+/// Banners com 50/50 contra as 5★ padrão: destaque de Ressonantes (1) e Colaboração de
+/// Ressonantes (10, onde a Verina saiu no import real). A garantia conta por banner.
+/// Reverberação (12) e Nova Viagem (8) ficam de fora até haver um caso real.
+pub const FIFTY_FIFTY_POOLS: [u32; 2] = [1, 10];
 
 // ---------------------------------------------------------------------------
 // URL do histórico
@@ -981,7 +987,7 @@ pub struct FiveStar {
     pub pull: Pull,
     /// Tiros que ela custou (com ela). `None` na primeira do histórico: o começo é desconhecido.
     pub cost: Option<u32>,
-    /// Só no banner de destaque de Ressonantes.
+    /// Só nos banners com 50/50 ([`FIFTY_FIFTY_POOLS`]).
     pub fifty_fifty: Option<FiftyFifty>,
 }
 
@@ -1015,7 +1021,7 @@ pub fn is_standard_five(p: &Pull) -> bool {
 pub fn pool_stats(pool: &Pool, pulls: &[Pull]) -> PoolStats {
     let mut chrono: Vec<&Pull> = pulls.iter().filter(|p| p.pool_type == pool.pool_type).collect();
     chrono.sort_by(|a, b| a.obtained_at.cmp(&b.obtained_at).then(b.source_index.cmp(&a.source_index)));
-    let has_5050 = pool.pool_type == 1;
+    let has_5050 = FIFTY_FIFTY_POOLS.contains(&pool.pool_type);
     let (mut pity5, mut pity4) = (0u32, 0u32);
     let (mut count5, mut count4, mut count3) = (0, 0, 0);
     let mut seen5 = false;
@@ -1280,6 +1286,13 @@ mod tests {
                 ("Camellya", None, Some(FiftyFifty::Unknown)),
             ]
         );
+
+        // Colaboração também tem 50/50: uma padrão depois de uma de destaque = perdeu, e a
+        // próxima é garantida.
+        let collab = known_pools().into_iter().find(|p| p.pool_type == 10).unwrap();
+        let cv = vec![pull(10, "2024-01-01 00:00:01", 0, 5, "1511", "Lucy"), pull(10, "2024-01-01 00:00:02", 0, 5, "1503", "Verina")];
+        let s = pool_stats(&collab, &cv);
+        assert_eq!((s.next, s.fives[0].fifty_fifty), (NextFive::Guaranteed, Some(FiftyFifty::Lost)));
 
         // Banner sem 5★: parcial. Banner sem 50/50.
         let perm = known_pools().remove(2);

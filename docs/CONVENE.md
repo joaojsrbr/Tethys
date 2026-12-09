@@ -10,7 +10,7 @@ Tela que importa o histórico de convocações da conta e mostra o pity de cada 
 
 O TETHYS **porta essa lógica para Rust** e corrige os pontos fracos listados em §5. A referência original da leitura do log é o `import.ps1` do wuwatracker (GPL-3.0), que recebe o crédito; o código não é copiado.
 
-Status: plano e design **aprovados** (2026-12-09). **Fase 1 implementada** (`tethys-sync/src/convene.rs` e `tethys-sync convene`). Falta o primeiro import real (§8).
+Status: plano e design **aprovados** (2026-12-09). **Fase 1 pronta** (`tethys-sync/src/convene.rs` e `tethys-sync convene`), testada com a conta real (§8).
 
 ---
 
@@ -106,9 +106,9 @@ Por banner, em ordem cronológica (empate de hora: `source_index` decrescente, o
 - **Pity 5★**: tiros desde a última 5★. **Pity 4★**: tiros desde a última 4★ ou 5★.
 - **Média por 5★**: só os intervalos entre duas 5★. A primeira 5★ do histórico tem pity desconhecido, porque o histórico começa no meio.
 - **Parcial**: um banner com tiros e nenhuma 5★ mostra o pity como "≥ N", com uma explicação.
-- **50/50 (tipo 1)**: se a última 5★ é **padrão**, a próxima é **garantida**; senão, é 50/50.
-  - "Padrão" é uma lista de **ids** em `convene.rs` (Calcharo, Encore, Jianxin, Lingyang, Verina), não de nomes.
-  - **[confirmar]** Se a lista padrão mudou com as versões. A lista é revisada no primeiro import real, e o que não estiver confirmado não entra.
+- **50/50 (tipos 1 e 10)**: se a última 5★ do banner é **padrão**, a próxima é **garantida**; senão, é 50/50. A garantia conta por banner.
+  - "Padrão" é uma lista de **ids** em `convene.rs` (Lingyang 1104, Encore 1203, Calcharo 1301, Jianxin 1405, Verina 1503), com o nome como reserva.
+  - A Colaboração de Ressonantes (tipo 10) entrou depois do import real, onde a Verina saiu nela. Reverberação (12) e Nova Viagem (8) ficam sem 50/50 até haver um caso real.
 - **Taxa de 50/50 vencidos**: entre as 5★ do tipo 1 que **não** vieram garantidas, quantas eram de destaque.
 
 ## 4. A tela (egui, `View::Convene`)
@@ -181,7 +181,7 @@ A direção atual segue a **ficha do Resonator** (`resonator.rs`) e responde pri
 
 | Fase | Entrega | Pronto quando |
 |---|---|---|
-| 1 · Dados ✅ | `convene.rs`, tabelas, CLI | importa a sua conta pela CLI; testes de XOR, parse e validação de URL, impressão digital (reimportar = 0 novos), histórico preservado na migração e pity com fixture. **Falta:** o primeiro import com a conta real |
+| 1 · Dados ✅ | `convene.rs`, tabelas, CLI | importa a sua conta pela CLI; testes de XOR, parse e validação de URL, impressão digital (reimportar = 0 novos), histórico preservado na migração e pity com fixture; import real com 969 tiros (§8) |
 | 2 · Tela | `convene_ctl.rs`, 4.1 e 4.2 sem os marcos | importa pela UI; o pity bate com o jogo em todos os banners |
 | 3 · Marcos e 50/50 | linha das 5★, garantia, taxa | o 50/50 confere com a sua conta |
 | 4 · Ligações | ficha, camada Coleção, barra lateral | — |
@@ -193,7 +193,14 @@ A direção atual segue a **ficha do Resonator** (`resonator.rs`) e responde pri
    - ao lado do executável, no portátil e no instalado;
    - `data/app`, no projeto em desenvolvimento (`npm run dev`).
 
-## 8. A confirmar no primeiro import real
-- A lista de 5★ padrão (ids) e se ela mudou com as versões.
+## 8. Primeiro import real (2026-12-09)
+Resultado: 969 tiros em 7 banners, e a segunda importação trouxe 0 novos.
+
+Confirmado:
+- **Ids.** Os 57 itens distintos (Ressonantes e armas, 3★ incluídas) têm o `resourceId` igual ao id da biblioteca. A tela usa o nome e a arte da biblioteca, porque a API escreve alguns nomes diferente (ex.: "Pistolas de Viajante" × "Pistola de Viajante").
+- **5★ padrão.** Lingyang, Jianxin e Verina vieram como 50/50 perdido, e cada uma foi seguida por uma garantida. Encore e Calcharo continuam na lista, sem caso real ainda.
+- **Colaboração tem 50/50** (a Verina saiu no tipo 10).
+
+Ainda aberto:
 - O início do pity suave, que só será mostrado se confirmado.
-- Se `resourceId` bate com os ids da Encore em todas as armas (3★ incluídas).
+- Se Reverberação e Nova Viagem têm 50/50.
