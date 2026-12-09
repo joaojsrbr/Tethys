@@ -1,0 +1,68 @@
+# Build automático do TETHYS no Windows.
+#
+# - push no main, pull request ou manual: clippy (-D warnings) + testes + build + zip, e o
+#   pacote fica como artefato da execução (aba Actions → a execução → Artifacts).
+# - tag vX.Y.Z: o mesmo e ainda publica um Release no GitHub com o zip, o SHA256SUMS e o
+#   latest.json (manifesto do auto-update, ver docs/BUILD.md). A tag precisa bater com a
+#   versão de [workspace.package] no Cargo.toml.
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Tag bate com a versão do Cargo.toml
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          v=$(grep -A5 '^\[workspace.package\]' Cargo.toml | sed -n 's/^version *= *"\(.*\)"/\1/p' | head -1)
+          [ "v$v" = "${GITHUB_REF_NAME}" ] || { echo "tag ${GITHUB_REF_NAME} ≠ versão v$v do Cargo.toml"; exit 1; }
+
+      # Clippy, testes, build de release, zip, SHA256SUMS e latest.json em dist/.
+      - name: Release
+        run: node scripts/release.js
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tethys-windows-x64
+          path: |
+            dist/*/*.zip
+            dist/*/SHA256SUMS
+            dist/*/latest.json
+          if-no-files-found: error
+
+      - name: Publicar Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*/*.zip
+            dist/*/SHA256SUMS
+            dist/*/latest.json
+          generate_release_notes: true
