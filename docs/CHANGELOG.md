@@ -21,7 +21,7 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
   - **Estrelas novas.** Quem chegou no último sync nasce com anéis e ganha a etiqueta "novo" até ser aberta.
   - **Temporada.** A região do Resonator mais recente tinge o céu de leve.
 - **Constelações conferidas na wiki:**
-  - Mengzhou reúne Hsin, Suoming, Jingran e Qingxiao;
+  - Mengzhou reúne Hsin, Suoming, Jingran e Qingxiao, com emblema;
   - Lily entra em Nova Federação;
   - Lucy e Rebecca formam Colaboração, com o emblema de Night City;
   - Fractiverso (Denia e Phrolova) ganha emblema.

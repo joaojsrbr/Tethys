@@ -210,6 +210,7 @@ pub struct Figure {
 const BUNDLED: &[(&str, &[u8])] = &[
     ("Fractiverso", include_bytes!("../../assets/emblems/fractiverso.png")),
     ("Colaboração", include_bytes!("../../assets/emblems/colaboracao.png")),
+    ("Mengzhou", include_bytes!("../../assets/emblems/mengzhou.png")),
 ];
 const BUNDLED_PREFIX: &str = "app:";
 
