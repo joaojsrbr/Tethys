@@ -105,35 +105,33 @@ Por banner, em ordem cronológica (empate de hora: `source_index` decrescente, o
 
 ## 4. A tela (egui, `View::Convene`)
 
-O layout segue o do Sonalith, no visual do TETHYS (Bloom 8, `DESIGN_QUALITY.md`, sem filete no topo, PT-BR neutro).
+Visual do TETHYS (Bloom 8, `DESIGN_QUALITY.md`, sem filete no topo, PT-BR neutro).
 
-### 4.0 Design criativo: "Galáxia de convocações"
+### 4.0 Design: "ficha do Convene"
 
-A primeira versão ("sala de controle", painéis e barras) foi **recusada** por ficar abaixo do Céu. Esta é a direção atual.
+Protótipo: `prototype/convene.html`. Para ver com as artes, rode `node prototype/tools/serve.js 5510` e abra `http://localhost:5510/prototype/convene.html`. Os dados do protótipo são de exemplo; as artes são as reais da biblioteca.
 
-**Ideia em uma frase:** a conta inteira é uma **galáxia espiral** em tela cheia, como o Céu:
-- cada banner é um **braço**;
-- cada tiro é uma **estrela**, do centro (primeiro tiro) para fora (hoje);
-- cada 5★ é uma **estrela grande** com o nome;
-- dá para **reviver** o histórico desde o primeiro tiro.
+Histórico das direções recusadas:
+- "sala de controle" (painéis e barras soltos);
+- "galáxia de convocações", abstrata demais e sem cara de TETHYS.
 
-| Peça | Como é | Interação |
+A direção atual segue a **ficha do Resonator** (`resonator.rs`) e responde primeiro **"qual é o meu pity agora"**.
+
+| Peça | Como é | Reaproveita |
 |---|---|---|
-| **Galáxia** (canvas cheio) | Braços em espiral, um por tipo de banner, com cor só no traçado fraco do braço. 3★ = poeira cinza de 1 px, 4★ = ponto violeta, 5★ = estrela branco-dourada com halo, anel, nome e "N tiros". Gira devagar como o Céu (a mesma linguagem de órbita), com um núcleo dourado fraco no centro. | Roda = zoom, arrastar = mover. Hover mostra um tooltip rico (★, item, banner, tiro nº, pity no momento, data). Clique numa 5★ abre a ficha. |
-| **Rastro atual** | No braço do destaque, o trecho desde a última 5★ é uma **linha branca acesa** até a ponta. A ponta tem um **anel tracejado pulsando**: "a próxima estrela nasce aqui". | Hover na ponta: "47 tiros · garantido". |
-| **Próxima 5★** (vidro, canto direito) | Anel de pity 0–80 que enche em branco, com a faixa suave em dourado fraco **[só se confirmada]**. Dentro dele, um anel de 10 segmentos violeta para a 4★, o número grande em mono, o chip **Garantido** / **50/50** e "33 tiros até o máximo · 5.280 Astrite". | Troca com o braço em foco. |
-| **Braços** (vidro, canto esquerdo) | Conta mascarada, total de tiros e um chip por braço (cor + nome). | Clique liga e desliga o braço, como as camadas do Céu. |
-| **Reviver** (linha do tempo embaixo) | Botão ▶ e uma régua de datas. | ▶ refaz a galáxia na ordem real dos tiros: as estrelas acendem, e cada 5★ faz um pulso e mostra a arte. Arrastar a régua volta no tempo ("como estava em mar/2025"). |
-| **Salão das 5★** (faixa de baixo) | Cards com a **arte de corpo** do Resonator ou da arma (biblioteca, pelo id), nome, tiros em mono e uma barra de custo na cor do braço. | Clique faz a câmera voar até a estrela na galáxia (como a busca do Céu), que pulsa. |
-| **Registro** | Gaveta lateral (como o inspetor do Céu), com a tabela virtualizada da §4.2. | Tecla `R` ou botão. Clique numa linha acende a estrela. |
+| **Hero recolhível** (340 → 64 px) | Fundo = arte de convocação do banner de destaque (`art.banner`, `BgCgBig/T_LuckdrawBg…`). À direita, a arte de corpo (`art.card`) da última 5★ do destaque. À esquerda, o **pity do destaque** grande em mono ("47 / 80"), o Rod 0–80 com marcas a cada 10, o chip **Garantido** / **50/50**, "N tiros até o máximo · N Astrite" e os 10 segmentos da 4★. Recolhido: uma linha com o pity de cada banner, o chip e ⟳ Atualizar. | `HERO_MAX`/`HERO_MIN` e o véu do hero da ficha |
+| **Navegação de seções presa** | Pity agora · 5★ obtidas · Estatísticas · Histórico, com scrollspy. | a mesma da ficha |
+| **Pity agora** | Um card por banner com registros: nome, pity máximo (80; Novato 50), número grande, Rod, chip (Garantido / 50/50 / Sempre a do destaque / Sem 50/50 / Concluído), "faltam N · N Astrite", segmentos da 4★ e o retrato (ou ícone da arma) da última 5★. Banner sem 5★: quadro tracejado e "nenhuma ainda". | Rod, chips, retratos da biblioteca |
+| **5★ obtidas** | Grade de cards altos com a **arte de corpo** do Resonator ou o ícone da arma (pela id, da biblioteca), etiqueta do banner, nome, barra de custo na escala 0–80, tiros em mono e a data. Chip Lament "perdeu o 50/50" quando for o caso. Clique abre a ficha. | cards de mídia do Elenco |
+| **Estatísticas** | 5 readouts (tiros, 5★, 4★, 50/50 vencidos, Astrite equivalente ×160) e o gráfico **Tiros por 5★** (destaque e arma, em ordem), com o retrato no topo de cada barra, listrado = perdeu o 50/50 e tooltip rico. Só dados da conta: nada de média da comunidade nem faixa de pity suave. | Readout |
+| **Histórico** | Tabela virtualizada (§4.2) com filtros de ★ e de banner, busca com `/`, multis agrupados e as linhas 5★ com fundo dourado fraco. | — |
+| **Trilho direito** (≥ 1400 px, como a ficha) | Importação (⟳ Atualizar do jogo; Escolher log…; Colar URL; resumo da última importação), Contas (só com mais de uma) e Privacidade. Abaixo de 1400 px vai para o menu ⋯ do cabeçalho. | `RAIL_FROM` da ficha |
 
-**Cor:** fundo do Céu. Dourado `#E8C26A` = 5★, violeta `#B59CEB` = 4★, cinza = 3★. As cores dos braços (dourado, céu, violeta, cinza) só aparecem no traçado fraco e nos chips. Lament `#E86A6A` só em "perdeu o 50/50".
+**Cor:** só nos dados. Dourado `#E8C26A` = 5★, violeta `#B59CEB` = 4★, cinza = 3★, céu `#8FCBEE` no chip da arma, Lament `#E86A6A` só em "perdeu o 50/50".
 
-**Movimento:** a mesma órbita lenta do Céu. Reviver leva ~20 s para a conta toda (acelera em trechos sem 5★). A 5★ nova da importação nasce com o anel de nascimento das "estrelas novas" do Céu. Com "Reduzir movimento", a galáxia fica parada e Reviver vira um corte por data.
+**Movimento:** o do hero da ficha (recolher em 0,24 s), hover de 0,12 s nos cards e o Rod enchendo em 0,42 s ao trocar de conta. Com "Reduzir movimento", sem animação.
 
-**Estado vazio:** uma galáxia apagada, com braços tracejados sem estrelas, e o cartão de importação no centro (§4.1). Durante a importação, cada banner que chega **acende o seu braço**, estrela a estrela.
-
-**Reaproveitamento do Céu:** câmera (zoom, arrasto, voo até a estrela), tooltips ricos, anel de estrela nova, vidros do HUD, gaveta do inspetor e o desenho de estrela e halo. A galáxia é uma view irmã do Céu, não um painel.
+**Estado vazio:** o hero usa a arte do banner de destaque atual (da lista oficial de banners), com o cartão de importação da §4.1 no lugar do pity.
 
 ### 4.1 Sem histórico
 - Cartão "Preserve seu histórico de Convene" com os três passos: abrir o jogo → **Convocar → Histórico** → **Importar do jogo**.
@@ -145,26 +143,15 @@ A primeira versão ("sala de controle", painéis e barras) foi **recusada** por 
   - "O token expirou";
   - "Não foi possível ler o log: escolha o arquivo ou cole a URL".
 
-### 4.2 Com histórico
-- **Cabeçalho:** "Histórico de Convene", conta mascarada (`7••••12`), servidor e "importado há 2 h". Botões: ⟳ **Atualizar** e ⋯ (Escolher log, Colar URL, Apagar histórico com confirmação).
-- **Faixa de resumo:** total de tiros, 5★, 4★, Astrite equivalente (×160) e taxa de 50/50.
-- **Seletor de banner:** lista vertical à esquerda, com nome curto, total e o pity atual em miniatura. Banners vazios ficam ocultos, e as setas ↑ ↓ trocam de banner.
-- **Inspetor do banner:**
-  - pity 5★ **N / pity máximo**, numa barra com a zona de pity suave **[confirmar o início]**;
-  - pity 4★ **N / 10**;
-  - chip **Garantido** ou **50/50** (tipo 1);
-  - média por 5★;
-  - distribuição 5★/4★/3★.
-- **Marcos de 5★:** linha do tempo horizontal.
-  - Um retrato por 5★ vem da biblioteca, pelo id, e não da resposta.
-  - A barra mostra os tiros que cada uma custou, na mesma escala para todas.
-  - Etiqueta "perdeu o 50/50" quando for o caso.
-  - Clique abre a ficha do Resonator ou da arma.
-- **Registro (ledger):** tabela **virtualizada**, que só desenha as linhas visíveis, no lugar da paginação de 40 do Sonalith.
+### 4.2 Com histórico (detalhes do §4.0)
+- **Conta e importação:** conta mascarada (`7••••12`), servidor e "importado há N h" no sobrescrito do hero. "Apagar histórico" fica no menu ⋯, com confirmação.
+- **Retratos e artes** vêm da biblioteca, pelo id do item, nunca da resposta do servidor. Item sem ficha: ícone neutro.
+- **Pity agora:** banners vazios ficam ocultos. Clique num card filtra o Histórico por aquele banner.
+- **Histórico (ledger):** tabela **virtualizada**, que só desenha as linhas visíveis, no lugar da paginação de 40 do Sonalith.
   - Colunas: hora, item (ícone + nome), tipo, ★ e pity no momento.
-  - Filtros: ★, tipo (Ressonante/Arma), período e busca com `/`.
+  - Filtros: ★, banner, período e busca com `/`.
   - Os multis ficam agrupados pela hora, com um separador sutil.
-- **Teclado:** `/` busca, ↑ ↓ trocam de banner e Esc limpa os filtros.
+- **Teclado:** `/` busca e Esc limpa os filtros.
 
 ### 4.3 Ligações (fase 4)
 - Na ficha do Resonator ou da arma: "Veio no tiro 63 · 12/03/2025" (posse = aparece no histórico; o TETHYS não lê inventário).

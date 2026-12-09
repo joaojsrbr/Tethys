@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>TETHYS · Convene (protótipo)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #09090B; --card: #0F0F12; --muted: #18181B; --accent: #27272A; --input: #3F3F46;
+    --fg: #FAFAFA; --text: #E4E4E7; --mfg: #A1A1AA; --faint: #71717A;
+    --r5: #E8C26A; --r4: #B59CEB; --lament: #E86A6A; --sky: #8FCBEE;
+    --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.5 Inter, system-ui, sans-serif; }
+  .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+  .faint { color: var(--faint); } .mfg { color: var(--mfg); }
+  .page { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: var(--s5); padding: 0 var(--s5) var(--s6); }
+  @media (max-width: 1399px) { .page { grid-template-columns: minmax(0, 1fr); } .rail { display: none; } }
+
+  /* Hero (mesma anatomia do hero da ficha do Resonator: 340 → 64 px) */
+  .hero { position: sticky; top: 0; z-index: 5; height: 340px; overflow: hidden; border-bottom: 1px solid var(--accent); transition: height .24s ease-out; }
+  .hero .bg { position: absolute; inset: 0; background-size: cover; background-position: 60% 40%; filter: saturate(.9) brightness(1.25); }
+  .hero .veil { position: absolute; inset: 0; background: linear-gradient(90deg, #09090B 0%, rgba(9,9,11,.92) 34%, rgba(9,9,11,.35) 62%, rgba(9,9,11,.1) 100%), linear-gradient(0deg, #09090B 0%, rgba(9,9,11,0) 40%); }
+  .hero .art { position: absolute; right: 4%; bottom: -6%; height: 118%; transition: opacity .24s; }
+  .hero .content { position: absolute; left: var(--s6); top: var(--s5); right: 46%; }
+  .eyebrow { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
+  .hero h1 { font-size: 28px; font-weight: 600; color: var(--fg); margin: var(--s1) 0 var(--s4); letter-spacing: -.01em; }
+  .readout { display: flex; align-items: baseline; gap: var(--s3); }
+  .readout .big { font-size: 64px; line-height: 1; font-weight: 600; color: var(--fg); }
+  .readout .of { font-size: 20px; color: var(--faint); }
+  .chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--input); border-radius: 6px; padding: 2px 8px; font-size: 12px; color: var(--text); white-space: nowrap; }
+  .chip.gold { border-color: var(--r5); color: var(--r5); }
+  .chip.red { border-color: var(--lament); color: var(--lament); }
+  .chip.sky { border-color: var(--sky); color: var(--sky); }
+  .rod { position: relative; height: 14px; border-radius: 3px; background: var(--muted); border: 1px solid var(--accent); overflow: hidden; }
+  .rod .fill { position: absolute; inset: 1px auto 1px 1px; border-radius: 2px; background: var(--fg); transition: width .42s ease-out; }
+  .rod .tick { position: absolute; top: 3px; bottom: 3px; width: 1px; background: rgba(9,9,11,.45); }
+  .rod-scale { display: flex; justify-content: space-between; font-size: 10px; color: var(--faint); margin-top: 3px; }
+  .seg4 { display: flex; gap: 3px; } .seg4 i { width: 14px; height: 6px; border-radius: 2px; background: var(--accent); } .seg4 i.on { background: var(--r4); }
+  .hero .meta { display: flex; gap: var(--s4); margin-top: var(--s3); color: var(--mfg); font-size: 12px; flex-wrap: wrap; }
+  .hero .tag { position: absolute; right: var(--s6); bottom: var(--s4); text-align: right; }
+  .hero .tag b { display: block; color: var(--fg); font-size: 15px; font-weight: 600; }
+  .hero .compact { position: absolute; inset: 0; display: flex; align-items: center; gap: var(--s4); padding: 0 var(--s6); opacity: 0; pointer-events: none; transition: opacity .24s; }
+  .hero.collapsed { height: 64px; } .hero.collapsed .content, .hero.collapsed .tag, .hero.collapsed .art { opacity: 0; } .hero.collapsed .compact { opacity: 1; pointer-events: auto; }
+  .hero.collapsed .content { pointer-events: none; }
+
+  /* Navegação de seções presa (scrollspy), como na ficha */
+  .secnav { position: sticky; top: 64px; z-index: 4; display: flex; gap: var(--s5); padding: 0 var(--s1); margin: 0 0 var(--s5); background: rgba(9,9,11,.94); border-bottom: 1px solid var(--accent); }
+  .secnav a { position: relative; padding: var(--s3) 0; color: var(--mfg); text-decoration: none; font-size: 13px; }
+  .secnav a.on { color: var(--fg); } .secnav a.on::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--fg); }
+  section { scroll-margin-top: 120px; margin-bottom: var(--s6); }
+  h2 { font-size: 16px; font-weight: 600; color: var(--fg); margin: 0 0 var(--s1); }
+  .sub { color: var(--faint); font-size: 12px; margin: 0 0 var(--s4); }
+  .card { background: var(--card); border: 1px solid var(--accent); border-radius: 10px; }
+
+  /* Pity agora: um card por banner */
+  .banners { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--s3); }
+  .bcard { padding: var(--s4); display: grid; grid-template-columns: 1fr 72px; gap: var(--s2) var(--s4); transition: border-color .12s, background .12s; cursor: pointer; }
+  .bcard:hover { border-color: var(--input); background: #131317; }
+  .bcard .name { color: var(--fg); font-weight: 600; }
+  .bcard .num { font-size: 32px; line-height: 1; color: var(--fg); font-weight: 600; white-space: nowrap; }
+  .bcard .head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; row-gap: 6px; }
+  .bcard .foot { display: flex; justify-content: space-between; align-items: center; font-size: 12px; gap: 8px; white-space: nowrap; }
+  .bcard .num small { font-size: 13px; color: var(--faint); font-weight: 400; }
+  .bcard .last { grid-row: 1 / span 3; grid-column: 2; align-self: start; text-align: center; font-size: 10px; color: var(--faint); }
+  .bcard .last img { width: 72px; height: 72px; border-radius: 8px; object-fit: cover; background: var(--muted); border: 1px solid var(--r5); display: block; margin-bottom: 4px; }
+  .bcard .last img.wep { object-fit: contain; padding: 6px; }
+  .bcard .full { grid-column: 1 / span 2; }
+
+  /* 5★ obtidas: cards com a arte de corpo */
+  .fives { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: var(--s3); }
+  .fcard { position: relative; height: 268px; border-radius: 10px; overflow: hidden; border: 1px solid rgba(232,194,106,.35); background: radial-gradient(120% 80% at 50% 0%, rgba(232,194,106,.18), rgba(15,15,18,1) 62%); cursor: pointer; transition: border-color .12s, transform .12s; }
+  .fcard:hover { border-color: var(--r5); transform: translateY(-2px); }
+  .fcard img { position: absolute; left: 50%; top: 4px; height: 92%; transform: translateX(-50%); }
+  .fcard img.wep { top: 28px; height: 54%; }
+  .fcard .foot { position: absolute; left: 0; right: 0; bottom: 0; padding: var(--s3); background: linear-gradient(0deg, rgba(9,9,11,.97) 55%, rgba(9,9,11,0)); }
+  .fcard .foot b { color: var(--fg); font-weight: 600; font-size: 14px; }
+  .fcard .costbar { height: 3px; background: var(--accent); border-radius: 2px; margin: 6px 0; } .fcard .costbar i { display: block; height: 3px; border-radius: 2px; background: var(--r5); }
+  .fcard .n { position: absolute; top: var(--s2); left: var(--s2); }
+
+  /* Estatísticas */
+  .reads { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--s3); margin-bottom: var(--s3); }
+  .read { padding: var(--s3) var(--s4); } .read .l { font-size: 11px; color: var(--faint); } .read .v { font-size: 22px; color: var(--fg); font-weight: 600; } .read .h { font-size: 11px; color: var(--mfg); }
+  .chart { padding: var(--s4); }
+  .bars { position: relative; height: 220px; display: flex; align-items: flex-end; gap: var(--s3); padding: 0 var(--s2) 0 36px; border-bottom: 1px solid var(--accent); }
+  .bars .soft { position: absolute; left: 36px; right: 0; border-top: 1px dashed rgba(232,194,106,.4); background: rgba(232,194,106,.05); }
+  .bars .axis { position: absolute; left: 0; font-size: 10px; color: var(--faint); transform: translateY(50%); }
+  .bars .gl { position: absolute; left: 30px; right: 0; height: 1px; background: rgba(39,39,42,.6); }
+  .bar { position: relative; flex: 1; max-width: 56px; border-radius: 4px 4px 0 0; background: var(--r5); opacity: .85; transition: opacity .12s; }
+  .bar.lost { background: repeating-linear-gradient(135deg, var(--r5) 0 6px, #B89645 6px 12px); }
+  .bar:hover { opacity: 1; }
+  .bar img { position: absolute; top: -34px; left: 50%; transform: translateX(-50%); width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--r5); background: var(--muted); object-fit: cover; }
+  .bar span { position: absolute; top: 4px; left: 0; right: 0; text-align: center; font-size: 11px; color: #241B05; font-weight: 600; }
+  .barlbl { display: flex; gap: var(--s3); padding: 6px var(--s2) 0 36px; } .barlbl div { flex: 1; max-width: 56px; text-align: center; font-size: 10px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Histórico */
+  .filters { display: flex; gap: var(--s2); align-items: center; margin-bottom: var(--s3); flex-wrap: wrap; }
+  .tog { border: 1px solid var(--input); border-radius: 6px; padding: 4px 10px; font-size: 12px; color: var(--mfg); cursor: pointer; background: transparent; }
+  .tog.on { color: var(--fg); background: var(--accent); }
+  .search { margin-left: auto; width: 240px; border: 1px solid var(--input); background: var(--muted); border-radius: 6px; padding: 5px 10px; color: var(--text); font: inherit; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-weight: 400; font-size: 11px; color: var(--faint); padding: var(--s2) var(--s4); border-bottom: 1px solid var(--accent); }
+  td { padding: 7px var(--s4); border-bottom: 1px solid rgba(39,39,42,.5); font-size: 12px; }
+  tr.multi-end td { border-bottom: 1px solid var(--accent); }
+  td .it { display: flex; align-items: center; gap: var(--s2); color: var(--fg); }
+  td .it img { width: 24px; height: 24px; border-radius: 4px; object-fit: cover; background: var(--muted); }
+  td .r5 { color: var(--r5); } td .r4 { color: var(--r4); } td .r3 { color: var(--faint); }
+  tr.five td { background: rgba(232,194,106,.05); }
+
+  /* Trilho */
+  .rail { padding-top: var(--s5); position: sticky; top: 64px; align-self: start; }
+  .rail .card { padding: var(--s4); margin-bottom: var(--s3); }
+  .btn { display: inline-flex; align-items: center; gap: 6px; border-radius: 6px; padding: 7px 12px; font: 600 12px Inter, sans-serif; cursor: pointer; border: 1px solid var(--input); background: transparent; color: var(--fg); }
+  .btn.primary { background: var(--fg); color: #09090B; border-color: var(--fg); }
+  .acc { display: flex; align-items: center; gap: var(--s2); padding: var(--s2); border-radius: 6px; } .acc.on { background: var(--accent); }
+  .acc .dot { width: 8px; height: 8px; border-radius: 4px; background: var(--faint); } .acc.on .dot { background: var(--fg); }
+  .note { font-size: 11px; color: var(--faint); margin-top: var(--s3); line-height: 1.5; }
+  .proto { position: fixed; right: 12px; bottom: 10px; font-size: 11px; color: var(--faint); background: var(--card); border: 1px solid var(--accent); border-radius: 6px; padding: 3px 8px; }
+  .tip { position: fixed; pointer-events: none; z-index: 50; background: #18181B; border: 1px solid var(--input); border-radius: 8px; padding: 8px 10px; font-size: 12px; display: none; max-width: 260px; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+  .tip .t { font-size: 11px; color: var(--faint); } .tip b { color: var(--fg); }
+</style>
+</head>
+<body>
+
+<div class="hero" id="hero">
+  <div class="bg" id="heroBg"></div>
+  <img class="art" id="heroArt" alt="">
+  <div class="veil"></div>
+  <div class="content">
+    <div class="eyebrow">Convene · conta 7••••12 · América</div>
+    <h1>Pity agora</h1>
+    <div class="mfg" style="margin-bottom: 6px">Ressonante em destaque</div>
+    <div class="readout">
+      <span class="big mono" id="heroPity">47</span><span class="of mono">/ 80</span>
+      <span class="chip gold">Garantido: a próxima 5★ é a do destaque</span>
+    </div>
+    <div style="max-width: 460px; margin-top: var(--s3)">
+      <div class="rod" id="heroRod"><div class="fill"></div></div>
+      <div class="rod-scale mono"><span>0</span><span>10</span><span>20</span><span>30</span><span>40</span><span>50</span><span>60</span><span>70</span><span>80</span></div>
+    </div>
+    <div class="meta">
+      <span><span class="mono" style="color: var(--fg)">33</span> tiros até o máximo</span>
+      <span><span class="mono" style="color: var(--fg)">5.280</span> Astrite</span>
+      <span style="display: flex; gap: 6px; align-items: center">4★ <span class="mono" style="color: var(--r4)">3/10</span> <span class="seg4" id="heroSeg"></span></span>
+    </div>
+  </div>
+  <div class="tag">
+    <span class="faint" style="font-size: 11px">Última 5★ do destaque</span>
+    <b id="heroName">Camellya</b>
+    <span class="mfg mono" style="font-size: 12px">71 tiros · venceu o 50/50 · 12/03/2025</span>
+  </div>
+  <div class="compact">
+    <b style="color: var(--fg)">Convene</b>
+    <span class="mfg">Destaque <span class="mono" style="color: var(--fg)">47/80</span></span>
+    <span class="chip gold">Garantido</span>
+    <span class="mfg">Arma <span class="mono" style="color: var(--fg)">12/80</span></span>
+    <span class="mfg">Permanente <span class="mono" style="color: var(--fg)">33/80</span></span>
+    <span style="flex: 1"></span>
+    <button class="btn">⟳ Atualizar</button>
+  </div>
+</div>
+
+<div class="page">
+  <main>
+    <nav class="secnav" id="secnav">
+      <a href="#pity" class="on">Pity agora</a>
+      <a href="#fives">5★ obtidas</a>
+      <a href="#stats">Estatísticas</a>
+      <a href="#hist">Histórico</a>
+    </nav>
+
+    <section id="pity">
+      <h2>Pity por banner</h2>
+      <p class="sub">Quanto falta em cada banner, se a próxima é garantida e quem foi a última 5★.</p>
+      <div class="banners" id="banners"></div>
+    </section>
+
+    <section id="fives">
+      <h2>5★ obtidas <span class="faint" style="font-weight: 400" id="fivesCount"></span></h2>
+      <p class="sub">Da mais recente para a mais antiga. A barra é o custo em tiros, na escala 0–80.</p>
+      <div class="fives" id="fivesGrid"></div>
+    </section>
+
+    <section id="stats">
+      <h2>Estatísticas</h2>
+      <p class="sub">Só da sua conta. Nada é comparado com média de comunidade.</p>
+      <div class="reads">
+        <div class="card read"><div class="l">Tiros</div><div class="v mono">712</div><div class="h">em 6 banners</div></div>
+        <div class="card read"><div class="l">5★</div><div class="v mono" style="color: var(--r5)">9</div><div class="h">1 a cada 66 tiros</div></div>
+        <div class="card read"><div class="l">4★</div><div class="v mono" style="color: var(--r4)">84</div><div class="h">1 a cada 8,5 tiros</div></div>
+        <div class="card read"><div class="l">50/50</div><div class="v mono">3 de 4</div><div class="h">vencidos no destaque</div></div>
+        <div class="card read"><div class="l">Astrite equivalente</div><div class="v mono">113.920</div><div class="h">712 × 160</div></div>
+      </div>
+      <div class="card chart">
+        <div style="display: flex; justify-content: space-between; margin-bottom: 40px">
+          <div><b style="color: var(--fg)">Tiros por 5★</b> <span class="faint">· destaque e arma · em ordem</span></div>
+          <div class="faint" style="font-size: 11px">listrado = perdeu o 50/50</div>
+        </div>
+        <div class="bars" id="bars"></div>
+        <div class="barlbl" id="barlbl"></div>
+      </div>
+    </section>
+
+    <section id="hist">
+      <h2>Histórico</h2>
+      <p class="sub">Todos os tiros guardados neste computador, mesmo os que o jogo já não mostra.</p>
+      <div class="filters">
+        <button class="tog on">Todos</button><button class="tog">5★</button><button class="tog">4★</button><button class="tog">3★</button>
+        <span style="width: 12px"></span>
+        <button class="tog on">Destaque</button><button class="tog">Arma</button><button class="tog">Permanente</button>
+        <input class="search" placeholder="Buscar item  ( / )">
+      </div>
+      <div class="card" style="overflow: hidden">
+        <table>
+          <thead><tr><th style="width: 150px">Hora</th><th>Item</th><th style="width: 110px">Tipo</th><th style="width: 60px">★</th><th style="width: 90px; text-align: right">Pity</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <aside class="rail">
+    <div class="card">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--s3)">
+        <b style="color: var(--fg)">Importação</b><span class="faint" style="font-size: 11px">há 2 h</span>
+      </div>
+      <button class="btn primary" style="width: 100%; justify-content: center">⟳ Atualizar do jogo</button>
+      <div style="display: flex; gap: var(--s2); margin-top: var(--s2)">
+        <button class="btn" style="flex: 1; justify-content: center">Escolher log…</button>
+        <button class="btn" style="flex: 1; justify-content: center">Colar URL</button>
+      </div>
+      <div class="note">Última importação: 14 tiros novos em 2 banners, 698 já estavam guardados.</div>
+    </div>
+    <div class="card">
+      <b style="color: var(--fg)">Contas</b>
+      <div style="margin-top: var(--s2)">
+        <div class="acc on"><span class="dot"></span><span class="mono">7••••12</span><span class="faint">América · 712 tiros</span></div>
+        <div class="acc"><span class="dot"></span><span class="mono">8••••40</span><span class="faint">Ásia · 96 tiros</span></div>
+      </div>
+      <div class="note">O seletor só aparece com mais de uma conta.</div>
+    </div>
+    <div class="card">
+      <b style="color: var(--fg)">Privacidade</b>
+      <div class="note" style="margin-top: var(--s2)">Fica só neste computador, no tethys.db. O token da URL é usado na importação e descartado. Nada vai para outros sites.</div>
+    </div>
+  </aside>
+</div>
+
+<div class="tip" id="tip"></div>
+<div class="proto">protótipo · dados de exemplo · arte real da biblioteca</div>
+
+<script>
+const E = 'https://api-v2.encore.moe/resource/Data/Game/Aki/UI/UIResources/Common/Image/';
+const R = {
+  camellya:   { n: 'Camellya',   el: 'Aniquilante', bg: E + 'BgCgBig/T_LuckdrawBgChun_R.webp',      card: E + 'IconRolePile/T_IconRole_Pile_chun_UI.webp',     face: E + 'IconRoleHead256/T_IconRoleHead256_29_UI.webp' },
+  carlotta:   { n: 'Carlotta',   el: 'Criogênico',  bg: E + 'BgCgBig/T_LuckdrawBgKelaita_R.webp',   card: E + 'IconRolePile/T_IconRole_Pile_kelaita_UI.webp',  face: E + 'IconRoleHead256/T_IconRoleHead256_32_UI.webp' },
+  changli:    { n: 'Changli',    el: 'Térmico',     card: E + 'IconRolePile/T_IconRole_Pile_changli_UI.webp',  face: E + 'IconRoleHead256/T_IconRoleHead256_26_UI.webp' },
+  jinhsi:     { n: 'Jinhsi',     el: 'Fotônico',    card: E + 'IconRolePile/T_IconRole_Pile_jinxi_UI.webp',    face: E + 'IconRoleHead256/T_IconRoleHead256_24_UI.webp' },
+  verina:     { n: 'Verina',     el: 'Fotônico',    card: E + 'IconRolePile/T_IconRole_Pile_jueyuan_UI.webp',  face: E + 'IconRoleHead256/T_IconRoleHead256_3_UI.webp' },
+  cartethyia: { n: 'Cartethyia', el: 'Pneumático',  card: E + 'IconRolePile/T_IconRole_Pile_katixiya_UI.webp', face: E + 'IconRoleHead256/T_IconRoleHead256_40_UI.webp' },
+  zani:       { n: 'Zani',       el: 'Fotônico',    card: E + 'IconRolePile/T_IconRole_Pile_zanni_UI.webp',    face: E + 'IconRoleHead256/T_IconRoleHead256_38_UI.webp' },
+  phrolova:   { n: 'Phrolova',   el: 'Aniquilante', card: E + 'IconRolePile/T_IconRole_Pile_fuluoluo_UI.webp', face: E + 'IconRoleHead256/T_IconRoleHead256_41_UI.webp' },
+  yinlin:     { n: 'Yinlin',     el: 'Voltaico',    card: E + 'IconRolePile/T_IconRole_Pile_yinlin_UI.webp',   face: E + 'IconRoleHead256/T_IconRoleHead256_17_UI.webp' },
+  sanhua:     { n: 'Sanhua',     el: 'Criogênico',  face: E + 'IconRoleHead256/T_IconRoleHead256_7_UI.webp' },
+  danjin:     { n: 'Danjin',     el: 'Aniquilante', face: E + 'IconRoleHead256/T_IconRoleHead256_10_UI.webp' },
+};
+const W = {
+  luminazul:  { n: 'Espadão Luminazul', icon: E + 'IconWeapon/T_IconWeapon21010015_UI.webp' },
+  jadeloong:  { n: 'Espadão Jadeloong', icon: E + 'IconWeapon/T_IconWeapon21010016_UI.webp' },
+  colheita:   { n: 'Eras de Colheita',  icon: E + 'IconWeapon/T_IconWeapon21010026_UI.webp' },
+};
+
+// Hero: fundo de convocação + arte de corpo da última 5★ do destaque.
+document.getElementById('heroBg').style.backgroundImage = `url(${R.camellya.bg})`;
+document.getElementById('heroArt').src = R.camellya.card;
+const rod = (el, v, max) => {
+  el.querySelector('.fill').style.width = `calc(${v / max * 100}% - 2px)`;
+  for (let k = 1; k < max / 10; k++) { const t = document.createElement('i'); t.className = 'tick'; t.style.left = (k * 10 / max * 100) + '%'; el.appendChild(t); }
+};
+rod(document.getElementById('heroRod'), 47, 80);
+document.getElementById('heroSeg').innerHTML = Array.from({ length: 10 }, (_, i) => `<i class="${i < 3 ? 'on' : ''}"></i>`).join('');
+
+// Pity por banner.
+const banners = [
+  { name: 'Ressonante em destaque', pity: 47, max: 80, p4: 3, chip: ['gold', 'Garantido'], last: R.camellya, lastN: 'Camellya', ago: 47 },
+  { name: 'Arma em destaque', pity: 12, max: 80, p4: 6, chip: ['sky', 'Sempre a do destaque'], last: W.luminazul, wep: true, lastN: 'Espadão Luminazul', ago: 12 },
+  { name: 'Permanente de Ressonantes', pity: 33, max: 80, p4: 1, chip: ['', 'Sem 50/50'], last: R.verina, lastN: 'Verina', ago: 33 },
+  { name: 'Permanente de Armas', pity: 61, max: 80, p4: 8, chip: ['', 'Sem 50/50'], last: W.jadeloong, wep: true, lastN: 'Espadão Jadeloong', ago: 61 },
+  { name: 'Colaboração', pity: 21, max: 80, p4: 4, chip: ['', '50/50'], last: null, lastN: 'nenhuma ainda', ago: null },
+  { name: 'Novato', pity: 50, max: 50, p4: 0, chip: ['', 'Concluído'], last: R.yinlin, lastN: 'Yinlin', ago: null, done: true },
+];
+document.getElementById('banners').innerHTML = banners.map((b, i) => `
+  <div class="card bcard">
+    <div><div class="name">${b.name}</div><div class="faint" style="font-size: 11px">pity máximo ${b.max}</div></div>
+    <div class="last">${b.last ? `<img class="${b.wep ? 'wep' : ''}" src="${b.wep ? b.last.icon : b.last.face}" alt="">` : `<div style="width:72px;height:72px;border-radius:8px;border:1px dashed var(--input);margin-bottom:4px"></div>`}${b.lastN}</div>
+    <div class="head"><span class="num mono">${b.done ? '—' : b.pity}<small> / ${b.max}</small></span><span class="chip ${b.chip[0]}">${b.chip[1]}</span></div>
+    <div class="full"><div class="rod" data-v="${b.done ? 0 : b.pity}" data-m="${b.max}"><div class="fill"></div></div></div>
+    <div class="full foot">
+      <span class="mfg">${b.done ? 'Banner concluído' : `faltam <span class="mono" style="color:var(--fg)">${b.max - b.pity}</span> · <span class="mono" style="color:var(--fg)">${((b.max - b.pity) * 160).toLocaleString('pt-BR')}</span> Astrite`}</span>
+      <span style="display:flex;gap:6px;align-items:center" class="faint">4★ <span class="seg4">${Array.from({ length: 10 }, (_, k) => `<i class="${k < b.p4 ? 'on' : ''}"></i>`).join('')}</span></span>
+    </div>
+  </div>`).join('');
+document.querySelectorAll('.bcard .rod').forEach(r => rod(r, +r.dataset.v, +r.dataset.m));
+
+// 5★ obtidas.
+const got = [
+  { r: R.camellya, cost: 71, won: true, date: '12/03/2025', ban: 'Destaque' },
+  { w: W.luminazul, cost: 58, date: '02/03/2025', ban: 'Arma' },
+  { r: R.carlotta, cost: 66, won: true, date: '14/12/2024', ban: 'Destaque' },
+  { r: R.verina, cost: 79, won: false, date: '20/11/2024', ban: 'Destaque' },
+  { r: R.zani, cost: 54, won: true, date: '30/09/2024', ban: 'Destaque' },
+  { r: R.verina, cost: 67, date: '02/09/2024', ban: 'Permanente' },
+  { w: W.jadeloong, cost: 75, date: '10/08/2024', ban: 'Arma padrão' },
+  { r: R.changli, cost: 62, won: true, date: '22/07/2024', ban: 'Destaque' },
+  { r: R.yinlin, cost: 38, date: '24/05/2024', ban: 'Novato' },
+];
+document.getElementById('fivesCount').textContent = '· ' + got.length;
+document.getElementById('fivesGrid').innerHTML = got.map(g => `
+  <div class="fcard">
+    <img class="${g.w ? 'wep' : ''}" src="${g.w ? g.w.icon : g.r.card}" alt="">
+    <span class="n chip" style="background:rgba(9,9,11,.7)">${g.ban}</span>
+    <div class="foot">
+      <b>${g.w ? g.w.n : g.r.n}</b>
+      <div class="costbar"><i style="width:${g.cost / 80 * 100}%"></i></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px">
+        <span><span class="mono" style="color:var(--fg);font-size:13px">${g.cost}</span> <span class="faint">tiros</span></span>
+        ${g.won === false ? '<span class="chip red" style="font-size:10px;padding:0 6px">perdeu o 50/50</span>' : `<span class="faint mono">${g.date}</span>`}
+      </div>
+    </div>
+  </div>`).join('');
+
+// Tiros por 5★ (destaque e arma, em ordem cronológica).
+const seq = got.filter(g => g.ban === 'Destaque' || g.ban === 'Arma').reverse();
+const H = 220, bars = document.getElementById('bars');
+let html = '';
+for (const v of [0, 20, 40, 60, 80]) html += `<div class="gl" style="bottom:${v / 80 * H}px"></div><div class="axis mono" style="bottom:${v / 80 * H}px">${v}</div>`;
+html += seq.map((g, i) => `<div class="bar ${g.won === false ? 'lost' : ''}" data-i="${i}" style="height:${g.cost / 80 * H}px"><img src="${g.w ? g.w.icon : g.r.face}" alt="" style="${g.w ? 'object-fit:contain;padding:2px' : ''}"><span class="mono">${g.cost}</span></div>`).join('');
+bars.innerHTML = html;
+document.getElementById('barlbl').innerHTML = seq.map(g => `<div>${g.w ? g.w.n.split(' ').pop() : g.r.n}</div>`).join('');
+const tip = document.getElementById('tip');
+bars.querySelectorAll('.bar').forEach(b => {
+  const g = seq[b.dataset.i];
+  b.onmousemove = e => { tip.style.display = 'block'; tip.style.left = e.clientX + 14 + 'px'; tip.style.top = e.clientY + 14 + 'px';
+    tip.innerHTML = `<div class="t">${g.ban} · ${g.date}</div><b>${g.w ? g.w.n : g.r.n}</b><div><span class="mono" style="color:var(--r5)">${g.cost}</span> tiros desde a 5★ anterior${g.won === false ? '<br><span style="color:var(--lament)">perdeu o 50/50 → a próxima veio garantida</span>' : g.won ? '<br><span class="faint">venceu o 50/50</span>' : ''}</div>`; };
+  b.onmouseleave = () => tip.style.display = 'none';
+});
+
+// Histórico (multi de 10 agrupado).
+const rows = [
+  ['12/03/2025 21:04', R.camellya, 'Ressonante', 5, 71], ['12/03/2025 21:04', R.danjin, 'Ressonante', 4, 9], ['12/03/2025 21:04', null, 'Arma', 3, 8, 'Lâmina de Guarda'],
+  ['12/03/2025 21:04', null, 'Arma', 3, 7, 'Pistolas de Guarda'], ['12/03/2025 21:04', R.sanhua, 'Ressonante', 4, 10, null, true],
+  ['11/03/2025 18:40', null, 'Arma', 3, 6, 'Retificador de Guarda'], ['11/03/2025 18:40', R.danjin, 'Ressonante', 4, 5], ['11/03/2025 18:40', null, 'Arma', 3, 4, 'Manopla de Guarda', true],
+];
+document.getElementById('rows').innerHTML = rows.map(r => `
+  <tr class="${r[3] === 5 ? 'five' : ''} ${r[6] ? 'multi-end' : ''}">
+    <td class="mono faint">${r[0]}</td>
+    <td><div class="it">${r[1] ? `<img src="${r[1].face}" alt="">` : '<img alt="" style="opacity:.4">'}${r[1] ? r[1].n : r[5]}</div></td>
+    <td class="mfg">${r[2]}</td>
+    <td class="mono r${r[3]}">${r[3]}★</td>
+    <td class="mono" style="text-align:right">${r[4]}</td>
+  </tr>`).join('');
+
+// Hero recolhe ao rolar; navegação acompanha a seção visível.
+const hero = document.getElementById('hero');
+const links = [...document.querySelectorAll('.secnav a')];
+addEventListener('scroll', () => {
+  hero.classList.toggle('collapsed', scrollY > 120);
+  let cur = links[0];
+  for (const a of links) if (document.querySelector(a.getAttribute('href')).getBoundingClientRect().top < 160) cur = a;
+  links.forEach(a => a.classList.toggle('on', a === cur));
+});
+links.forEach(a => a.onclick = e => { e.preventDefault(); document.querySelector(a.getAttribute('href')).scrollIntoView({ behavior: 'smooth' }); });
+</script>
+</body>
+</html>
