@@ -1,0 +1,17 @@
+{
+  "name": "tethys",
+  "private": true,
+  "description": "Atalhos de desenvolvimento do TETHYS (o app é Rust; aqui não há dependências npm).",
+  "scripts": {
+    "dev": "node scripts/dev.js",
+    "dev:release": "node scripts/dev.js --release",
+    "check": "node scripts/cargo.js clippy --workspace --all-targets",
+    "test": "node scripts/cargo.js test --workspace",
+    "build": "node scripts/cargo.js build --release -p tethys-app",
+    "release": "node scripts/release.js",
+    "release:patch": "node scripts/release.js --bump patch",
+    "release:minor": "node scripts/release.js --bump minor",
+    "sync": "node scripts/cargo.js run -p tethys-cli --",
+    "prototype": "node prototype/tools/serve.js 5510"
+  }
+}

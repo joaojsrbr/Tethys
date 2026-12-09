@@ -1,0 +1,291 @@
+//! Linguagem de movimento do TETHYS: "tudo vem de algum lugar".
+//!
+//! Movimento só existe para dizer de onde algo veio ou para onde foi. Sem brilho, sem mola,
+//! sem passar do ponto. Três durações e duas curvas para o app inteiro:
+//!
+//! - `QUICK` (120 ms, ease-out): hover e pressão — só cor e contorno.
+//! - `SETTLE` (240 ms, ease-out): algo chega ou muda de estado.
+//! - `TRAVEL` (420 ms, ease-in-out): um objeto viaja entre dois lugares.
+//!
+//! Com "Reduzir movimento", `SETTLE` e `TRAVEL` viram só uma troca de opacidade de `FADE`.
+
+use crate::theme::{self, with_alpha};
+use egui::{CornerRadius, Id, Pos2, Rect, Response, Stroke, Vec2};
+use std::collections::HashMap;
+
+pub const QUICK: f32 = 0.12;
+pub const SETTLE: f32 = 0.24;
+pub const TRAVEL: f32 = 0.42;
+/// Troca de opacidade usada no lugar dos deslocamentos com "Reduzir movimento".
+pub const FADE: f32 = 0.12;
+/// Pressão de um card (encolhe para 98%).
+pub const PRESS: f32 = 0.08;
+
+/// Chegada: ease-out cúbico.
+pub fn ease_out(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    1.0 - (1.0 - t).powi(3)
+}
+
+/// Viagem: ease-in-out cúbico.
+pub fn ease_in_out(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 }
+}
+
+/// Progresso linear (0 a 1) de uma animação que começou em `t0`; pede repintura enquanto anda.
+pub fn progress(ctx: &egui::Context, t0: f64, dur: f32) -> f32 {
+    if dur <= 0.0 {
+        return 1.0;
+    }
+    let k = ((ctx.input(|i| i.time) - t0) / dur as f64).clamp(0.0, 1.0) as f32;
+    if k < 1.0 {
+        ctx.request_repaint();
+    }
+    k
+}
+
+// ---------------------------------------------------------------------------
+// Foco de teclado
+// ---------------------------------------------------------------------------
+
+const KEYBOARD: &str = "motion_keyboard_nav";
+
+/// Chamado uma vez por quadro: Tab liga o modo teclado; mexer ou clicar o mouse desliga.
+pub fn track_input(ctx: &egui::Context) {
+    let (tab, pointer) = ctx.input(|i| (i.key_pressed(egui::Key::Tab), i.pointer.any_pressed() || i.pointer.delta() != Vec2::ZERO));
+    if tab || pointer {
+        ctx.data_mut(|d| d.insert_temp(Id::unique(KEYBOARD), tab));
+    }
+}
+
+pub fn keyboard_nav(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<bool>(Id::unique(KEYBOARD))).unwrap_or(false)
+}
+
+/// Hover, pressão e foco de um card clicável. Devolve o hover (0 a 1, 120 ms), o quanto a
+/// imagem cresce dentro da moldura (0 com "Reduzir movimento") e o retângulo com a pressão.
+pub fn card(ui: &egui::Ui, resp: &Response, rect: Rect) -> (f32, f32, Rect) {
+    let ctx = ui.ctx();
+    let focused = resp.has_focus() && keyboard_nav(ctx);
+    if resp.gained_focus() && focused {
+        resp.scroll_to_me(None);
+    }
+    let hov = ctx.animate_bool_with_time(resp.id, resp.hovered() || focused, QUICK);
+    if theme::reduced(ctx) {
+        return (hov, 0.0, rect);
+    }
+    let press = ctx.animate_bool_with_time(resp.id.with("press"), resp.is_pointer_button_down_on(), PRESS);
+    (hov, hov, Rect::from_center_size(rect.center(), rect.size() * (1.0 - 0.02 * press)))
+}
+
+/// Anel de foco de teclado: 2 px brancos, afastado 2 px da borda. Aparece sem animação.
+pub fn focus_ring(ui: &egui::Ui, resp: &Response, rect: Rect, radius: u8) {
+    if resp.has_focus() && keyboard_nav(ui.ctx()) {
+        let r = CornerRadius::same(radius.saturating_add(3));
+        ui.painter().rect_stroke(rect.expand(3.0), r, Stroke::new(2.0, theme::STAR), egui::StrokeKind::Middle);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Grades: cascata na abertura e deslize ao filtrar/ordenar
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Default)]
+struct GridMem {
+    pass: u64,
+    mount_t0: f64,
+    key: u64,
+    change_t0: f64,
+    /// Posições (relativas à origem do conteúdo) antes da última troca de filtro/ordem.
+    from: HashMap<u64, Vec2>,
+    /// Posições deste quadro.
+    cur: HashMap<u64, Vec2>,
+}
+
+/// Movimento de uma grade de cards. Chame `begin` dentro da rolagem, `item` para cada card
+/// visível (na ordem) e `end` no fim.
+pub struct Grid {
+    id: Id,
+    mem: GridMem,
+    now: f64,
+    reduced: bool,
+    origin: Pos2,
+    n: usize,
+    active: bool,
+}
+
+/// Atraso entre um card e o próximo na cascata; a cascata para no 12º.
+const STAGGER: f64 = 0.018;
+const STAGGER_MAX: usize = 12;
+const ENTER: f32 = 0.20;
+const RISE: f32 = 6.0;
+
+impl Grid {
+    /// `key`: identidade do conteúdo (ids na ordem mostrada). Mudou → os cards deslizam.
+    pub fn begin(ui: &egui::Ui, salt: &'static str, key: u64) -> Self {
+        let ctx = ui.ctx();
+        let id = Id::unique(("motion_grid", salt));
+        let pass = ctx.cumulative_pass_nr();
+        let now = ctx.input(|i| i.time);
+        let mut mem: GridMem = ctx.data(|d| d.get_temp(id)).unwrap_or_default();
+        let last = std::mem::take(&mut mem.cur);
+        if mem.pass == 0 || mem.pass + 1 < pass {
+            // A grade não estava na tela: abriu agora.
+            mem.mount_t0 = now;
+            mem.change_t0 = f64::MIN;
+            mem.from.clear();
+            mem.key = key;
+        } else if mem.key != key {
+            mem.key = key;
+            mem.change_t0 = now;
+            mem.from = last;
+        }
+        mem.pass = pass;
+        Grid { id, mem, now, reduced: theme::reduced(ctx), origin: ui.min_rect().min, n: 0, active: false }
+    }
+
+    /// Retângulo e opacidade do card neste quadro.
+    pub fn item(&mut self, item: u64, rect: Rect) -> (Rect, f32) {
+        let rel = rect.min - self.origin;
+        self.mem.cur.insert(item, rel);
+        let i = self.n.min(STAGGER_MAX);
+        self.n += 1;
+        if self.reduced {
+            return (rect, 1.0);
+        }
+        let k = (((self.now - self.mem.mount_t0 - STAGGER * i as f64) / ENTER as f64).clamp(0.0, 1.0)) as f32;
+        let e = ease_out(k);
+        let mut r = rect.translate(Vec2::new(0.0, RISE * (1.0 - e)));
+        let mut a = e;
+        let since = (self.now - self.mem.change_t0) as f32;
+        if since < SETTLE {
+            match self.mem.from.get(&item) {
+                Some(prev) => r = r.translate((*prev - rel) * (1.0 - ease_in_out(since / SETTLE))),
+                None => a *= (since / FADE).clamp(0.0, 1.0),
+            }
+            self.active = true;
+        }
+        if k < 1.0 {
+            self.active = true;
+        }
+        (r, a)
+    }
+
+    pub fn end(self, ctx: &egui::Context) {
+        if self.active {
+            ctx.request_repaint();
+        }
+        let (id, mem) = (self.id, self.mem);
+        ctx.data_mut(|d| d.insert_temp(id, mem));
+    }
+}
+
+/// Identidade de uma lista de ids (para `Grid::begin`).
+pub fn key_of(ids: impl IntoIterator<Item = u64>) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for i in ids {
+        i.hash(&mut h);
+    }
+    h.finish()
+}
+
+/// Desenha `f` com a opacidade multiplicada por `a` (sem alocar espaço no layout).
+pub fn with_opacity<R>(ui: &mut egui::Ui, a: f32, f: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let old = ui.opacity();
+    ui.set_opacity(old * a);
+    let out = f(ui);
+    ui.set_opacity(old);
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Voo do card para a página (elemento compartilhado)
+// ---------------------------------------------------------------------------
+
+const FLIGHT: &str = "motion_flight";
+
+#[derive(Clone, Copy)]
+struct Launch {
+    from: Rect,
+    radius: f32,
+    t0: f64,
+}
+
+/// Clique num card que abre uma página: guarda de onde a imagem sai.
+pub fn launch(ctx: &egui::Context, from: Rect, radius: f32) {
+    let t0 = ctx.input(|i| i.time);
+    ctx.data_mut(|d| d.insert_temp(Id::unique(FLIGHT), Launch { from, radius, t0 }));
+}
+
+/// Pouso na página: pinta a imagem `uri` voando do card até `to` (420 ms, ease-in-out, arco
+/// de 24 px) numa camada acima dos painéis. Devolve a opacidade da imagem da própria página
+/// (0 enquanto voa). Com "Reduzir movimento" não há voo.
+pub fn land(ctx: &egui::Context, uri: &str, to: Rect, to_radius: f32) -> f32 {
+    let key = Id::unique(FLIGHT);
+    let Some(f) = ctx.data(|d| d.get_temp::<Launch>(key)) else {
+        return 1.0;
+    };
+    let k = progress(ctx, f.t0, TRAVEL);
+    if k >= 1.0 || theme::reduced(ctx) {
+        ctx.data_mut(|d| d.remove::<Launch>(key));
+        return 1.0;
+    }
+    let e = ease_in_out(k);
+    let arc = (std::f32::consts::PI * e).sin() * 24.0;
+    let c = f.from.center().lerp(to.center(), e) - Vec2::new(0.0, arc);
+    let size = f.from.size() + (to.size() - f.from.size()) * e;
+    let r = egui::lerp(f.radius..=to_radius, e);
+    // Entra rápido (a página anterior já saiu): nada de imagem surgindo do nada no meio da tela.
+    let a = (k / 0.15).clamp(0.0, 1.0);
+    let lp = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, Id::unique("motion_flight_layer")));
+    paint_fit(ctx, &lp, uri, Rect::from_center_size(c, size), r, a);
+    0.0
+}
+
+/// Imagem ajustada para caber (centralizada), com cantos `radius`, num `Painter` qualquer.
+/// Sem alinhamento ao pixel: a imagem está voando (o snap faria tremer). A faixa de resolução
+/// acompanha o tamanho e, enquanto a próxima decodifica, a mais próxima pronta é usada.
+pub fn paint_fit(_ctx: &egui::Context, painter: &egui::Painter, uri: &str, rect: Rect, radius: f32, a: f32) {
+    use crate::assets::{paint_ex, Fit};
+    // `Trim`: o objeto (arma, Echo) voa do tamanho e lugar em que é pintado na origem e no destino;
+    // imagens sem margem transparente (retratos) ficam iguais a `Contain`.
+    paint_ex(painter, uri, rect, Fit::Trim, Vec2::splat(0.5), radius, with_alpha(egui::Color32::WHITE, a), false);
+}
+
+// ---------------------------------------------------------------------------
+// "Aberto agora" de arma/Echo: o ícone do topo pousa no card da barra lateral
+// ---------------------------------------------------------------------------
+
+/// Retângulo da miniatura do card "Aberto agora" (publicado pela barra lateral a cada quadro).
+pub const OPEN_SLOT: &str = "open_slot";
+/// Hover sobre o card "Aberto agora" (0 a 1), para a página marcar onde se está.
+pub const OPEN_HOVER: &str = "open_hover";
+
+/// O ícone do topo da página (`home`) voa até a miniatura do card conforme o topo sai da tela.
+/// Segue a rolagem (não o relógio): primeiro desce, depois entra na barra pelo lado.
+/// Devolve a opacidade do ícone da própria página.
+pub fn dock_icon(ctx: &egui::Context, uri: &str, home: Rect, radius: f32) -> f32 {
+    let Some(slot) = ctx.data(|d| d.get_temp::<Rect>(Id::unique(OPEN_SLOT))) else {
+        return 1.0;
+    };
+    let p = ctx.data(|d| d.get_temp::<(f32, f32)>(Id::unique(crate::views::OPEN_SCROLL))).map(|x| x.0).unwrap_or(0.0);
+    let q = crate::views::resonator::flight_q(p);
+    if q <= 0.0 {
+        return 1.0;
+    }
+    let lp = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, Id::unique("motion_dock_layer")));
+    if theme::reduced(ctx) {
+        // Sem voo: o ícone some do topo e aparece no card.
+        paint_fit(ctx, &lp, uri, slot, theme::R_CONTROL as f32, (2.0 * q - 1.0).max(0.0));
+        return (1.0 - 2.0 * q).max(0.0);
+    }
+    let ey = ease_in_out((q / 0.65).min(1.0));
+    let ex = ease_in_out(((q - 0.35) / 0.65).max(0.0));
+    let c = egui::pos2(egui::lerp(home.center().x..=slot.center().x, ex), egui::lerp(home.center().y..=slot.center().y, ey));
+    let e = ease_in_out(q);
+    let size = home.size() + (slot.size() - home.size()) * e;
+    paint_fit(ctx, &lp, uri, Rect::from_center_size(c, size), egui::lerp(radius..=theme::R_CONTROL as f32, e), 1.0);
+    0.0
+}

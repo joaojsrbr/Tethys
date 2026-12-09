@@ -1,0 +1,37 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod app;
+mod assets;
+mod backdrop;
+mod icon;
+mod motion;
+mod sidebar;
+mod sync_ctl;
+mod theme;
+mod views;
+
+fn main() -> eframe::Result {
+    // `--export-icon <pasta>`: grava o ícone (.ico + PNGs) e sai, sem abrir janela.
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(i) = args.iter().position(|a| a == "--export-icon") {
+        let dir = args.get(i + 1).map(std::path::PathBuf::from).unwrap_or_else(|| "assets".into());
+        if let Err(e) = icon::export(&dir) {
+            eprintln!("ícone: {e:#}");
+            std::process::exit(1);
+        }
+        println!("ícone gravado em {}", dir.display());
+        return Ok(());
+    }
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title("TETHYS — Arquivo da Black Shores")
+            .with_icon(std::sync::Arc::new(icon::window_icon()))
+            .with_inner_size([1440.0, 900.0])
+            .with_min_inner_size([960.0, 600.0])
+            // Barra de título própria (integrada ao app); bordas de redimensionar feitas no app.
+            .with_decorations(false),
+        persist_window: true,
+        ..Default::default()
+    };
+    eframe::run_native("TETHYS", options, Box::new(|cc| Ok(Box::new(app::TethysApp::new(cc)))))
+}

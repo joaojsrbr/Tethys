@@ -1,0 +1,49 @@
+use anyhow::Result;
+use clap::Parser;
+use std::path::PathBuf;
+use tethys_sync::{SyncEvent, SyncOptions};
+
+/// Sincroniza a biblioteca do TETHYS (dados + assets) para a pasta do app.
+#[derive(Parser)]
+#[command(version)]
+struct Args {
+    /// Pasta do app. Padrão: %LOCALAPPDATA%\TETHYS (ou TETHYS_DATA_DIR).
+    #[arg(long)]
+    data_dir: Option<PathBuf>,
+    /// Idiomas, o primeiro é o principal.
+    #[arg(long, value_delimiter = ',', default_value = "pt,en")]
+    langs: Vec<String>,
+    /// Baixa de novo todos os assets.
+    #[arg(long)]
+    force_assets: bool,
+    /// Não usa a Nanoka (armas recomendadas e EXP); fica só a Encore.
+    #[arg(long)]
+    no_nanoka: bool,
+    /// Não usa os guias oficiais da Kuro (equipes recomendadas).
+    #[arg(long)]
+    no_guides: bool,
+}
+
+fn main() -> Result<()> {
+    let a = Args::parse();
+    let mut opts = SyncOptions { langs: a.langs, force_assets: a.force_assets, ..Default::default() };
+    opts.sources.nanoka = !a.no_nanoka;
+    opts.sources.kuro_guides = !a.no_guides;
+    if let Some(d) = a.data_dir {
+        opts.data_dir = d;
+    }
+    eprintln!("Pasta do app: {}", opts.data_dir.display());
+    let summary = tethys_sync::sync(&opts, &|e| match e {
+        SyncEvent::Stage(s) => eprintln!("» {s:?}"),
+        SyncEvent::Assets { done, total, .. } if done == total || done % 25 == 0 => eprintln!("  assets {done}/{total}"),
+        _ => {}
+    })?;
+    eprintln!(
+        "OK em {} ms · {} Resonators · assets: {} baixados, {} reaproveitados, {} falharam · novos: {:?}",
+        summary.duration_ms, summary.resonators, summary.assets_downloaded, summary.assets_reused, summary.assets_failed.len(), summary.added
+    );
+    for f in &summary.assets_failed {
+        eprintln!("  falhou: {f}");
+    }
+    Ok(())
+}

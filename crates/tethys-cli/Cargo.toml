@@ -1,0 +1,15 @@
+[package]
+name = "tethys-cli"
+description = "Sincronização do TETHYS sem interface (agendador, CI, diagnóstico)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "tethys-sync"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+tethys-sync.workspace = true

@@ -1,0 +1,23 @@
+[package]
+name = "tethys-app"
+description = "TETHYS — app desktop (Windows) da biblioteca de Wuthering Waves."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "tethys"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tethys-sync.workspace = true
+egui = "0.38"
+# Renderizador glow (OpenGL) no lugar do wgpu padrão: mesma imagem, ~170 MB a menos de memória
+# privada (medido: 376 → 201 MB na tela de Configurações, 409 → 205 MB no catálogo).
+eframe = { version = "0.38", default-features = false, features = ["persistence", "glow", "accesskit", "clipboard", "default_fonts", "links"] }
+# Imagens: carregador próprio (`src/assets.rs`) lendo do tethys.db; `image` decodifica e reduz.
+image.workspace = true
+rusqlite.workspace = true

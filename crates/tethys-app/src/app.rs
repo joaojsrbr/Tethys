@@ -1,0 +1,1909 @@
+//! Shell do TETHYS: barra lateral, uma view por vez com histórico, paleta Ctrl+K e barra de status.
+
+use crate::sync_ctl::{SyncController, SyncStatus};
+use crate::theme::{self, *};
+use crate::views::{self, catalog::CatalogState, sources::SourcesState, weapons::WeaponsState, echoes::{EchoesState, MonstersState}};
+use egui::{Align, Color32, Key, KeyboardShortcut, Layout, Modifiers, RichText, Sense, Stroke, Vec2};
+use serde::{Deserialize, Serialize};
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap};
+use std::path::PathBuf;
+use std::sync::Arc;
+use tethys_sync::model::{Library, Manifest, ResonatorDetail, WeaponDetail};
+
+// ---------------------------------------------------------------------------
+// Navegação
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Section {
+    Weapons,
+    Echoes,
+    Enemies,
+    Builds,
+    Teams,
+    Damage,
+    Convene,
+    Factions,
+    Regions,
+    Timeline,
+    Glossary,
+}
+
+impl Section {
+    pub fn title(self) -> &'static str {
+        match self {
+            Section::Weapons => "Armas",
+            Section::Echoes => "Echoes e Sonatas",
+            Section::Enemies => "Inimigos",
+            Section::Builds => "Builds",
+            Section::Teams => "Equipes",
+            Section::Damage => "Calculadora de dano",
+            Section::Convene => "Convene e pity",
+            Section::Factions => "Facções",
+            Section::Regions => "Regiões",
+            Section::Timeline => "Linha do tempo",
+            Section::Glossary => "Glossário",
+        }
+    }
+    pub fn icon(self) -> &'static str {
+        match self {
+            // Ícones Lucide; desenhar com `theme::icons()`.
+            Section::Weapons => theme::icon::SWORDS,
+            Section::Echoes => theme::icon::AUDIO_WAVEFORM,
+            Section::Enemies => theme::icon::SKULL,
+            Section::Builds => theme::icon::HAMMER,
+            Section::Teams => theme::icon::USERS,
+            Section::Damage => theme::icon::CALCULATOR,
+            Section::Convene => theme::icon::GEM,
+            Section::Factions => theme::icon::FLAG,
+            Section::Regions => theme::icon::MAP,
+            Section::Timeline => theme::icon::HISTORY,
+            Section::Glossary => theme::icon::BOOK_OPEN,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum View {
+    Home,
+    Weapons,
+    Weapon(u32),
+    Echoes,
+    Echo(u32),
+    Monsters,
+    Catalog,
+    Resonator(u32),
+    Sources,
+    Settings,
+    /// Soma da Mesa de farm de todos os Resonators marcados.
+    Farm,
+    /// Céu do Tethys em tela cheia.
+    Sky,
+    Section(Section),
+}
+
+/// Posição da tela na barra lateral (de cima para baixo), para a direção da transição.
+/// Páginas de detalhe ficam logo abaixo da lista de onde vêm.
+fn nav_order(v: &View) -> f32 {
+    match v {
+        View::Home => 0.0,
+        View::Sky => 0.5,
+        View::Catalog => 1.0,
+        View::Resonator(_) => 1.5,
+        View::Weapons => 2.0,
+        View::Weapon(_) => 2.5,
+        View::Echoes => 3.0,
+        View::Echo(_) => 3.5,
+        View::Monsters => 4.0,
+        View::Farm => 5.0,
+        View::Sources => 10.0,
+        View::Settings => 11.0,
+        View::Section(s) => 20.0 + *s as u8 as f32,
+    }
+}
+
+fn is_detail(v: &View) -> bool {
+    matches!(v, View::Resonator(_) | View::Weapon(_) | View::Echo(_))
+}
+
+/// Céu do Tethys (o Início): tela cheia, sem a barra lateral fixa.
+fn is_sky(v: &View) -> bool {
+    matches!(v, View::Home | View::Sky)
+}
+
+/// O que as views pedem ao shell; aplicado depois do frame para não brigar com empréstimos.
+#[derive(Debug, Clone)]
+pub enum Action {
+    Go(View),
+    /// Vai para a tela sem reordenar Recentes (atalhos `[` e `]`).
+    Switch(View),
+    /// Pula para a seção `i` da página do Resonator (índice do card na barra lateral).
+    JumpSection(usize),
+    ToggleReduceMotion,
+    Back,
+    Forward,
+    ToggleFavorite(u32),
+    Sync { force_assets: bool },
+    SetDataDir(PathBuf),
+    OpenFolder(PathBuf),
+    ToggleSidebar,
+    OpenPalette,
+    /// Echoes filtrados por uma Sonata.
+    OpenSonata(u32),
+    /// Inimigos com o painel de um inimigo aberto.
+    OpenMonster(u32),
+    /// Escala da interface escolhida pelo usuário (1.0 = automática pura).
+    SetScale(f32),
+}
+
+/// Dados da pasta do app (`tethys.db`), já carregados.
+///
+/// As listas ficam em memória com índice por id (`Library::resonator(id)` etc.). As fichas saem
+/// do banco na primeira consulta e ficam num cache por id. Um `Store` novo (depois de um sync ou
+/// de trocar a pasta) começa com os caches vazios: é assim que eles são invalidados.
+pub struct Store {
+    pub data_dir: PathBuf,
+    db: Option<rusqlite::Connection>,
+    pub library: Option<Arc<Library>>,
+    pub manifest: Option<Manifest>,
+    pub error: Option<String>,
+    /// Caminho do asset → imagem no banco (sha256 + tamanho original).
+    assets: HashMap<String, tethys_sync::db::AssetRef>,
+    /// Fichas por id, lidas sob demanda (`None` = o banco não tem essa ficha).
+    details: RefCell<HashMap<u32, Option<Arc<ResonatorDetail>>>>,
+    weapon_details: RefCell<HashMap<u32, Option<Arc<WeaponDetail>>>>,
+    echo_details: RefCell<HashMap<u32, Option<Arc<tethys_sync::model::EchoDetail>>>>,
+    /// Índice invertido material → quem usa (montado na primeira consulta).
+    usage: RefCell<Option<Arc<HashMap<u32, Usage>>>>,
+    /// Índice invertido das equipes: Resonator → quem o leva (montado na primeira consulta).
+    calls: RefCell<Option<Arc<Calls>>>,
+}
+
+/// Resonator → quem o leva na equipe.
+pub type Calls = HashMap<u32, Vec<Call>>;
+
+/// Um Resonator que leva outro na equipe dos guias oficiais.
+#[derive(Clone, Debug)]
+pub struct Call {
+    /// Quem leva.
+    pub by: u32,
+    /// Vaga na equipe do guia mais curtido (0 ou 1) se for titular; `None` se não for.
+    pub slot: Option<usize>,
+    /// Alternativa de alguma vaga no guia mais curtido.
+    pub alt: bool,
+    /// Em quantos guias de `by` aparece, de `guides`.
+    pub seen: u32,
+    pub guides: u32,
+}
+
+impl Call {
+    /// Fração dos guias de `by` que o levam (0–1).
+    pub fn share(&self) -> f32 {
+        if self.guides == 0 { 0.0 } else { self.seen as f32 / self.guides as f32 }
+    }
+}
+
+/// Quem usa um material: Resonators (ascensão, habilidades, nós) e armas (ascensão).
+#[derive(Default)]
+pub struct Usage {
+    pub resonators: Vec<u32>,
+    pub weapons: Vec<u32>,
+    /// Só quando a chave é uma arma: Resonators para quem o jogo a recomenda.
+    pub recommended_by: Vec<u32>,
+    /// Só quando a chave é uma arma: Resonators que a têm como 1ª recomendada.
+    pub first_for: Vec<u32>,
+}
+
+impl Store {
+    /// Arma assinatura de um Resonator, derivada só da fonte: a 1ª recomendada pelo jogo, se
+    /// for 5★, o Resonator for 5★ e nenhum outro Resonator a tiver em 1º (armas padrão como
+    /// "Gênese Esmeralda" vêm em 1º para vários e não contam).
+    pub fn signature_weapon(&self, r: &tethys_sync::model::Resonator, d: &ResonatorDetail) -> Option<u32> {
+        let lib = self.library.as_ref()?;
+        let first = *d.recommended_weapons.first()?;
+        let w = lib.weapons.iter().find(|w| w.id == first)?;
+        let only_me = self.usage().get(&first).is_some_and(|u| u.first_for == [r.id]);
+        (r.rarity == 5 && w.rarity == 5 && only_me).then_some(first)
+    }
+}
+
+impl Store {
+    pub fn load(data_dir: PathBuf) -> Self {
+        let mut store = Self {
+            data_dir,
+            db: None,
+            library: None,
+            manifest: None,
+            error: None,
+            assets: HashMap::new(),
+            details: RefCell::default(),
+            weapon_details: RefCell::default(),
+            echo_details: RefCell::default(),
+            usage: RefCell::default(),
+            calls: RefCell::default(),
+        };
+        if let Err(e) = store.open() {
+            store.error = Some(format!("{e:#}"));
+        }
+        store
+    }
+
+    fn open(&mut self) -> anyhow::Result<()> {
+        // Pasta ainda no formato antigo (JSON): importa uma vez, sem rede.
+        tethys_sync::import_legacy(&self.data_dir)?;
+        let Some(db) = tethys_sync::db::open_read(&self.data_dir)? else { return Ok(()) };
+        self.library = tethys_sync::db::load_library(&db)?.map(Arc::new);
+        self.manifest = Some(tethys_sync::db::load_manifest(&db)?);
+        self.assets = tethys_sync::db::asset_index(&db)?;
+        self.db = Some(db);
+        Ok(())
+    }
+
+    /// Quem mais usa cada material. Lê todas as fichas uma vez (só os custos que a fonte trouxe).
+    pub fn usage(&self) -> Arc<HashMap<u32, Usage>> {
+        if let Some(u) = self.usage.borrow().as_ref() {
+            return u.clone();
+        }
+        let mut m: HashMap<u32, Usage> = HashMap::new();
+        if let Some(lib) = self.library.clone() {
+            for r in &lib.resonators {
+                if let Some(d) = self.detail(r.id) {
+                    let ids: BTreeSet<u32> = d
+                        .ascension
+                        .iter()
+                        .flat_map(|a| &a.items)
+                        .chain(d.skill_costs.iter().flat_map(|c| &c.items))
+                        .chain(d.stat_nodes.iter().flat_map(|n| &n.cost))
+                        .map(|i| i.id)
+                        .collect();
+                    for id in ids {
+                        m.entry(id).or_default().resonators.push(r.id);
+                    }
+                    for w in &d.recommended_weapons {
+                        m.entry(*w).or_default().recommended_by.push(r.id);
+                    }
+                    if let Some(w) = d.recommended_weapons.first() {
+                        m.entry(*w).or_default().first_for.push(r.id);
+                    }
+                }
+            }
+            for w in &lib.weapons {
+                if let Some(d) = self.weapon_detail(w.id) {
+                    let ids: BTreeSet<u32> = d.ascension.iter().flat_map(|a| &a.items).map(|i| i.id).collect();
+                    for id in ids {
+                        m.entry(id).or_default().weapons.push(w.id);
+                    }
+                }
+            }
+        }
+        let rc = Arc::new(m);
+        *self.usage.borrow_mut() = Some(rc.clone());
+        rc
+    }
+
+    /// Quem leva cada Resonator na equipe (guias oficiais da Kuro): titular, alternativa ou só
+    /// citado em outros guias. Ordem: titulares primeiro, depois pela fração de guias.
+    pub fn calls(&self) -> Arc<Calls> {
+        if let Some(c) = self.calls.borrow().as_ref() {
+            return c.clone();
+        }
+        let mut m: HashMap<u32, Vec<Call>> = HashMap::new();
+        if let Some(lib) = self.library.clone() {
+            for r in &lib.resonators {
+                let Some(d) = self.detail(r.id) else { continue };
+                let Some(t) = &d.team else { continue };
+                let mut ids: Vec<u32> = t.presence.iter().map(|p| p.0).collect();
+                for s in &t.slots {
+                    ids.push(s.main);
+                    ids.extend(&s.alternatives);
+                }
+                ids.sort_unstable();
+                ids.dedup();
+                for id in ids.into_iter().filter(|id| *id != r.id) {
+                    let slot = t.slots.iter().position(|s| s.main == id);
+                    let alt = t.slots.iter().any(|s| s.alternatives.contains(&id));
+                    let seen = t.presence.iter().find(|p| p.0 == id).map_or(0, |p| p.1);
+                    m.entry(id).or_default().push(Call { by: r.id, slot, alt, seen, guides: t.guides });
+                }
+            }
+        }
+        for v in m.values_mut() {
+            v.sort_by(|a, b| b.slot.is_some().cmp(&a.slot.is_some()).then(b.share().total_cmp(&a.share())).then(b.seen.cmp(&a.seen)));
+        }
+        let rc = Arc::new(m);
+        *self.calls.borrow_mut() = Some(rc.clone());
+        rc
+    }
+
+    /// URI de um asset do banco (`tethys://asset/<sha256>/<l>x<a>`), lido por `crate::assets`.
+    /// O endereço é o conteúdo: depois de um sync, só as imagens que mudaram ganham URI nova.
+    pub fn asset_uri(&self, rel: &str) -> String {
+        match self.assets.get(rel) {
+            Some(a) => crate::assets::uri(a),
+            None => crate::assets::MISSING.to_owned(),
+        }
+    }
+
+    /// Ficha lida do banco uma vez e guardada por id.
+    fn cached<T>(&self, cache: &RefCell<HashMap<u32, Option<Arc<T>>>>, id: u32, read: fn(&rusqlite::Connection, u32) -> anyhow::Result<Option<T>>) -> Option<Arc<T>> {
+        if let Some(hit) = cache.borrow().get(&id) {
+            return hit.clone();
+        }
+        let v = self.db.as_ref().and_then(|db| read(db, id).ok().flatten()).map(Arc::new);
+        cache.borrow_mut().insert(id, v.clone());
+        v
+    }
+
+    pub fn detail(&self, id: u32) -> Option<Arc<ResonatorDetail>> {
+        if let Some(hit) = self.details.borrow().get(&id) {
+            return hit.clone();
+        }
+        let v = self.db.as_ref().and_then(|db| tethys_sync::db::load_detail(db, id).ok().flatten()).map(|mut d| {
+            tethys_sync::encore::enrich_detail_from_raw(&mut d, &self.data_dir);
+            Arc::new(d)
+        });
+        self.details.borrow_mut().insert(id, v.clone());
+        v
+    }
+
+    pub fn weapon_detail(&self, id: u32) -> Option<Arc<WeaponDetail>> {
+        self.cached(&self.weapon_details, id, tethys_sync::db::load_weapon_detail)
+    }
+
+    pub fn echo_detail(&self, id: u32) -> Option<Arc<tethys_sync::model::EchoDetail>> {
+        self.cached(&self.echo_details, id, tethys_sync::db::load_echo_detail)
+    }
+
+    /// Materiais de EXP de um tipo (poções ou núcleos), do que dá mais EXP para o que dá menos.
+    /// Vazio se a fonte de EXP (Nanoka) não entrou no último sync.
+    pub fn exp_items(&self, kind: tethys_sync::model::ExpKind) -> Vec<(tethys_sync::model::ItemCost, u32)> {
+        let Some(lib) = self.library.as_ref() else { return vec![] };
+        let mut v: Vec<_> = lib
+            .items
+            .iter()
+            .filter_map(|it| it.exp.filter(|e| e.kind == kind).map(|e| (tethys_sync::model::ItemCost { id: it.id, count: 0, rarity: it.rarity, icon: it.icon.clone() }, e.amount)))
+            .collect();
+        v.sort_by_key(|x| std::cmp::Reverse(x.1));
+        v
+    }
+
+    /// Item (material) pelo id.
+    pub fn item(&self, id: u32) -> Option<&tethys_sync::model::Item> {
+        self.library.as_ref()?.item(id)
+    }
+
+    pub fn assets_bytes(&self) -> u64 {
+        self.manifest.as_ref().map(|m| m.assets.values().map(|a| a.bytes).sum()).unwrap_or(0)
+    }
+}
+
+/// Contexto que cada view recebe.
+pub struct Ctx<'a> {
+    pub store: &'a Store,
+    pub favorites: &'a BTreeSet<u32>,
+    pub recent: &'a [u32],
+    pub sync: &'a SyncStatus,
+    pub actions: &'a mut Vec<Action>,
+    /// Céu do Tethys no Início (Configurações).
+    pub sky: bool,
+    /// Planos da Mesa de farm, por Resonator.
+    pub farm: &'a mut views::farm::Plans,
+    /// Instante em que a tela atual foi aberta pela navegação. Muda só quando se troca de tela
+    /// dentro do app (nunca ao minimizar/restaurar ou trocar de janela): é o que dispara as
+    /// animações de entrada.
+    pub entered: f64,
+}
+
+// ---------------------------------------------------------------------------
+// Estado persistido entre sessões
+// ---------------------------------------------------------------------------
+
+#[derive(Serialize, Deserialize, Default)]
+#[serde(default)]
+struct Persisted {
+    data_dir: Option<PathBuf>,
+    view: Option<View>,
+    sidebar_collapsed: bool,
+    sidebar_width: Option<f32>,
+    closed_groups: BTreeSet<String>,
+    recent: Vec<u32>,
+    favorites: BTreeSet<u32>,
+    catalog: CatalogState,
+    weapons: WeaponsState,
+    echoes: EchoesState,
+    monsters: MonstersState,
+    reduce_motion: bool,
+    ui_scale: Option<f32>,
+    background: crate::backdrop::BgSettings,
+    farm: views::farm::Plans,
+    sync_sources: tethys_sync::SourceSet,
+}
+
+const STORAGE_KEY: &str = "tethys";
+
+pub struct TethysApp {
+    store: Store,
+    sync: SyncController,
+    view: View,
+    back: Vec<View>,
+    forward: Vec<View>,
+    sidebar_collapsed: bool,
+    /// Estado da sidebar antes de entrar no Céu do Tethys (restaurado ao sair).
+    sidebar_before_sky: Option<bool>,
+    /// Céu do Tethys: barra lateral aberta por cima do mapa (no Céu ela não ocupa espaço).
+    sky_menu: bool,
+    /// Cantos arredondados já pedidos ao Windows (DWM).
+    native_edge: bool,
+    sidebar_width: f32,
+    sidebar_dragging: bool,
+    closed_groups: BTreeSet<String>,
+    recent: Vec<u32>,
+    favorites: BTreeSet<u32>,
+    catalog: CatalogState,
+    weapons: WeaponsState,
+    echoes: EchoesState,
+    monsters: MonstersState,
+    weapon_page: views::weapons::WeaponPage,
+    sky_view: views::sky::SkyState,
+    sources: SourcesState,
+    page: views::resonator::PageState,
+    palette: Palette,
+    actions: Vec<Action>,
+    /// Transição entre abas: última tela desenhada e quando a atual entrou.
+    shown_view: Option<View>,
+    view_t0: f64,
+    /// Direção da entrada: +1 vem de baixo, −1 de cima, 0 só fade (página de detalhe).
+    view_dir: f32,
+    reduce_motion: bool,
+    autoscroll: AutoScroll,
+    /// Escala escolhida pelo usuário (Ctrl + / Ctrl − / Ctrl 0), multiplicada pela automática.
+    ui_scale: f32,
+    /// Quando a escala mudou por último (mostra o aviso "Interface 110%").
+    scale_t0: f64,
+    /// Escala automática em uso e a largura física (px) em que foi medida.
+    auto: (f32, f32),
+    /// Fundo escolhido em Configurações e o motor que o desenha.
+    bg: crate::backdrop::BgSettings,
+    bg_engine: crate::backdrop::Engine,
+    /// Planos da Mesa de farm (salvos).
+    farm: views::farm::Plans,
+    /// Fontes complementares ligadas (Configurações → Fontes de dados).
+    sync_sources: tethys_sync::SourceSet,
+}
+
+/// Escala automática pela largura da janela: telas grandes ganham densidade (texto, ícones e cards
+/// maiores) em vez de só sobrar espaço. Degraus de 5% para não refazer o atlas de fontes a cada pixel.
+/// A largura vem em pixels físicos (área × pixels por ponto do mesmo quadro), que não muda com o
+/// zoom; assim trocar a escala não altera a medida e não há realimentação (o app piscava).
+fn auto_scale(ctx: &egui::Context) -> f32 {
+    let native = ctx.native_pixels_per_point().unwrap_or(1.0).max(0.5);
+    let w = ctx.content_rect().width() * ctx.pixels_per_point() / native;
+    if !w.is_finite() || w <= 0.0 {
+        return 1.0;
+    }
+    ((w / 1560.0).clamp(1.0, 1.3) * 20.0).round() / 20.0
+}
+
+/// Escalas internas; na tela aparecem relativas ao padrão (0,8 = "100%"): 80% 90% 100% 110% 125%
+/// 150% 175% 200%.
+const SCALE_STEPS: [f32; 8] = [0.64, 0.72, 0.8, 0.88, 1.0, 1.2, 1.4, 1.6];
+/// Escala padrão escolhida pelo usuário (Ctrl 0 volta a ela). Mostrada como 100%.
+const DEFAULT_SCALE: f32 = 0.8;
+
+/// Porcentagem mostrada ao usuário: relativa ao padrão (a escala 0,8 é "100%").
+fn scale_pct(s: f32) -> f32 {
+    s / DEFAULT_SCALE * 100.0
+}
+
+/// Rolagem automática do botão do meio (como no Windows): clique solta o modo, que rola na direção
+/// do ponteiro com velocidade proporcional à distância da âncora; segurar e arrastar rola até soltar.
+#[derive(Default)]
+struct AutoScroll {
+    anchor: Option<egui::Pos2>,
+    pressed_at: f64,
+    held_far: bool,
+}
+
+impl AutoScroll {
+    const DEAD: f32 = 12.0;
+
+    fn run(&mut self, ctx: &egui::Context) {
+        let now = ctx.input(|i| i.time);
+        let (mid_pressed, mid_released, other, esc, pos, dt) = ctx.input(|i| {
+            (
+                i.pointer.button_pressed(egui::PointerButton::Middle),
+                i.pointer.button_released(egui::PointerButton::Middle),
+                i.pointer.button_pressed(egui::PointerButton::Primary) || i.pointer.button_pressed(egui::PointerButton::Secondary),
+                i.key_pressed(Key::Escape),
+                i.pointer.latest_pos(),
+                i.stable_dt.min(0.05),
+            )
+        });
+        if mid_pressed {
+            if self.anchor.is_some() {
+                self.anchor = None;
+            } else if let Some(p) = pos {
+                *self = AutoScroll { anchor: Some(p), pressed_at: now, held_far: false };
+            }
+        }
+        let Some(anchor) = self.anchor else { return };
+        if other || esc {
+            self.anchor = None;
+            return;
+        }
+        let Some(p) = pos else { return };
+        let d = p - anchor;
+        if d.length() > Self::DEAD * 2.0 {
+            self.held_far = true;
+        }
+        // Segurou e arrastou (ou segurou bastante): soltar encerra.
+        if mid_released && (self.held_far || now - self.pressed_at > 0.35) {
+            self.anchor = None;
+            return;
+        }
+        let speed = |x: f32| {
+            let m = (x.abs() - Self::DEAD).max(0.0);
+            x.signum() * (m * 6.0 + m * m * 0.08)
+        };
+        let v = egui::vec2(speed(d.x), speed(d.y));
+        if v != Vec2::ZERO {
+            ctx.input_mut(|i| i.smooth_scroll_delta -= v * dt);
+        }
+        ctx.set_cursor_icon(match (v.x != 0.0, v.y) {
+            (true, _) => egui::CursorIcon::AllScroll,
+            (false, y) if y < 0.0 => egui::CursorIcon::ResizeNorth,
+            (false, y) if y > 0.0 => egui::CursorIcon::ResizeSouth,
+            _ => egui::CursorIcon::AllScroll,
+        });
+        // Âncora: círculo com setas, a seta da direção atual acesa.
+        let pt = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("autoscroll")));
+        pt.circle(anchor, 14.0, theme::with_alpha(PANEL, 0.92), Stroke::new(1.0, LINE_STRONG));
+        pt.circle_filled(anchor, 2.5, MUTED);
+        let tri = |dir: Vec2, on: bool| {
+            let tip = anchor + dir * 10.0;
+            let side = egui::vec2(-dir.y, dir.x) * 3.5;
+            let base = anchor + dir * 6.0;
+            pt.add(egui::Shape::convex_polygon(vec![tip, base + side, base - side], if on { SKY } else { MUTED }, Stroke::NONE));
+        };
+        tri(egui::vec2(0.0, -1.0), v.y < 0.0);
+        tri(egui::vec2(0.0, 1.0), v.y > 0.0);
+        tri(egui::vec2(-1.0, 0.0), v.x < 0.0);
+        tri(egui::vec2(1.0, 0.0), v.x > 0.0);
+        ctx.request_repaint();
+    }
+}
+
+/// `--view catalog | sources | resonator:<id>` abre direto numa tela.
+fn start_view_from_args() -> Option<View> {
+    let args: Vec<String> = std::env::args().collect();
+    let v = args.iter().position(|a| a == "--view").and_then(|i| args.get(i + 1))?;
+    match v.split_once(':') {
+        Some(("resonator", id)) => id.parse().ok().map(View::Resonator),
+        Some(("catalog", _)) => Some(View::Catalog),
+        Some(("weapon", id)) => id.parse().ok().map(View::Weapon),
+        Some(("echo", id)) => id.parse().ok().map(View::Echo),
+        _ => match v.as_str() {
+            "catalog" => Some(View::Catalog),
+            "sources" => Some(View::Sources),
+            "settings" => Some(View::Settings),
+            "farm" => Some(View::Farm),
+            "home" => Some(View::Home),
+            "sky" => Some(View::Sky),
+            "weapons" => Some(View::Weapons),
+            "echoes" => Some(View::Echoes),
+            "monsters" => Some(View::Monsters),
+            _ => None,
+        },
+    }
+}
+
+#[derive(Default)]
+struct Palette {
+    open: bool,
+    query: String,
+    selected: usize,
+    /// Índice em `Kind::SCOPES` (0 = tudo).
+    scope: usize,
+    /// A seleção mudou pelo teclado: rolar a lista até ela.
+    follow: bool,
+    opened_at: f64,
+}
+
+/// Tipo de resultado da busca global.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Resonator,
+    Weapon,
+    Echo,
+    Sonata,
+    Monster,
+    Command,
+}
+
+impl Kind {
+    /// Escopos das abas da busca (None = tudo).
+    const SCOPES: [Option<Kind>; 7] = [None, Some(Kind::Resonator), Some(Kind::Weapon), Some(Kind::Echo), Some(Kind::Sonata), Some(Kind::Monster), Some(Kind::Command)];
+    fn title(self) -> &'static str {
+        match self {
+            Kind::Resonator => "Resonators",
+            Kind::Weapon => "Armas",
+            Kind::Echo => "Echoes",
+            Kind::Sonata => "Sonatas",
+            Kind::Monster => "Inimigos",
+            Kind::Command => "Comandos",
+        }
+    }
+    fn one(self) -> &'static str {
+        match self {
+            Kind::Resonator => "Resonator",
+            Kind::Weapon => "Arma",
+            Kind::Echo => "Echo",
+            Kind::Sonata => "Sonata",
+            Kind::Monster => "Inimigo",
+            Kind::Command => "Comando",
+        }
+    }
+    /// Prefixo que fixa o escopo direto no texto ("a:" armas…).
+    fn prefix(self) -> &'static str {
+        match self {
+            Kind::Resonator => "r:",
+            Kind::Weapon => "a:",
+            Kind::Echo => "e:",
+            Kind::Sonata => "s:",
+            Kind::Monster => "i:",
+            Kind::Command => ">",
+        }
+    }
+    fn glyph(self) -> &'static str {
+        match self {
+            Kind::Resonator => theme::icon::USERS,
+            Kind::Weapon => theme::icon::SWORDS,
+            Kind::Echo => theme::icon::AUDIO_WAVEFORM,
+            Kind::Sonata => theme::icon::AUDIO_WAVEFORM,
+            Kind::Monster => theme::icon::SKULL,
+            Kind::Command => theme::icon::HAMMER,
+        }
+    }
+}
+
+/// Pontua o quanto `q` casa com o nome; devolve também o trecho casado (em caracteres) para destacar.
+fn match_score(q: &str, name: &str, alt: Option<&str>) -> Option<(i32, Option<(usize, usize)>)> {
+    let n = views::fold(name);
+    let qn = q.chars().count();
+    if let Some(b) = n.find(q) {
+        let start = n[..b].chars().count();
+        let word = start == 0 || n[..b].ends_with([' ', '-', ':', '(', '\'']);
+        let s = if start == 0 { 1000 } else if word { 760 } else { 520 } - n.chars().count() as i32;
+        return Some((s, Some((start, start + qn))));
+    }
+    if let Some(a) = alt.map(views::fold).filter(|a| a.contains(q)) {
+        return Some((300 - a.chars().count() as i32, None));
+    }
+    // Siglas e digitação aproximada: as letras da busca aparecem em ordem no nome.
+    let mut it = n.chars();
+    if q.chars().filter(|c| !c.is_whitespace()).all(|c| it.any(|x| x == c)) {
+        return Some((100 - n.chars().count() as i32, None));
+    }
+    None
+}
+
+impl TethysApp {
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        theme::apply(&cc.egui_ctx);
+        let p: Persisted = cc.storage.and_then(|s| eframe::get_value(s, STORAGE_KEY)).unwrap_or_default();
+        // TETHYS_DATA_DIR (dev/testes) vence a pasta salva nas preferências.
+        let data_dir = std::env::var_os("TETHYS_DATA_DIR").map(PathBuf::from).or(p.data_dir).unwrap_or_else(tethys_sync::default_data_dir);
+        let store = Store::load(data_dir);
+        crate::assets::install(&cc.egui_ctx, &store.data_dir);
+        let initial_view = match start_view_from_args().or(p.view).unwrap_or(View::Home) {
+            View::Sky => View::Home,
+            v => v,
+        };
+        let (sidebar_collapsed, sidebar_before_sky) = (p.sidebar_collapsed, None);
+        let app = Self {
+            sources: SourcesState::new(&store.data_dir),
+            store,
+            sync: SyncController::default(),
+            view: initial_view,
+            back: vec![],
+            forward: vec![],
+            sidebar_collapsed,
+            sidebar_before_sky,
+            sky_menu: false,
+            native_edge: false,
+            sidebar_width: p.sidebar_width.unwrap_or(232.0).clamp(crate::sidebar::MIN_W, crate::sidebar::MAX_W),
+            sidebar_dragging: false,
+            closed_groups: p.closed_groups,
+            recent: p.recent,
+            favorites: p.favorites,
+            catalog: p.catalog,
+            weapons: p.weapons,
+            echoes: p.echoes,
+            monsters: p.monsters,
+            weapon_page: Default::default(),
+            sky_view: Default::default(),
+            page: Default::default(),
+            palette: Palette::default(),
+            actions: vec![],
+            shown_view: None,
+            view_t0: 0.0,
+            view_dir: 0.0,
+            reduce_motion: p.reduce_motion,
+            bg: p.background.clone(),
+            bg_engine: Default::default(),
+            farm: p.farm.clone(),
+            sync_sources: p.sync_sources,
+            autoscroll: AutoScroll::default(),
+            ui_scale: p.ui_scale.unwrap_or(DEFAULT_SCALE).clamp(SCALE_STEPS[0], SCALE_STEPS[SCALE_STEPS.len() - 1]),
+            scale_t0: -10.0,
+            auto: (1.0, 0.0),
+        };
+        // O zoom do teclado é nosso (combina com a escala automática).
+        cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
+        // Primeira execução: sem biblioteca na pasta do app → sincroniza sozinho.
+        if app.store.library.is_none() {
+            app.sync.start(app.store.data_dir.clone(), false, app.sync_sources, cc.egui_ctx.clone());
+        }
+        app
+    }
+
+    fn transition_view(&mut self, next: View) -> View {
+        // O Céu é o Início: os dois endereços levam à mesma tela.
+        let next = if next == View::Sky { View::Home } else { next };
+        std::mem::replace(&mut self.view, next)
+    }
+
+    fn go(&mut self, v: View) {
+        // Clicar no Resonator aberto (ex.: o item dele em Recentes) volta ao topo da página.
+        if v == self.view && matches!(v, View::Resonator(_)) {
+            self.page.request_top();
+        }
+        if let View::Resonator(id) = v {
+            self.recent.retain(|r| *r != id);
+            self.recent.insert(0, id);
+            self.recent.truncate(5);
+        }
+        if v != self.view {
+            let prev = self.transition_view(v);
+            self.back.push(prev);
+            self.forward.clear();
+        }
+    }
+
+    fn apply_actions(&mut self, ctx: &egui::Context) {
+        for a in std::mem::take(&mut self.actions) {
+            match a {
+                Action::Go(v) => {
+                    self.sky_menu = false;
+                    self.go(v)
+                }
+                Action::ToggleReduceMotion => self.reduce_motion = !self.reduce_motion,
+                Action::JumpSection(i) => self.page.jump_index(i, ctx.input(|i| i.time)),
+                Action::Switch(v) => {
+                    if v != self.view {
+                        let prev = self.transition_view(v);
+                        self.back.push(prev);
+                        self.forward.clear();
+                    }
+                }
+                Action::Back => {
+                    if let Some(v) = self.back.pop() {
+                        let prev = self.transition_view(v);
+                        self.forward.push(prev);
+                    }
+                }
+                Action::Forward => {
+                    if let Some(v) = self.forward.pop() {
+                        let prev = self.transition_view(v);
+                        self.back.push(prev);
+                    }
+                }
+                Action::ToggleFavorite(id) => {
+                    if !self.favorites.remove(&id) {
+                        self.favorites.insert(id);
+                    }
+                }
+                Action::Sync { force_assets } => self.sync.start(self.store.data_dir.clone(), force_assets, self.sync_sources, ctx.clone()),
+                Action::SetDataDir(dir) => {
+                    self.store = Store::load(dir);
+                    self.sources = SourcesState::new(&self.store.data_dir);
+                    // URIs são o conteúdo (sha256): texturas iguais seguem válidas na pasta nova.
+                    crate::assets::refresh(ctx, &self.store.data_dir);
+                }
+                Action::OpenFolder(dir) => {
+                    let _ = std::fs::create_dir_all(&dir);
+                    let _ = std::process::Command::new("explorer").arg(&dir).spawn();
+                }
+                // No Céu a barra só existe por cima do mapa: o atalho abre/fecha esse menu.
+                Action::ToggleSidebar if is_sky(&self.view) => self.sky_menu = !self.sky_menu,
+                Action::ToggleSidebar => self.sidebar_collapsed = !self.sidebar_collapsed,
+                Action::OpenPalette => {
+                    // Reabre no último escopo usado; a busca começa vazia.
+                    self.palette = Palette { open: true, scope: self.palette.scope, opened_at: ctx.input(|i| i.time), ..Default::default() };
+                }
+                Action::OpenSonata(id) => {
+                    self.echoes.sonata = Some(id);
+                    self.echoes.sonatas_open = false;
+                    self.go(View::Echoes);
+                }
+                Action::OpenMonster(id) => {
+                    self.monsters.selected = Some(id);
+                    self.go(View::Monsters);
+                }
+                Action::SetScale(s) => {
+                    self.ui_scale = s;
+                    self.scale_t0 = ctx.input(|i| i.time);
+                }
+            }
+        }
+    }
+
+    fn shortcuts(&mut self, ctx: &egui::Context) {
+        let ctrl = |k| KeyboardShortcut::new(Modifiers::COMMAND, k);
+        let alt = |k| KeyboardShortcut::new(Modifiers::ALT, k);
+        ctx.input_mut(|i| {
+            if i.consume_shortcut(&ctrl(Key::K)) {
+                self.actions.push(Action::OpenPalette);
+            }
+            if i.consume_shortcut(&ctrl(Key::B)) {
+                self.actions.push(Action::ToggleSidebar);
+            }
+            if i.consume_shortcut(&alt(Key::ArrowLeft)) || i.pointer.button_pressed(egui::PointerButton::Extra1) {
+                self.actions.push(Action::Back);
+            }
+            if i.consume_shortcut(&alt(Key::ArrowRight)) || i.pointer.button_pressed(egui::PointerButton::Extra2) {
+                self.actions.push(Action::Forward);
+            }
+            if i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::S)) {
+                self.actions.push(Action::Sync { force_assets: false });
+            }
+            // Escala da interface: Ctrl + / Ctrl − / Ctrl 0 (e Ctrl + roda do mouse).
+            // Um mesmo toque pode chegar como tecla E como zoom (ou repetir): no máximo um degrau
+            // a cada 200 ms, venha de onde vier.
+            let mut step: i32 = 0;
+            let plus = i.consume_shortcut(&ctrl(Key::Plus)) | i.consume_shortcut(&ctrl(Key::Equals));
+            let minus = i.consume_shortcut(&ctrl(Key::Minus));
+            let z = i.zoom_delta();
+            if plus {
+                step = 1;
+            } else if minus {
+                step = -1;
+            } else if i.modifiers.command && (z - 1.0).abs() > 0.001 {
+                step = if z > 1.0 { 1 } else { -1 };
+            }
+            if i.time - self.scale_t0 < 0.2 {
+                step = 0;
+            }
+            if i.consume_shortcut(&ctrl(Key::Num0)) {
+                self.actions.push(Action::SetScale(DEFAULT_SCALE));
+            }
+            if step != 0 {
+                // Degrau mais próximo (escalas salvas na grade antiga também andam certo).
+                let cur = (0..SCALE_STEPS.len()).min_by(|a, b| (SCALE_STEPS[*a] - self.ui_scale).abs().total_cmp(&(SCALE_STEPS[*b] - self.ui_scale).abs())).unwrap_or(2) as i32;
+                let next = (cur + step).clamp(0, SCALE_STEPS.len() as i32 - 1) as usize;
+                self.actions.push(Action::SetScale(SCALE_STEPS[next]));
+            }
+        });
+    }
+
+    /// `sky`: abertura do menu no Céu (a barra abre sempre expandida; o recolhido é da barra fixa).
+    fn sidebar(&mut self, ui: &mut egui::Ui, st: &SyncStatus, sky: Option<f32>) {
+        let mut expanded = false;
+        let state = crate::sidebar::SidebarState {
+            collapsed: if sky.is_some() { &mut expanded } else { &mut self.sidebar_collapsed },
+            width: &mut self.sidebar_width,
+            closed_groups: &mut self.closed_groups,
+            dragging: &mut self.sidebar_dragging,
+        };
+        let dock = match self.view {
+            View::Resonator(id) => self.page.dock(id),
+            _ => None,
+        };
+        // Arma e Echo abertos: card "Aberto agora" com o progresso que a página publicou.
+        let (p, read) = ui.ctx().data(|d| d.get_temp::<(f32, f32)>(egui::Id::unique(views::OPEN_SCROLL))).unwrap_or((0.0, 0.0));
+        let open = self.store.library.as_ref().and_then(|lib| match self.view {
+            View::Weapon(id) => lib.weapon(id).map(|w| crate::sidebar::OpenNow {
+                title: views::loc(&w.name).to_string(),
+                sub: format!("{} · {}", "★".repeat(w.rarity as usize), views::weapon(lib, w.weapon_type_id).map(|t| views::loc(&t.name)).unwrap_or("Arma")),
+                icon: w.icon.clone(),
+                tint: theme::rarity_gradient(w.rarity).0,
+                p,
+                read,
+            }),
+            View::Echo(id) => lib.echo(id).map(|e| {
+                let el = e.element_id.and_then(|x| views::element(lib, x));
+                crate::sidebar::OpenNow {
+                    title: views::loc(&e.name).to_string(),
+                    // Curto para caber no card da barra lateral; o ícone já diz que é um Echo.
+                    sub: format!("Classe {} · {}", e.class + 1, el.map(|x| views::loc(&x.name)).unwrap_or("—")),
+                    icon: e.icon.clone(),
+                    tint: el.map(|x| element_color(&x.key)).unwrap_or(VIOLET),
+                    p,
+                    read,
+                }
+            }),
+            _ => None,
+        });
+        let farm_n = self.farm.values().filter(|p| p.tracked).count();
+        crate::sidebar::show(ui, state, &self.store, &self.favorites, &self.recent, farm_n, &self.view, dock, open, st, sky, &mut self.actions);
+    }
+
+    /// Céu do Tethys: a barra lateral desliza por cima do mapa (a partir do botão "Menu" acima do
+    /// Observatório ou Ctrl+B). Clique fora, Esc ou navegar fecham.
+    /// O Observatório e o botão Menu andam com a barra: fechado, eles flutuam sozinhos (área só do
+    /// tamanho deles, o céu segue recebendo gestos em volta); abrindo, vão para a camada da barra e
+    /// são empurrados por ela.
+    /// Abertura do menu do Céu neste quadro (0–1). A barra é uma coluna de verdade: o céu (e os
+    /// filtros) se reposicionam ao lado dela, sem véu nem nada por cima do mapa.
+    fn sky_menu_k(&self, ctx: &egui::Context) -> f32 {
+        let k = ctx.animate_bool_with_time(egui::Id::unique("sky_menu_k"), self.sky_menu, if self.reduce_motion { 0.0 } else { 0.7 });
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique(crate::sidebar::MENU_K), k));
+        if k > 0.0 && k < 1.0 {
+            ctx.request_repaint();
+        }
+        k
+    }
+
+    /// Observatório flutuante e botão Menu (área só do tamanho do que está visível: o céu segue
+    /// recebendo gestos em volta). Com o menu abrindo, o card voa para dentro da barra.
+    fn sky_chrome(&mut self, ctx: &egui::Context, central: egui::Rect, st: &SyncStatus, k: f32) {
+        let Some((card, btn)) = crate::sidebar::observatory_rects(ctx, central) else { return };
+        // Botão: com o menu, pousa na barra ao lado do título do Observatório.
+        let drop = card.height() + crate::theme::S2;
+        let btn_now = crate::sidebar::menu_btn_rect(ctx, btn, k, drop);
+        let dock = ctx.data(|d| d.get_temp::<egui::Rect>(egui::Id::unique("sky_obs_dock")));
+        let mut whole = btn_now;
+        if k < 1.0 {
+            whole = whole.union(btn.translate(egui::vec2(btn.width() + 100.0, 0.0))).union(card);
+            if let Some(d) = dock.filter(|_| k > 0.0) {
+                whole = whole.union(d).union(d.translate(egui::vec2(0.0, -70.0)));
+            }
+        } else {
+            // Aberto: tudo está dentro da barra; o céu usa o quadro inteiro.
+            ctx.data_mut(|d| d.remove::<egui::Rect>(egui::Id::unique(crate::sidebar::OBS_RECT)));
+        }
+        let mut clicked = false;
+        egui::Area::new(egui::Id::unique("sky_observatory")).order(egui::Order::Middle).fixed_pos(whole.min).constrain(false).show(ctx, |ui| {
+            ui.set_min_size(whole.size());
+            clicked = crate::sidebar::observatory(ui, &self.store, st, card, btn, k, drop, &mut self.actions);
+        });
+        if clicked {
+            self.sky_menu = !self.sky_menu;
+        } else if self.sky_menu && ctx.input(|i| i.key_pressed(Key::Escape)) {
+            self.sky_menu = false;
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Cabeçalho da view: voltar/avançar, breadcrumb, busca global
+    // -----------------------------------------------------------------------
+    fn header(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+        egui::Panel::top("header")
+            .exact_size(44.0)
+            .frame(egui::Frame::new().fill(SHELL).stroke(Stroke::new(1.0, LINE)).inner_margin(egui::Margin { left: S3 as i8, right: 0, top: 0, bottom: 0 }))
+            .show(ui, |ui| {
+                // Área livre da barra: arrastar move a janela, duplo clique maximiza.
+                let bar = ui.max_rect();
+                {
+                    let line = egui::Rect::from_min_max(egui::pos2(bar.left() - S3, bar.bottom() - 1.0), egui::pos2(bar.right(), bar.bottom()));
+                    let half = egui::Rect::from_min_max(line.min, egui::pos2(line.center().x, line.max.y));
+                    theme::gradient(ui.painter(), half, theme::with_alpha(SKY, 0.0), theme::with_alpha(SKY, 0.35), true);
+                    let half2 = egui::Rect::from_min_max(egui::pos2(line.center().x, line.min.y), line.max);
+                    theme::gradient(ui.painter(), half2, theme::with_alpha(VIOLET, 0.35), theme::with_alpha(VIOLET, 0.0), true);
+                }
+                let drag = ui.interact(bar, egui::Id::unique("titlebar"), Sense::click_and_drag());
+                if drag.drag_started() {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                }
+                if drag.double_clicked() {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+                }
+                ui.horizontal_centered(|ui| {
+                    let nav = |ui: &mut egui::Ui, glyph: &str, enabled: bool, tip: &str| -> bool {
+                        let (r, resp) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
+                        let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered() && enabled, 0.12);
+                        ui.painter().rect_filled(r, R_CONTROL, theme::with_alpha(STAR, 0.06 * hov));
+                        let color = if enabled { theme::mix(MUTED, STAR, hov) } else { theme::with_alpha(FAINT, 0.5) };
+                        ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, glyph, egui::FontId::proportional(15.0), color);
+                        // "Voltar (Alt+←)" → texto + teclas.
+                        let (text, keys) = match tip.split_once(" (") {
+                            Some((t, k)) => (t, Some(k.trim_end_matches(')'))),
+                            None => (tip, None),
+                        };
+                        enabled && views::action_tip(resp, text, keys).clicked()
+                    };
+                    if nav(ui, "←", !self.back.is_empty(), "Voltar (Alt+←)") {
+                        self.actions.push(Action::Back);
+                    }
+                    if nav(ui, "→", !self.forward.is_empty(), "Avançar (Alt+→)") {
+                        self.actions.push(Action::Forward);
+                    }
+                    ui.add_space(S2);
+                    let crumbs: Vec<(String, Option<View>)> = match &self.view {
+                        View::Home => vec![("Céu do Tethys".into(), None)],
+                        View::Weapons => vec![("Armas".into(), None)],
+                        View::Weapon(id) => vec![
+                            ("Armas".into(), Some(View::Weapons)),
+                            (self.store.library.as_ref().and_then(|l| l.weapon(*id)).map(|w| views::loc(&w.name).to_string()).unwrap_or_else(|| format!("#{id}")), None),
+                        ],
+                        View::Echoes => vec![("Echoes".into(), None)],
+                        View::Echo(id) => vec![
+                            ("Echoes".into(), Some(View::Echoes)),
+                            (self.store.library.as_ref().and_then(|l| l.echo(*id)).map(|w| views::loc(&w.name).to_string()).unwrap_or_else(|| format!("#{id}")), None),
+                        ],
+                        View::Monsters => vec![("Inimigos".into(), None)],
+                        View::Catalog => vec![("Resonators".into(), None)],
+                        View::Resonator(id) => vec![
+                            ("Resonators".into(), Some(View::Catalog)),
+                            (views::resonator_name(&self.store, *id).unwrap_or_else(|| format!("#{id}")), None),
+                        ],
+                        View::Sources => vec![("Fontes de dados".into(), None)],
+                        View::Settings => vec![("Configurações".into(), None)],
+                        View::Farm => vec![("Plano de farm".into(), None)],
+                        View::Sky => vec![("Céu do Tethys".into(), None)],
+                        View::Section(s) => vec![(s.title().into(), None)],
+                    };
+                    for (i, (text, target)) in crumbs.into_iter().enumerate() {
+                        if i > 0 {
+                            ui.label(RichText::new("/").color(FAINT));
+                        }
+                        match target {
+                            Some(v) => {
+                                if ui.link(RichText::new(text).color(MUTED)).clicked() {
+                                    self.actions.push(Action::Go(v));
+                                }
+                            }
+                            None => {
+                                ui.label(RichText::new(text).color(STAR));
+                            }
+                        }
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        // Botões de janela: fechar, maximizar/restaurar, minimizar
+                        let wbtn = |ui: &mut egui::Ui, glyph: &str, danger: bool| -> bool {
+                            let (r, resp) = ui.allocate_exact_size(Vec2::new(46.0, 44.0), Sense::click());
+                            let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.1);
+                            let bg = if danger { Color32::from_rgb(196, 43, 28) } else { CONTROL };
+                            ui.painter().rect_filled(r, 0.0, theme::with_alpha(bg, hov));
+                            ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, glyph, egui::FontId::proportional(13.0), theme::mix(MUTED, STAR, hov));
+                            resp.clicked()
+                        };
+                        if wbtn(ui, "✕", true) {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                        if wbtn(ui, if maximized { "❐" } else { "☐" }, false) {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+                        }
+                        if wbtn(ui, "—", false) {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                        }
+                        ui.add_space(S3);
+                        // Busca global
+                        let (r, resp) = ui.allocate_exact_size(Vec2::new(330.0, 30.0), Sense::click());
+                        let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.12);
+                        ui.painter().rect_filled(r, R_PANEL, theme::mix(BASE, PANEL, hov));
+                        ui.painter().rect_stroke(r, R_PANEL, Stroke::new(1.0, theme::mix(LINE_STRONG, theme::with_alpha(SKY, 0.5), hov)), egui::StrokeKind::Inside);
+                        ui.painter().text(r.left_center() + Vec2::new(S3, 0.0), egui::Align2::LEFT_CENTER, "⌕  Buscar Resonators, armas, Echoes…",egui::FontId::proportional(FS_CONTROL), theme::mix(FAINT, TEXT, hov));
+                        let kr = egui::Rect::from_center_size(r.right_center() - Vec2::new(30.0, 0.0), Vec2::new(44.0, 18.0));
+                        ui.painter().rect_filled(kr, R_CONTROL, CONTROL);
+                        ui.painter().text(kr.center(), egui::Align2::CENTER_CENTER, "Ctrl K", egui::FontId::monospace(10.0), MUTED);
+                        if resp.clicked() {
+                            self.actions.push(Action::OpenPalette);
+                        }
+                        if resp.hovered() {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                        }
+                    });
+                });
+            });
+    }
+
+    /// Aviso rápido no topo quando a escala muda ("Interface 110% · Ctrl 0 volta ao padrão").
+    fn scale_toast(&self, ctx: &egui::Context) {
+        let age = ctx.input(|i| i.time) - self.scale_t0;
+        if !(0.0..1.6).contains(&age) {
+            return;
+        }
+        ctx.request_repaint();
+        let a = (((1.6 - age) / 0.3).min(age / 0.12)).clamp(0.0, 1.0) as f32;
+        let text = format!("Interface {:.0}%  ·  ajuste da tela {:.0}%  ·  Ctrl 0 volta ao padrão (100%)", scale_pct(self.ui_scale), self.auto.0 * 100.0);
+        let screen = ctx.content_rect();
+        let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("scale_toast")));
+        let g = p.layout_no_wrap(text, egui::FontId::proportional(FS_CONTROL), theme::with_alpha(STAR, a));
+        let r = egui::Rect::from_center_size(egui::pos2(screen.center().x, screen.top() + 70.0), g.size() + Vec2::new(28.0, 14.0));
+        p.rect(r, R_PANEL, theme::with_alpha(PANEL, 0.95 * a), Stroke::new(1.0, theme::with_alpha(LINE_STRONG, a)), egui::StrokeKind::Inside);
+        p.galley(r.min + Vec2::new(14.0, 7.0), g, STAR);
+    }
+
+    /// Janela sem moldura maximizada cobre o monitor inteiro, inclusive atrás da barra de tarefas.
+    /// Reserva (em pontos) a parte da janela que fica fora da área de trabalho, para nada ser cortado.
+    fn taskbar_insets(ctx: &egui::Context) -> [f32; 4] {
+        // Área de conteúdo (inner): a moldura externa inclui a borda invisível de redimensionar,
+        // que no Windows passa ~8 px da tela quando maximizada e criava um "padding" em volta.
+        let (maximized, outer) = ctx.input(|i| (i.viewport().maximized.unwrap_or(false), i.viewport().inner_rect));
+        let (true, Some(outer)) = (maximized, outer) else { return [0.0; 4] };
+        let ppp = ctx.pixels_per_point();
+        let Some([l, t, r, b]) = work_area_at(outer.center().x * ppp, outer.center().y * ppp) else { return [0.0; 4] };
+        [
+            ((l as f32 - outer.left() * ppp) / ppp).max(0.0),
+            ((t as f32 - outer.top() * ppp) / ppp).max(0.0),
+            ((outer.right() * ppp - r as f32) / ppp).max(0.0),
+            ((outer.bottom() * ppp - b as f32) / ppp).max(0.0),
+        ]
+    }
+
+    /// Borda da janela sem moldura: cantos arredondados do Windows 11 (pedidos ao DWM uma vez, sem
+    /// a borda colorida do sistema) e um contorno fino do tema por cima de tudo, acompanhando o
+    /// raio dos cantos. Maximizada, a janela vai de ponta a ponta, sem contorno.
+    fn window_edge(&mut self, ctx: &egui::Context) {
+        if !self.native_edge {
+            self.native_edge = round_window_corners();
+        }
+        if ctx.input(|i| i.viewport().maximized.unwrap_or(false) || i.viewport().fullscreen.unwrap_or(false)) {
+            return;
+        }
+        let r = ctx.content_rect();
+        let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Debug, egui::Id::unique("window_edge")));
+        p.rect_stroke(r.shrink(0.5), 8.0, Stroke::new(1.0, theme::with_alpha(LINE_STRONG, 0.9)), egui::StrokeKind::Inside);
+    }
+
+    /// Bordas de redimensionar da janela sem moldura.
+    fn resize_edges(&self, ctx: &egui::Context) {
+        if ctx.input(|i| i.viewport().maximized.unwrap_or(false)) {
+            return;
+        }
+        use egui::{CursorIcon as C, ResizeDirection as D};
+        let rect = ctx.content_rect();
+        let Some(pos) = ctx.input(|i| i.pointer.hover_pos()) else { return };
+        let m = 5.0;
+        let (l, r, t, b) = (pos.x - rect.left() < m, rect.right() - pos.x < m, pos.y - rect.top() < m, rect.bottom() - pos.y < m);
+        let dir = match (l, r, t, b) {
+            (true, _, true, _) => Some((D::NorthWest, C::ResizeNorthWest)),
+            (_, true, true, _) => Some((D::NorthEast, C::ResizeNorthEast)),
+            (true, _, _, true) => Some((D::SouthWest, C::ResizeSouthWest)),
+            (_, true, _, true) => Some((D::SouthEast, C::ResizeSouthEast)),
+            (true, _, _, _) => Some((D::West, C::ResizeWest)),
+            (_, true, _, _) => Some((D::East, C::ResizeEast)),
+            (_, _, true, _) => Some((D::North, C::ResizeNorth)),
+            (_, _, _, true) => Some((D::South, C::ResizeSouth)),
+            _ => None,
+        };
+        if let Some((d, c)) = dir {
+            ctx.set_cursor_icon(c);
+            if ctx.input(|i| i.pointer.primary_pressed()) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(d));
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Paleta de comandos (véu translúcido)
+    // -----------------------------------------------------------------------
+    fn palette(&mut self, ctx: &egui::Context) {
+        if !self.palette.open {
+            return;
+        }
+        struct Entry {
+            kind: Kind,
+            label: String,
+            /// Nome em inglês (também buscável).
+            alt: Option<String>,
+            sub: String,
+            icon: Option<String>,
+            round: bool,
+            color: Color32,
+            action: Action,
+            score: i32,
+            hl: Option<(usize, usize)>,
+        }
+        let entry = |kind, label: &str, sub: String, action| Entry {
+            kind,
+            label: label.to_string(),
+            alt: None,
+            sub,
+            icon: None,
+            round: false,
+            color: MUTED,
+            action,
+            score: 0,
+            hl: None,
+        };
+        // --- índice: tudo vem da biblioteca sincronizada ---
+        let mut entries: Vec<Entry> = vec![
+            entry(Kind::Command, "Início", "Ir para".into(), Action::Go(View::Home)),
+            entry(Kind::Command, "Céu do Tethys", "Ir para · mapa de equipes, farm e armas".into(), Action::Go(View::Sky)),
+            entry(Kind::Command, "Resonators", "Ir para · catálogo".into(), Action::Go(View::Catalog)),
+            entry(Kind::Command, "Armas", "Ir para · catálogo".into(), Action::Go(View::Weapons)),
+            entry(Kind::Command, "Echoes e Sonatas", "Ir para · catálogo".into(), Action::Go(View::Echoes)),
+            entry(Kind::Command, "Inimigos", "Ir para · catálogo".into(), Action::Go(View::Monsters)),
+            entry(Kind::Command, "Fontes de dados", "Ir para".into(), Action::Go(View::Sources)),
+            entry(Kind::Command, "Configurações", "Ir para · fundo e efeitos".into(), Action::Go(View::Settings)),
+            entry(Kind::Command, "Plano de farm", "Ir para · materiais que faltam".into(), Action::Go(View::Farm)),
+            entry(Kind::Command, "Sincronizar agora", "Ctrl+Shift+S".into(), Action::Sync { force_assets: false }),
+            entry(Kind::Command, "Abrir pasta do app", "Explorer".into(), Action::OpenFolder(self.store.data_dir.clone())),
+            entry(Kind::Command, "Recolher/expandir barra lateral", "Ctrl+B".into(), Action::ToggleSidebar),
+            entry(
+                Kind::Command,
+                "Aumentar interface",
+                format!("Ctrl + · agora {:.0}%", scale_pct(self.ui_scale)),
+                Action::SetScale(SCALE_STEPS.iter().copied().find(|s| *s > self.ui_scale + 0.01).unwrap_or(self.ui_scale)),
+            ),
+            entry(
+                Kind::Command,
+                "Diminuir interface",
+                format!("Ctrl − · agora {:.0}%", scale_pct(self.ui_scale)),
+                Action::SetScale(SCALE_STEPS.iter().rev().copied().find(|s| *s < self.ui_scale - 0.01).unwrap_or(self.ui_scale)),
+            ),
+            entry(Kind::Command, "Tamanho padrão da interface", "Ctrl 0 · 100%".into(), Action::SetScale(DEFAULT_SCALE)),
+            entry(
+                Kind::Command,
+                if self.reduce_motion { "Reduzir movimento: desligar" } else { "Reduzir movimento: ligar" },
+                "Preferência".into(),
+                Action::ToggleReduceMotion,
+            ),
+        ];
+        let en = |l: &tethys_sync::model::Localized| l.get("en").filter(|e| e.as_str() != views::loc(l)).cloned();
+        if let Some(lib) = &self.store.library {
+            for r in &lib.resonators {
+                let el = views::element(lib, r.element_id);
+                let wt = views::weapon(lib, r.weapon_type_id).map(|w| views::loc(&w.name)).unwrap_or("—");
+                let fav = if self.favorites.contains(&r.id) { " · ♥ favorito" } else { "" };
+                entries.push(Entry {
+                    alt: en(&r.name),
+                    icon: r.icon.clone(),
+                    round: true,
+                    color: el.map(|e| element_color(&e.key)).unwrap_or(MUTED),
+                    ..entry(
+                        Kind::Resonator,
+                        views::loc(&r.name),
+                        format!("{} · {} · {wt}{fav}", "★".repeat(r.rarity as usize), el.map(|e| views::loc(&e.name)).unwrap_or("—")),
+                        Action::Go(View::Resonator(r.id)),
+                    )
+                });
+            }
+            for w in &lib.weapons {
+                let wt = views::weapon(lib, w.weapon_type_id).map(|t| views::loc(&t.name)).unwrap_or("—");
+                entries.push(Entry {
+                    alt: en(&w.name),
+                    icon: w.icon.clone(),
+                    color: theme::rarity_gradient(w.rarity).0,
+                    ..entry(Kind::Weapon, views::loc(&w.name), format!("{} · {wt}", "★".repeat(w.rarity as usize)), Action::Go(View::Weapon(w.id)))
+                });
+            }
+            for e in &lib.echoes {
+                let el = e.element_id.and_then(|x| views::element(lib, x));
+                entries.push(Entry {
+                    alt: en(&e.name),
+                    icon: e.icon.clone(),
+                    color: el.map(|x| element_color(&x.key)).unwrap_or(MUTED),
+                    ..entry(
+                        Kind::Echo,
+                        views::loc(&e.name),
+                        format!("Classe {} · {} · {} Sonatas", e.class + 1, el.map(|x| views::loc(&x.name)).unwrap_or("—"), e.sonatas.len()),
+                        Action::Go(View::Echo(e.id)),
+                    )
+                });
+            }
+            for s in &lib.sonatas {
+                let n = lib.echoes.iter().filter(|e| e.sonatas.contains(&s.id)).count();
+                let pcs: Vec<String> = s.effects.iter().filter_map(|f| f.pieces).map(|p| p.to_string()).collect();
+                let pcs = if pcs.is_empty() { String::new() } else { format!(" · {} peças", pcs.join("/")) };
+                entries.push(Entry {
+                    alt: en(&s.name),
+                    icon: s.icon.clone(),
+                    round: true,
+                    color: SKY,
+                    ..entry(Kind::Sonata, views::loc(&s.name), format!("{n} Echoes{pcs}"), Action::OpenSonata(s.id))
+                });
+            }
+            // A fonte repete variantes com mesmo nome e imagem: um resultado por grupo.
+            let mut seen: Vec<(&tethys_sync::model::Localized, &Option<String>)> = vec![];
+            for m in &lib.monsters {
+                if seen.iter().any(|(n, i)| *n == &m.name && *i == &m.icon) {
+                    continue;
+                }
+                seen.push((&m.name, &m.icon));
+                entries.push(Entry {
+                    alt: en(&m.name),
+                    icon: m.icon.clone(),
+                    color: ROSE,
+                    ..entry(Kind::Monster, views::loc(&m.name), format!("{} · Classe {}", views::loc(&m.element_name), m.class), Action::OpenMonster(m.id))
+                });
+            }
+        }
+
+        // --- escopo: aba escolhida ou prefixo digitado ("a: lux") ---
+        let raw = self.palette.query.trim_start().to_string();
+        let mut scope = Kind::SCOPES[self.palette.scope.min(Kind::SCOPES.len() - 1)];
+        let mut text = raw.as_str();
+        for k in Kind::SCOPES.iter().flatten() {
+            if let Some(rest) = views::fold(text).strip_prefix(k.prefix()).map(|r| r.len()) {
+                scope = Some(*k);
+                text = &text[text.len() - rest..];
+                break;
+            }
+        }
+        let q = views::fold(text.trim());
+        let in_scope = |k: Kind| scope.is_none_or(|s| s == k);
+        let mut counts = [0usize; 7];
+        let mut hits: Vec<Entry> = vec![];
+        if q.is_empty() {
+            // Sem texto: recentes primeiro, depois favoritos, depois comandos.
+            let recent: Vec<u32> = self.recent.clone();
+            for e in entries {
+                let id = match e.action {
+                    Action::Go(View::Resonator(id)) => Some(id),
+                    _ => None,
+                };
+                let boost = match id {
+                    Some(id) if recent.contains(&id) => Some(2000 - recent.iter().position(|r| *r == id).unwrap_or(0) as i32),
+                    Some(id) if self.favorites.contains(&id) => Some(1000),
+                    _ if e.kind == Kind::Command => Some(500),
+                    _ if scope.is_some() => Some(0),
+                    _ => None,
+                };
+                if let Some(b) = boost {
+                    if in_scope(e.kind) {
+                        hits.push(Entry { score: b, ..e });
+                    }
+                }
+            }
+        } else {
+            for e in entries {
+                if let Some((s, hl)) = match_score(&q, &e.label, e.alt.as_deref()) {
+                    let slot = Kind::SCOPES.iter().position(|k| *k == Some(e.kind)).unwrap_or(0);
+                    counts[slot] += 1;
+                    counts[0] += 1;
+                    if in_scope(e.kind) {
+                        hits.push(Entry { score: s, hl, ..e });
+                    }
+                }
+            }
+        }
+        hits.sort_by(|a, b| b.score.cmp(&a.score).then(a.label.cmp(&b.label)));
+        // Em "tudo", agrupa por tipo na ordem do melhor resultado de cada grupo; até 5 por grupo.
+        if scope.is_none() {
+            let mut order: Vec<Kind> = vec![];
+            for h in &hits {
+                if !order.contains(&h.kind) {
+                    order.push(h.kind);
+                }
+            }
+            let mut grouped = vec![];
+            for k in order {
+                let mut taken = 0;
+                for h in hits.iter_mut().filter(|h| h.kind == k) {
+                    if taken < 5 {
+                        grouped.push(std::mem::replace(h, entry(Kind::Command, "", String::new(), Action::OpenPalette)));
+                        taken += 1;
+                    }
+                }
+            }
+            hits = grouped;
+        } else {
+            hits.truncate(60);
+        }
+        let n = hits.len();
+        if self.palette.selected >= n {
+            self.palette.selected = n.saturating_sub(1);
+        }
+
+        let mut close = false;
+        let store = &self.store;
+        let now = ctx.input(|i| i.time);
+        let appear = (((now - self.palette.opened_at) / 0.14) as f32).clamp(0.0, 1.0);
+        if appear < 1.0 {
+            ctx.request_repaint();
+        }
+        let modal = egui::Modal::new(egui::Id::unique("palette"))
+            .backdrop_color(Color32::from_black_alpha(150))
+            .frame(egui::Frame::new().fill(PANEL).stroke(Stroke::new(1.0, LINE_STRONG)).corner_radius(R_PANEL).inner_margin(0))
+            .show(ctx, |ui| {
+                ui.multiply_opacity(views::ease_in_out_cubic(appear));
+                ui.set_width(640.0);
+                ui.spacing_mut().item_spacing.y = 0.0;
+                // --- campo ---
+                egui::Frame::new().inner_margin(egui::Margin { left: S4 as i8, right: S4 as i8, top: S3 as i8, bottom: S2 as i8 }).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("⌕").size(20.0).color(SKY));
+                        let te = ui.add(
+                            egui::TextEdit::singleline(&mut self.palette.query)
+                                .hint_text("Buscar no arquivo…   r: a: e: s: i: >")
+                                .desired_width(f32::INFINITY)
+                                .font(egui::FontId::proportional(FS_PANEL_TITLE))
+                                .frame(egui::Frame::NONE),
+                        );
+                        te.request_focus();
+                        if te.changed() {
+                            self.palette.selected = 0;
+                        }
+                    });
+                });
+                // --- abas de escopo (Tab / Shift+Tab alternam) ---
+                ui.input_mut(|i| {
+                    let ns = Kind::SCOPES.len();
+                    if i.consume_key(Modifiers::SHIFT, Key::Tab) {
+                        self.palette.scope = (self.palette.scope + ns - 1) % ns;
+                        self.palette.selected = 0;
+                    } else if i.consume_key(Modifiers::NONE, Key::Tab) {
+                        self.palette.scope = (self.palette.scope + 1) % ns;
+                        self.palette.selected = 0;
+                    }
+                });
+                egui::Frame::new().inner_margin(egui::Margin { left: S4 as i8, right: S4 as i8, top: 0, bottom: S2 as i8 }).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        for (i, k) in Kind::SCOPES.iter().enumerate() {
+                            let on = scope == *k;
+                            let name = k.map(Kind::title).unwrap_or("Tudo");
+                            let label = if q.is_empty() { name.to_string() } else { format!("{name} {}", counts[i]) };
+                            let g = ui.painter().layout_no_wrap(label, egui::FontId::proportional(FS_LABEL), if on { STAR } else { MUTED });
+                            let (r, resp) = ui.allocate_exact_size(Vec2::new(g.size().x + 18.0, 24.0), Sense::click());
+                            let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.1);
+                            let p = ui.painter();
+                            if on {
+                                p.rect(r, 12, theme::with_alpha(SKY, 0.16), Stroke::new(1.0, theme::with_alpha(SKY, 0.6)), egui::StrokeKind::Inside);
+                            } else {
+                                p.rect_filled(r, 12, theme::with_alpha(STAR, 0.05 * hov));
+                            }
+                            p.galley(egui::pos2(r.left() + 9.0, r.center().y - g.size().y / 2.0), g, STAR);
+                            if resp.clicked() {
+                                self.palette.scope = i;
+                                self.palette.selected = 0;
+                            }
+                        }
+                    });
+                });
+                let (line, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
+                ui.painter().rect_filled(line, 0.0, LINE);
+                // --- teclado ---
+                ui.input_mut(|i| {
+                    if n > 0 && i.consume_key(Modifiers::NONE, Key::ArrowDown) {
+                        self.palette.selected = (self.palette.selected + 1) % n;
+                        self.palette.follow = true;
+                    }
+                    if n > 0 && i.consume_key(Modifiers::NONE, Key::ArrowUp) {
+                        self.palette.selected = (self.palette.selected + n - 1) % n;
+                        self.palette.follow = true;
+                    }
+                    if n > 0 && i.consume_key(Modifiers::NONE, Key::PageDown) {
+                        self.palette.selected = (self.palette.selected + 8).min(n - 1);
+                        self.palette.follow = true;
+                    }
+                    if n > 0 && i.consume_key(Modifiers::NONE, Key::PageUp) {
+                        self.palette.selected = self.palette.selected.saturating_sub(8);
+                        self.palette.follow = true;
+                    }
+                });
+                // --- resultados ---
+                egui::ScrollArea::vertical().max_height(440.0).auto_shrink([false, true]).show(ui, |ui| {
+                    egui::Frame::new().inner_margin(egui::Margin::symmetric(S2 as i8, S2 as i8)).show(ui, |ui| {
+                        if n == 0 {
+                            ui.add_space(S4);
+                            ui.vertical_centered(|ui| {
+                                ui.label(RichText::new("Nada encontrado no arquivo").color(TEXT).size(FS_BODY));
+                                let tip = if scope.is_some() { "Tente outra aba (Tab) ou outro nome — PT ou EN." } else { "Tente outro nome — a busca aceita PT, EN e siglas (ex.: \"cdf\")." };
+                                ui.label(RichText::new(tip).color(MUTED).size(FS_LABEL));
+                            });
+                            ui.add_space(S4);
+                            return;
+                        }
+                        let mut last: Option<Kind> = None;
+                        for (i, e) in hits.iter().enumerate() {
+                            let header = if q.is_empty() && scope.is_none() {
+                                // Sem texto: rótulos de intenção em vez de tipo.
+                                let tag = match (&e.action, e.kind) {
+                                    (_, Kind::Command) => "Comandos",
+                                    (Action::Go(View::Resonator(id)), _) if self.recent.contains(id) => "Recentes",
+                                    _ => "Favoritos",
+                                };
+                                let prev = i.checked_sub(1).map(|j| match (&hits[j].action, hits[j].kind) {
+                                    (_, Kind::Command) => "Comandos",
+                                    (Action::Go(View::Resonator(id)), _) if self.recent.contains(id) => "Recentes",
+                                    _ => "Favoritos",
+                                });
+                                (prev != Some(tag)).then(|| tag.to_string())
+                            } else if scope.is_none() && last != Some(e.kind) {
+                                let total = counts[Kind::SCOPES.iter().position(|k| *k == Some(e.kind)).unwrap_or(0)];
+                                Some(format!("{} · {total}", e.kind.title()))
+                            } else {
+                                None
+                            };
+                            last = Some(e.kind);
+                            if let Some(h) = header {
+                                ui.add_space(if i == 0 { 2.0 } else { S2 });
+                                let (hr, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 20.0), Sense::hover());
+                                ui.painter().text(hr.left_center() + Vec2::new(S2, 0.0), egui::Align2::LEFT_CENTER, h.to_uppercase(), egui::FontId::proportional(10.5), FAINT);
+                            }
+                            let sel = i == self.palette.selected;
+                            let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), Sense::click());
+                            if resp.hovered() && ui.input(|i| i.pointer.delta() != Vec2::ZERO) {
+                                self.palette.selected = i;
+                            }
+                            if sel && self.palette.follow {
+                                resp.scroll_to_me(None);
+                            }
+                            let hov = ui.ctx().animate_bool_with_time(resp.id, sel, 0.08);
+                            let p = ui.painter();
+                            if hov > 0.0 {
+                                p.rect_filled(rect, R_CONTROL, theme::with_alpha(CONTROL, hov));
+                                p.rect_filled(egui::Rect::from_min_size(rect.min + Vec2::new(0.0, 10.0), Vec2::new(2.0, 24.0)), 1.0, theme::with_alpha(e.color, hov));
+                            }
+                            // ícone
+                            let ir = egui::Rect::from_center_size(egui::pos2(rect.left() + 26.0, rect.center().y), Vec2::splat(32.0));
+                            match &e.icon {
+                                Some(icon) => {
+                                    let cr = if e.round { 255 } else { R_CONTROL };
+                                    p.rect_filled(ir, cr, SHELL);
+                                    if e.round {
+                                        views::paint_round_image(ui.ctx(), ui.painter(), &store.asset_uri(icon), ir, Color32::WHITE);
+                                    } else {
+                                        views::paint_rounded_image(ui, &store.asset_uri(icon), ir, cr);
+                                    }
+                                    p.rect_stroke(ir, cr, Stroke::new(1.0, theme::with_alpha(e.color, 0.35 + 0.4 * hov)), egui::StrokeKind::Inside);
+                                }
+                                None => {
+                                    p.rect_filled(ir, R_CONTROL, BASE);
+                                    p.text(ir.center(), egui::Align2::CENTER_CENTER, e.kind.glyph(), egui::FontId::new(15.0, theme::icons()), theme::mix(MUTED, STAR, hov));
+                                }
+                            }
+                            // nome com o trecho casado em destaque
+                            let base_c = theme::mix(TEXT, STAR, hov);
+                            let mut job = egui::text::LayoutJob::default();
+                            let font = egui::FontId::proportional(FS_BODY);
+                            let chars: Vec<char> = e.label.chars().collect();
+                            let (a, b) = e.hl.map(|(a, b)| (a.min(chars.len()), b.min(chars.len()))).unwrap_or((0, 0));
+                            for (seg, on) in [(&chars[..a], false), (&chars[a..b], true), (&chars[b..], false)] {
+                                if seg.is_empty() {
+                                    continue;
+                                }
+                                let fmt = egui::text::TextFormat {
+                                    font_id: if on { egui::FontId::new(FS_BODY, theme::strong()) } else { font.clone() },
+                                    color: if on { STAR } else { base_c },
+                                    underline: if on { Stroke::new(1.0, theme::with_alpha(SKY, 0.8)) } else { Stroke::NONE },
+                                    ..Default::default()
+                                };
+                                job.append(&seg.iter().collect::<String>(), 0.0, fmt);
+                            }
+                            let tx = ir.right() + S3;
+                            let g = ui.painter().layout_job(job);
+                            ui.painter().galley(egui::pos2(tx, rect.top() + 5.0), g, base_c);
+                            let sub = match (&e.alt, e.hl) {
+                                (Some(alt), None) if !q.is_empty() => format!("{} · EN: {alt}", e.sub),
+                                _ => e.sub.clone(),
+                            };
+                            views::text_elided(ui.painter(), egui::pos2(tx, rect.top() + 25.0), &sub, egui::FontId::proportional(FS_LABEL), MUTED, rect.right() - tx - 110.0);
+                            // tipo à direita
+                            let kt = ui.painter().layout_no_wrap(e.kind.one().to_string(),egui::FontId::proportional(10.5), theme::mix(FAINT, MUTED, hov));
+                            let kr = egui::Rect::from_min_size(egui::pos2(rect.right() - kt.size().x - 22.0, rect.center().y - 10.0), kt.size() + Vec2::new(12.0, 6.0));
+                            ui.painter().rect_stroke(kr, 10, Stroke::new(1.0, theme::mix(LINE, LINE_STRONG, hov)), egui::StrokeKind::Inside);
+                            ui.painter().galley(kr.min + Vec2::new(6.0, 3.0), kt, MUTED);
+                            if sel {
+                                ui.painter().text(egui::pos2(kr.left() - S2, rect.center().y), egui::Align2::RIGHT_CENTER, "↵", egui::FontId::proportional(FS_CONTROL), SKY);
+                            }
+                            if resp.hovered() {
+                                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                            }
+                            if resp.clicked() {
+                                self.actions.push(e.action.clone());
+                                close = true;
+                            }
+                        }
+                    });
+                });
+                self.palette.follow = false;
+                // --- rodapé com atalhos ---
+                let (line, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
+                ui.painter().rect_filled(line, 0.0, LINE);
+                egui::Frame::new().fill(theme::with_alpha(BASE, 0.6)).inner_margin(egui::Margin::symmetric(S4 as i8, 7)).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        let key = |ui: &mut egui::Ui, k: &str, what: &str| {
+                            let g = ui.painter().layout_no_wrap(k.to_string(), egui::FontId::monospace(10.0), TEXT);
+                            let (r, _) = ui.allocate_exact_size(g.size() + Vec2::new(10.0, 6.0), Sense::hover());
+                            ui.painter().rect(r, R_CONTROL, CONTROL, Stroke::new(1.0, LINE_STRONG), egui::StrokeKind::Inside);
+                            ui.painter().galley(r.min + Vec2::new(5.0, 3.0), g, TEXT);
+                            ui.label(RichText::new(what).size(FS_LABEL).color(FAINT));
+                            ui.add_space(S2);
+                        };
+                        key(ui, "↑↓", "navegar");
+                        key(ui, "↵", "abrir");
+                        key(ui, "Tab", "trocar aba");
+                        key(ui, "Esc", "fechar");
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.label(RichText::new(format!("{n} resultado{}", if n == 1 { "" } else { "s" })).size(FS_LABEL).color(FAINT));
+                        });
+                    });
+                });
+                if ui.input(|i| i.key_pressed(Key::Enter)) && n > 0 {
+                    let e = hits.swap_remove(self.palette.selected.min(n - 1));
+                    self.actions.push(e.action);
+                    close = true;
+                }
+            });
+        if close || modal.should_close() {
+            self.palette.open = false;
+        }
+    }
+}
+
+impl eframe::App for TethysApp {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique(theme::REDUCE_MOTION), self.reduce_motion));
+        crate::motion::track_input(&ctx);
+        // Escala: automática pela largura da janela × a escolhida pelo usuário.
+        // Só remede quando a janela muda de largura física de verdade (histerese de 24 px).
+        let phys = ctx.content_rect().width() * ctx.pixels_per_point();
+        if phys.is_finite() && (phys - self.auto.1).abs() > 24.0 {
+            self.auto = (auto_scale(&ctx), phys);
+        }
+        let zoom = ((self.auto.0 * self.ui_scale) * 20.0).round() / 20.0;
+        if (ctx.zoom_factor() - zoom).abs() > 0.001 {
+            #[cfg(debug_assertions)]
+            eprintln!("[escala] zoom {:.2} → {zoom:.2} (auto {:.2}, largura física {:.0})", ctx.zoom_factor(), self.auto.0, self.auto.1);
+            ctx.set_zoom_factor(zoom);
+        }
+        crate::assets::gc(&ctx);
+        if self.sync.take_finished().is_some() {
+            // Store novo = caches por id vazios. As imagens não piscam: só as que mudaram têm URI nova.
+            self.store = Store::load(self.store.data_dir.clone());
+            crate::assets::refresh(&ctx, &self.store.data_dir);
+        }
+        let st = self.sync.status();
+        if !self.palette.open {
+            self.shortcuts(&ctx);
+            self.autoscroll.run(&ctx);
+        } else if ctx.input(|i| i.key_pressed(Key::Escape)) {
+            self.palette.open = false;
+        }
+        // Página nova: o progresso de rolagem da anterior não vale para o "Aberto agora".
+        if self.shown_view.as_ref() != Some(&self.view) {
+            ctx.data_mut(|d| d.remove::<(f32, f32)>(egui::Id::unique(views::OPEN_SCROLL)));
+        }
+
+        // Maximizada: a faixa atrás da barra de tarefas fica reservada (o rodapé da barra lateral
+        // e o fim das páginas não somem atrás dela).
+        let [il, it, ir, ib] = Self::taskbar_insets(&ctx);
+        let filler = || egui::Frame::new().fill(BASE);
+        if ib > 0.5 {
+            egui::Panel::bottom("taskbar_inset_b").resizable(false).show_separator_line(false).exact_size(ib).frame(filler()).show(ui, |_| {});
+        }
+        if it > 0.5 {
+            egui::Panel::top("taskbar_inset_t").resizable(false).show_separator_line(false).exact_size(it).frame(filler()).show(ui, |_| {});
+        }
+        if il > 0.5 {
+            egui::Panel::left("taskbar_inset_l").resizable(false).show_separator_line(false).exact_size(il).frame(filler()).show(ui, |_| {});
+        }
+        if ir > 0.5 {
+            egui::Panel::right("taskbar_inset_r").resizable(false).show_separator_line(false).exact_size(ir).frame(filler()).show(ui, |_| {});
+        }
+        // No Céu do Tethys a barra não ocupa espaço: o céu vai até a borda da janela e a barra só
+        // abre por cima dele (`sky_overlay`).
+        let on_sky = is_sky(&self.view);
+        let menu_k = if on_sky { self.sky_menu_k(&ctx) } else { 0.0 };
+        if on_sky {
+            ctx.data_mut(|d| d.remove::<egui::Rect>(egui::Id::unique(crate::views::resonator::DOCK_SLOT)));
+            if menu_k > 0.0 {
+                self.sidebar(ui, &st, Some(menu_k));
+            }
+        } else {
+            self.sky_menu = false;
+            self.sidebar(ui, &st, None);
+        }
+        self.header(ui);
+        let tint = match &self.view {
+            View::Resonator(id) => self
+                .store
+                .library
+                .as_ref()
+                .and_then(|l| l.resonator(*id).map(|r| element_color(&views::element_key(l, r))))
+                .unwrap_or(VIOLET),
+            // A cor vem do conteúdo da tela.
+            View::Weapon(id) => self.store.library.as_ref().and_then(|l| l.weapon(*id)).map(|w| theme::rarity_gradient(w.rarity).0).unwrap_or(SKY),
+            View::Echo(id) => self
+                .store
+                .library
+                .as_ref()
+                .and_then(|l| l.echo(*id).and_then(|e| e.element_id).and_then(|x| views::element(l, x)).map(|e| element_color(&e.key)))
+                .unwrap_or(VIOLET),
+            View::Home | View::Weapons | View::Sky => SKY,
+            View::Monsters => ROSE,
+            _ => VIOLET,
+        };
+        let tint = {
+            // Troca de cor suave entre telas.
+            let c = ui.ctx();
+            let ch = |n: &str, v: u8| c.animate_value_with_time(egui::Id::unique(("tint", n)), v as f32, 0.5).round() as u8;
+            Color32::from_rgb(ch("r", tint.r()), ch("g", tint.g()), ch("b", tint.b()))
+        };
+        // Transição entre abas: a tela nova entra 16 px de baixo se o item está abaixo do atual na
+        // barra lateral, de cima se está acima (240 ms, ease-out; opacidade nos primeiros 160 ms).
+        // Página de detalhe entra só com fade: quem mostra a direção é o voo do card.
+        let now = ctx.input(|i| i.time);
+        if self.shown_view.as_ref() != Some(&self.view) {
+            self.view_dir = match &self.shown_view {
+                Some(old) if !is_detail(&self.view) && !matches!(self.view, View::Sky) && !matches!(old, View::Sky) => (nav_order(&self.view) - nav_order(old)).signum(),
+                _ => 0.0,
+            };
+            self.shown_view = Some(self.view.clone());
+            self.view_t0 = now;
+        }
+        let (k, fade) = if self.reduce_motion {
+            (1.0, crate::motion::progress(&ctx, self.view_t0, crate::motion::FADE))
+        } else {
+            (crate::motion::progress(&ctx, self.view_t0, crate::motion::SETTLE), crate::motion::progress(&ctx, self.view_t0, 0.16))
+        };
+        let enter = crate::motion::ease_out(fade);
+        let slide = self.view_dir * 16.0 * (1.0 - crate::motion::ease_out(k));
+        // Semente do fundo: identifica a tela (cada página tem a sua figura).
+        let seed = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            format!("{:?}", self.view).hash(&mut h);
+            h.finish()
+        };
+        let central = egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
+            let area = ui.max_rect();
+            self.bg_engine.paint(ui, area, &self.bg, seed, tint, self.reduce_motion);
+            let rect = ui.max_rect().translate(egui::vec2(0.0, slide));
+            let mut cx = Ctx { store: &self.store, favorites: &self.favorites, recent: &self.recent, sync: &st, actions: &mut self.actions, sky: self.bg.sky_home, farm: &mut self.farm, entered: self.view_t0 };
+            ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+            ui.multiply_opacity(enter);
+            match self.view.clone() {
+                View::Home | View::Sky => views::sky::show(ui, &mut cx, &mut self.sky_view),
+                View::Weapons => views::weapons::show(ui, &mut cx, &mut self.weapons),
+                View::Echoes => views::echoes::show(ui, &mut cx, &mut self.echoes),
+                View::Echo(id) => views::echoes::echo_page(ui, &mut cx, id),
+                View::Monsters => views::echoes::monsters(ui, &mut cx, &mut self.monsters),
+                View::Weapon(id) => views::weapons::page(ui, &mut cx, &mut self.weapon_page, id),
+                View::Catalog => views::catalog::show(ui, &mut cx, &mut self.catalog),
+                View::Resonator(id) => views::resonator::show(ui, &mut cx, &mut self.page, id),
+                View::Sources => views::sources::show(ui, &mut cx, &mut self.sources),
+                View::Settings => views::settings::show(ui, &mut cx, &mut self.bg, self.reduce_motion, &mut self.sync_sources),
+                View::Farm => views::farm::show_plan(ui, &mut cx),
+                View::Section(s) => views::section(ui, s),
+            }
+            });
+        });
+        if on_sky {
+            self.sky_chrome(&ctx, central.response.rect, &st, menu_k);
+        } else {
+            ctx.data_mut(|d| d.remove::<egui::Rect>(egui::Id::unique(crate::sidebar::OBS_RECT)));
+        }
+        self.palette(&ctx);
+        self.scale_toast(&ctx);
+        self.resize_edges(&ctx);
+        self.window_edge(&ctx);
+        self.apply_actions(&ctx);
+    }
+
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        let p = Persisted {
+            data_dir: Some(self.store.data_dir.clone()),
+            view: Some(self.view.clone()),
+            sidebar_collapsed: persisted_sidebar_collapsed(self.sidebar_collapsed, self.sidebar_before_sky),
+            sidebar_width: Some(self.sidebar_width),
+            closed_groups: self.closed_groups.clone(),
+            recent: self.recent.clone(),
+            favorites: self.favorites.clone(),
+            catalog: self.catalog.clone(),
+            weapons: self.weapons.clone(),
+            echoes: self.echoes.clone(),
+            monsters: self.monsters.clone(),
+            reduce_motion: self.reduce_motion,
+            ui_scale: Some(self.ui_scale),
+            background: self.bg.clone(),
+            farm: self.farm.clone(),
+            sync_sources: self.sync_sources,
+        };
+        eframe::set_value(storage, STORAGE_KEY, &p);
+    }
+
+    fn clear_color(&self, _v: &egui::Visuals) -> [f32; 4] {
+        BASE.to_normalized_gamma_f32()
+    }
+}
+
+/// Pede ao DWM cantos arredondados (Windows 11) para a janela visível desta thread e desliga a
+/// borda colorida do sistema (o contorno é do app). `true` quando achou a janela; no Windows 10 o
+/// pedido é ignorado sem erro.
+#[cfg(windows)]
+fn round_window_corners() -> bool {
+    type Hwnd = isize;
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn EnumThreadWindows(tid: u32, f: unsafe extern "system" fn(Hwnd, isize) -> i32, l: isize) -> i32;
+        fn IsWindowVisible(h: Hwnd) -> i32;
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentThreadId() -> u32;
+    }
+    #[link(name = "dwmapi")]
+    unsafe extern "system" {
+        fn DwmSetWindowAttribute(h: Hwnd, attr: u32, v: *const std::ffi::c_void, size: u32) -> i32;
+    }
+    unsafe extern "system" fn first_visible(h: Hwnd, out: isize) -> i32 {
+        // SAFETY: `out` aponta para o `Hwnd` local abaixo, vivo durante a enumeração.
+        unsafe {
+            if IsWindowVisible(h) != 0 {
+                *(out as *mut Hwnd) = h;
+                return 0;
+            }
+        }
+        1
+    }
+    const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+    const DWMWA_BORDER_COLOR: u32 = 34;
+    const DWMWCP_ROUND: u32 = 2;
+    const DWMWA_COLOR_NONE: u32 = 0xFFFF_FFFE;
+    let mut h: Hwnd = 0;
+    // SAFETY: Win32/DWM com ponteiros para valores locais de 4 bytes; o tamanho vai junto.
+    unsafe {
+        EnumThreadWindows(GetCurrentThreadId(), first_visible, &mut h as *mut Hwnd as isize);
+        if h == 0 {
+            return false;
+        }
+        DwmSetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE, &DWMWCP_ROUND as *const u32 as *const _, 4);
+        DwmSetWindowAttribute(h, DWMWA_BORDER_COLOR, &DWMWA_COLOR_NONE as *const u32 as *const _, 4);
+    }
+    true
+}
+
+#[cfg(not(windows))]
+fn round_window_corners() -> bool {
+    true
+}
+
+/// Área de trabalho (sem a barra de tarefas) do monitor no ponto, em pixels físicos: [esq, topo, dir, base].
+#[cfg(windows)]
+fn work_area_at(x: f32, y: f32) -> Option<[i32; 4]> {
+    #[repr(C)]
+    #[derive(Default)]
+    struct Rect32 {
+        l: i32,
+        t: i32,
+        r: i32,
+        b: i32,
+    }
+    #[repr(C)]
+    struct Point {
+        x: i32,
+        y: i32,
+    }
+    #[repr(C)]
+    #[derive(Default)]
+    struct MonitorInfo {
+        cb: u32,
+        monitor: Rect32,
+        work: Rect32,
+        flags: u32,
+    }
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn MonitorFromPoint(pt: Point, flags: u32) -> isize;
+        fn GetMonitorInfoW(monitor: isize, info: *mut MonitorInfo) -> i32;
+    }
+    const MONITOR_DEFAULTTONEAREST: u32 = 2;
+    let mut mi = MonitorInfo { cb: std::mem::size_of::<MonitorInfo>() as u32, ..Default::default() };
+    // SAFETY: chamadas Win32 com estruturas de layout C; `cb` informa o tamanho de MONITORINFO.
+    let ok = unsafe {
+        let h = MonitorFromPoint(Point { x: x as i32, y: y as i32 }, MONITOR_DEFAULTTONEAREST);
+        h != 0 && GetMonitorInfoW(h, &mut mi) != 0
+    };
+    ok.then_some([mi.work.l, mi.work.t, mi.work.r, mi.work.b])
+}
+
+#[cfg(not(windows))]
+fn work_area_at(_x: f32, _y: f32) -> Option<[i32; 4]> {
+    None
+}
+
+fn persisted_sidebar_collapsed(collapsed: bool, before_sky: Option<bool>) -> bool {
+    before_sky.unwrap_or(collapsed)
+}

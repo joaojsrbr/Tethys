@@ -1,0 +1,16 @@
+[package]
+name = "tethys-sync"
+description = "Motor único de sincronização do TETHYS: busca dados das fontes, guarda dados e assets na pasta do app e reaproveita o cache."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+reqwest.workspace = true
+rusqlite.workspace = true
+# Só para ler largura × altura dos assets (cabeçalho), guardadas junto do blob.
+image.workspace = true

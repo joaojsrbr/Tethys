@@ -1,0 +1,30 @@
+# Rust
+/target/
+
+# Artefatos de release (scripts/release.js): zip, SHA256SUMS e latest.json
+/dist/
+
+# Node (não há dependências, mas por garantia)
+node_modules/
+
+# Pasta do app / cache gerado pela sincronização (nunca versionar dados ou arte do jogo)
+/data/app/
+/data/cache/
+*.sqlite*
+
+# Modelos de IA
+/models/*.gguf
+
+# Ambiente
+.env*
+!.env.example
+
+# Configuração local de ferramentas (pode ter caminhos e permissões da máquina)
+.claude/settings.local.json
+
+# Editor / SO
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.tmp
