@@ -4,112 +4,166 @@
 <meta charset="utf-8">
 <title>TETHYS · Convene (protótipo)</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
   :root {
     --bg: #09090B; --card: #0F0F12; --muted: #18181B; --accent: #27272A; --input: #3F3F46;
     --fg: #FAFAFA; --text: #E4E4E7; --mfg: #A1A1AA; --faint: #71717A;
     --r5: #E8C26A; --r4: #B59CEB; --lament: #E86A6A; --sky: #8FCBEE;
+    /* Cores de elemento: as mesmas de theme.rs::element_color. */
+    --glacio: #86CDEF; --fusion: #EE8A5E; --electro: #B99AF0; --aero: #6FDDB3; --spectro: #E9D27A; --havoc: #D86C96;
     --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.5 Inter, system-ui, sans-serif; }
-  .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
-  .faint { color: var(--faint); } .mfg { color: var(--mfg); }
-  .page { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: var(--s5); padding: 0 var(--s5) var(--s6); }
+  .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+  .faint { color: var(--faint); } .mfg { color: var(--mfg); } .fg { color: var(--fg); }
+  .page { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: var(--s5); padding: 0 var(--s5) var(--s6); }
   @media (max-width: 1399px) { .page { grid-template-columns: minmax(0, 1fr); } .rail { display: none; } }
 
-  /* Hero (mesma anatomia do hero da ficha do Resonator: 340 → 64 px) */
-  .hero { position: sticky; top: 0; z-index: 5; height: 340px; overflow: hidden; border-bottom: 1px solid var(--accent); transition: height .24s ease-out; }
-  .hero .bg { position: absolute; inset: 0; background-size: cover; background-position: 60% 40%; filter: saturate(.9) brightness(1.25); }
-  .hero .veil { position: absolute; inset: 0; background: linear-gradient(90deg, #09090B 0%, rgba(9,9,11,.92) 34%, rgba(9,9,11,.35) 62%, rgba(9,9,11,.1) 100%), linear-gradient(0deg, #09090B 0%, rgba(9,9,11,0) 40%); }
-  .hero .art { position: absolute; right: 4%; bottom: -6%; height: 118%; transition: opacity .24s; }
-  .hero .content { position: absolute; left: var(--s6); top: var(--s5); right: 46%; }
-  .eyebrow { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
-  .hero h1 { font-size: 28px; font-weight: 600; color: var(--fg); margin: var(--s1) 0 var(--s4); letter-spacing: -.01em; }
-  .readout { display: flex; align-items: baseline; gap: var(--s3); }
-  .readout .big { font-size: 64px; line-height: 1; font-weight: 600; color: var(--fg); }
-  .readout .of { font-size: 20px; color: var(--faint); }
-  .chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--input); border-radius: 6px; padding: 2px 8px; font-size: 12px; color: var(--text); white-space: nowrap; }
-  .chip.gold { border-color: var(--r5); color: var(--r5); }
-  .chip.red { border-color: var(--lament); color: var(--lament); }
-  .chip.sky { border-color: var(--sky); color: var(--sky); }
-  .rod { position: relative; height: 14px; border-radius: 3px; background: var(--muted); border: 1px solid var(--accent); overflow: hidden; }
-  .rod .fill { position: absolute; inset: 1px auto 1px 1px; border-radius: 2px; background: var(--fg); transition: width .42s ease-out; }
-  .rod .tick { position: absolute; top: 3px; bottom: 3px; width: 1px; background: rgba(9,9,11,.45); }
-  .rod-scale { display: flex; justify-content: space-between; font-size: 10px; color: var(--faint); margin-top: 3px; }
-  .seg4 { display: flex; gap: 3px; } .seg4 i { width: 14px; height: 6px; border-radius: 2px; background: var(--accent); } .seg4 i.on { background: var(--r4); }
-  .hero .meta { display: flex; gap: var(--s4); margin-top: var(--s3); color: var(--mfg); font-size: 12px; flex-wrap: wrap; }
-  .hero .tag { position: absolute; right: var(--s6); bottom: var(--s4); text-align: right; }
-  .hero .tag b { display: block; color: var(--fg); font-size: 15px; font-weight: 600; }
-  .hero .compact { position: absolute; inset: 0; display: flex; align-items: center; gap: var(--s4); padding: 0 var(--s6); opacity: 0; pointer-events: none; transition: opacity .24s; }
-  .hero.collapsed { height: 64px; } .hero.collapsed .content, .hero.collapsed .tag, .hero.collapsed .art { opacity: 0; } .hero.collapsed .compact { opacity: 1; pointer-events: auto; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--input); border-radius: 6px; padding: 2px 8px; font-size: 12px; color: var(--text); white-space: nowrap; background: rgba(9,9,11,.55); }
+  .chip.gold { border-color: rgba(232,194,106,.7); color: var(--r5); background: rgba(232,194,106,.08); }
+  .chip.red { border-color: rgba(232,106,106,.7); color: var(--lament); background: rgba(232,106,106,.08); }
+  .chip.sky { border-color: rgba(143,203,238,.6); color: var(--sky); }
+  .chip svg { width: 12px; height: 12px; }
+
+  /* ── Hero ───────────────────────────────────────────────────────────── */
+  .hero { position: sticky; top: 0; z-index: 5; height: 400px; overflow: hidden; border-bottom: 1px solid var(--accent); transition: height .24s ease-out; background: #0B0B0E; }
+  .hero .bg { position: absolute; inset: 0; background-size: cover; background-position: 70% 35%; filter: saturate(1.05) brightness(1.5); opacity: .9; }
+  .hero .glow { position: absolute; right: 6%; top: -20%; width: 720px; height: 720px; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--el) 38%, transparent), transparent 70%); }
+  .hero .veil { position: absolute; inset: 0; background: linear-gradient(90deg, #09090B 0%, rgba(9,9,11,.94) 30%, rgba(9,9,11,.55) 52%, rgba(9,9,11,0) 75%), linear-gradient(0deg, #09090B 0%, rgba(9,9,11,0) 35%); }
+  .hero .art { position: absolute; right: 7%; bottom: -14%; height: 135%; filter: drop-shadow(0 0 40px color-mix(in srgb, var(--el) 35%, transparent)); transition: opacity .24s, transform .6s ease-out; }
+  .hero:hover .art { transform: translateY(-6px); }
+  .hero .content { position: absolute; left: var(--s6); top: var(--s5); width: min(760px, 58%); }
+  .eyebrow { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); display: flex; gap: var(--s2); align-items: center; }
+  .eyebrow .live { width: 6px; height: 6px; border-radius: 3px; background: var(--fg); animation: live 2s infinite; }
+  @keyframes live { 0% { box-shadow: 0 0 0 0 rgba(250,250,250,.5); } 100% { box-shadow: 0 0 0 8px rgba(250,250,250,0); } }
+  .hero .banner-name { margin: 10px 0 2px; color: var(--mfg); font-size: 13px; }
+  .hero .banner-name b { color: var(--fg); font-weight: 600; }
+  .bigline { display: flex; align-items: flex-end; gap: var(--s4); }
+  .big { font-size: 112px; line-height: .86; font-weight: 700; color: var(--fg); letter-spacing: -.04em; }
+  .big-of { font-size: 26px; color: var(--faint); padding-bottom: 6px; }
+  .big-side { display: flex; flex-direction: column; gap: 6px; padding-bottom: 8px; align-items: flex-start; }
+  .big-side .hint { color: var(--mfg); font-size: 12px; }
+  .big-side .hint b { color: var(--fg); font-weight: 600; }
+
+  /* Trilha: os tiros desde a última 5★, um quadrado por tiro, até o pity máximo. */
+  .track { margin-top: 18px; }
+  .track .cells { display: grid; grid-template-columns: repeat(40, 1fr); gap: 3px; }
+  .cell { position: relative; aspect-ratio: 1; border-radius: 3px; background: #3A3A42; transition: transform .12s; }
+  .cell.r4 { background: var(--r4); box-shadow: 0 0 8px rgba(181,156,235,.5); }
+  .cell:hover { transform: scale(1.5); z-index: 2; }
+  .cell.next { background: transparent; border: 1.5px solid var(--fg); animation: nextp 1.6s ease-in-out infinite; }
+  @keyframes nextp { 50% { box-shadow: 0 0 10px rgba(250,250,250,.7); } }
+  .cell.empty { background: transparent; border: 1px dashed #3F3F46; }
+  .cell.ten::after { content: ''; position: absolute; right: -2.5px; top: -3px; bottom: -3px; width: 1px; background: rgba(161,161,170,.35); }
+  .track .scale { display: grid; grid-template-columns: repeat(4, 1fr); font-size: 10px; color: var(--faint); margin-top: 4px; }
+  .track .legend { display: flex; gap: var(--s4); margin-top: 8px; font-size: 11px; color: var(--faint); }
+  .track .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+
+  .hero .tag { position: absolute; right: var(--s6); bottom: var(--s5); text-align: right; }
+  .hero .tag .who { color: var(--fg); font-size: 22px; font-weight: 700; letter-spacing: -.01em; }
+  .hero .tag .el { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; color: var(--el); }
+  .hero .tag .el i { width: 8px; height: 8px; border-radius: 50%; background: var(--el); box-shadow: 0 0 8px var(--el); }
+  .hero .compact { position: absolute; inset: 0; display: flex; align-items: center; gap: var(--s5); padding: 0 var(--s6); opacity: 0; pointer-events: none; transition: opacity .24s; background: rgba(9,9,11,.6); }
+  .hero .compact .p { display: flex; gap: 8px; align-items: baseline; color: var(--mfg); }
+  .hero .compact .p b { color: var(--fg); font-size: 18px; }
+  .hero.collapsed { height: 64px; } .hero.collapsed .content, .hero.collapsed .tag, .hero.collapsed .art, .hero.collapsed .glow { opacity: 0; } .hero.collapsed .compact { opacity: 1; pointer-events: auto; }
   .hero.collapsed .content { pointer-events: none; }
 
-  /* Navegação de seções presa (scrollspy), como na ficha */
-  .secnav { position: sticky; top: 64px; z-index: 4; display: flex; gap: var(--s5); padding: 0 var(--s1); margin: 0 0 var(--s5); background: rgba(9,9,11,.94); border-bottom: 1px solid var(--accent); }
-  .secnav a { position: relative; padding: var(--s3) 0; color: var(--mfg); text-decoration: none; font-size: 13px; }
+  .secnav { position: sticky; top: 64px; z-index: 4; display: flex; gap: var(--s5); margin: 0 0 var(--s5); background: rgba(9,9,11,.94); border-bottom: 1px solid var(--accent); }
+  .secnav a { position: relative; padding: var(--s3) 0; color: var(--mfg); text-decoration: none; }
   .secnav a.on { color: var(--fg); } .secnav a.on::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--fg); }
-  section { scroll-margin-top: 120px; margin-bottom: var(--s6); }
-  h2 { font-size: 16px; font-weight: 600; color: var(--fg); margin: 0 0 var(--s1); }
+  section { scroll-margin-top: 120px; margin-bottom: 40px; }
+  h2 { font-size: 18px; font-weight: 600; color: var(--fg); margin: 0 0 2px; letter-spacing: -.01em; }
   .sub { color: var(--faint); font-size: 12px; margin: 0 0 var(--s4); }
   .card { background: var(--card); border: 1px solid var(--accent); border-radius: 10px; }
 
-  /* Pity agora: um card por banner */
-  .banners { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--s3); }
-  .bcard { padding: var(--s4); display: grid; grid-template-columns: 1fr 72px; gap: var(--s2) var(--s4); transition: border-color .12s, background .12s; cursor: pointer; }
-  .bcard:hover { border-color: var(--input); background: #131317; }
-  .bcard .name { color: var(--fg); font-weight: 600; }
-  .bcard .num { font-size: 32px; line-height: 1; color: var(--fg); font-weight: 600; white-space: nowrap; }
-  .bcard .head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; row-gap: 6px; }
-  .bcard .foot { display: flex; justify-content: space-between; align-items: center; font-size: 12px; gap: 8px; white-space: nowrap; }
-  .bcard .num small { font-size: 13px; color: var(--faint); font-weight: 400; }
-  .bcard .last { grid-row: 1 / span 3; grid-column: 2; align-self: start; text-align: center; font-size: 10px; color: var(--faint); }
-  .bcard .last img { width: 72px; height: 72px; border-radius: 8px; object-fit: cover; background: var(--muted); border: 1px solid var(--r5); display: block; margin-bottom: 4px; }
-  .bcard .last img.wep { object-fit: contain; padding: 6px; }
-  .bcard .full { grid-column: 1 / span 2; }
+  /* ── Pity por banner ────────────────────────────────────────────────── */
+  .banners { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: var(--s3); }
+  .bcard { position: relative; overflow: hidden; min-height: 190px; padding: var(--s4); cursor: pointer; transition: border-color .12s, transform .12s; }
+  .bcard:hover { border-color: var(--input); transform: translateY(-2px); }
+  .bcard .wash { position: absolute; right: -40px; top: -40px; width: 260px; height: 260px; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--el) 30%, transparent), transparent); }
+  .bcard .art { position: absolute; right: -10px; top: -6px; height: 240px; opacity: .95; mask-image: linear-gradient(90deg, transparent 0, #000 45%); -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 45%); transition: transform .3s ease-out; }
+  .bcard .art.wep { height: 150px; top: 10px; right: 6px; opacity: .55; transform: rotate(-12deg); }
+  .bcard:hover .art { transform: translateX(-6px); } .bcard:hover .art.wep { transform: rotate(-12deg) translateX(-6px); }
+  .bcard .inner { position: relative; width: 66%; }
+  .bcard .name { color: var(--fg); font-weight: 600; font-size: 14px; }
+  .bcard .num { font-size: 46px; line-height: 1; color: var(--fg); font-weight: 700; letter-spacing: -.03em; margin: 12px 0 8px; display: flex; align-items: baseline; gap: 6px; }
+  .bcard .num small { font-size: 15px; color: var(--faint); font-weight: 400; letter-spacing: 0; }
+  .mini { display: grid; gap: 1px; height: 8px; margin: 10px 0 8px; }
+  .mini i { border-radius: 1px; background: #3A3A42; } .mini i.r4 { background: var(--r4); } .mini i.e { background: transparent; border: 1px solid #2A2A30; }
+  .bcard .row { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--mfg); gap: 8px; white-space: nowrap; }
+  .bcard .lastby { position: absolute; right: var(--s4); top: var(--s3); text-align: right; font-size: 11px; color: var(--mfg); text-shadow: 0 1px 6px #000; }
+  .bcard .lastby b { color: var(--fg); font-weight: 600; display: block; font-size: 12px; }
+  .bcard.done { opacity: .6; }
 
-  /* 5★ obtidas: cards com a arte de corpo */
-  .fives { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: var(--s3); }
-  .fcard { position: relative; height: 268px; border-radius: 10px; overflow: hidden; border: 1px solid rgba(232,194,106,.35); background: radial-gradient(120% 80% at 50% 0%, rgba(232,194,106,.18), rgba(15,15,18,1) 62%); cursor: pointer; transition: border-color .12s, transform .12s; }
-  .fcard:hover { border-color: var(--r5); transform: translateY(-2px); }
-  .fcard img { position: absolute; left: 50%; top: 4px; height: 92%; transform: translateX(-50%); }
-  .fcard img.wep { top: 28px; height: 54%; }
-  .fcard .foot { position: absolute; left: 0; right: 0; bottom: 0; padding: var(--s3); background: linear-gradient(0deg, rgba(9,9,11,.97) 55%, rgba(9,9,11,0)); }
+  /* ── 5★ obtidas ─────────────────────────────────────────────────────── */
+  .fives { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); grid-auto-rows: 270px; gap: var(--s3); }
+  .fcard { position: relative; border-radius: 10px; overflow: hidden; border: 1px solid var(--accent); background: radial-gradient(110% 70% at 50% 18%, color-mix(in srgb, var(--el) 32%, transparent), #0F0F12 66%); cursor: pointer; transition: border-color .15s, transform .15s; }
+  .fcard:hover { border-color: color-mix(in srgb, var(--el) 70%, transparent); transform: translateY(-3px); }
+  .fcard img { position: absolute; left: 50%; top: 2px; height: 94%; transform: translateX(-50%); transition: transform .4s ease-out; }
+  .fcard:hover img { transform: translateX(-50%) scale(1.04); }
+  .fcard img.wep { top: 34px; height: 50%; }
+  .fcard.latest { grid-column: span 2; }
+  .fcard.latest img { left: 64%; height: 112%; top: -4%; }
+  .fcard.latest .newtag { position: absolute; left: var(--s3); top: 44px; font-size: 26px; font-weight: 700; color: var(--fg); letter-spacing: -.02em; line-height: 1.1; text-shadow: 0 2px 12px #000; }
+  .fcard .foot { position: absolute; left: 0; right: 0; bottom: 0; padding: var(--s3); background: linear-gradient(0deg, rgba(9,9,11,.98) 50%, rgba(9,9,11,0)); }
   .fcard .foot b { color: var(--fg); font-weight: 600; font-size: 14px; }
-  .fcard .costbar { height: 3px; background: var(--accent); border-radius: 2px; margin: 6px 0; } .fcard .costbar i { display: block; height: 3px; border-radius: 2px; background: var(--r5); }
-  .fcard .n { position: absolute; top: var(--s2); left: var(--s2); }
+  .fcard .cost { display: flex; align-items: baseline; gap: 5px; margin-top: 2px; }
+  .fcard .cost .n { font-size: 22px; font-weight: 700; color: var(--fg); line-height: 1; }
+  .fcard .costbar { height: 3px; background: var(--accent); border-radius: 2px; margin: 7px 0 6px; } .fcard .costbar i { display: block; height: 3px; border-radius: 2px; background: var(--r5); }
+  .fcard .top { position: absolute; top: var(--s2); left: var(--s2); right: var(--s2); display: flex; justify-content: space-between; }
+  .dupe { font-size: 11px; font-weight: 700; color: #09090B; background: var(--r5); border-radius: 5px; padding: 1px 6px; }
 
-  /* Estatísticas */
-  .reads { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--s3); margin-bottom: var(--s3); }
-  .read { padding: var(--s3) var(--s4); } .read .l { font-size: 11px; color: var(--faint); } .read .v { font-size: 22px; color: var(--fg); font-weight: 600; } .read .h { font-size: 11px; color: var(--mfg); }
-  .chart { padding: var(--s4); }
-  .bars { position: relative; height: 220px; display: flex; align-items: flex-end; gap: var(--s3); padding: 0 var(--s2) 0 36px; border-bottom: 1px solid var(--accent); }
-  .bars .soft { position: absolute; left: 36px; right: 0; border-top: 1px dashed rgba(232,194,106,.4); background: rgba(232,194,106,.05); }
+  /* ── Sorte e estatísticas ───────────────────────────────────────────── */
+  .luck { display: grid; grid-template-columns: 1fr 1fr 1.3fr; gap: var(--s3); margin-bottom: var(--s3); }
+  .lcard { position: relative; overflow: hidden; height: 176px; padding: var(--s4); }
+  .lcard .art { position: absolute; right: -20px; top: -10px; height: 220px; mask-image: linear-gradient(90deg, transparent 0, #000 50%); -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 50%); }
+  .lcard .wash { position: absolute; right: -60px; top: -60px; width: 260px; height: 260px; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--el) 30%, transparent), transparent); }
+  .lcard .in { position: relative; }
+  .lcard .k { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+  .lcard .v { font-size: 52px; font-weight: 700; color: var(--fg); line-height: 1; letter-spacing: -.03em; margin: 10px 0 6px; }
+  .lcard .v small { font-size: 14px; color: var(--faint); font-weight: 400; letter-spacing: 0; }
+  .coins { display: flex; gap: 10px; margin-top: 12px; }
+  .coin { position: relative; width: 46px; text-align: center; font-size: 10px; color: var(--faint); }
+  .coin img { width: 46px; height: 46px; border-radius: 50%; object-fit: cover; border: 2px solid var(--r5); background: var(--muted); display: block; margin-bottom: 3px; }
+  .coin.lost img { border-color: var(--lament); filter: grayscale(.5); }
+  .coin .mk { position: absolute; top: 30px; right: -3px; width: 17px; height: 17px; border-radius: 9px; background: var(--r5); color: #09090B; font-size: 10px; font-weight: 700; line-height: 17px; }
+  .coin.lost .mk { background: var(--lament); }
+  .reads { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s3); margin-bottom: var(--s3); }
+  .read { padding: var(--s3) var(--s4); } .read .l { font-size: 11px; color: var(--faint); } .read .v { font-size: 24px; color: var(--fg); font-weight: 700; } .read .h { font-size: 11px; color: var(--mfg); }
+  .chart { padding: var(--s4) var(--s4) var(--s3); }
+  .bars { position: relative; height: 230px; display: flex; align-items: flex-end; gap: var(--s4); padding: 0 var(--s2) 0 36px; border-bottom: 1px solid var(--accent); margin-top: 48px; }
   .bars .axis { position: absolute; left: 0; font-size: 10px; color: var(--faint); transform: translateY(50%); }
-  .bars .gl { position: absolute; left: 30px; right: 0; height: 1px; background: rgba(39,39,42,.6); }
-  .bar { position: relative; flex: 1; max-width: 56px; border-radius: 4px 4px 0 0; background: var(--r5); opacity: .85; transition: opacity .12s; }
-  .bar.lost { background: repeating-linear-gradient(135deg, var(--r5) 0 6px, #B89645 6px 12px); }
-  .bar:hover { opacity: 1; }
-  .bar img { position: absolute; top: -34px; left: 50%; transform: translateX(-50%); width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--r5); background: var(--muted); object-fit: cover; }
-  .bar span { position: absolute; top: 4px; left: 0; right: 0; text-align: center; font-size: 11px; color: #241B05; font-weight: 600; }
-  .barlbl { display: flex; gap: var(--s3); padding: 6px var(--s2) 0 36px; } .barlbl div { flex: 1; max-width: 56px; text-align: center; font-size: 10px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bars .gl { position: absolute; left: 30px; right: 0; height: 1px; background: rgba(39,39,42,.7); }
+  .bars .avg { position: absolute; left: 30px; right: 0; border-top: 1px dashed rgba(250,250,250,.45); z-index: 1; pointer-events: none; }
+  .bars .avg span { position: absolute; right: 0; top: -18px; font-size: 10px; color: var(--mfg); }
+  .bar { position: relative; flex: 1; max-width: 64px; border-radius: 6px 6px 0 0; background: linear-gradient(180deg, color-mix(in srgb, var(--el) 85%, #fff 15%), color-mix(in srgb, var(--el) 35%, #0F0F12)); transition: filter .12s; }
+  .bar.lost { outline: 1.5px solid var(--lament); outline-offset: 2px; }
+  .bar:hover { filter: brightness(1.2); }
+  .bar img { position: absolute; top: -40px; left: 50%; transform: translateX(-50%); width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--r5); background: var(--muted); object-fit: cover; }
+  .bar span { position: absolute; top: 6px; left: 0; right: 0; text-align: center; font-size: 12px; color: #09090B; font-weight: 700; }
+  .barlbl { display: flex; gap: var(--s4); padding: 6px var(--s2) 0 36px; } .barlbl div { flex: 1; max-width: 64px; text-align: center; font-size: 10px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-  /* Histórico */
+  /* ── Histórico ──────────────────────────────────────────────────────── */
   .filters { display: flex; gap: var(--s2); align-items: center; margin-bottom: var(--s3); flex-wrap: wrap; }
   .tog { border: 1px solid var(--input); border-radius: 6px; padding: 4px 10px; font-size: 12px; color: var(--mfg); cursor: pointer; background: transparent; }
   .tog.on { color: var(--fg); background: var(--accent); }
   .search { margin-left: auto; width: 240px; border: 1px solid var(--input); background: var(--muted); border-radius: 6px; padding: 5px 10px; color: var(--text); font: inherit; }
-  table { width: 100%; border-collapse: collapse; }
-  th { text-align: left; font-weight: 400; font-size: 11px; color: var(--faint); padding: var(--s2) var(--s4); border-bottom: 1px solid var(--accent); }
-  td { padding: 7px var(--s4); border-bottom: 1px solid rgba(39,39,42,.5); font-size: 12px; }
-  tr.multi-end td { border-bottom: 1px solid var(--accent); }
-  td .it { display: flex; align-items: center; gap: var(--s2); color: var(--fg); }
-  td .it img { width: 24px; height: 24px; border-radius: 4px; object-fit: cover; background: var(--muted); }
-  td .r5 { color: var(--r5); } td .r4 { color: var(--r4); } td .r3 { color: var(--faint); }
-  tr.five td { background: rgba(232,194,106,.05); }
+  .multi { display: grid; grid-template-columns: 150px 1fr; gap: var(--s4); align-items: center; padding: var(--s3) var(--s4); border-bottom: 1px solid rgba(39,39,42,.6); }
+  .multi:last-child { border-bottom: 0; }
+  .multi .when { font-size: 11px; color: var(--faint); } .multi .when b { display: block; color: var(--text); font-weight: 500; font-size: 12px; }
+  .ten-row { display: grid; grid-template-columns: repeat(10, 1fr); gap: 6px; }
+  .slot { position: relative; aspect-ratio: 3 / 4; border-radius: 6px; overflow: hidden; background: linear-gradient(180deg, #1C1C21, #131316); border: 1px solid var(--accent); display: grid; place-items: center; }
+  .slot .bot { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: #52525B; }
+  .slot.r4 { background: linear-gradient(180deg, rgba(181,156,235,.22), #131316 75%); border-color: rgba(181,156,235,.45); } .slot.r4 .bot { background: var(--r4); }
+  .slot.r5 { background: linear-gradient(180deg, rgba(232,194,106,.35), #131316 80%); border-color: var(--r5); box-shadow: 0 0 16px rgba(232,194,106,.25); } .slot.r5 .bot { background: var(--r5); }
+  .slot img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
+  .slot .pn { position: absolute; top: 3px; right: 4px; font-size: 10px; color: var(--fg); text-shadow: 0 1px 3px #000; }
+  .slot .glyph { color: #52525B; font-size: 11px; }
 
-  /* Trilho */
+  /* ── Trilho ─────────────────────────────────────────────────────────── */
   .rail { padding-top: var(--s5); position: sticky; top: 64px; align-self: start; }
   .rail .card { padding: var(--s4); margin-bottom: var(--s3); }
   .btn { display: inline-flex; align-items: center; gap: 6px; border-radius: 6px; padding: 7px 12px; font: 600 12px Inter, sans-serif; cursor: pointer; border: 1px solid var(--input); background: transparent; color: var(--fg); }
@@ -117,46 +171,50 @@
   .acc { display: flex; align-items: center; gap: var(--s2); padding: var(--s2); border-radius: 6px; } .acc.on { background: var(--accent); }
   .acc .dot { width: 8px; height: 8px; border-radius: 4px; background: var(--faint); } .acc.on .dot { background: var(--fg); }
   .note { font-size: 11px; color: var(--faint); margin-top: var(--s3); line-height: 1.5; }
-  .proto { position: fixed; right: 12px; bottom: 10px; font-size: 11px; color: var(--faint); background: var(--card); border: 1px solid var(--accent); border-radius: 6px; padding: 3px 8px; }
+  .proto { position: fixed; right: 12px; bottom: 10px; font-size: 11px; color: var(--faint); background: var(--card); border: 1px solid var(--accent); border-radius: 6px; padding: 3px 8px; z-index: 9; }
   .tip { position: fixed; pointer-events: none; z-index: 50; background: #18181B; border: 1px solid var(--input); border-radius: 8px; padding: 8px 10px; font-size: 12px; display: none; max-width: 260px; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
   .tip .t { font-size: 11px; color: var(--faint); } .tip b { color: var(--fg); }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
 
 <div class="hero" id="hero">
   <div class="bg" id="heroBg"></div>
+  <div class="glow"></div>
   <img class="art" id="heroArt" alt="">
   <div class="veil"></div>
   <div class="content">
-    <div class="eyebrow">Convene · conta 7••••12 · América</div>
-    <h1>Pity agora</h1>
-    <div class="mfg" style="margin-bottom: 6px">Ressonante em destaque</div>
-    <div class="readout">
-      <span class="big mono" id="heroPity">47</span><span class="of mono">/ 80</span>
-      <span class="chip gold">Garantido: a próxima 5★ é a do destaque</span>
+    <div class="eyebrow"><span class="live"></span>Pity agora · conta 7••••12 · América</div>
+    <div class="banner-name"><b>Ressonante em destaque</b> · 47 tiros desde a última 5★</div>
+    <div class="bigline">
+      <span class="big mono">47</span><span class="big-of mono">/ 80</span>
+      <div class="big-side">
+        <span class="chip gold"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>Garantido: a próxima 5★ é a do destaque</span>
+        <span class="hint">No máximo mais <b class="mono">33</b> tiros · <b class="mono">5.280</b> Astrite</span>
+        <span class="hint">4★ em <b class="mono" style="color: var(--r4)">3 / 10</b></span>
+      </div>
     </div>
-    <div style="max-width: 460px; margin-top: var(--s3)">
-      <div class="rod" id="heroRod"><div class="fill"></div></div>
-      <div class="rod-scale mono"><span>0</span><span>10</span><span>20</span><span>30</span><span>40</span><span>50</span><span>60</span><span>70</span><span>80</span></div>
-    </div>
-    <div class="meta">
-      <span><span class="mono" style="color: var(--fg)">33</span> tiros até o máximo</span>
-      <span><span class="mono" style="color: var(--fg)">5.280</span> Astrite</span>
-      <span style="display: flex; gap: 6px; align-items: center">4★ <span class="mono" style="color: var(--r4)">3/10</span> <span class="seg4" id="heroSeg"></span></span>
+    <div class="track">
+      <div class="cells" id="track"></div>
+      <div class="scale mono"><span>1</span><span>11</span><span>21</span><span>31</span></div>
+      <div class="legend">
+        <span><i style="background:#3A3A42"></i>3★</span><span><i style="background:var(--r4)"></i>4★</span>
+        <span><i style="border:1.5px solid var(--fg)"></i>próximo tiro</span><span><i style="border:1px dashed #52525B"></i>até o pity máximo</span>
+      </div>
     </div>
   </div>
   <div class="tag">
-    <span class="faint" style="font-size: 11px">Última 5★ do destaque</span>
-    <b id="heroName">Camellya</b>
-    <span class="mfg mono" style="font-size: 12px">71 tiros · venceu o 50/50 · 12/03/2025</span>
+    <div class="faint" style="font-size: 11px">Última 5★ do destaque</div>
+    <div class="who">Camellya</div>
+    <div class="el"><i></i>Aniquilante · <span class="mono">71</span>&nbsp;tiros · venceu o 50/50</div>
   </div>
   <div class="compact">
-    <b style="color: var(--fg)">Convene</b>
-    <span class="mfg">Destaque <span class="mono" style="color: var(--fg)">47/80</span></span>
+    <b class="fg">Convene</b>
+    <span class="p">Destaque <b class="mono">47</b><span class="mono faint">/80</span></span>
     <span class="chip gold">Garantido</span>
-    <span class="mfg">Arma <span class="mono" style="color: var(--fg)">12/80</span></span>
-    <span class="mfg">Permanente <span class="mono" style="color: var(--fg)">33/80</span></span>
+    <span class="p">Arma <b class="mono">12</b><span class="mono faint">/80</span></span>
+    <span class="p">Permanente <b class="mono">33</b><span class="mono faint">/80</span></span>
     <span style="flex: 1"></span>
     <button class="btn">⟳ Atualizar</button>
   </div>
@@ -164,39 +222,39 @@
 
 <div class="page">
   <main>
-    <nav class="secnav" id="secnav">
+    <nav class="secnav">
       <a href="#pity" class="on">Pity agora</a>
       <a href="#fives">5★ obtidas</a>
-      <a href="#stats">Estatísticas</a>
+      <a href="#stats">Sorte</a>
       <a href="#hist">Histórico</a>
     </nav>
 
     <section id="pity">
       <h2>Pity por banner</h2>
-      <p class="sub">Quanto falta em cada banner, se a próxima é garantida e quem foi a última 5★.</p>
+      <p class="sub">Cada tracinho é um tiro desde a última 5★ daquele banner.</p>
       <div class="banners" id="banners"></div>
     </section>
 
     <section id="fives">
       <h2>5★ obtidas <span class="faint" style="font-weight: 400" id="fivesCount"></span></h2>
-      <p class="sub">Da mais recente para a mais antiga. A barra é o custo em tiros, na escala 0–80.</p>
+      <p class="sub">Da mais recente para a mais antiga. A barra dourada é o custo em tiros, na escala 0–80.</p>
       <div class="fives" id="fivesGrid"></div>
     </section>
 
     <section id="stats">
-      <h2>Estatísticas</h2>
-      <p class="sub">Só da sua conta. Nada é comparado com média de comunidade.</p>
+      <h2>Sorte</h2>
+      <p class="sub">Só da sua conta. Nada é comparado com médias de comunidade.</p>
+      <div class="luck" id="luck"></div>
       <div class="reads">
         <div class="card read"><div class="l">Tiros</div><div class="v mono">712</div><div class="h">em 6 banners</div></div>
         <div class="card read"><div class="l">5★</div><div class="v mono" style="color: var(--r5)">9</div><div class="h">1 a cada 66 tiros</div></div>
         <div class="card read"><div class="l">4★</div><div class="v mono" style="color: var(--r4)">84</div><div class="h">1 a cada 8,5 tiros</div></div>
-        <div class="card read"><div class="l">50/50</div><div class="v mono">3 de 4</div><div class="h">vencidos no destaque</div></div>
         <div class="card read"><div class="l">Astrite equivalente</div><div class="v mono">113.920</div><div class="h">712 × 160</div></div>
       </div>
       <div class="card chart">
-        <div style="display: flex; justify-content: space-between; margin-bottom: 40px">
-          <div><b style="color: var(--fg)">Tiros por 5★</b> <span class="faint">· destaque e arma · em ordem</span></div>
-          <div class="faint" style="font-size: 11px">listrado = perdeu o 50/50</div>
+        <div style="display: flex; justify-content: space-between">
+          <div><b class="fg">Tiros por 5★</b> <span class="faint">· destaque e arma · em ordem</span></div>
+          <div class="faint" style="font-size: 11px">cor = elemento · contorno vermelho = perdeu o 50/50</div>
         </div>
         <div class="bars" id="bars"></div>
         <div class="barlbl" id="barlbl"></div>
@@ -205,36 +263,33 @@
 
     <section id="hist">
       <h2>Histórico</h2>
-      <p class="sub">Todos os tiros guardados neste computador, mesmo os que o jogo já não mostra.</p>
+      <p class="sub">Todos os tiros guardados neste computador, mesmo os que o jogo já não mostra. O número no canto é o pity naquele tiro.</p>
       <div class="filters">
-        <button class="tog on">Todos</button><button class="tog">5★</button><button class="tog">4★</button><button class="tog">3★</button>
+        <button class="tog on">Multis</button><button class="tog">Tabela</button>
+        <span style="width: 12px"></span>
+        <button class="tog on">Todos</button><button class="tog">5★</button><button class="tog">4★</button>
         <span style="width: 12px"></span>
         <button class="tog on">Destaque</button><button class="tog">Arma</button><button class="tog">Permanente</button>
         <input class="search" placeholder="Buscar item  ( / )">
       </div>
-      <div class="card" style="overflow: hidden">
-        <table>
-          <thead><tr><th style="width: 150px">Hora</th><th>Item</th><th style="width: 110px">Tipo</th><th style="width: 60px">★</th><th style="width: 90px; text-align: right">Pity</th></tr></thead>
-          <tbody id="rows"></tbody>
-        </table>
-      </div>
+      <div class="card" id="multis"></div>
     </section>
   </main>
 
   <aside class="rail">
     <div class="card">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--s3)">
-        <b style="color: var(--fg)">Importação</b><span class="faint" style="font-size: 11px">há 2 h</span>
+        <b class="fg">Importação</b><span class="faint" style="font-size: 11px">há 2 h</span>
       </div>
       <button class="btn primary" style="width: 100%; justify-content: center">⟳ Atualizar do jogo</button>
       <div style="display: flex; gap: var(--s2); margin-top: var(--s2)">
         <button class="btn" style="flex: 1; justify-content: center">Escolher log…</button>
         <button class="btn" style="flex: 1; justify-content: center">Colar URL</button>
       </div>
-      <div class="note">Última importação: 14 tiros novos em 2 banners, 698 já estavam guardados.</div>
+      <div class="note">Última importação: <span class="fg mono">14</span> tiros novos em 2 banners; <span class="mono">698</span> já estavam guardados.</div>
     </div>
     <div class="card">
-      <b style="color: var(--fg)">Contas</b>
+      <b class="fg">Contas</b>
       <div style="margin-top: var(--s2)">
         <div class="acc on"><span class="dot"></span><span class="mono">7••••12</span><span class="faint">América · 712 tiros</span></div>
         <div class="acc"><span class="dot"></span><span class="mono">8••••40</span><span class="faint">Ásia · 96 tiros</span></div>
@@ -242,133 +297,171 @@
       <div class="note">O seletor só aparece com mais de uma conta.</div>
     </div>
     <div class="card">
-      <b style="color: var(--fg)">Privacidade</b>
+      <b class="fg">Privacidade</b>
       <div class="note" style="margin-top: var(--s2)">Fica só neste computador, no tethys.db. O token da URL é usado na importação e descartado. Nada vai para outros sites.</div>
     </div>
   </aside>
 </div>
 
 <div class="tip" id="tip"></div>
-<div class="proto">protótipo · dados de exemplo · arte real da biblioteca</div>
+<div class="proto">protótipo · números de exemplo · arte real da biblioteca</div>
 
 <script>
 const E = 'https://api-v2.encore.moe/resource/Data/Game/Aki/UI/UIResources/Common/Image/';
+const C = (s, bg) => ({ card: E + 'IconRolePile/T_IconRole_Pile_' + s + '_UI.webp', bg: bg && E + 'BgCgBig/' + bg + '.webp' });
+const F = n => E + 'IconRoleHead256/T_IconRoleHead256_' + n + '_UI.webp';
 const R = {
-  camellya:   { n: 'Camellya',   el: 'Aniquilante', bg: E + 'BgCgBig/T_LuckdrawBgChun_R.webp',      card: E + 'IconRolePile/T_IconRole_Pile_chun_UI.webp',     face: E + 'IconRoleHead256/T_IconRoleHead256_29_UI.webp' },
-  carlotta:   { n: 'Carlotta',   el: 'Criogênico',  bg: E + 'BgCgBig/T_LuckdrawBgKelaita_R.webp',   card: E + 'IconRolePile/T_IconRole_Pile_kelaita_UI.webp',  face: E + 'IconRoleHead256/T_IconRoleHead256_32_UI.webp' },
-  changli:    { n: 'Changli',    el: 'Térmico',     card: E + 'IconRolePile/T_IconRole_Pile_changli_UI.webp',  face: E + 'IconRoleHead256/T_IconRoleHead256_26_UI.webp' },
-  jinhsi:     { n: 'Jinhsi',     el: 'Fotônico',    card: E + 'IconRolePile/T_IconRole_Pile_jinxi_UI.webp',    face: E + 'IconRoleHead256/T_IconRoleHead256_24_UI.webp' },
-  verina:     { n: 'Verina',     el: 'Fotônico',    card: E + 'IconRolePile/T_IconRole_Pile_jueyuan_UI.webp',  face: E + 'IconRoleHead256/T_IconRoleHead256_3_UI.webp' },
-  cartethyia: { n: 'Cartethyia', el: 'Pneumático',  card: E + 'IconRolePile/T_IconRole_Pile_katixiya_UI.webp', face: E + 'IconRoleHead256/T_IconRoleHead256_40_UI.webp' },
-  zani:       { n: 'Zani',       el: 'Fotônico',    card: E + 'IconRolePile/T_IconRole_Pile_zanni_UI.webp',    face: E + 'IconRoleHead256/T_IconRoleHead256_38_UI.webp' },
-  phrolova:   { n: 'Phrolova',   el: 'Aniquilante', card: E + 'IconRolePile/T_IconRole_Pile_fuluoluo_UI.webp', face: E + 'IconRoleHead256/T_IconRoleHead256_41_UI.webp' },
-  yinlin:     { n: 'Yinlin',     el: 'Voltaico',    card: E + 'IconRolePile/T_IconRole_Pile_yinlin_UI.webp',   face: E + 'IconRoleHead256/T_IconRoleHead256_17_UI.webp' },
-  sanhua:     { n: 'Sanhua',     el: 'Criogênico',  face: E + 'IconRoleHead256/T_IconRoleHead256_7_UI.webp' },
-  danjin:     { n: 'Danjin',     el: 'Aniquilante', face: E + 'IconRoleHead256/T_IconRoleHead256_10_UI.webp' },
+  camellya: { n: 'Camellya', el: 'havoc',   ...C('chun', 'T_LuckdrawBgChun_R'),       face: F(29) },
+  carlotta: { n: 'Carlotta', el: 'glacio',  ...C('kelaita', 'T_LuckdrawBgKelaita_R'), face: F(32) },
+  changli:  { n: 'Changli',  el: 'fusion',  ...C('changli', 'T_LuckdrawBg05'),        face: F(26) },
+  verina:   { n: 'Verina',   el: 'spectro', ...C('jueyuan', 'T_LuckdrawBg04'),        face: F(3) },
+  zani:     { n: 'Zani',     el: 'spectro', ...C('zanni', 'T_LuckdrawBgZanni_R'),     face: F(38) },
+  yinlin:   { n: 'Yinlin',   el: 'electro', ...C('yinlin', 'T_LuckdrawBg01'),         face: F(17) },
+  sanhua:   { n: 'Sanhua',   el: 'glacio',  ...C('shanhua'), face: F(7) },
+  danjin:   { n: 'Danjin',   el: 'havoc',   ...C('micai'),   face: F(10) },
 };
 const W = {
-  luminazul:  { n: 'Espadão Luminazul', icon: E + 'IconWeapon/T_IconWeapon21010015_UI.webp' },
-  jadeloong:  { n: 'Espadão Jadeloong', icon: E + 'IconWeapon/T_IconWeapon21010016_UI.webp' },
-  colheita:   { n: 'Eras de Colheita',  icon: E + 'IconWeapon/T_IconWeapon21010026_UI.webp' },
+  luminazul: { n: 'Espadão Luminazul', el: 'glacio',  icon: E + 'IconWeapon/T_IconWeapon21010015_UI.webp' },
+  jadeloong: { n: 'Espadão Jadeloong', el: 'spectro', icon: E + 'IconWeapon/T_IconWeapon21010016_UI.webp' },
 };
+const elv = k => `var(--${k})`;
+const it = g => g.r || g.w;
 
-// Hero: fundo de convocação + arte de corpo da última 5★ do destaque.
+const tip = document.getElementById('tip');
+const showTip = (e, html) => { tip.style.display = 'block'; tip.style.left = e.clientX + 14 + 'px'; tip.style.top = e.clientY + 14 + 'px'; tip.innerHTML = html; };
+const hideTip = () => tip.style.display = 'none';
+
+// Hero.
+const hero = document.getElementById('hero');
+hero.style.setProperty('--el', elv(R.camellya.el));
 document.getElementById('heroBg').style.backgroundImage = `url(${R.camellya.bg})`;
 document.getElementById('heroArt').src = R.camellya.card;
-const rod = (el, v, max) => {
-  el.querySelector('.fill').style.width = `calc(${v / max * 100}% - 2px)`;
-  for (let k = 1; k < max / 10; k++) { const t = document.createElement('i'); t.className = 'tick'; t.style.left = (k * 10 / max * 100) + '%'; el.appendChild(t); }
-};
-rod(document.getElementById('heroRod'), 47, 80);
-document.getElementById('heroSeg').innerHTML = Array.from({ length: 10 }, (_, i) => `<i class="${i < 3 ? 'on' : ''}"></i>`).join('');
+
+// Trilha do hero: 80 quadrados (2 linhas de 40), um por tiro desde a última 5★.
+const four = { 10: R.danjin, 20: R.sanhua, 27: R.danjin, 37: R.sanhua, 44: R.danjin };
+const track = document.getElementById('track');
+for (let i = 1; i <= 80; i++) {
+  const c = document.createElement('div');
+  c.className = 'cell ' + (i <= 47 ? (four[i] ? 'r4' : '') : i === 48 ? 'next' : 'empty') + (i % 10 === 0 && i % 40 ? ' ten' : '');
+  c.onmousemove = e => showTip(e, i <= 47
+    ? `<div class="t">tiro ${i} desde a última 5★</div><b>${four[i] ? four[i].n + ' · 4★' : '3★'}</b>`
+    : i === 48 ? `<div class="t">tiro 48</div><b>o próximo</b><div class="faint">se vier 5★, é a do destaque (garantido)</div>`
+    : `<div class="t">tiro ${i}</div>${i === 80 ? '<b>pity máximo: 5★ certa</b>' : 'ainda não feito'}`);
+  c.onmouseleave = hideTip;
+  track.appendChild(c);
+}
 
 // Pity por banner.
+const mini = (pity, max, fours) => Array.from({ length: max }, (_, k) => `<i class="${k < pity ? (fours.includes(k + 1) ? 'r4' : '') : 'e'}"></i>`).join('');
 const banners = [
-  { name: 'Ressonante em destaque', pity: 47, max: 80, p4: 3, chip: ['gold', 'Garantido'], last: R.camellya, lastN: 'Camellya', ago: 47 },
-  { name: 'Arma em destaque', pity: 12, max: 80, p4: 6, chip: ['sky', 'Sempre a do destaque'], last: W.luminazul, wep: true, lastN: 'Espadão Luminazul', ago: 12 },
-  { name: 'Permanente de Ressonantes', pity: 33, max: 80, p4: 1, chip: ['', 'Sem 50/50'], last: R.verina, lastN: 'Verina', ago: 33 },
-  { name: 'Permanente de Armas', pity: 61, max: 80, p4: 8, chip: ['', 'Sem 50/50'], last: W.jadeloong, wep: true, lastN: 'Espadão Jadeloong', ago: 61 },
-  { name: 'Colaboração', pity: 21, max: 80, p4: 4, chip: ['', '50/50'], last: null, lastN: 'nenhuma ainda', ago: null },
-  { name: 'Novato', pity: 50, max: 50, p4: 0, chip: ['', 'Concluído'], last: R.yinlin, lastN: 'Yinlin', ago: null, done: true },
+  { name: 'Ressonante em destaque', pity: 47, max: 80, p4: 3, f: [10, 20, 27, 37, 44], chip: ['gold', 'Garantido'], last: R.camellya },
+  { name: 'Arma em destaque', pity: 12, max: 80, p4: 6, f: [6], chip: ['sky', 'Sempre a do destaque'], last: W.luminazul, wep: true },
+  { name: 'Permanente de Ressonantes', pity: 33, max: 80, p4: 1, f: [9, 18, 24, 32], chip: ['', 'Sem 50/50'], last: R.verina },
+  { name: 'Permanente de Armas', pity: 61, max: 80, p4: 8, f: [10, 19, 29, 37, 45, 53], chip: ['', 'Sem 50/50'], last: W.jadeloong, wep: true },
+  { name: 'Colaboração', pity: 21, max: 80, p4: 4, f: [8, 17], chip: ['', '50/50'], last: null },
+  { name: 'Novato', pity: 0, max: 50, p4: 0, f: [], chip: ['', 'Concluído'], last: R.yinlin, done: true },
 ];
-document.getElementById('banners').innerHTML = banners.map((b, i) => `
-  <div class="card bcard">
-    <div><div class="name">${b.name}</div><div class="faint" style="font-size: 11px">pity máximo ${b.max}</div></div>
-    <div class="last">${b.last ? `<img class="${b.wep ? 'wep' : ''}" src="${b.wep ? b.last.icon : b.last.face}" alt="">` : `<div style="width:72px;height:72px;border-radius:8px;border:1px dashed var(--input);margin-bottom:4px"></div>`}${b.lastN}</div>
-    <div class="head"><span class="num mono">${b.done ? '—' : b.pity}<small> / ${b.max}</small></span><span class="chip ${b.chip[0]}">${b.chip[1]}</span></div>
-    <div class="full"><div class="rod" data-v="${b.done ? 0 : b.pity}" data-m="${b.max}"><div class="fill"></div></div></div>
-    <div class="full foot">
-      <span class="mfg">${b.done ? 'Banner concluído' : `faltam <span class="mono" style="color:var(--fg)">${b.max - b.pity}</span> · <span class="mono" style="color:var(--fg)">${((b.max - b.pity) * 160).toLocaleString('pt-BR')}</span> Astrite`}</span>
-      <span style="display:flex;gap:6px;align-items:center" class="faint">4★ <span class="seg4">${Array.from({ length: 10 }, (_, k) => `<i class="${k < b.p4 ? 'on' : ''}"></i>`).join('')}</span></span>
+document.getElementById('banners').innerHTML = banners.map(b => `
+  <div class="card bcard ${b.done ? 'done' : ''}" style="--el:${b.last ? elv(b.last.el) : 'var(--input)'}">
+    <div class="wash"></div>
+    ${b.last ? `<img class="art ${b.wep ? 'wep' : ''}" src="${b.wep ? b.last.icon : b.last.card}" alt="">` : ''}
+    <div class="inner">
+      <div class="name">${b.name}</div>
+      <div class="num mono">${b.done ? '—' : b.pity}<small>/ ${b.max}</small></div>
+      <span class="chip ${b.chip[0]}">${b.chip[1]}</span>
+      <div class="mini" style="grid-template-columns:repeat(${b.max},1fr)">${mini(b.pity, b.max, b.f)}</div>
+      <div class="row">
+        <span>${b.done ? 'Banner concluído' : `máx. <span class="mono fg">${b.max - b.pity}</span> · <span class="mono fg">${((b.max - b.pity) * 160).toLocaleString('pt-BR')}</span> Astrite`}</span>
+        <span>4★ <span class="mono" style="color:var(--r4)">${b.p4}/10</span></span>
+      </div>
     </div>
+    <div class="lastby">${b.last ? `última 5★<b>${b.last.n}</b>` : '<b>nenhuma 5★ ainda</b>'}</div>
   </div>`).join('');
-document.querySelectorAll('.bcard .rod').forEach(r => rod(r, +r.dataset.v, +r.dataset.m));
 
 // 5★ obtidas.
 const got = [
   { r: R.camellya, cost: 71, won: true, date: '12/03/2025', ban: 'Destaque' },
   { w: W.luminazul, cost: 58, date: '02/03/2025', ban: 'Arma' },
   { r: R.carlotta, cost: 66, won: true, date: '14/12/2024', ban: 'Destaque' },
-  { r: R.verina, cost: 79, won: false, date: '20/11/2024', ban: 'Destaque' },
+  { r: R.verina, cost: 79, won: false, date: '20/11/2024', ban: 'Destaque', dupe: 2 },
   { r: R.zani, cost: 54, won: true, date: '30/09/2024', ban: 'Destaque' },
   { r: R.verina, cost: 67, date: '02/09/2024', ban: 'Permanente' },
-  { w: W.jadeloong, cost: 75, date: '10/08/2024', ban: 'Arma padrão' },
+  { w: W.jadeloong, cost: 75, date: '10/08/2024', ban: 'Permanente' },
   { r: R.changli, cost: 62, won: true, date: '22/07/2024', ban: 'Destaque' },
   { r: R.yinlin, cost: 38, date: '24/05/2024', ban: 'Novato' },
 ];
 document.getElementById('fivesCount').textContent = '· ' + got.length;
-document.getElementById('fivesGrid').innerHTML = got.map(g => `
-  <div class="fcard">
+document.getElementById('fivesGrid').innerHTML = got.map((g, i) => `
+  <div class="fcard ${i === 0 ? 'latest' : ''}" style="--el:${elv(it(g).el)}">
     <img class="${g.w ? 'wep' : ''}" src="${g.w ? g.w.icon : g.r.card}" alt="">
-    <span class="n chip" style="background:rgba(9,9,11,.7)">${g.ban}</span>
+    <div class="top"><span class="chip">${g.ban}</span>${g.dupe ? `<span class="dupe mono">×${g.dupe}</span>` : ''}</div>
+    ${i === 0 ? `<div class="newtag">A mais<br>recente</div>` : ''}
     <div class="foot">
-      <b>${g.w ? g.w.n : g.r.n}</b>
+      <b>${it(g).n}</b>
       <div class="costbar"><i style="width:${g.cost / 80 * 100}%"></i></div>
-      <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px">
-        <span><span class="mono" style="color:var(--fg);font-size:13px">${g.cost}</span> <span class="faint">tiros</span></span>
-        ${g.won === false ? '<span class="chip red" style="font-size:10px;padding:0 6px">perdeu o 50/50</span>' : `<span class="faint mono">${g.date}</span>`}
+      <div style="display:flex;justify-content:space-between;align-items:flex-end">
+        <span class="cost"><span class="n mono">${g.cost}</span><span class="faint" style="font-size:11px">tiros</span></span>
+        ${g.won === false ? '<span class="chip red" style="font-size:10px;padding:0 6px">perdeu o 50/50</span>' : `<span class="faint mono" style="font-size:11px">${g.date}</span>`}
       </div>
     </div>
   </div>`).join('');
 
-// Tiros por 5★ (destaque e arma, em ordem cronológica).
+// Sorte: mais rápida, mais cara (fora do Novato) e o placar do 50/50.
+const fair = got.filter(g => g.ban !== 'Novato');
+const best = fair.reduce((a, b) => b.cost < a.cost ? b : a), worst = fair.reduce((a, b) => b.cost > a.cost ? b : a);
+const avg = Math.round(fair.reduce((s, g) => s + g.cost, 0) / fair.length);
+const lcard = (k, g, line) => `
+  <div class="card lcard" style="--el:${elv(it(g).el)}">
+    <div class="wash"></div><img class="art" src="${g.r ? g.r.card : g.w.icon}" alt="">
+    <div class="in"><div class="k">${k}</div><div class="v mono">${g.cost}<small> tiros</small></div><div class="fg" style="font-weight:600">${it(g).n}</div><div class="faint" style="font-size:12px">${line}</div></div>
+  </div>`;
+const coins = got.filter(g => g.won !== undefined).reverse();
+document.getElementById('luck').innerHTML =
+  lcard('Mais rápida', best, `${best.ban} · ${best.date}`) +
+  lcard('Mais cara', worst, `${worst.ban} · ${worst.date}`) +
+  `<div class="card lcard"><div class="in">
+     <div class="k">50/50 no destaque</div>
+     <div class="v mono">${coins.filter(c => c.won).length}<small> de ${coins.length} vencidos</small></div>
+     <div class="faint" style="font-size:12px">média de <span class="mono fg">${avg}</span> tiros por 5★</div>
+     <div class="coins">${coins.map(c => `<div class="coin ${c.won ? '' : 'lost'}"><img src="${c.r.face}" alt=""><span class="mk">${c.won ? '✓' : '✕'}</span>${c.r.n}</div>`).join('')}</div>
+   </div></div>`;
+
+// Tiros por 5★.
 const seq = got.filter(g => g.ban === 'Destaque' || g.ban === 'Arma').reverse();
-const H = 220, bars = document.getElementById('bars');
+const H = 230, bars = document.getElementById('bars');
+const seqAvg = Math.round(seq.reduce((s, g) => s + g.cost, 0) / seq.length);
 let html = '';
 for (const v of [0, 20, 40, 60, 80]) html += `<div class="gl" style="bottom:${v / 80 * H}px"></div><div class="axis mono" style="bottom:${v / 80 * H}px">${v}</div>`;
-html += seq.map((g, i) => `<div class="bar ${g.won === false ? 'lost' : ''}" data-i="${i}" style="height:${g.cost / 80 * H}px"><img src="${g.w ? g.w.icon : g.r.face}" alt="" style="${g.w ? 'object-fit:contain;padding:2px' : ''}"><span class="mono">${g.cost}</span></div>`).join('');
+html += `<div class="avg" style="bottom:${seqAvg / 80 * H}px"><span>sua média · ${seqAvg}</span></div>`;
+html += seq.map((g, i) => `<div class="bar ${g.won === false ? 'lost' : ''}" data-i="${i}" style="height:${g.cost / 80 * H}px;--el:${elv(it(g).el)}"><img src="${g.w ? g.w.icon : g.r.face}" alt="" style="${g.w ? 'object-fit:contain;padding:3px' : ''}"><span class="mono">${g.cost}</span></div>`).join('');
 bars.innerHTML = html;
 document.getElementById('barlbl').innerHTML = seq.map(g => `<div>${g.w ? g.w.n.split(' ').pop() : g.r.n}</div>`).join('');
-const tip = document.getElementById('tip');
 bars.querySelectorAll('.bar').forEach(b => {
   const g = seq[b.dataset.i];
-  b.onmousemove = e => { tip.style.display = 'block'; tip.style.left = e.clientX + 14 + 'px'; tip.style.top = e.clientY + 14 + 'px';
-    tip.innerHTML = `<div class="t">${g.ban} · ${g.date}</div><b>${g.w ? g.w.n : g.r.n}</b><div><span class="mono" style="color:var(--r5)">${g.cost}</span> tiros desde a 5★ anterior${g.won === false ? '<br><span style="color:var(--lament)">perdeu o 50/50 → a próxima veio garantida</span>' : g.won ? '<br><span class="faint">venceu o 50/50</span>' : ''}</div>`; };
-  b.onmouseleave = () => tip.style.display = 'none';
+  b.onmousemove = e => showTip(e, `<div class="t">${g.ban} · ${g.date}</div><b>${it(g).n}</b><div><span class="mono" style="color:var(--r5)">${g.cost}</span> tiros desde a 5★ anterior${g.won === false ? '<br><span style="color:var(--lament)">perdeu o 50/50 → a próxima veio garantida</span>' : g.won ? '<br><span class="faint">venceu o 50/50</span>' : ''}</div>`);
+  b.onmouseleave = hideTip;
 });
 
-// Histórico (multi de 10 agrupado).
-const rows = [
-  ['12/03/2025 21:04', R.camellya, 'Ressonante', 5, 71], ['12/03/2025 21:04', R.danjin, 'Ressonante', 4, 9], ['12/03/2025 21:04', null, 'Arma', 3, 8, 'Lâmina de Guarda'],
-  ['12/03/2025 21:04', null, 'Arma', 3, 7, 'Pistolas de Guarda'], ['12/03/2025 21:04', R.sanhua, 'Ressonante', 4, 10, null, true],
-  ['11/03/2025 18:40', null, 'Arma', 3, 6, 'Retificador de Guarda'], ['11/03/2025 18:40', R.danjin, 'Ressonante', 4, 5], ['11/03/2025 18:40', null, 'Arma', 3, 4, 'Manopla de Guarda', true],
+// Histórico em multis: 10 cartas como a tela de resultado, pity no canto.
+const multis = [
+  { d: '12/03/2025', h: '21:04', ban: 'Ressonante em destaque', s: [3, 3, 4, 3, 3, 5, 3, 3, 4, 3], who: { 2: R.danjin, 5: R.camellya, 8: R.sanhua }, p: [66, 67, 68, 69, 70, 71, 1, 2, 3, 4] },
+  { d: '11/03/2025', h: '18:40', ban: 'Ressonante em destaque', s: [3, 3, 3, 4, 3, 3, 3, 3, 3, 3], who: { 3: R.danjin }, p: [56, 57, 58, 59, 60, 61, 62, 63, 64, 65] },
+  { d: '02/03/2025', h: '12:15', ban: 'Arma em destaque', s: [3, 3, 3, 3, 3, 3, 4, 3, 3, 5], who: { 6: R.sanhua, 9: W.luminazul }, p: [49, 50, 51, 52, 53, 54, 55, 56, 57, 58] },
 ];
-document.getElementById('rows').innerHTML = rows.map(r => `
-  <tr class="${r[3] === 5 ? 'five' : ''} ${r[6] ? 'multi-end' : ''}">
-    <td class="mono faint">${r[0]}</td>
-    <td><div class="it">${r[1] ? `<img src="${r[1].face}" alt="">` : '<img alt="" style="opacity:.4">'}${r[1] ? r[1].n : r[5]}</div></td>
-    <td class="mfg">${r[2]}</td>
-    <td class="mono r${r[3]}">${r[3]}★</td>
-    <td class="mono" style="text-align:right">${r[4]}</td>
-  </tr>`).join('');
+document.getElementById('multis').innerHTML = multis.map(m => `
+  <div class="multi">
+    <div class="when"><b>${m.d}</b><span class="mono">${m.h}</span><br>${m.ban}</div>
+    <div class="ten-row">${m.s.map((r, k) => { const w = m.who[k];
+      return `<div class="slot r${r}" data-n="${w ? w.n + ' · ' + r + '★' : '3★'}" data-p="${m.p[k]}">${w ? `<img src="${w.icon || w.face}" alt="" style="${w.icon ? 'object-fit:contain;padding:6px' : ''}">` : '<span class="glyph">3★</span>'}<span class="pn mono">${m.p[k]}</span><span class="bot"></span></div>`; }).join('')}</div>
+  </div>`).join('');
+document.querySelectorAll('.slot').forEach(s => { s.onmousemove = e => showTip(e, `<b>${s.dataset.n}</b><div class="faint">pity naquele tiro: ${s.dataset.p}</div>`); s.onmouseleave = hideTip; });
 
 // Hero recolhe ao rolar; navegação acompanha a seção visível.
-const hero = document.getElementById('hero');
 const links = [...document.querySelectorAll('.secnav a')];
 addEventListener('scroll', () => {
-  hero.classList.toggle('collapsed', scrollY > 120);
+  hero.classList.toggle('collapsed', scrollY > 140);
   let cur = links[0];
-  for (const a of links) if (document.querySelector(a.getAttribute('href')).getBoundingClientRect().top < 160) cur = a;
+  for (const a of links) if (document.querySelector(a.getAttribute('href')).getBoundingClientRect().top < 200) cur = a;
   links.forEach(a => a.classList.toggle('on', a === cur));
 });
 links.forEach(a => a.onclick = e => { e.preventDefault(); document.querySelector(a.getAttribute('href')).scrollIntoView({ behavior: 'smooth' }); });
