@@ -96,14 +96,15 @@ fn paint_ambience(p: &egui::Painter, a: &crate::assets::Ambience, area: Rect, de
         let s = (rect.width() / img.x).max(rect.height() / img.y);
         let v = rect.size() / (img * s);
         let uv = Rect::from_min_size(pos2((1.0 - v.x) * 0.5, (1.0 - v.y) * 0.3), v);
-        p.add(egui::epaint::RectShape::filled(rect, 0, with_alpha(Color32::from_gray(64), al)).with_texture(tex.id(), uv));
+        // ~45% de brilho: o banner é escuro por natureza; menos que isso some no fundo do app.
+        p.add(egui::epaint::RectShape::filled(rect, 0, with_alpha(Color32::from_gray(115), al)).with_texture(tex.id(), uv));
     }
     let [dom, sec, acc, shadow] = a.palette;
-    crate::backdrop::radial(p, area.left_top() + vec2(area.width() * 0.18, 0.0), vec2(area.width() * 0.55, area.height() * 0.5), with_alpha(dom, 0.16 * alpha));
-    crate::backdrop::radial(p, area.right_bottom() - vec2(area.width() * 0.15, area.height() * 0.1), vec2(area.width() * 0.5, area.height() * 0.45), with_alpha(sec, 0.12 * alpha));
-    crate::backdrop::radial(p, pos2(area.right() - area.width() * 0.2, area.top() + area.height() * 0.3), vec2(area.width() * 0.3, area.height() * 0.3), with_alpha(acc, 0.06 * alpha));
-    let low = Rect::from_min_max(pos2(area.left(), area.center().y), area.max);
-    vgradient(p, low, with_alpha(shadow, 0.0), with_alpha(BASE, 0.55 * alpha));
+    crate::backdrop::radial(p, area.left_top() + vec2(area.width() * 0.18, 0.0), vec2(area.width() * 0.6, area.height() * 0.55), with_alpha(dom, 0.26 * alpha));
+    crate::backdrop::radial(p, area.right_bottom() - vec2(area.width() * 0.15, area.height() * 0.1), vec2(area.width() * 0.55, area.height() * 0.5), with_alpha(sec, 0.20 * alpha));
+    crate::backdrop::radial(p, pos2(area.right() - area.width() * 0.2, area.top() + area.height() * 0.3), vec2(area.width() * 0.35, area.height() * 0.35), with_alpha(acc, 0.12 * alpha));
+    let low = Rect::from_min_max(pos2(area.left(), area.center().y + area.height() * 0.15), area.max);
+    vgradient(p, low, with_alpha(shadow, 0.0), with_alpha(BASE, 0.35 * alpha));
 }
 
 /// Títulos das seções, na ordem da página (índice usado por `Action::JumpSection`).
@@ -320,10 +321,10 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
         }
     };
     let palette = page.bg.as_ref().map(|a| a.palette);
+    let deep_k = (page.scroll_y / (HERO_MAX - HERO_MIN)).clamp(0.0, 1.0);
+    let appear = if page.bg_swapped { 1.0 } else { phase(0.0, 0.8) };
     {
         let bp = ui.painter_at(area);
-        let deep_k = (page.scroll_y / (HERO_MAX - HERO_MIN)).clamp(0.0, 1.0);
-        let appear = if page.bg_swapped { 1.0 } else { phase(0.0, 0.8) };
         if let Some(a) = &page.bg {
             paint_ambience(&bp, a, area, deep_k, appear, -par * 3.0);
         }
@@ -451,6 +452,11 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
 
     let p = ui.painter_at(area);
     p.rect_filled(hero, 0.0, SHELL);
+    // O hero é opaco (o conteúdo passa por baixo dele), então o fundo vivo é repintado nele, no
+    // mesmo enquadramento da página: o banner continua sem emenda do hero para o resto.
+    if let Some(a) = &page.bg {
+        paint_ambience(&ui.painter_at(hero), a, area, deep_k, appear, -par * 3.0);
+    }
     let shift = (HERO_MAX - h) * 0.45; // parallax
     // Entrada: o banner acende e assenta (zoom 106% → 100%); a arte do personagem entra pela direita.
     let banner_in = phase(0.0, 0.8);
@@ -479,7 +485,9 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
     }
     let lw = (hero.width() * 0.62).max(420.0);
     hgradient(&p, Rect::from_min_size(hero.min, vec2(lw, h)), with_alpha(SHELL, 0.92), with_alpha(SHELL, 0.0));
-    vgradient(&p, Rect::from_min_max(pos2(hero.left(), hero.bottom() - h * 0.5), hero.max), with_alpha(BASE, 0.0), BASE);
+    // Com fundo vivo, a base do hero só escurece um pouco (fechar em BASE criaria uma emenda).
+    let hero_floor = if page.bg.is_some() { with_alpha(BASE, 0.35) } else { BASE };
+    vgradient(&p, Rect::from_min_max(pos2(hero.left(), hero.bottom() - h * 0.5), hero.max), with_alpha(BASE, 0.0), hero_floor);
     {
         // Aurora do hero: a dominante do banner no alto (índigo sem paleta), a cor do elemento
         // atrás do retrato e o destaque do banner embaixo (violeta sem paleta).

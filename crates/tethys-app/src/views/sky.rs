@@ -105,8 +105,8 @@ impl Layer {
             Layer::Synergy => "Teia de sinergia: quem aparece junto nos mesmos guias (cosseno: guias juntos ÷ √(guias de cada um)). Liga as linhas de fundo, o tamanho por centralidade (PageRank, ◆) e os mais ligados. Desligue tudo para um céu limpo, só com as constelações.",
             Layer::Constellations => "Facções do jogo (a Afiliação do perfil oficial) como constelações: cada uma na sua região, traço curto entre vizinhas (árvore mínima), névoa e o nome da facção. ✦ = as 3 maiores. Com uma estrela em foco e a Equipe ligada, surgem as Constelações do Sentinela: o Time 1 e o Time 2 dela, unindo as facções de onde vêm. Clique no nome para voar até lá.",
             Layer::Ambience => "Via Láctea ao fundo, estrelas cintilando e, de tempos em tempos, uma estrela cadente que cai em alguém de verdade.",
-            Layer::BlackHole => "Quem não tem laço nenhum nos guias (ninguém leva para o time) orbita o disco do buraco negro. Arraste uma estrela até ele para escondê-la; clique numa estrela do disco para resgatá-la. Segure B para uma lente gravitacional no cursor.",
-            Layer::Orbits => "No Céu, tudo gira em volta do núcleo Tethys (o centro, com anéis de varredura de radiotelescópio): cada constelação numa elipse, e dentro dela as estrelas em volta da estrela-guia. Velocidade de Kepler: as de perto mais rápido. Desligue para o céu parado.",
+            Layer::BlackHole => "Quem não tem laço nenhum nos guias (ninguém leva para o time) orbita o disco do buraco negro. Arraste uma estrela até ele para escondê-la; clique numa estrela do disco para resgatá-la. Segure B para uma lente gravitacional no cursor. Em Elementos ele vai para o centro e os aglomerados orbitam em volta dele.",
+            Layer::Orbits => "Tudo gira devagar em volta da singularidade central. No Céu, cada constelação gira rígida em volta da estrela-guia e orbita o centro; em Elementos, cada aglomerado faz o mesmo. Indisponível na Linha do tempo. Desligue para o céu parado.",
             Layer::Team => "Constelações do Sentinela da estrela em foco: Time 1 (guia oficial mais curtido) e Time 2 (o guia mais curtido com outros titulares), cada um como uma figura de três estrelas. Tracejado: alternativas de cada vaga.",
             Layer::Calls => "Todos os times de outros Resonators (guias oficiais) em que a estrela em foco entra. Arco cheio: no time do guia mais curtido, com o colega de vaga ligado por um fio; tracejado: só em outros guias.",
             Layer::Weapons => "As armas recomendadas pelo jogo orbitam a estrela como planetas; as linhas vão a quem tem armas recomendadas em comum.",
@@ -893,8 +893,15 @@ impl Default for SkyState {
 }
 
 impl SkyState {
+    /// Camada ligada E disponível no arranjo atual.
     fn on(&self, l: Layer) -> bool {
-        self.layers[l as usize]
+        self.layers[l as usize] && self.available(l)
+    }
+    /// Na Linha do tempo a posição é a data: órbitas, buraco negro e constelações embaralhariam
+    /// a leitura, então ficam desabilitados ali (a escolha do usuário é guardada e volta nos
+    /// outros arranjos).
+    fn available(&self, l: Layer) -> bool {
+        !(self.mode == Mode::Timeline && matches!(l, Layer::Orbits | Layer::BlackHole | Layer::Constellations))
     }
     fn select(&mut self, id: Option<u32>, now: f64) {
         if self.sel != id {
@@ -1325,7 +1332,7 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
         c
     }) {
         match cmd {
-            SkyCmd::Toggle(i) if i < N_LAYERS => st.layers[i] = !st.layers[i],
+            SkyCmd::Toggle(i) if i < N_LAYERS && st.available(Layer::ALL[i]) => st.layers[i] = !st.layers[i],
             SkyCmd::PanTo(u) => st.pan_to = Some(u),
             SkyCmd::Fit => st.fit(),
             SkyCmd::Focus(id) => {
@@ -1684,7 +1691,13 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     let w_con = layer_k(Layer::Constellations);
     let w_amb = layer_k(Layer::Ambience);
     let w_bh = layer_k(Layer::BlackHole);
-    let w_orb = if reduced { 0.0 } else { layer_k(Layer::Orbits) * mode_w(Mode::Synergy) };
+    // Órbitas valem no Céu (constelações) e em Elementos (aglomerados); na Linha do tempo, não.
+    let w_orb = if reduced { 0.0 } else { layer_k(Layer::Orbits) * (mode_w(Mode::Synergy) + mode_w(Mode::Elements)).min(1.0) };
+    // Em Elementos o buraco negro ocupa o centro (é ele que os aglomerados orbitam).
+    let hole_center = mode_w(Mode::Elements);
+    // Pesos dos passes de órbita (calculados aqui: o bloco das órbitas escreve em `st`).
+    let k_orb = if reduced { 0.0 } else { layer_k(Layer::Orbits) };
+    let (w_orb_sky, w_orb_el) = (k_orb * mode_w(Mode::Synergy), k_orb * mode_w(Mode::Elements));
 
     // --- Buraco negro ---
     // Quem não tem laço nenhum nos guias (ninguém leva para o time) e quem você jogou nele orbitam
@@ -1695,7 +1708,9 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     let hole_u = {
         // Canto mais vazio do arranjo atual (o de destino, para não pular no meio do voo).
         let free = |u: Pos2| stars.iter().enumerate().filter(|(i, _)| !in_hole.contains(i)).map(|(_, s)| unit_in(st.mode, s).distance(u)).fold(f32::MAX, f32::min);
-        [pos2(0.05, 0.93), pos2(0.95, 0.93), pos2(0.95, 0.07), pos2(0.05, 0.07)].into_iter().max_by(|a, b| free(*a).total_cmp(&free(*b))).unwrap_or(pos2(0.95, 0.93))
+        let corner = [pos2(0.05, 0.93), pos2(0.95, 0.93), pos2(0.95, 0.07), pos2(0.05, 0.07)].into_iter().max_by(|a, b| free(*a).total_cmp(&free(*b))).unwrap_or(pos2(0.95, 0.93));
+        // Em Elementos ele desliza do canto para o centro (e volta), junto com o voo do arranjo.
+        corner.lerp(pos2(0.5, 0.5), smooth(hole_center))
     };
     let hole = to_screen(world_of(hole_u));
     let hr = (12.0 * zoom.sqrt()).clamp(9.0, 24.0);
@@ -1759,29 +1774,65 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
             let (x, y) = (d.x / sq, d.y);
             c + vec2((x * co - y * s) * sq, x * s + y * co)
         };
-        for (g, (hub, members, _)) in graph.groups.iter().enumerate() {
-            let Some(hi) = idx_of(*hub).filter(|i| !held(*i)) else { continue };
-            // (1) membros em volta da guia.
-            for m in members.iter().filter(|m| *m != hub) {
-                let Some(i) = idx_of(*m).filter(|i| !held(*i)) else { continue };
-                let ru = (units[i] - units[hi]).length().max(0.01);
-                let rot = spin(screen[i], screen[hi], phase * (0.0012 / ru.powf(1.5)).min(0.25), 1.0);
-                screen[i] = screen[i].lerp(rot, w_orb);
-            }
-            // (2) a constelação inteira em volta do núcleo.
-            let rc = (units[hi] - pos2(0.5, 0.5)).length().max(0.04);
-            let ang = phase * (0.004 / rc.powf(1.5)).min(0.05);
-            let before = screen[hi];
-            let after = spin(before, core, ang, squash);
-            let shift = (after - before) * w_orb;
-            for m in members.iter() {
-                if let Some(i) = idx_of(*m).filter(|i| !held(*i)) {
-                    screen[i] += shift;
-                    done[i] = true;
+        // Grupos que orbitam, por arranjo: no Céu, as constelações; em Elementos, um aglomerado
+        // por elemento (guia = a estrela mais perto do centro do aglomerado, o miolo da espiral).
+        // Na troca de arranjo, os dois passes se misturam pelo peso de cada um: nada salta.
+        let sky_groups: Vec<(u32, Vec<u32>, Color32)> =
+            graph.groups.iter().enumerate().map(|(g, (h, m, _))| (*h, m.clone(), CONSTELLATION[g % CONSTELLATION.len()])).collect();
+        let el_groups: Vec<(u32, Vec<u32>, Color32)> = {
+            let mut by: Vec<(u32, Vec<usize>)> = vec![];
+            for (i, s) in stars.iter().enumerate() {
+                match by.iter_mut().find(|(e, _)| *e == s.r.element_id) {
+                    Some((_, v)) => v.push(i),
+                    None => by.push((s.r.element_id, vec![i])),
                 }
             }
-            shifts.push((units[hi], shift));
-            tracks.push((((before - core).x / squash).hypot((before - core).y), CONSTELLATION[g % CONSTELLATION.len()]));
+            by.into_iter()
+                .filter(|(_, v)| v.len() >= 2)
+                .filter_map(|(_, v)| {
+                    let c = v.iter().fold(Vec2::ZERO, |a, i| a + unit_in(Mode::Elements, &stars[*i]).to_vec2()) / v.len() as f32;
+                    let hub = *v.iter().min_by(|a, b| (unit_in(Mode::Elements, &stars[**a]).to_vec2() - c).length().total_cmp(&(unit_in(Mode::Elements, &stars[**b]).to_vec2() - c).length()))?;
+                    Some((stars[hub].r.id, v.iter().map(|i| stars[*i].r.id).collect(), stars[hub].color))
+                })
+                .collect()
+        };
+        let passes = [(sky_groups, w_orb_sky), (el_groups, w_orb_el)];
+        let main_pass = if w_orb_el > w_orb_sky { 1 } else { 0 };
+        for (pi, (groups, w)) in passes.iter().enumerate() {
+            let w = *w;
+            if w <= 0.001 {
+                continue;
+            }
+            for (g, (hub, members, col)) in groups.iter().enumerate() {
+                let Some(hi) = idx_of(*hub).filter(|i| !held(*i)) else { continue };
+                // (1) a figura gira em volta da guia como um corpo rígido: todos os membros com o
+                // mesmo ângulo, então a forma (e o espaço entre as estrelas) nunca muda. Kepler por
+                // membro fazia os de perto girarem rápido e passarem por cima dos vizinhos. O sentido
+                // alterna entre grupos e a velocidade é lenta (uma volta a cada ~5 min).
+                let dir = if g % 2 == 0 { 1.0 } else { -1.0 };
+                let ang_in = phase * 0.02 * dir;
+                for m in members.iter().filter(|m| *m != hub) {
+                    let Some(i) = idx_of(*m).filter(|i| !held(*i)) else { continue };
+                    let rot = spin(screen[i], screen[hi], ang_in, 1.0);
+                    screen[i] = screen[i].lerp(rot, w);
+                }
+                // (2) o grupo inteiro em volta do centro (Kepler suave, com teto baixo).
+                let rc = (units[hi] - pos2(0.5, 0.5)).length().max(0.04);
+                let ang = phase * (0.0025 / rc.powf(1.5)).min(0.03);
+                let before = screen[hi];
+                let after = spin(before, core, ang, squash);
+                let shift = (after - before) * w;
+                for m in members.iter() {
+                    if let Some(i) = idx_of(*m).filter(|i| !held(*i)) {
+                        screen[i] += shift;
+                        done[i] = true;
+                    }
+                }
+                if pi == main_pass {
+                    shifts.push((units[hi], shift));
+                    tracks.push((((before - core).x / squash).hypot((before - core).y), *col));
+                }
+            }
         }
         // Estrelas soltas não têm órbita própria (velocidade diferente = atravessar as vizinhas):
         // viajam como satélites da constelação mais próxima, com o mesmo deslocamento dela.
@@ -1804,7 +1855,8 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
             let mut moved = false;
             for (a, &i) in free.iter().enumerate() {
                 for &j in &free[a + 1..] {
-                    let need = (stars[i].size + stars[j].size) * scale + 4.0;
+                    // Folga de respiro: estrelas não encostam nem no brilho da vizinha.
+                    let need = (stars[i].size + stars[j].size) * scale + 14.0;
                     let d = screen[j] - screen[i];
                     let len = d.length();
                     if len >= need {
@@ -1859,7 +1911,12 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
             p.extend(egui::Shape::dashed_line(&pts, Stroke::new(0.8, with_alpha(*col, 0.10 * a)), 2.0, 7.0));
         }
         let tt = if reduced { 0.0 } else { now };
-        core_singularity(&p, core, a, tt);
+        // Em Elementos, com a camada Buraco negro, o próprio buraco negro (o de engolir) é o
+        // centro: a singularidade decorativa some para não haver dois.
+        let sa = a * (1.0 - smooth(hole_center) * w_bh);
+        if sa > 0.01 {
+            core_singularity(&p, core, sa, tt);
+        }
         let hit = Rect::from_center_size(core, Vec2::splat(44.0));
         ui.interact(hit, egui::Id::unique("sky_tethys_core"), Sense::hover())
             .on_hover_text("Singularidade central\nO buraco negro supermassivo no centro do Céu: cada constelação gira em volta dele e, dentro dela, as estrelas giram em volta da estrela-guia (velocidade de Kepler: as de perto mais rápido). Estrelas soltas acompanham a constelação mais próxima. Camada Órbitas desliga.");
@@ -2184,7 +2241,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
             let max_pr = if stars[i].r.rarity >= 5 { 16.0 } else { 13.0 } * (1.0 + zoom_f * 0.4);
             let pr = egui::lerp(r..=max_pr, f);
             // Com retrato à mostra, o nome fica em cima: reserva largura e altura para ele.
-            if f > 0.3 { vec2(pr.max(26.0) + 3.0, pr + 12.0) } else { Vec2::splat(r + 2.0) }
+            if f > 0.3 { vec2(pr.max(26.0) + 3.0, pr + 12.0) } else { Vec2::splat(r + 6.0) }
         };
         for _ in 0..6 {
             let mut moved = false;
@@ -3117,7 +3174,8 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         dots: card_dots,
         focus_at: fi.map(|i| (units[i], stars[i].color)),
         view: Rect::from_min_max(v0.to_pos2(), v1.to_pos2()),
-        layers: st.layers,
+        // O Observatório mostra o efetivo: camada indisponível no arranjo aparece desligada.
+        layers: std::array::from_fn(|i| st.on(Layer::ALL[i])),
         counts,
         mode: st.mode.label(),
         sweep: (inv(sw_o).to_pos2(), sw_c, if reduced { 1.0 } else { (since / 1.4).min(1.0) }),
@@ -3224,7 +3282,12 @@ fn hud(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, area: 
                         // nelas: é o número da estrela em foco).
                         let chips = |ui: &mut egui::Ui, st: &mut SkyState, ls: &[Layer], with_n: bool| {
                             for l in ls {
-                                if layer_chip(ui, *l, st.on(*l), if with_n { counts[*l as usize] } else { 0 }).clicked() {
+                                let ok = st.available(*l);
+                                let on = st.on(*l);
+                                let n = if with_n { counts[*l as usize] } else { 0 };
+                                let resp = ui.add_enabled_ui(ok, |ui| layer_chip(ui, *l, on, n)).inner;
+                                let resp = resp.on_disabled_hover_text(format!("{}: indisponível na Linha do tempo (a posição das estrelas é a data).", l.label()));
+                                if ok && resp.clicked() {
                                     st.layers[*l as usize] = !st.layers[*l as usize];
                                 }
                             }
