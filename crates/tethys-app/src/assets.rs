@@ -214,17 +214,14 @@ struct Shared {
 // ---------------------------------------------------------------------------
 
 /// Cores tiradas da arte: dominante, secundária, destaque (a mais saturada, avivada) e sombra.
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 pub struct Ambience {
     pub palette: [Color32; 4],
-    /// Miniatura com desfoque leve e outra bem desfocada (troca conforme a rolagem).
-    pub soft: egui::TextureHandle,
-    pub deep: egui::TextureHandle,
 }
 
 enum AmbEntry {
     Pending,
-    Ready(Box<([Color32; 4], ColorImage, ColorImage)>),
+    Ready([Color32; 4]),
     Failed,
 }
 
@@ -236,25 +233,10 @@ const AMB_W: u32 = 112;
 /// imagens: lê do banco (`ambience`) ou, se não houver, decodifica a arte, calcula e grava lá.
 pub fn ambience(ctx: &Context, uri: &str) -> Option<Ambience> {
     let sha = parse(base(uri))?.sha.to_owned();
-    let cache_id = egui::Id::unique("tethys_amb_tex");
-    if let Some(a) = ctx.data(|d| d.get_temp::<Arc<Mutex<HashMap<String, Ambience>>>>(cache_id)).and_then(|m| m.lock().unwrap().get(&sha).cloned()) {
-        return Some(a);
-    }
     let s = shared(ctx)?;
     let mut amb = s.amb.lock().unwrap();
     match amb.get(&sha) {
-        Some(AmbEntry::Ready(_)) => {
-            let Some(AmbEntry::Ready(b)) = amb.remove(&sha) else { unreachable!() };
-            let (palette, soft, deep) = *b;
-            let a = Ambience {
-                palette,
-                soft: ctx.load_texture(format!("amb-soft-{sha}"), soft, TextureOptions::LINEAR),
-                deep: ctx.load_texture(format!("amb-deep-{sha}"), deep, TextureOptions::LINEAR),
-            };
-            let map = ctx.data_mut(|d| d.get_temp_mut_or_default::<Arc<Mutex<HashMap<String, Ambience>>>>(cache_id).clone());
-            map.lock().unwrap().insert(sha, a.clone());
-            Some(a)
-        }
+        Some(AmbEntry::Ready(palette)) => Some(Ambience { palette: *palette }),
         Some(_) => None,
         None => {
             amb.insert(sha.clone(), AmbEntry::Pending);
@@ -339,21 +321,15 @@ fn palette_of(img: &image::RgbaImage) -> [Color32; 4] {
     [to_c(dom), to_c(sec), to_c(acc), to_c(shadow)]
 }
 
-fn compute_ambience(s: &Shared, conn: &mut Option<(u64, rusqlite::Connection)>, sha: &str) -> Result<([Color32; 4], ColorImage, ColorImage), String> {
+fn compute_ambience(s: &Shared, conn: &mut Option<(u64, rusqlite::Connection)>, sha: &str) -> Result<[Color32; 4], String> {
     use image::ImageEncoder;
     // 1) Do banco, se já calculado antes (não precisa decodificar a arte grande).
     let stored = {
         let c = open_conn(s, conn)?;
         tethys_sync::db::read_ambience(c, sha).ok().flatten()
     };
-    let (palette, soft) = match stored.and_then(|(colors, png)| {
-        let img = image::load_from_memory(&png).ok()?.to_rgba8();
-        (colors.len() == 12).then(|| {
-            let p: [Color32; 4] = std::array::from_fn(|i| Color32::from_rgb(colors[i * 3], colors[i * 3 + 1], colors[i * 3 + 2]));
-            (p, img)
-        })
-    }) {
-        Some(x) => x,
+    let palette = match stored.and_then(|(colors, _)| (colors.len() == 12).then(|| std::array::from_fn(|i| Color32::from_rgb(colors[i * 3], colors[i * 3 + 1], colors[i * 3 + 2])))) {
+        Some(p) => p,
         None => {
             // 2) Calcula a partir da arte e grava no banco.
             let orig = original(s, conn, sha)?;
@@ -369,12 +345,10 @@ fn compute_ambience(s: &Shared, conn: &mut Option<(u64, rusqlite::Connection)>, 
                     let _ = tethys_sync::db::write_ambience(c, sha, &colors, &png);
                 }
             }
-            (palette, soft)
+            palette
         }
     };
-    let deep = image::imageops::blur(&soft, 5.0);
-    let ci = |i: &image::RgbaImage| ColorImage::from_rgba_premultiplied([i.width() as usize, i.height() as usize], i.as_raw());
-    Ok((palette, ci(&soft), ci(&deep)))
+    Ok(palette)
 }
 
 /// Conexão do worker com o banco (reaberta quando a pasta ou a geração muda).
@@ -502,7 +476,7 @@ fn worker(s: &Shared) {
         };
         if let Some(sha) = uri.strip_prefix(AMB_JOB) {
             let e = match compute_ambience(s, &mut conn, sha) {
-                Ok(x) => AmbEntry::Ready(Box::new(x)),
+                Ok(x) => AmbEntry::Ready(x),
                 Err(_) => AmbEntry::Failed,
             };
             s.amb.lock().unwrap().insert(sha.to_owned(), e);

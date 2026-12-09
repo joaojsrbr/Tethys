@@ -79,32 +79,50 @@ pub fn flight_q(p: f32) -> f32 {
     ((p - 0.2) / 0.6).clamp(0.0, 1.0)
 }
 
-/// Fundo da ficha a partir do ambiente do banner: miniatura desfocada cobrindo `area` a 25% de
-/// brilho (o desfoque profundo por baixo, o leve por cima sumindo com `deep_k`), a luz da paleta
-/// nos cantos e um esmaecimento embaixo para o texto. `off` é o deslocamento de profundidade.
-fn paint_ambience(p: &egui::Painter, a: &crate::assets::Ambience, area: Rect, deep_k: f32, alpha: f32, off: Vec2) {
+/// Altura (pt) do véu de cor da ficha: desce do topo e some até o fundo normal.
+const WASH_H: f32 = 520.0;
+
+/// Tons do véu a partir da paleta do banner: a matiz da dominante com saturação contida e bem
+/// escura (cor, não imagem: o banner desfocado atrás da página virava mancha, e amarelo
+/// escurecido vira oliva sujo), e um segundo tom, do destaque, para a luz do canto.
+fn wash_tones(p: [Color32; 4]) -> (Color32, Color32) {
+    let tone = |c: Color32, s_max: f32, v: f32| {
+        let mut h = egui::ecolor::Hsva::from(c);
+        h.s = h.s.clamp(0.12, s_max);
+        h.v = v;
+        h.a = 1.0;
+        Color32::from(h)
+    };
+    (tone(p[0], 0.55, 0.30), tone(p[2], 0.6, 0.42))
+}
+
+/// Opacidade do véu na altura `y` (cai em curva até zero em `WASH_H`).
+fn wash_a(area: Rect, y: f32) -> f32 {
+    let t = ((y - area.top()) / WASH_H).clamp(0.0, 1.0);
+    0.9 * (1.0 - t).powi(2)
+}
+
+/// Véu de cor: faixas finas (malha com cor por vértice) do tom cheio no topo até transparente,
+/// mais uma luz suave do destaque no alto à direita, atrás da arte do personagem.
+fn paint_wash(p: &egui::Painter, area: Rect, tone: Color32, glow: Color32, alpha: f32) {
     if alpha <= 0.001 {
         return;
     }
-    // Margem para o paralaxe nunca mostrar a borda.
-    let rect = area.expand(12.0).translate(off);
-    for (tex, al) in [(&a.deep, alpha), (&a.soft, alpha * (1.0 - deep_k))] {
-        if al <= 0.001 {
-            continue;
-        }
-        let img = tex.resolution_vec2().max(Vec2::splat(1.0));
-        let s = (rect.width() / img.x).max(rect.height() / img.y);
-        let v = rect.size() / (img * s);
-        let uv = Rect::from_min_size(pos2((1.0 - v.x) * 0.5, (1.0 - v.y) * 0.3), v);
-        // ~45% de brilho: o banner é escuro por natureza; menos que isso some no fundo do app.
-        p.add(egui::epaint::RectShape::filled(rect, 0, with_alpha(Color32::from_gray(115), al)).with_texture(tex.id(), uv));
+    let mut m = egui::Mesh::default();
+    let n = 24;
+    for j in 0..=n {
+        let y = area.top() + WASH_H * j as f32 / n as f32;
+        let c = with_alpha(tone, wash_a(area, y) * alpha);
+        m.colored_vertex(pos2(area.left(), y), c);
+        m.colored_vertex(pos2(area.right(), y), c);
     }
-    let [dom, sec, acc, shadow] = a.palette;
-    crate::backdrop::radial(p, area.left_top() + vec2(area.width() * 0.18, 0.0), vec2(area.width() * 0.6, area.height() * 0.55), with_alpha(dom, 0.26 * alpha));
-    crate::backdrop::radial(p, area.right_bottom() - vec2(area.width() * 0.15, area.height() * 0.1), vec2(area.width() * 0.55, area.height() * 0.5), with_alpha(sec, 0.20 * alpha));
-    crate::backdrop::radial(p, pos2(area.right() - area.width() * 0.2, area.top() + area.height() * 0.3), vec2(area.width() * 0.35, area.height() * 0.35), with_alpha(acc, 0.12 * alpha));
-    let low = Rect::from_min_max(pos2(area.left(), area.center().y + area.height() * 0.15), area.max);
-    vgradient(p, low, with_alpha(shadow, 0.0), with_alpha(BASE, 0.35 * alpha));
+    for j in 0..n as u32 {
+        let (a, b) = (j * 2, j * 2 + 2);
+        m.add_triangle(a, a + 1, b);
+        m.add_triangle(a + 1, b + 1, b);
+    }
+    p.add(m);
+    crate::backdrop::radial(p, pos2(area.right() - area.width() * 0.22, area.top() + 120.0), vec2(area.width() * 0.45, 360.0), with_alpha(glow, 0.14 * alpha));
 }
 
 /// Títulos das seções, na ordem da página (índice usado por `Action::JumpSection`).
@@ -300,9 +318,9 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
     ui.visuals_mut().selection.bg_fill = with_alpha(tint, 0.38);
 
     // --- Fundo vivo pelo banner -------------------------------------------
-    // O banner da ficha, desfocado e escuro, cobre a página; a paleta tirada dele tinge a luz.
-    // Rolar troca o desfoque leve pelo profundo (junto com o hero que encolhe); o mouse move as
-    // camadas alguns pixels (profundidade); trocar de Resonator derrete o fundo antigo no novo.
+    // Um véu na cor do banner desce do hero e some em `WASH_H` (a base do hero se funde nele);
+    // a paleta também tinge a aurora do hero. O mouse move banner e personagem alguns pixels
+    // (profundidade); trocar de Resonator mistura a cor antiga na nova.
     if let Some(a) = d.and_then(|d| d.art.banner.as_deref()).and_then(|b| crate::assets::ambience(ui.ctx(), &cx.store.asset_uri(b))) {
         page.bg = Some(a);
     }
@@ -321,27 +339,32 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
         }
     };
     let palette = page.bg.as_ref().map(|a| a.palette);
-    let deep_k = (page.scroll_y / (HERO_MAX - HERO_MIN)).clamp(0.0, 1.0);
     let appear = if page.bg_swapped { 1.0 } else { phase(0.0, 0.8) };
-    {
-        let bp = ui.painter_at(area);
-        if let Some(a) = &page.bg {
-            paint_ambience(&bp, a, area, deep_k, appear, -par * 3.0);
+    // Tons do véu (com a troca de Resonator misturando a cor antiga na nova).
+    let mut wash: Option<(Color32, Color32, f32)> = palette.map(|p| {
+        let (t, g) = wash_tones(p);
+        (t, g, appear)
+    });
+    if let Some((old, t0)) = &mut page.bg_prev {
+        // Só começa a misturar quando o novo está pronto (sem passar pelo fundo vazio).
+        if t0.is_none() && (page.bg.is_some() || d.is_some_and(|d| d.art.banner.is_none())) {
+            *t0 = Some(now);
         }
-        if let Some((old, t0)) = &mut page.bg_prev {
-            // Só começa a derreter quando o novo está pronto (sem buraco escuro no meio).
-            if t0.is_none() && (page.bg.is_some() || d.is_some_and(|d| d.art.banner.is_none())) {
-                *t0 = Some(now);
-            }
-            let k = t0.map(|t| ((now - t) / BG_SWAP) as f32).unwrap_or(0.0);
-            if k < 1.0 {
-                let e = 1.0 - crate::motion::ease_in_out(k.clamp(0.0, 1.0));
-                paint_ambience(&bp, old, area, deep_k, e, -par * 3.0);
-                ui.ctx().request_repaint();
-            } else {
-                page.bg_prev = None;
-            }
+        let k = t0.map(|t| ((now - t) / BG_SWAP) as f32).unwrap_or(0.0);
+        if k < 1.0 {
+            let e = 1.0 - crate::motion::ease_in_out(k.clamp(0.0, 1.0));
+            let (ot, og) = wash_tones(old.palette);
+            wash = Some(match wash {
+                Some((t, g, _)) => (mix(t, ot, e), mix(g, og, e), 1.0),
+                None => (ot, og, e),
+            });
+            ui.ctx().request_repaint();
+        } else {
+            page.bg_prev = None;
         }
+    }
+    if let Some((tone, glow, a)) = wash {
+        paint_wash(&ui.painter_at(area), area, tone, glow, a);
     }
     if std::mem::take(&mut page.want_top) {
         page.scroll_to(0.0, now);
@@ -452,10 +475,10 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
 
     let p = ui.painter_at(area);
     p.rect_filled(hero, 0.0, SHELL);
-    // O hero é opaco (o conteúdo passa por baixo dele), então o fundo vivo é repintado nele, no
-    // mesmo enquadramento da página: o banner continua sem emenda do hero para o resto.
-    if let Some(a) = &page.bg {
-        paint_ambience(&ui.painter_at(hero), a, area, deep_k, appear, -par * 3.0);
+    // O hero é opaco (o conteúdo passa por baixo dele), então o véu é repintado nele, no mesmo
+    // enquadramento da página: a cor continua sem emenda do hero para o resto.
+    if let Some((tone, glow, a)) = wash {
+        paint_wash(&ui.painter_at(hero), area, tone, glow, a);
     }
     let shift = (HERO_MAX - h) * 0.45; // parallax
     // Entrada: o banner acende e assenta (zoom 106% → 100%); a arte do personagem entra pela direita.
@@ -485,8 +508,11 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
     }
     let lw = (hero.width() * 0.62).max(420.0);
     hgradient(&p, Rect::from_min_size(hero.min, vec2(lw, h)), with_alpha(SHELL, 0.92), with_alpha(SHELL, 0.0));
-    // Com fundo vivo, a base do hero só escurece um pouco (fechar em BASE criaria uma emenda).
-    let hero_floor = if page.bg.is_some() { with_alpha(BASE, 0.35) } else { BASE };
+    // A base do hero fecha na cor exata do véu naquela altura: hero e página viram uma peça só.
+    let hero_floor = match wash {
+        Some((tone, _, a)) => mix(BASE, tone, wash_a(area, hero.bottom()) * a),
+        None => BASE,
+    };
     vgradient(&p, Rect::from_min_max(pos2(hero.left(), hero.bottom() - h * 0.5), hero.max), with_alpha(BASE, 0.0), hero_floor);
     {
         // Aurora do hero: a dominante do banner no alto (índigo sem paleta), a cor do elemento
