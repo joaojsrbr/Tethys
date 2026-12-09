@@ -1,145 +1,174 @@
-# Convene e pity: plano
+# Convene e pity: plano para aprovação
 
-Tela para importar o histórico de convocações (gacha) da conta e mostrar o pity de cada banner. Ela substitui o item "Convene e pity · em breve" da barra lateral (`Section::Convene`).
+Tela que importa o histórico de convocações da conta e mostra o pity de cada banner. Ela substitui o item "Convene e pity · em breve" da barra lateral (`Section::Convene`).
 
-Status: **plano**, nada implementado. O que está marcado **[confirmar]** é conhecido da comunidade, mas precisa ser verificado no primeiro import real antes de virar regra no código (não inventar dado do jogo).
+**Base:** a implementação que já funciona no **Sonalith** (`D:\projetos\Sonalith`, Go + React):
+- `internal/sources/convene/{client,pools}.go`;
+- `internal/usecase/convene_history.go`;
+- `internal/repository/convene_history_sqlite.go`;
+- `frontend/src/ConvenePage.tsx`.
 
-## 1. De onde vêm os dados
+O TETHYS **porta essa lógica para Rust** e corrige os pontos fracos listados em §5. A referência original da leitura do log é o `import.ps1` do wuwatracker (GPL-3.0), que recebe o crédito; o código não é copiado.
 
-Referência: `import.ps1` do wuwatracker (GPL-3.0, commit `ea1e931`). O TETHYS **não copia** o script: reimplementa em Rust só a parte de leitura e dá o crédito.
+Status: **aguardando aprovação**. Nada implementado.
+
+---
+
+## 1. Como os dados chegam (igual ao Sonalith)
 
 ### 1.1 Achar a URL do histórico
-1. **Pasta do jogo**, nesta ordem:
-   - registro `HKLM\…\Uninstall\*` (`DisplayName` com "wuthering", campo `InstallPath`);
-   - `MuiCache` do HKCU (`client-win64-shipping.exe`);
-   - regras do firewall (`App=…\client\…`);
-   - pastas do Xbox;
-   - caminhos comuns em A–Z (Steam, Epic `WutheringWavesj3oFh`, `Wuthering Waves Game`).
+1. **Logs candidatos.** Para cada unidade C–Z, o TETHYS monta as pastas comuns:
+   - `Wuthering Waves`, `Wuthering Waves Game` e `Games\…`;
+   - Steam (`SteamLibrary`, `Program Files (x86)\Steam`…), Epic (`Epic Games\WutheringWaves*`) e `XboxGames\Wuthering Waves\Content`.
 
-   Pastas no OneDrive são ignoradas, como no script.
-2. **Logs**, na ordem de data de modificação:
-   - `Client\Saved\Logs\Client.log`: cada byte vem com XOR (bit 0 = 1 → `^ 0xA5`, senão `^ 0xEF`). Se a decodificação não achar a URL, tenta o texto cru.
-   - `Client\Binaries\Win64\ThirdParty\KrPcSdk_Global\KRSDKRes\KRSDKWebView\debug.log`, sem XOR.
-   - Os arquivos são lidos com compartilhamento ReadWrite+Delete, porque o jogo pode estar aberto.
-3. **URL**: a **última** ocorrência de `https://aki-gm-resources(-oversea)?.aki-game.(net|com)/aki/gacha/index.html#/record…`.
-4. **Plano B**: um campo para colar a URL. A tela também diz o que fazer: abrir o histórico de convocação dentro do jogo e importar de novo.
+   Em cada pasta, procura:
+   - `Client\Saved\Logs\Client.log`;
+   - `Client\Binaries\Win64\ThirdParty\KrPcSdk_Global\KRSDKRes\KRSDKWebView\debug.log`;
+   - e as mesmas com `Wuthering Waves Game\` na frente.
 
-Diferenças em relação ao script, de propósito:
-- O TETHYS **não muda permissões** (icacls) e **não pede administrador**. Com acesso negado, a tela explica o problema e oferece colar a URL.
-- O TETHYS **não lê nem grava a área de transferência** sozinho.
+   **A mais (do wuwatracker):** antes desses chutes, lê a pasta do jogo no registro (`Uninstall` → `InstallPath`, `MuiCache` e regras do firewall com `client-win64-shipping`). Assim instalações em pastas fora do padrão também são achadas.
+2. **Ordem:** o log modificado mais recentemente primeiro.
+3. **Leitura:** só os **últimos 16 MB** do arquivo, com compartilhamento ReadWrite+Delete, porque o jogo pode estar aberto.
+4. **Client.log:** cada byte é decodificado com XOR (bit 0 = 1 → `^ 0xA5`, senão `^ 0xEF`). Se a URL não aparecer, tenta o texto cru. O `debug.log` não usa XOR.
+5. **URL:** a **última** ocorrência de `https://aki-gm-resources(-oversea)?.aki-game.(net|com)/aki/gacha/index.html#/record…`.
+6. **Alternativas:**
+   - **Escolher arquivo de log** (seletor de arquivo);
+   - **Colar URL**.
 
-### 1.2 Buscar os registros [confirmar]
-- Parâmetros da URL (fragmento depois de `#/record?`): `svr_id`, `player_id`, `lang`, `gacha_id`, `gacha_type`, `svr_area`, `record_id`, `resources_id`.
-- `POST https://gmserver-api.aki-game2.net/gacha/record/query`. No servidor CN, o domínio é `.com`.
-  - Corpo JSON: `{ playerId, cardPoolId, cardPoolType, serverId, languageCode, recordId }`.
-  - Cliente HTTP do sync, com UA `TETHYS-sync`.
-- Uma chamada por tipo de banner (`cardPoolType` 1–7), com uma pausa curta entre elas.
-- Resposta: `{ code, message, data: [{ cardPoolType, resourceId, qualityLevel, resourceType, name, count, time }] }`, da mais nova para a mais antiga. `time` tem resolução de segundos; as 10 de um multi saem com o mesmo horário.
-- Tipos de banner:
+   A URL colada só é aceita com `https` e host `aki-gm-resources(-oversea).aki-game.(net|com)`, para nunca mandar o token a outro lugar.
 
-  | Tipo | Banner |
-  |---|---|
-  | 1 | Resonator em destaque |
-  | 2 | Arma em destaque |
-  | 3 | Resonator padrão |
-  | 4 | Arma padrão |
-  | 5 | Iniciante |
-  | 6 | Escolha do iniciante |
-  | 7 | Doação |
+O TETHYS não muda permissões, não pede administrador e não mexe na área de transferência (o script do wuwatracker faz as três coisas).
 
-- `resourceId` é o id do jogo, o mesmo de `lib.resonator(id)` e `lib.weapon(id)`. O nome e a arte vêm da biblioteca, não da resposta.
-- **[confirmar]** Até que data a API devolve registros. Como o TETHYS guarda tudo localmente, o histórico **acumula** além desse limite: esse é o valor de importar sempre.
+### 1.2 Parâmetros e servidor
+- Os parâmetros vêm do fragmento depois de `#/record?`: `player_id`, `svr_id`, `resources_id`, `record_id` e `lang` (padrão `pt`). Faltar qualquer um dos quatro primeiros é erro.
+- Há limites de tamanho: 64, 64, 128, 1024 e 16 caracteres, nessa ordem.
+- O host `.net` é o global, que usa `https://gmserver-api.aki-game2.net/gacha/record/query`. O host `.com` é o CN, com o mesmo caminho em `aki-game2.com`.
 
-### 1.3 Privacidade
-- A URL tem `player_id` e `record_id`, que é um token de sessão. Ela fica só no `tethys.db`, nunca no log, no `raw/` ou na interface; o `player_id` aparece mascarado (`7••••12`).
-- O botão "Esquecer conta" apaga a URL e, depois de confirmação, os registros.
-- O único destino é o servidor da Kuro (`gmserver-api.aki-game2.*`). Nada vai para terceiros (wuwatracker etc.).
+### 1.3 Lista oficial de banners
+- `GET {host}/aki/gacha/locales/{lang}.json` → `selectList` (chave → nome no idioma).
+- Tipos conhecidos (com o fallback se a lista falhar):
 
-## 2. Modelo e banco
+  | Tipo | Banner | Pity máximo |
+  |---|---|---|
+  | 1 | Ressonante em destaque | 80 |
+  | 2 | Arma em destaque | 80 |
+  | 3 | Permanente de Ressonantes | 80 |
+  | 4 | Permanente de Armas | 80 |
+  | 5 | Novato | **50** |
+  | 6 | Seleção de Novato | 80 |
+  | 8–9 | Nova Viagem: Ressonante / Arma | 80 |
+  | 10–11 | Colaboração: Ressonante / Arma | 80 |
+  | 12–13 | Reverberação: Ressonante / Arma | 80 |
 
-Em `tethys-sync/src/convene.rs` (novo), sem passar pelo `sync()` da biblioteca, porque é dado da conta e não do jogo:
+- Chave desconhecida vira tipo dinâmico (14 em diante, pity 80): banners novos aparecem sem atualizar o app.
 
-```rust
-pub struct ConveneAccount { player_id: String, server: String, area: Area, url: String, imported_at_unix: i64 }
-pub struct Pull { pool: u8, resource_id: u32, kind: PullKind /* Resonator | Weapon */, rarity: u8, time: String, seq: u32 }
-pub fn find_url() -> Result<Found, FindError>       // 1.1, com o caminho de onde veio
-pub fn fetch(url: &Url, on: impl Fn(Progress)) -> Result<Vec<Pull>>
-pub fn merge(stored: &[Pull], fresh: &[Pull]) -> Vec<Pull>
+### 1.4 Buscar os registros
+- Um `POST` por banner, no máximo 4 ao mesmo tempo, com o corpo `{ playerId, serverId, cardPoolId: resources_id, cardPoolType, languageCode, recordId }`.
+- Resposta: `{ code, message, data: [{ resourceId (texto ou número), resourceType, name, qualityLevel, count, time }] }`, da mais nova para a mais antiga.
+  - `code ≠ 0` → mostra `message`, ou "o token do histórico pode ter expirado".
+  - Resposta acima de 16 MB é recusada.
+  - Itens fora de 3–5★ ou sem nome são descartados.
+- O tipo do item (`resourceType`) é normalizado em `character` ou `weapon` pelo texto em PT ou EN.
+- **Sem duplicar:** cada registro ganha uma impressão digital, `sha256(player, banner, resourceId, ★, tipo, nome, hora, nº da ocorrência igual dentro da resposta)`. O banco tem `UNIQUE(fingerprint)` e grava com `INSERT OR IGNORE`.
+  - Importar de novo traz só o que é novo.
+  - Os 10 de um multi no mesmo segundo não se fundem, porque o nº da ocorrência os separa.
+- **Histórico que acumula:** a API só devolve o período recente. O que já foi importado fica no `tethys.db` para sempre.
+
+## 2. Banco (`tethys.db`, migração nova)
+
+```sql
+convene_profile (id INTEGER PK, player_id TEXT UNIQUE, server_id, region, language_code, last_imported_at)
+convene_pool    (profile_id, pool_type, locale_key, name, short_name, kind, hard_pity, sort_order,
+                 PRIMARY KEY(profile_id, pool_type))
+convene_pull    (id INTEGER PK, profile_id, pool_type, resource_id INTEGER, resource_type, name, rarity,
+                 quantity, obtained_at TEXT, source_index, fingerprint TEXT UNIQUE)
+-- índices: (profile_id, pool_type, obtained_at DESC, source_index), (profile_id, rarity, obtained_at DESC)
 ```
 
-- Tabelas (migração por `user_version`, combinar com a sessão que mexe no esquema):
-  - `convene_account (player_id PK, data JSON)`;
-  - `convene_pull (player_id, pool, seq, resource_id, rarity, time)`, com PK `(player_id, pool, seq)`. `seq` cresce do mais antigo para o mais novo, por banner.
-- **Junção sem duplicar** (registros não têm id):
-  - tudo que é mais antigo que o horário mais novo já guardado está repetido;
-  - no horário da fronteira, vale o maior entre a contagem guardada e a nova;
-  - o que é mais novo entra.
-  - Teste com multis do mesmo segundo e com importação repetida.
-- **Pity** é calculado, nunca guardado: percorre `seq` por banner. 5★ conta desde a última 5★, e 4★ desde a última 4★ ou 5★.
-- **50/50** (só no tipo 1): uma 5★ que não é a do destaque daquele período = perdeu, e a próxima é garantida.
-  - **[confirmar]** De onde vem "a 5★ em destaque em cada data". Opção A: a lista de banners da Encore, se existir. Opção B: a 5★ padrão é conhecida (Resonators do banner padrão, tipo 3), e qualquer 5★ fora dela no tipo 1 é destaque.
-  - A opção B é mais robusta e não depende de datas.
-- **CLI**: `tethys-cli convene [--url <url>]` importa sem interface, para testar o fluxo (e no CI com fixture).
+- **A URL não é guardada.** O `record_id` é um token, e só existe durante a importação, como no Sonalith.
+- A migração é combinada com a sessão que mexe no esquema do banco (`PRAGMA user_version`).
+- Código:
+  - `tethys-sync/src/convene.rs` (novo): log, XOR, URL, banners, fetch e impressão digital;
+  - `db.rs`: as tabelas;
+  - `tethys-app/src/convene_ctl.rs`: thread e progresso, como o `sync_ctl.rs`.
 
-## 3. A tela
+## 3. Regras de pity (calculadas, nunca guardadas)
 
-Uma view nova, `View::Convene`, que troca o `Section::Convene` "em breve". O layout usa a largura toda, como as outras telas.
+Por banner, em ordem cronológica (empate de hora: `source_index` decrescente, ou seja, a ordem do jogo):
+- **Pity 5★**: tiros desde a última 5★. **Pity 4★**: tiros desde a última 4★ ou 5★.
+- **Média por 5★**: só os intervalos entre duas 5★. A primeira 5★ do histórico tem pity desconhecido, porque o histórico começa no meio.
+- **Parcial**: um banner com tiros e nenhuma 5★ mostra o pity como "≥ N", com uma explicação.
+- **50/50 (tipo 1)**: se a última 5★ é **padrão**, a próxima é **garantida**; senão, é 50/50.
+  - "Padrão" é uma lista de **ids** em `convene.rs` (Calcharo, Encore, Jianxin, Lingyang, Verina), não de nomes.
+  - **[confirmar]** Se a lista padrão mudou com as versões. A lista é revisada no primeiro import real, e o que não estiver confirmado não entra.
+- **Taxa de 50/50 vencidos**: entre as 5★ do tipo 1 que **não** vieram garantidas, quantas eram de destaque.
 
-### 3.1 Sem conta (primeira vez)
-- Cartão central com o título "Convene e pity".
-- Os 3 passos com ícones:
-  1. abrir o jogo;
-  2. abrir **Convocar → Histórico**;
-  3. clicar em **Importar do jogo**.
-- Botão principal **Importar do jogo**. Ao lado, "Colar URL" abre um campo de texto.
-- O progresso usa a linguagem do sync: "Procurando a pasta do jogo…" → "Lendo Client.log…" → "Banner 3 de 7 · 214 registros".
-- Erros com o que fazer:
-  - "Achei o jogo em D:\…, mas o histórico ainda não foi aberto nesta sessão";
-  - "O jogo não deixou ler o log; cole a URL";
-  - "A URL expirou; abra o histórico no jogo de novo".
+## 4. A tela (egui, `View::Convene`)
 
-### 3.2 Com conta
-- **Cabeçalho**: conta mascarada, servidor, "importado há 2 h" e o botão ⟳ **Atualizar**, mais um menu ⋯ (Colar URL, Exportar JSON, Esquecer conta).
-- **Abas de banner** (segmented): Destaque · Arma destaque · Padrão · Arma padrão · Iniciante · Escolha · Doação. As abas sem registro ficam ocultas, e cada aba mostra um contador.
-- **Painel de pity** da aba, à esquerda, 360 px:
-  - Anel grande: **5★ 47 / 80**, com a faixa de pity suave marcada **[confirmar o início, ~66]**.
-  - Anel menor: **4★ 3 / 10**.
-  - No destaque de Resonator, um chip "50/50" ou "**Garantido**", com cor só no dado.
-  - Abaixo: Astrite equivalente (×160) e a média de tiros por 5★ (a sua, não a da comunidade).
-- **Linha das 5★**, no centro e a peça principal:
-  - uma linha horizontal no tempo com um retrato por 5★;
-  - a barra até cada uma mostra quantos tiros custou, com escala igual para todas;
-  - etiqueta "perdeu 50/50" quando for o caso.
-  - Clique abre a ficha (Resonator ou arma).
-- **Histórico completo**, embaixo:
-  - tabela virtualizada (só desenha as linhas visíveis) com hora, item (ícone + nome da biblioteca), tipo, ★ e "pity no momento";
-  - filtro por raridade (5★/4★/3★) e busca;
-  - os multis ficam agrupados por horário, com um separador sutil.
-- **Resumo da conta** (cards no topo, em todas as abas): total de tiros, 5★ obtidas, taxa de 50/50 ganhos e o maior "azar" (pity mais alto).
+O layout segue o do Sonalith, no visual do TETHYS (Bloom 8, `DESIGN_QUALITY.md`, sem filete no topo, PT-BR neutro).
 
-### 3.3 Ligações com o resto do app
-- Na **ficha do Resonator e da arma**: "Você tem" e "Veio no tiro 63 de 2025-03-…" (posse = aparece no histórico; o TETHYS não lê inventário).
-- **Céu**: camada **Coleção**, que acende as estrelas que você tem e apaga as outras. Fica para uma fase posterior.
-- A barra lateral perde o "em breve" e ganha um contador com o pity do banner de destaque.
+### 4.1 Sem histórico
+- Cartão "Preserve seu histórico de Convene" com os três passos: abrir o jogo → **Convocar → Histórico** → **Importar do jogo**.
+- O botão principal é **Importar do jogo**. As outras opções são "Escolher arquivo de log…" e "Colar URL".
+- Um selo de privacidade diz: "fica só neste computador; o token não é guardado".
+- Progresso na linguagem do sync: "Procurando o log…" → "Lendo Client.log…" → "Banner 3 de 12 · 214 registros".
+- Erros sempre dizem o que fazer:
+  - "Achei os logs, mas sem URL: abra o Histórico no jogo e tente de novo";
+  - "O token expirou";
+  - "Não foi possível ler o log: escolha o arquivo ou cole a URL".
 
-### 3.4 Qualidade
-- Rodar `docs/DESIGN_QUALITY.md` antes de entregar.
-- Sem filete colorido no topo dos cards.
-- Texto PT-BR neutro em gênero.
-- Estados vazio, carregando, erro e "parcial" (algum banner falhou) desenhados, não improvisados.
-- Navegação por teclado: as setas trocam de aba e `/` busca no histórico.
+### 4.2 Com histórico
+- **Cabeçalho:** "Histórico de Convene", conta mascarada (`7••••12`), servidor e "importado há 2 h". Botões: ⟳ **Atualizar** e ⋯ (Escolher log, Colar URL, Apagar histórico com confirmação).
+- **Faixa de resumo:** total de tiros, 5★, 4★, Astrite equivalente (×160) e taxa de 50/50.
+- **Seletor de banner:** lista vertical à esquerda, com nome curto, total e o pity atual em miniatura. Banners vazios ficam ocultos, e as setas ↑ ↓ trocam de banner.
+- **Inspetor do banner:**
+  - pity 5★ **N / pity máximo**, numa barra com a zona de pity suave **[confirmar o início]**;
+  - pity 4★ **N / 10**;
+  - chip **Garantido** ou **50/50** (tipo 1);
+  - média por 5★;
+  - distribuição 5★/4★/3★.
+- **Marcos de 5★:** linha do tempo horizontal.
+  - Um retrato por 5★ vem da biblioteca, pelo id, e não da resposta.
+  - A barra mostra os tiros que cada uma custou, na mesma escala para todas.
+  - Etiqueta "perdeu o 50/50" quando for o caso.
+  - Clique abre a ficha do Resonator ou da arma.
+- **Registro (ledger):** tabela **virtualizada**, que só desenha as linhas visíveis, no lugar da paginação de 40 do Sonalith.
+  - Colunas: hora, item (ícone + nome), tipo, ★ e pity no momento.
+  - Filtros: ★, tipo (Ressonante/Arma), período e busca com `/`.
+  - Os multis ficam agrupados pela hora, com um separador sutil.
+- **Teclado:** `/` busca, ↑ ↓ trocam de banner e Esc limpa os filtros.
 
-## 4. Fases
+### 4.3 Ligações (fase 4)
+- Na ficha do Resonator ou da arma: "Veio no tiro 63 · 12/03/2025" (posse = aparece no histórico; o TETHYS não lê inventário).
+- Camada **Coleção** no Céu, que acende o que você tem.
+- O item da barra lateral perde o "em breve" e mostra o pity do banner de destaque.
+
+## 5. O que muda em relação ao Sonalith
+
+| Sonalith | TETHYS |
+|---|---|
+| 50/50 por lista de **nomes em inglês** | lista de **ids** (funciona em PT e qualquer idioma) |
+| Pasta do jogo só por caminhos fixos | Registro (Uninstall, MuiCache, firewall) **antes** dos caminhos fixos |
+| Ledger paginado (40 por página) | Tabela virtualizada, rolagem contínua |
+| Ícone do item pelo nome | Ícone e nome da **biblioteca, pelo id** (`lib.resonator`, `lib.weapon`) |
+| Pity sem "parcial" no número | "≥ N" quando o histórico começa no meio |
+| — | `tethys-cli convene --url <URL>` / `--log <arquivo>` para testar sem interface |
+
+## 6. Fases
 
 | Fase | Entrega | Pronto quando |
 |---|---|---|
-| 1 · Dados | `convene.rs` (achar URL, XOR, parse, fetch, merge), tabelas, CLI | `tethys-cli convene` importa a conta real; testes de XOR, parse de URL e merge com fixture passam |
-| 2 · Tela | `View::Convene`: vazio/import, cabeçalho, abas, painel de pity, histórico | importa pela UI, o pity bate com o jogo nas 7 abas |
-| 3 · Linha das 5★ e 50/50 | linha do tempo, regra do garantido, resumo | 50/50 confere com a conta real |
-| 4 · Ligações | ficha ("você tem"), camada Coleção no céu, exportar JSON | — |
+| 1 · Dados | `convene.rs`, tabelas, `convene_ctl.rs`, CLI | importa a sua conta pela CLI; testes de XOR, parse e validação de URL, impressão digital (reimportar = 0 novos) e pity com fixture |
+| 2 · Tela | 4.1 e 4.2 sem os marcos | importa pela UI; o pity bate com o jogo em todos os banners |
+| 3 · Marcos e 50/50 | linha das 5★, garantia, taxa | o 50/50 confere com a sua conta |
+| 4 · Ligações | ficha, camada Coleção, barra lateral | — |
 
-## 5. A confirmar no primeiro import real
-- Formato exato do corpo e da resposta da API, e os códigos de erro (URL expirada).
-- Até que data a API devolve registros.
-- Início do pity suave (5★) e se o pity passa de um banner de destaque para o seguinte (esperado: sim, dentro do mesmo tipo).
-- Se `resourceId` bate com os ids da Encore para todas as armas (as de 3★ incluídas).
+## 7. Decisões para aprovar
+1. **Várias contas?** O Sonalith guarda uma só. Proposta: guardar por `player_id` (o banco suporta várias) e mostrar um seletor só quando houver mais de uma.
+2. **Ordem das fases:** começar pela fase 1 (dados + CLI) e testar com a sua conta antes da tela.
+3. **Nada é migrado do Sonalith:** o banco dele (`%AppData%\WaveArchive\wavearchive.db`) não tem nenhum registro de Convene hoje.
+
+## 8. A confirmar no primeiro import real
+- A lista de 5★ padrão (ids) e se ela mudou com as versões.
+- O início do pity suave, que só será mostrado se confirmado.
+- Se `resourceId` bate com os ids da Encore em todas as armas (3★ incluídas).
