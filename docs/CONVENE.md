@@ -107,6 +107,43 @@ Por banner, em ordem cronológica (empate de hora: `source_index` decrescente, o
 
 O layout segue o do Sonalith, no visual do TETHYS (Bloom 8, `DESIGN_QUALITY.md`, sem filete no topo, PT-BR neutro).
 
+### 4.0 Design criativo: "Sala de controle da maré"
+
+**Ideia em uma frase:** o histórico de convocações é lido como os instrumentos da Black Shores. O pity é uma **barra de controle de reator que enche**, e cada tiro é um **traço de frequência**, no mesmo espírito do Céu, onde os dados são pontos de luz calmos.
+
+O conceito sai da própria direção visual (`DESIGN_DIRECTION.md` §2 e §5), que já previa: "Convene → Rod (pity 0–80)" e "a onda/frequência é o motivo secundário". Nada foi inventado fora do sistema.
+
+| Peça | Forma | Por quê |
+|---|---|---|
+| **Barra de pity 5★** | Barra vertical alta, com marca a cada 10, que **enche em branco** até o pity atual. A faixa de pity suave fica no topo, em dourado a 12% **[só se confirmada]**. Número grande em mono ao lado ("47 / de 80"). | Componente "Rod" do design system. Lê-se como um nível de reator, e não como mais uma barra de progresso. |
+| **Barra de pity 4★** | Barra estreita com **10 segmentos**, acesos em violeta (cor da 4★). | A garantia de 4★ é discreta (10 passos), e os segmentos mostram isso. |
+| **Espectro do banner** | Gráfico largo:<br>• um **traço por tiro** (cinza para 3★, violeta médio para 4★, dourado alto para 5★, com o nome em cima);<br>• uma **linha branca de pity** que sobe e zera a cada 5★, como um dente de serra;<br>• a faixa do pity suave aparece ao fundo. | É a peça que ninguém tem: o histórico inteiro de um banner numa leitura só. Os azares aparecem como dentes altos. É dado puro, sem enfeite. |
+| **Seletor de banners** | Lista à esquerda, com o nome curto, o pity atual em mono e uma **miniatura do espectro** (sparkline de 1 px) por banner. | Dá para comparar os banners sem abrir cada um. |
+| **Marcos de 5★** | Cards com a **arte do Resonator ou da arma** (pela biblioteca), o número de tiros grande em mono, a barra de custo na escala 0–80 e o chip "destaque" ou "perdeu o 50/50" (este em Lament). | O momento de comemorar; a arte do jogo é a protagonista (`DESIGN_QUALITY` §2). |
+| **Faixa de leituras** | Cinco leituras: tiros, 5★ (dourado), 4★ (violeta), Astrite equivalente e 50/50 vencidos. | É o componente "Leitura" do design system. |
+| **Registro** | Tabela densa com um ponto de raridade, hora em mono e o multi de 10 agrupado por um separador. | Lista densa = linhas, não cards. |
+
+**Cor:**
+- Tudo neutro (zinc), como o resto do app.
+- Só três cores, e só sobre o dado: 5★ `#E8C26A`, 4★ `#B59CEB` e Lament `#E86A6A` para "perdeu o 50/50".
+- "Garantido" é um chip com contorno dourado, sem fundo.
+
+**Movimento** (`motion.rs`, com "Reduzir movimento" = só troca de opacidade):
+- Ao abrir um banner, a barra de pity **enche de baixo para cima** em `TRAVEL` (420 ms), e o espectro se desenha da esquerda para a direita.
+- Ao importar, cada traço novo **acende** no fim do espectro. Uma 5★ nova faz um único pulso dourado no marco, sem confete.
+- A barra de 4★ acende segmento por segmento (40 ms cada).
+
+**Estado vazio:**
+- A marca Black Bloom (o único lugar dela, como manda a direção) sobre um espectro apagado: traços cinzas finos, sem dado, que só indicam onde o histórico vai aparecer.
+- Abaixo, os três passos e o botão **Importar do jogo**.
+- O progresso da importação aparece como banners acendendo um a um na lista da esquerda.
+
+**Interação:**
+- Hover no espectro mostra uma linha vertical e um tooltip rico: tiro nº, item, ★, pity no momento e data.
+- Clique num traço de 5★ rola o registro até ele.
+- Clique num marco abre a ficha.
+- Teclado: ↑ ↓ trocam de banner, `/` busca no registro e Esc limpa os filtros.
+
 ### 4.1 Sem histórico
 - Cartão "Preserve seu histórico de Convene" com os três passos: abrir o jogo → **Convocar → Histórico** → **Importar do jogo**.
 - O botão principal é **Importar do jogo**. As outras opções são "Escolher arquivo de log…" e "Colar URL".
@@ -163,10 +200,12 @@ O layout segue o do Sonalith, no visual do TETHYS (Bloom 8, `DESIGN_QUALITY.md`,
 | 3 · Marcos e 50/50 | linha das 5★, garantia, taxa | o 50/50 confere com a sua conta |
 | 4 · Ligações | ficha, camada Coleção, barra lateral | — |
 
-## 7. Decisões para aprovar
-1. **Várias contas?** O Sonalith guarda uma só. Proposta: guardar por `player_id` (o banco suporta várias) e mostrar um seletor só quando houver mais de uma.
-2. **Ordem das fases:** começar pela fase 1 (dados + CLI) e testar com a sua conta antes da tela.
-3. **Nada é migrado do Sonalith:** o banco dele (`%AppData%\WaveArchive\wavearchive.db`) não tem nenhum registro de Convene hoje.
+## 7. Decisões (aprovadas em 2026-12-09)
+1. **Várias contas: sim.** Os dados são guardados por `player_id`, e o seletor de conta só aparece quando houver mais de uma.
+2. **Começar pela fase 1** (dados + CLI), testada com a conta real antes da tela.
+3. **Não migrar do Sonalith.** O histórico fica no `tethys.db` da pasta de dados do TETHYS, a mesma da biblioteca:
+   - ao lado do executável, no portátil e no instalado;
+   - `data/app`, no projeto em desenvolvimento (`npm run dev`).
 
 ## 8. A confirmar no primeiro import real
 - A lista de 5★ padrão (ids) e se ela mudou com as versões.
