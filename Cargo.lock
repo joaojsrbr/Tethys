@@ -3386,6 +3386,8 @@ version = "0.1.2"
 dependencies = [
  "anyhow",
  "clap",
+ "rusqlite",
+ "serde_json",
  "tethys-sync",
 ]
 

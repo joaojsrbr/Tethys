@@ -10,7 +10,7 @@ Tela que importa o histórico de convocações da conta e mostra o pity de cada 
 
 O TETHYS **porta essa lógica para Rust** e corrige os pontos fracos listados em §5. A referência original da leitura do log é o `import.ps1` do wuwatracker (GPL-3.0), que recebe o crédito; o código não é copiado.
 
-Status: **aguardando aprovação**. Nada implementado.
+Status: plano e design **aprovados** (2026-12-09). **Fase 1 implementada** (`tethys-sync/src/convene.rs` e `tethys-sync convene`). Falta o primeiro import real (§8).
 
 ---
 
@@ -72,25 +72,33 @@ O TETHYS não muda permissões, não pede administrador e não mexe na área de 
 - **Sem duplicar:** cada registro ganha uma impressão digital, `sha256(player, banner, resourceId, ★, tipo, nome, hora, nº da ocorrência igual dentro da resposta)`. O banco tem `UNIQUE(fingerprint)` e grava com `INSERT OR IGNORE`.
   - Importar de novo traz só o que é novo.
   - Os 10 de um multi no mesmo segundo não se fundem, porque o nº da ocorrência os separa.
-- **Histórico que acumula:** a API só devolve o período recente. O que já foi importado fica no `tethys.db` para sempre.
+- **Histórico que acumula (requisito aprovado):** a API só devolve o período recente (o jogo mostra poucos meses). Por isso cada importação **soma** ao que já está guardado:
+  - nenhum tiro é apagado ou sobrescrito por uma importação, nem quando a API para de devolvê-lo;
+  - o sync da biblioteca, resets do cache e migrações nunca tocam nas tabelas `convene_*`;
+  - "Apagar histórico" só existe como ação explícita da pessoa, com confirmação;
+  - o usuário acessa tudo depois, offline, na tela e pelo CLI (`tethys-sync convene status` e `export --format json|csv`).
 
 ## 2. Banco (`tethys.db`, migração nova)
 
 ```sql
-convene_profile (id INTEGER PK, player_id TEXT UNIQUE, server_id, region, language_code, last_imported_at)
+convene_profile (id INTEGER PK, player_id TEXT UNIQUE, server_id, region, language_code,
+                 first_imported_at, last_imported_at)
 convene_pool    (profile_id, pool_type, locale_key, name, short_name, kind, hard_pity, sort_order,
                  PRIMARY KEY(profile_id, pool_type))
-convene_pull    (id INTEGER PK, profile_id, pool_type, resource_id INTEGER, resource_type, name, rarity,
-                 quantity, obtained_at TEXT, source_index, fingerprint TEXT UNIQUE)
--- índices: (profile_id, pool_type, obtained_at DESC, source_index), (profile_id, rarity, obtained_at DESC)
+convene_pull    (id INTEGER PK, profile_id, pool_type, resource_id TEXT, resource_type, name, rarity,
+                 quantity, obtained_at TEXT, source_index, imported_at, fingerprint TEXT UNIQUE)
+convene_import  (id, profile_id, imported_at, source, new_pulls, duplicates, pools_with_records)
+-- índices: (profile_id, pool_type, obtained_at, source_index), (profile_id, rarity, obtained_at)
 ```
 
-- **A URL não é guardada.** O `record_id` é um token, e só existe durante a importação, como no Sonalith.
-- A migração é combinada com a sessão que mexe no esquema do banco (`PRAGMA user_version`).
+- **Fora do esquema versionado.** O `migrate()` de `db.rs` recria as tabelas da biblioteca quando o `user_version` muda. As `convene_*` são criadas por `convene::ensure_tables` com `IF NOT EXISTS`, não mexem no `user_version` e nunca entram na lista do `migrate()`. Há um teste que muda o esquema da biblioteca e confere que o histórico continua lá.
+- **A URL não é guardada.** O `record_id` é um token e só existe durante a importação, como no Sonalith. O `Debug` das credenciais esconde o token e mascara a conta.
+- `resource_id` é texto, porque a API manda texto ou número.
+- Um tipo de banner novo (14+) fica guardado pela chave oficial e é reaproveitado nas próximas importações, porque o tipo entra na impressão digital.
 - Código:
-  - `tethys-sync/src/convene.rs` (novo): log, XOR, URL, banners, fetch e impressão digital;
-  - `db.rs`: as tabelas;
-  - `tethys-app/src/convene_ctl.rs`: thread e progresso, como o `sync_ctl.rs`.
+  - `tethys-sync/src/convene.rs`: log, XOR, URL, banners, fetch, impressão digital, banco e pity;
+  - `tethys-cli/src/convene_cmd.rs`: `tethys-sync convene import | logs | status | export`;
+  - `tethys-app/src/convene_ctl.rs` (fase 2): thread e progresso, como o `sync_ctl.rs`.
 
 ## 3. Regras de pity (calculadas, nunca guardadas)
 
@@ -167,14 +175,14 @@ A direção atual segue a **ficha do Resonator** (`resonator.rs`) e responde pri
 | Ledger paginado (40 por página) | Tabela virtualizada, rolagem contínua |
 | Ícone do item pelo nome | Ícone e nome da **biblioteca, pelo id** (`lib.resonator`, `lib.weapon`) |
 | Pity sem "parcial" no número | "≥ N" quando o histórico começa no meio |
-| — | `tethys-cli convene --url <URL>` / `--log <arquivo>` para testar sem interface |
+| — | `tethys-sync convene import [--url <URL>|-] [--log <arquivo>]` para testar sem interface |
 
 ## 6. Fases
 
 | Fase | Entrega | Pronto quando |
 |---|---|---|
-| 1 · Dados | `convene.rs`, tabelas, `convene_ctl.rs`, CLI | importa a sua conta pela CLI; testes de XOR, parse e validação de URL, impressão digital (reimportar = 0 novos) e pity com fixture |
-| 2 · Tela | 4.1 e 4.2 sem os marcos | importa pela UI; o pity bate com o jogo em todos os banners |
+| 1 · Dados ✅ | `convene.rs`, tabelas, CLI | importa a sua conta pela CLI; testes de XOR, parse e validação de URL, impressão digital (reimportar = 0 novos), histórico preservado na migração e pity com fixture. **Falta:** o primeiro import com a conta real |
+| 2 · Tela | `convene_ctl.rs`, 4.1 e 4.2 sem os marcos | importa pela UI; o pity bate com o jogo em todos os banners |
 | 3 · Marcos e 50/50 | linha das 5★, garantia, taxa | o 50/50 confere com a sua conta |
 | 4 · Ligações | ficha, camada Coleção, barra lateral | — |
 

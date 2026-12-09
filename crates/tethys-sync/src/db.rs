@@ -63,6 +63,8 @@ fn migrate(conn: &Connection) -> Result<()> {
         return Ok(());
     }
     // Esquema anterior (ou nenhum): recria. Os dados vêm de novo no próximo sync / import.
+    // Só as tabelas da biblioteca: as `convene_*` (histórico da conta, que a API não devolve de
+    // novo) ficam fora daqui e nunca podem entrar nesta lista. Veja `convene.rs`.
     let mut sql = String::from("BEGIN;\n");
     for t in LIST_TABLES.iter().chain(&DETAIL_TABLES).chain(&["meta", "asset", "blob", "sync_run"]) {
         sql += &format!("DROP TABLE IF EXISTS {t};\n");

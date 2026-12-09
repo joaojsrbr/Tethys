@@ -7,6 +7,13 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Adicionado
+- **Histórico de Convene, fase 1 (dados e CLI).** O `tethys-sync convene` importa o histórico de convocações da conta:
+  - `import`: acha a URL nos logs do jogo (pastas comuns e as que o registro do Windows conhece), lê `--log` ou recebe `--url` (`-` lê da entrada padrão);
+  - `status`: pity 5★ e 4★ de cada banner, garantia do 50/50, média por 5★ e as 5★ com o custo;
+  - `export`: todos os tiros em JSON ou CSV;
+  - `logs`: os logs achados e se têm a URL.
+
+  O histórico **só cresce**: cada importação soma ao que já está no `tethys.db`, sem duplicar. Os tiros que o jogo já não mostra continuam guardados. As tabelas `convene_*` ficam fora do esquema da biblioteca, então nenhum sync ou migração as apaga. A URL com o token nunca é guardada. Ver docs/CONVENE.md.
 - **Constelações com a figura do emblema da região.** Huanglong, Rinascita, Nova Federação, Lahai-Roi e Costa Negra:
   - as estrelas ficam no contorno do emblema oficial;
   - o emblema aparece fraco ao fundo e acompanha órbitas, giro e zoom.

@@ -11,6 +11,7 @@
 //!
 //! A UI nunca embute dado nem imagem de jogo: lê só daqui.
 
+pub mod convene;
 pub mod db;
 pub mod encore;
 mod encore_more;

@@ -1,3 +1,5 @@
+mod convene_cmd;
+
 use anyhow::Result;
 use clap::Parser;
 use std::path::PathBuf;
@@ -22,10 +24,16 @@ struct Args {
     /// Não usa os guias oficiais da Kuro (equipes recomendadas).
     #[arg(long)]
     no_guides: bool,
+    /// Sem subcomando: sincroniza a biblioteca.
+    #[command(subcommand)]
+    cmd: Option<convene_cmd::Cmd>,
 }
 
 fn main() -> Result<()> {
     let a = Args::parse();
+    if let Some(cmd) = a.cmd {
+        return convene_cmd::run(cmd, &a.data_dir.unwrap_or_else(tethys_sync::default_data_dir));
+    }
     let mut opts = SyncOptions { langs: a.langs, force_assets: a.force_assets, ..Default::default() };
     opts.sources.nanoka = !a.no_nanoka;
     opts.sources.kuro_guides = !a.no_guides;
