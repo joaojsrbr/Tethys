@@ -904,10 +904,15 @@ impl SkyState {
         self.layers[l as usize] && self.available(l)
     }
     /// Na Linha do tempo a posição é a data: órbitas, buraco negro e constelações embaralhariam
-    /// a leitura, então ficam desabilitados ali (a escolha do usuário é guardada e volta nos
-    /// outros arranjos).
+    /// a leitura. Em Elementos os grupos já são os aglomerados de elemento, então constelações
+    /// (por região) cruzariam o céu inteiro. Ficam desabilitados ali (a escolha do usuário é
+    /// guardada e volta no Céu).
     fn available(&self, l: Layer) -> bool {
-        !(self.mode == Mode::Timeline && matches!(l, Layer::Orbits | Layer::BlackHole | Layer::Constellations))
+        match self.mode {
+            Mode::Timeline => !matches!(l, Layer::Orbits | Layer::BlackHole | Layer::Constellations),
+            Mode::Elements => l != Layer::Constellations,
+            Mode::Synergy => true,
+        }
     }
     fn select(&mut self, id: Option<u32>, now: f64) {
         if self.sel != id {
@@ -3292,7 +3297,8 @@ fn hud(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, area: 
                                 let on = st.on(*l);
                                 let n = if with_n { counts[*l as usize] } else { 0 };
                                 let resp = ui.add_enabled_ui(ok, |ui| layer_chip(ui, *l, on, n)).inner;
-                                let resp = resp.on_disabled_hover_text(format!("{}: indisponível na Linha do tempo (a posição das estrelas é a data).", l.label()));
+                                let why = if st.mode == Mode::Elements { "em Elementos (os grupos são os aglomerados de elemento)" } else { "na Linha do tempo (a posição das estrelas é a data)" };
+                                let resp = resp.on_disabled_hover_text(format!("{}: indisponível {why}.", l.label()));
                                 if ok && resp.clicked() {
                                     st.layers[*l as usize] = !st.layers[*l as usize];
                                 }
