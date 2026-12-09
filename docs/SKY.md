@@ -18,6 +18,13 @@ Ficam salvas entre sessões (`SkyPrefs`). Ordem: Sinergia, Constelações, Céu 
 
 Um Resonator entra em **uma** constelação, pelo primeiro passo que se aplica:
 
+0. **Fixada** (`PINNED`): onde a wiki e o perfil divergem, a constelação vem de uma tabela conferida nas categorias "… Resonators" da wiki e decidida pelo usuário. Os casos são:
+   - Hsin, Suoming, Jingran e Qingxiao → Mengzhou;
+   - Lily → Nova Federação;
+   - Lucy e Rebecca → Colaboração;
+   - Denia e Phrolova → Fractiverso.
+
+   O hover mostra "conferida na wiki".
 1. **Região**: a Origem do perfil, se pelo menos 2 estrelas a compartilham.
 2. **Afiliação que cita uma região**: palavra inteira, a correspondência mais longa vence, mínimo de 4 letras. Ex.: Rebecca, de uma afiliação de Lahai-Roi, entra com Lucy em Lahai-Roi.
 3. **Região solitária**: entra se alguém já ocupa aquela região.
@@ -35,14 +42,15 @@ Uma constelação de região com emblema oficial vira a figura desse emblema (`F
 - **Fonte do emblema.** O sync guarda os países em `Library.regions`, na tabela `meta` (chave `regions`), sem mudar o esquema. Huanglong, Rinascita e Costa Negra vêm da Encore (`/api/{lang}/arearp`, campo `Logo` = `IconForceLogo/T_Logo_NN_UI`). Nova Federação (`T_Logo_23`) e Lahai-Roi (`T_Logo_18`) não aparecem ali: a ligação vem da navegação "Resonators" da wiki (wutheringwaves.fandom.com) e a imagem continua sendo a oficial, servida pela Encore (`WIKI_REGIONS` em `encore_more.rs`). A CDN de imagens da wiki recusa clientes que não são navegador; o sync não tenta contornar isso.
 - **Estrelas no contorno.** O emblema é reduzido a 96 px, os traços finos são engrossados 1 px e as bordas da silhueta viram candidatos. Escolhe-se um ponto por estrela, sempre o mais distante dos já escolhidos (as pontas saem primeiro). A estrela-guia fica no ponto mais perto do centro do desenho. As outras seguem o contorno em volta dela, casa por casa.
 - **Emblema ao fundo.** É desenhado fraco atrás das estrelas, encaixado nelas pela semelhança de mínimos quadrados (Procrustes: posição, escala e giro). Assim acompanha órbitas, o giro do céu e o zoom sem se deformar.
-- **Quem fica de fora.** Regiões sem emblema no dado (Ashinohara, Mengzhou), Rover e casas ficam no arranjo de sempre.
+- **Emblemas do app.** Constelações sem emblema no sync podem usar um PNG embutido (`BUNDLED`, em `crates/tethys-app/assets/emblems/`, branco com transparência e quadrado): Fractiverso e Colaboração, com imagens fornecidas pelo usuário.
+- **Quem fica de fora.** Ashinohara e Mengzhou ainda não têm emblema. O de Mengzhou na wiki é provisório e não existe nos arquivos do jogo. Rover também fica no arranjo de sempre.
 - **Revelação.** Com a constelação em foco (selecionada, no hover do nome ou achada pela busca), o emblema se desenha num giro de relógio em 1,1 s. O nome da região segue o arco de cima, sempre de pé.
 
 ### Pontes, busca, passeio, novas e temporada
 
 - **Pontes.** São as regiões que dividem times oficiais (`Synergy.bridges`), normalizadas pela ponte mais forte, a partir de 0,2. Cada uma é uma curva que se afasta do centro, na mistura das duas cores.
 - **Busca por região.** A partir de 3 letras, um prefixo do nome ou de uma palavra dele (`region_query`) põe a estrela-guia e os membros no topo dos resultados.
-- **Passeio (T ou ✦).** Visita as constelações em sequência, 6 s cada. O cartão embaixo tem ◀ ▶ ✕. Termina com Esc ou quando a seleção muda.
+- **Passeio (T ou ✦).** Visita as constelações em sequência, 6 s cada. O cartão embaixo tem ◀ ▶ ✕, e as setas ← → do teclado também navegam, exceto com um campo de texto em edição. Termina com Esc ou quando a seleção muda.
 - **Estrelas novas.** São os nomes de `last_sync.added`. Elas ficam marcadas até serem selecionadas ou abertas (`new_seen`, salvo nas preferências e zerado a cada sync).
 - **Temporada.** A região do Resonator mais recente (maior `source_order`) recebe um halo fraco no céu e outro em volta da constelação. O hover do nome mostra isso.
 

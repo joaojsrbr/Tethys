@@ -204,6 +204,37 @@ pub struct Figure {
     at: HashMap<u32, Pos2>,
 }
 
+/// Emblemas que vêm com o app, para constelações sem emblema no dado sincronizado: (nome da
+/// constelação, PNG branco com transparência, quadrado). Imagens fornecidas pelo usuário. O
+/// `Figure.logo` delas é `BUNDLED_PREFIX` + nome.
+const BUNDLED: &[(&str, &[u8])] = &[
+    ("Fractiverso", include_bytes!("../../assets/emblems/fractiverso.png")),
+    ("Colaboração", include_bytes!("../../assets/emblems/colaboracao.png")),
+];
+const BUNDLED_PREFIX: &str = "app:";
+
+fn bundled(name: &str) -> Option<&'static [u8]> {
+    BUNDLED.iter().find(|b| b.0.to_lowercase() == name.to_lowercase()).map(|b| b.1)
+}
+
+/// Textura do emblema de uma figura: do banco (asset do sync) ou embutido no app (decodificado
+/// uma vez e guardado no contexto).
+fn figure_texture(ctx: &egui::Context, store: &Store, logo: &str) -> Option<egui::TextureId> {
+    let Some(name) = logo.strip_prefix(BUNDLED_PREFIX) else {
+        return crate::assets::texture(ctx, &store.asset_uri(logo), Vec2::splat(256.0), crate::assets::Fit::Contain).map(|t| t.id);
+    };
+    let id = egui::Id::unique(("sky_bundled_emblem", name));
+    if let Some(t) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
+        return Some(t.id());
+    }
+    let img = image::load_from_memory(bundled(name)?).ok()?.to_rgba8();
+    let color = egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], &img);
+    let t = ctx.load_texture(format!("sky_emblem_{name}"), color, egui::TextureOptions::LINEAR);
+    let tid = t.id();
+    ctx.data_mut(|d| d.insert_temp(id, t));
+    Some(tid)
+}
+
 /// Folga extra (unidades do arranjo, antes de normalizar) entre a constelação do centro e as
 /// outras.
 const CENTER_GAP: f32 = 0.1;
@@ -274,17 +305,16 @@ fn figure_fit(at: &[(Pos2, Pos2)]) -> Option<Fit> {
 
 /// Pinta o emblema no encaixe `fit`. `sweep` < 1 desenha só a fatia de um giro de ponteiro (a
 /// partir do alto, no sentido horário) com a borda de tinta acesa: o emblema "se desenha".
-fn paint_figure(ctx: &egui::Context, p: &egui::Painter, uri: &str, fit: Fit, tint: Color32, sweep: f32) {
+fn paint_figure(ctx: &egui::Context, p: &egui::Painter, logo: &str, tex: Option<egui::TextureId>, fit: Fit, tint: Color32, sweep: f32) {
     if tint.a() == 0 || sweep <= 0.0 {
         return;
     }
     // Sempre a mesma resolução (o emblema tem 256 px): sem troca de faixa no meio do zoom. E entra
     // com um esmaecimento curto quando a textura fica pronta, em vez de surgir de repente.
-    let tex = crate::assets::texture(ctx, uri, Vec2::splat(256.0), crate::assets::Fit::Contain);
-    let fade = ctx.animate_bool_with_time(egui::Id::unique(("figura", uri)), tex.is_some(), 0.4);
+    let fade = ctx.animate_bool_with_time(egui::Id::unique(("figura", logo)), tex.is_some(), 0.4);
     let Some(tex) = tex else { return };
     let tint = tint.gamma_multiply(fade);
-    let mut mesh = egui::Mesh::with_texture(tex.id);
+    let mut mesh = egui::Mesh::with_texture(tex);
     let vert = |u: Vec2| egui::epaint::Vertex { pos: fit.map(u), uv: u.to_pos2(), color: tint };
     if sweep >= 1.0 {
         for u in [vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 1.0)] {
@@ -547,7 +577,8 @@ fn build_synergy(store: &Store, lib: &Library) -> Synergy {
             let name = lib.resonator(*id).map(|r| loc(&r.name).to_string()).unwrap_or_default();
             let base = name.split_once(':').map(|(b, _)| b.trim().to_lowercase()).unwrap_or_default();
             let mates = store.detail(*id).and_then(|d| d.team.as_ref().map(|t| t.slots.iter().filter_map(|s| index.get(&s.main).copied()).collect())).unwrap_or_default();
-            Lore { region: faction_key(&raw(*id, "country")), house: faction_key(&raw(*id, "influence")), affiliation: raw(*id, "influence").to_lowercase(), base, mates }
+            let pin = lib.resonator(*id).and_then(|r| r.name.get("en")).and_then(|en| pin_of(en));
+            Lore { region: faction_key(&raw(*id, "country")), house: faction_key(&raw(*id, "influence")), affiliation: raw(*id, "influence").to_lowercase(), base, mates, pin }
         })
         .collect();
     let house: HashMap<u32, String> = ids.iter().zip(&lore).filter_map(|(id, l)| Some((*id, l.house.as_ref()?.1.clone()))).collect();
@@ -590,18 +621,25 @@ fn build_synergy(store: &Store, lib: &Library) -> Synergy {
         v
     };
     let radius: Vec<f32> = clusters.iter().map(|(_, m)| if m.len() > 1 { 0.045 * (m.len() as f32).sqrt() } else { 0.018 }).collect();
-    // Emblemas: região cujo país o sync traz com emblema. A constelação tem o nome da Origem do
-    // perfil, comparado com o nome do país em qualquer idioma do sync.
+    // Emblemas: região cujo país o sync traz com emblema (o nome da constelação comparado com o do
+    // país em qualquer idioma do sync) ou constelação com emblema que vem no app (`BUNDLED`).
     let mut shapes: Vec<Option<(String, Vec<Pos2>, Pos2)>> = groups
         .iter()
         .enumerate()
         .map(|(g, (_, members, name))| {
-            if kinds[g] != "região" || members.len() < FIGURE_MIN {
+            if kinds[g] == "personagem" || members.len() < FIGURE_MIN {
                 return None;
             }
             let key = name.to_lowercase();
-            let logo = lib.regions.iter().find(|r| r.name.values().any(|v| v.to_lowercase() == key))?.logo.clone()?;
-            let (pts, center) = emblem_points(&store.asset_bytes(&logo)?, members.len())?;
+            let synced = lib.regions.iter().filter(|_| kinds[g] == "região").find(|r| r.name.values().any(|v| v.to_lowercase() == key)).and_then(|r| r.logo.clone());
+            let (logo, bytes) = match synced {
+                Some(logo) => {
+                    let b = store.asset_bytes(&logo)?;
+                    (logo, b)
+                }
+                None => (format!("{BUNDLED_PREFIX}{name}"), bundled(name)?.to_vec()),
+            };
+            let (pts, center) = emblem_points(&bytes, members.len())?;
             Some((logo, pts, center))
         })
         .collect();
@@ -760,10 +798,37 @@ struct Lore {
     base: String,
     /// Titulares do Time 1 (índices).
     mates: Vec<usize>,
+    /// Constelação fixada em `PINNED` (nome, tipo): vale antes de qualquer passo do perfil.
+    pin: Option<(&'static str, &'static str)>,
+}
+
+/// Constelações fixadas: (nome do Resonator em inglês, constelação, tipo). Conferidas nas
+/// categorias "… Resonators" da navegação da wiki (wutheringwaves.fandom.com) e decididas pelo
+/// usuário onde a wiki e o perfil divergem:
+/// - Mengzhou: Hsin, Suoming, Jingran e Qingxiao (a página Mengzhou da wiki lista os quatro;
+///   a categoria os põe em Huanglong, de que Mengzhou é província).
+/// - Lily: New Federation Resonators (o perfil dá só "Cidade da Federação").
+/// - Lucy e Rebecca: Collaboration Resonators (Cyberpunk: Edgerunners), não Lahai-Roi.
+/// - Denia e Phrolova: Fractiverso.
+const PINNED: &[(&str, &str, &str)] = &[
+    ("Hsin", "Mengzhou", "região"),
+    ("Suoming", "Mengzhou", "região"),
+    ("Jingran", "Mengzhou", "região"),
+    ("Qingxiao", "Mengzhou", "região"),
+    ("Lily", "Nova Federação", "região"),
+    ("Lucy", "Colaboração", "casa"),
+    ("Rebecca", "Colaboração", "casa"),
+    ("Denia", "Fractiverso", "casa"),
+    ("Phrolova", "Fractiverso", "casa"),
+];
+
+fn pin_of(en: &str) -> Option<(&'static str, &'static str)> {
+    PINNED.iter().find(|p| p.0.eq_ignore_ascii_case(en.trim())).map(|p| (p.1, p.2))
 }
 
 /// Cada estrela entra numa constelação pelo primeiro caminho que o dado sustenta; o caminho fica
 /// guardado (`why`) para a interface explicar. Nada é chutado: sem caminho, a estrela fica solta.
+/// 0. "fixada": está em `PINNED` (conferida na wiki).
 /// 1. "região": a Origem tem 2+ estrelas.
 /// 2. "afiliação": a Afiliação cita o nome de uma região ("Prefeitura de Mengzhou").
 /// 3. "região": uma Origem solitária ganha a estrela quando alguém já está lá pelo passo 2.
@@ -784,8 +849,21 @@ fn sky_groups(l: &[Lore]) -> SkyGroups {
         shown.entry(k).or_insert(s);
     }
     let mut at: Vec<Option<(String, &'static str)>> = vec![None; n];
+    // 0) Fixadas (`PINNED`): a chave é a mesma que o perfil geraria, então juntam-se a quem já está
+    // na região pelo perfil.
+    for i in 0..n {
+        if let Some((name, kind)) = l[i].pin {
+            let Some((k, _)) = faction_key(name) else { continue };
+            let k = if kind == "casa" { format!("casa:{k}") } else { k };
+            shown.entry(k.clone()).or_insert_with(|| name.to_string());
+            at[i] = Some((k, "fixada"));
+        }
+    }
     // 1) Origem com 2+.
     for i in 0..n {
+        if at[i].is_some() {
+            continue;
+        }
         if let Some((k, _)) = l[i].region.as_ref().filter(|r| size[&r.0] >= 2) {
             at[i] = Some((k.clone(), "região"));
         }
@@ -1815,8 +1893,22 @@ fn tour_panel(ui: &mut egui::Ui, lib: &Library, st: &mut SkyState, plot: Rect, n
     p.rect_filled(bar, 1.0, with_alpha(LINE, a));
     p.rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * prog, 2.0)), 1.0, with_alpha(col, 0.9 * a));
     // ◀ ▶ ✕ à direita.
-    let mut act: Option<i32> = None;
-    for (j, (glyph, tip, code)) in [("◀", "Anterior", -1), ("▶", "Próxima", 1), ("✕", "Parar o passeio (Esc)", 0)].into_iter().enumerate() {
+    // Setas do teclado = ◀ ▶. Só não valem com um campo de texto em edição (a busca usa as setas
+    // para o cursor); um botão em foco, como o ✦ recém-clicado, não bloqueia.
+    let mut act: Option<i32> = if !ui.ctx().text_edit_focused() {
+        ui.input_mut(|i| {
+            if i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft) {
+                Some(-1)
+            } else if i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowRight) {
+                Some(1)
+            } else {
+                None
+            }
+        })
+    } else {
+        None
+    };
+    for (j, (glyph, tip, code)) in [("◀", "Anterior (←)", -1), ("▶", "Próxima (→)", 1), ("✕", "Parar o passeio (Esc)", 0)].into_iter().enumerate() {
         let b = Rect::from_center_size(pos2(r.right() - 90.0 + j as f32 * 32.0, r.center().y - 4.0), Vec2::splat(28.0));
         let resp = ui.interact(b, egui::Id::unique(("sky_tour_btn", j)), Sense::click());
         let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
@@ -2619,15 +2711,15 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
             if let Some(f) = graph.figures.get(g).and_then(Option::as_ref) {
                 let at: Vec<(Pos2, Pos2)> = ids.iter().filter_map(|i| Some((*f.at.get(&stars[*i].r.id)?, screen[*i]))).collect();
                 if let Some(fit) = figure_fit(&at) {
-                    let uri = cx.store.asset_uri(&f.logo);
+                    let tex = figure_texture(ui.ctx(), cx.store, &f.logo);
                     let lit = mine || search_g == Some(g);
-                    paint_figure(ui.ctx(), &p, &uri, fit, with_alpha(mix(col, STAR, 0.3), (if lit { 0.2 } else { 0.13 }) * a), 1.0);
+                    paint_figure(ui.ctx(), &p, &f.logo, tex, fit,with_alpha(mix(col, STAR, 0.3), (if lit { 0.2 } else { 0.13 }) * a), 1.0);
                     // Em foco: o emblema se desenha por cima, mais aceso, num giro de ~1,1 s.
                     if let Some((_, t0)) = st.fig_focus.filter(|f| f.0 == g && !reduced) {
                         let t = ((clock - t0) / 1.1) as f32;
                         if t < 1.0 {
                             ui.ctx().request_repaint();
-                            paint_figure(ui.ctx(), &p, &uri, fit, with_alpha(mix(col, STAR, 0.5), 0.32 * a), ease_out(t.max(0.01)));
+                            paint_figure(ui.ctx(), &p, &f.logo, tex, fit,with_alpha(mix(col, STAR, 0.5), 0.32 * a), ease_out(t.max(0.01)));
                         }
                     }
                     paint_arc_name(&p, fit, &graph.groups[g].2, with_alpha(mix(col, STAR, 0.45), (if lit { 0.75 } else { 0.42 }) * a));
@@ -3447,6 +3539,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
                 Some(h) => {
                     let c = graph.house.get(&s.r.id).filter(|c| *c != h);
                     match (graph.why.get(&s.r.id).copied(), c) {
+                        (Some("fixada"), _) => format!("{h} · conferida na wiki"),
                         (Some("afiliação"), _) => format!("{h} · citada na afiliação"),
                         (Some("casa"), Some(c)) => format!("{h} · pela casa {c}"),
                         (Some("nome"), _) => format!("{h} · mesmo personagem"),
@@ -3989,7 +4082,7 @@ fn hud(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, area: 
                     let touring = st.tour.is_some();
                     ui.painter().rect_filled(tr, 8.0, with_alpha(STAR, if touring { 0.12 } else { 0.04 * hov }));
                     ui.painter().text(tr.center(), Align2::CENTER_CENTER, if touring { "■" } else { "✦" }, FontId::proportional(13.0), if touring { STAR } else { MUTED });
-                    if super::action_tip(resp, if touring { "Parar o passeio" } else { "Passeio pelas constelações" }, Some("T")).clicked() || (ui.input(|i| i.key_pressed(egui::Key::T)) && ui.memory(|m| m.focused().is_none())) {
+                    if super::action_tip(resp, if touring { "Parar o passeio" } else { "Passeio pelas constelações" }, Some("T")).clicked() || (ui.input(|i| i.key_pressed(egui::Key::T)) && !ui.ctx().text_edit_focused()) {
                         if touring {
                             st.tour = None;
                         } else {
@@ -4681,6 +4774,7 @@ mod tests {
             affiliation: aff.to_lowercase(),
             base: name.split_once(':').map(|(b, _)| b.trim().to_lowercase()).unwrap_or_default(),
             mates,
+            pin: None,
         };
         let stars = vec![
             l("Rinascita", "Ragunna", "Cartethyia", vec![]),                          // 0 região
@@ -4707,6 +4801,30 @@ mod tests {
         assert_eq!(find("Fractiverso"), Some(("casa", vec![11, 12])));
         assert_eq!(g.len(), 5);
         assert_eq!((why[2], why[5], why[6], why[7], why[13]), (Some("casa"), Some("afiliação"), Some("time"), Some("afiliação"), None));
+    }
+
+    /// `PINNED` vence o perfil e junta a estrela a quem já está na região pelo perfil.
+    #[test]
+    fn fixadas_vencem_o_perfil() {
+        let l = |region: &str, en: &str| Lore { region: faction_key(region), pin: pin_of(en), ..Default::default() };
+        let stars = vec![
+            l("Nova Federação", "Lynae"),        // 0 região
+            l("Nova Federação", "Mornye"),       // 1 região
+            l("Cidade da Federação", "Lily"),    // 2 fixada → Nova Federação
+            l("Lahai-Roi", "Aemeath"),           // 3 região
+            l("Lahai-Roi", "Sigrika"),           // 4 região
+            l("Lahai-Roi", "Lucy"),              // 5 fixada → Colaboração
+            l("Desconhecido", "Rebecca"),        // 6 fixada → Colaboração
+            l("Huanglong", "Jingran"),           // 7 fixada → Mengzhou
+            l("Desconhecido", "Hsin"),           // 8 fixada → Mengzhou
+        ];
+        let (g, why) = sky_groups(&stars);
+        let find = |name: &str| g.iter().find(|x| x.0 == name).map(|x| (x.1, x.2.clone()));
+        assert_eq!(find("Nova Federação"), Some(("região", vec![0, 1, 2])));
+        assert_eq!(find("Lahai-Roi"), Some(("região", vec![3, 4])));
+        assert_eq!(find("Colaboração"), Some(("casa", vec![5, 6])));
+        assert_eq!(find("Mengzhou"), Some(("região", vec![7, 8])));
+        assert_eq!((why[2], why[0]), (Some("fixada"), Some("região")));
     }
 
     /// Diagnóstico com os dados reais (só leitura): `cargo test -p tethys-app constelacoes_reais

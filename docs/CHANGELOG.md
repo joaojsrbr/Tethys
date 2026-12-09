@@ -20,6 +20,16 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
   - **Passeio (T).** Visita as constelações uma a uma, com ◀ ▶ e barra de progresso. Esc ou um clique encerram.
   - **Estrelas novas.** Quem chegou no último sync nasce com anéis e ganha a etiqueta "novo" até ser aberta.
   - **Temporada.** A região do Resonator mais recente tinge o céu de leve.
+- **Constelações conferidas na wiki:**
+  - Mengzhou reúne Hsin, Suoming, Jingran e Qingxiao;
+  - Lily entra em Nova Federação;
+  - Lucy e Rebecca formam Colaboração, com o emblema de Night City;
+  - Fractiverso (Denia e Phrolova) ganha emblema.
+
+  Os emblemas fornecidos vêm embutidos no app. Nenhuma estrela fica solta.
+
+### Corrigido
+- **Passeio:** as setas ← → do teclado passam a navegar entre as constelações. Antes, o botão ✦ recém-clicado ficava com o foco e bloqueava as setas.
 
 ## [0.1.0 · 2026-12-08] — Céu com órbitas, Sentinela, ícone novo e release
 
