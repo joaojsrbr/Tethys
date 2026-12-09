@@ -198,6 +198,10 @@ pub struct Figure {
     at: HashMap<u32, Pos2>,
 }
 
+/// Folga extra (unidades do arranjo, antes de normalizar) entre a constelação do centro e as
+/// outras.
+const CENTER_GAP: f32 = 0.1;
+
 /// Menor constelação com figura. Com poucas estrelas o contorno não se lê sozinho, mas o emblema
 /// ao fundo (encaixado nelas) mostra a forma; duas estrelas já fixam posição, escala e giro.
 const FIGURE_MIN: usize = 2;
@@ -495,7 +499,9 @@ fn build_synergy(store: &Store, lib: &Library) -> Synergy {
     // livre que melhor equilibra "perto do centro" (medido numa elipse larga, como a tela) e
     // "perto de quem joga junto". Ninguém se sobrepõe e sobra folga para o nome de cada facção.
     let w_of = |a: usize, b: usize| cw.iter().find(|e| e.0 == (a.min(b), a.max(b))).map_or(0.0, |e| e.1);
-    let gap_of = |a: usize, b: usize| if clusters[a].1.len() > 1 && clusters[b].1.len() > 1 { 0.075 } else { 0.03 };
+    // A maior (no centro, em volta do buraco negro) ganha uma faixa livre a mais: as outras
+    // ficam afastadas do centro gravitacional e a do meio respira.
+    let gap_of = |a: usize, b: usize| (if clusters[a].1.len() > 1 && clusters[b].1.len() > 1 { 0.075 } else { 0.03 }) + if a == 0 || b == 0 { CENTER_GAP } else { 0.0 };
     let mut cp: Vec<Vec2> = vec![center; nc];
     for c in 1..nc {
         let mut best: Option<(Vec2, f32)> = None;
