@@ -3604,10 +3604,23 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     let steps = format!("rota de sinergia · {} passos", route.len().saturating_sub(1));
     let hint: Vec<(&str, &str)> = if !route.is_empty() {
         vec![("", steps.as_str()), ("Esc", "limpa")]
+    } else if st.tour.is_some() {
+        vec![("← →", "constelação anterior / próxima"), ("T", "para"), ("Esc", "sai")]
     } else if hovered.is_some() {
         vec![("clique", "seleciona"), ("duplo clique", "abre a ficha"), ("Shift+clique", "rota até a selecionada")]
     } else {
-        let mut h = vec![("roda", "zoom"), ("arraste", "mover"), ("0", "enquadrar"), ("1–3", "arranjos"), ("/", "busca"), ("I", "painel"), ("◆", "pontos de ligação")];
+        let mut h = vec![
+            ("roda", "zoom"),
+            ("arraste", "mover"),
+            ("0", "enquadrar"),
+            ("1–3", "arranjos"),
+            ("/", "busca"),
+            ("T", "passeio"),
+            ("H", "camadas"),
+            ("I", "painel"),
+            ("M", "recolher painel"),
+            ("◆", "pontos de ligação"),
+        ];
         if w_bh > 0.5 {
             h.push(("B", "lente"));
         }
@@ -3616,7 +3629,15 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     let y = rect.bottom() - 20.0;
     // Começa depois do que flutua no canto de baixo à esquerda (Observatório, botão Menu).
     let mut x = st.blocked.iter().filter(|b| b.bottom() > y - 14.0 && b.left() < rect.left() + 80.0).map(|b| b.right() + 18.0).fold(rect.left() + 20.0, f32::max);
+    // Termina antes do que ocupa a faixa de baixo mais à direita (cartão do passeio, painel): em
+    // tela estreita, as últimas dicas somem inteiras em vez de passar por baixo.
+    let stop = st.blocked.iter().filter(|b| b.top() < y + 9.0 && b.bottom() > y - 9.0 && b.left() > x).map(|b| b.left() - 14.0).fold(rect.right() - 20.0, f32::min);
     for (key, what) in hint {
+        let font = FontId::proportional(FS_LABEL - 1.0);
+        let need = if key.is_empty() { 0.0 } else { p.layout_no_wrap(key.to_owned(), font.clone(), MUTED).size().x + 15.0 } + p.layout_no_wrap(what.to_owned(), font, FAINT).size().x;
+        if x + need > stop {
+            break;
+        }
         if !key.is_empty() {
             let g = p.layout_no_wrap(key.to_owned(), FontId::proportional(FS_LABEL - 1.0), MUTED);
             let kr = Rect::from_min_size(pos2(x, y - 9.0), vec2(g.size().x + 10.0, 18.0));
