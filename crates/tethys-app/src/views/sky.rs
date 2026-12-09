@@ -202,6 +202,9 @@ pub struct Figure {
 /// outras.
 const CENTER_GAP: f32 = 0.1;
 
+/// Quanto o desenho de um emblema ocupa além do raio das suas estrelas, no empacotamento.
+const FIG_ROOM: f32 = 1.3;
+
 /// Menor constelação com figura. Com poucas estrelas o contorno não se lê sozinho, mas o emblema
 /// ao fundo (encaixado nelas) mostra a forma; duas estrelas já fixam posição, escala e giro.
 const FIGURE_MIN: usize = 2;
@@ -228,11 +231,15 @@ fn paint_figure(ctx: &egui::Context, p: &egui::Painter, uri: &str, at: &[(Pos2, 
         return;
     }
     let (cs, sn) = (dot / norm, cross / norm);
-    let side = (cs * cs + sn * sn).sqrt();
-    if side < 8.0 {
+    if (cs * cs + sn * sn).sqrt() < 8.0 {
         return;
     }
-    let Some(tex) = crate::assets::texture(ctx, uri, Vec2::splat(side), crate::assets::Fit::Contain) else { return };
+    // Sempre a mesma resolução (o emblema tem 256 px): sem troca de faixa no meio do zoom. E entra
+    // com um esmaecimento curto quando a textura fica pronta, em vez de surgir de repente.
+    let tex = crate::assets::texture(ctx, uri, Vec2::splat(256.0), crate::assets::Fit::Contain);
+    let fade = ctx.animate_bool_with_time(egui::Id::unique(("figura", uri)), tex.is_some(), 0.4);
+    let Some(tex) = tex else { return };
+    let tint = tint.gamma_multiply(fade);
     let map = |u: Vec2| -> Pos2 {
         let d = u - bc;
         (qc + vec2(cs * d.x - sn * d.y, sn * d.x + cs * d.y)).to_pos2()
@@ -482,6 +489,24 @@ fn build_synergy(store: &Store, lib: &Library) -> Synergy {
         v
     };
     let radius: Vec<f32> = clusters.iter().map(|(_, m)| if m.len() > 1 { 0.045 * (m.len() as f32).sqrt() } else { 0.018 }).collect();
+    // Emblemas: região cujo país o sync traz com emblema. A constelação tem o nome da Origem do
+    // perfil, comparado com o nome do país em qualquer idioma do sync.
+    let mut shapes: Vec<Option<(String, Vec<Pos2>, Pos2)>> = groups
+        .iter()
+        .enumerate()
+        .map(|(g, (_, members, name))| {
+            if kinds[g] != "região" || members.len() < FIGURE_MIN {
+                return None;
+            }
+            let key = name.to_lowercase();
+            let logo = lib.regions.iter().find(|r| r.name.values().any(|v| v.to_lowercase() == key))?.logo.clone()?;
+            let (pts, center) = emblem_points(&store.asset_bytes(&logo)?, members.len())?;
+            Some((logo, pts, center))
+        })
+        .collect();
+    // Espaço que cada aglomerado ocupa no empacotamento: com figura, o desenho do emblema passa
+    // um pouco das estrelas, então reserva mais (as estrelas continuam no `radius`).
+    let room: Vec<f32> = radius.iter().enumerate().map(|(c, r)| if shapes.get(c).is_some_and(Option::is_some) { r * FIG_ROOM } else { *r }).collect();
     let mut cw: HashMap<(usize, usize), f32> = HashMap::new();
     for &(a, b, s) in &assoc {
         let (ca, cb) = (cl_of[a], cl_of[b]);
@@ -508,8 +533,8 @@ fn build_synergy(store: &Store, lib: &Library) -> Synergy {
         for d in 0..c {
             for k in 0..48 {
                 let ang = k as f32 / 48.0 * TAU;
-                let q = cp[d] + vec2(ang.cos(), ang.sin()) * (radius[c] + radius[d] + gap_of(c, d));
-                if (0..c).any(|e| (q - cp[e]).length() < radius[c] + radius[e] + gap_of(c, e) - 1e-4) {
+                let q = cp[d] + vec2(ang.cos(), ang.sin()) * (room[c] + room[d] + gap_of(c, d));
+                if (0..c).any(|e| (q - cp[e]).length() < room[c] + room[e] + gap_of(c, e) - 1e-4) {
                     continue;
                 }
                 let off = q - center;
@@ -524,21 +549,6 @@ fn build_synergy(store: &Store, lib: &Library) -> Synergy {
         cp[c] = best.map_or(center, |b| b.0);
     }
     let mut p = vec![Vec2::ZERO; n];
-    // Emblemas: região com 5+ estrelas cujo país a Encore lista com emblema. A constelação tem o
-    // nome da Origem do perfil, comparado com o nome do país em qualquer idioma do sync.
-    let mut shapes: Vec<Option<(String, Vec<Pos2>, Pos2)>> = groups
-        .iter()
-        .enumerate()
-        .map(|(g, (_, members, name))| {
-            if kinds[g] != "região" || members.len() < FIGURE_MIN {
-                return None;
-            }
-            let key = name.to_lowercase();
-            let logo = lib.regions.iter().find(|r| r.name.values().any(|v| v.to_lowercase() == key))?.logo.clone()?;
-            let (pts, center) = emblem_points(&store.asset_bytes(&logo)?, members.len())?;
-            Some((logo, pts, center))
-        })
-        .collect();
     let mut figures: Vec<Option<Figure>> = (0..groups.len()).map(|_| None).collect();
     // Dentro da região, cada casa (afiliação) ganha uma fatia do disco proporcional ao tamanho, e
     // os membros preenchem a fatia (raio ~ √ da ordem, ângulo pela razão áurea dentro dela): a
