@@ -2169,6 +2169,49 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
             (q, f)
         })
         .collect();
+    // Nada de ícones empilhados: cada estrela visível ocupa uma caixa do tamanho que ela tem
+    // DE FATO na tela (retrato que cresce com o zoom + a faixa do nome em cima). Caixas que se
+    // sobrepõem são afastadas pelo eixo de menor sobreposição, metade para cada lado. É função
+    // só das posições do quadro, então o movimento continua contínuo (órbitas, voo, lente).
+    let mut shown = shown;
+    {
+        let scale = zoom.sqrt().clamp(0.8, 2.4);
+        let free: Vec<usize> = (0..stars.len()).filter(|i| visible(&stars[*i]) && !in_hole.contains(i) && st.drag_star != Some(stars[*i].r.id)).collect();
+        let fs: Vec<f32> = shown.iter().map(|s| s.1).collect();
+        let half = |i: usize| -> Vec2 {
+            let f = fs[i];
+            let r = stars[i].size * scale;
+            let max_pr = if stars[i].r.rarity >= 5 { 16.0 } else { 13.0 } * (1.0 + zoom_f * 0.4);
+            let pr = egui::lerp(r..=max_pr, f);
+            // Com retrato à mostra, o nome fica em cima: reserva largura e altura para ele.
+            if f > 0.3 { vec2(pr.max(26.0) + 3.0, pr + 12.0) } else { Vec2::splat(r + 2.0) }
+        };
+        for _ in 0..6 {
+            let mut moved = false;
+            for (a, &i) in free.iter().enumerate() {
+                for &j in &free[a + 1..] {
+                    let (hi, hj) = (half(i), half(j));
+                    let d = shown[j].0 - shown[i].0;
+                    let ox = hi.x + hj.x - d.x.abs();
+                    let oy = hi.y + hj.y - d.y.abs();
+                    if ox <= 0.0 || oy <= 0.0 {
+                        continue;
+                    }
+                    let push = if ox < oy {
+                        vec2(if d.x >= 0.0 { ox } else { -ox }, 0.0)
+                    } else {
+                        vec2(0.0, if d.y >= 0.0 { oy } else { -oy })
+                    } * 0.5;
+                    shown[i].0 -= push;
+                    shown[j].0 += push;
+                    moved = true;
+                }
+            }
+            if !moved {
+                break;
+            }
+        }
+    }
     if lens_b > 0.01 {
         let void = theme::hex_color("#020306").unwrap_or(Color32::BLACK);
         radial(&p, lp, Vec2::splat(re * 1.4), with_alpha(void, 0.7 * lens_b));
