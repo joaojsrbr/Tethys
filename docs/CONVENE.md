@@ -107,42 +107,33 @@ Por banner, em ordem cronológica (empate de hora: `source_index` decrescente, o
 
 O layout segue o do Sonalith, no visual do TETHYS (Bloom 8, `DESIGN_QUALITY.md`, sem filete no topo, PT-BR neutro).
 
-### 4.0 Design criativo: "Sala de controle da maré"
+### 4.0 Design criativo: "Galáxia de convocações"
 
-**Ideia em uma frase:** o histórico de convocações é lido como os instrumentos da Black Shores. O pity é uma **barra de controle de reator que enche**, e cada tiro é um **traço de frequência**, no mesmo espírito do Céu, onde os dados são pontos de luz calmos.
+A primeira versão ("sala de controle", painéis e barras) foi **recusada** por ficar abaixo do Céu. Esta é a direção atual.
 
-O conceito sai da própria direção visual (`DESIGN_DIRECTION.md` §2 e §5), que já previa: "Convene → Rod (pity 0–80)" e "a onda/frequência é o motivo secundário". Nada foi inventado fora do sistema.
+**Ideia em uma frase:** a conta inteira é uma **galáxia espiral** em tela cheia, como o Céu:
+- cada banner é um **braço**;
+- cada tiro é uma **estrela**, do centro (primeiro tiro) para fora (hoje);
+- cada 5★ é uma **estrela grande** com o nome;
+- dá para **reviver** o histórico desde o primeiro tiro.
 
-| Peça | Forma | Por quê |
+| Peça | Como é | Interação |
 |---|---|---|
-| **Barra de pity 5★** | Barra vertical alta, com marca a cada 10, que **enche em branco** até o pity atual. A faixa de pity suave fica no topo, em dourado a 12% **[só se confirmada]**. Número grande em mono ao lado ("47 / de 80"). | Componente "Rod" do design system. Lê-se como um nível de reator, e não como mais uma barra de progresso. |
-| **Barra de pity 4★** | Barra estreita com **10 segmentos**, acesos em violeta (cor da 4★). | A garantia de 4★ é discreta (10 passos), e os segmentos mostram isso. |
-| **Espectro do banner** | Gráfico largo:<br>• um **traço por tiro** (cinza para 3★, violeta médio para 4★, dourado alto para 5★, com o nome em cima);<br>• uma **linha branca de pity** que sobe e zera a cada 5★, como um dente de serra;<br>• a faixa do pity suave aparece ao fundo. | É a peça que ninguém tem: o histórico inteiro de um banner numa leitura só. Os azares aparecem como dentes altos. É dado puro, sem enfeite. |
-| **Seletor de banners** | Lista à esquerda, com o nome curto, o pity atual em mono e uma **miniatura do espectro** (sparkline de 1 px) por banner. | Dá para comparar os banners sem abrir cada um. |
-| **Marcos de 5★** | Cards com a **arte do Resonator ou da arma** (pela biblioteca), o número de tiros grande em mono, a barra de custo na escala 0–80 e o chip "destaque" ou "perdeu o 50/50" (este em Lament). | O momento de comemorar; a arte do jogo é a protagonista (`DESIGN_QUALITY` §2). |
-| **Faixa de leituras** | Cinco leituras: tiros, 5★ (dourado), 4★ (violeta), Astrite equivalente e 50/50 vencidos. | É o componente "Leitura" do design system. |
-| **Registro** | Tabela densa com um ponto de raridade, hora em mono e o multi de 10 agrupado por um separador. | Lista densa = linhas, não cards. |
+| **Galáxia** (canvas cheio) | Braços em espiral, um por tipo de banner, com cor só no traçado fraco do braço. 3★ = poeira cinza de 1 px, 4★ = ponto violeta, 5★ = estrela branco-dourada com halo, anel, nome e "N tiros". Gira devagar como o Céu (a mesma linguagem de órbita), com um núcleo dourado fraco no centro. | Roda = zoom, arrastar = mover. Hover mostra um tooltip rico (★, item, banner, tiro nº, pity no momento, data). Clique numa 5★ abre a ficha. |
+| **Rastro atual** | No braço do destaque, o trecho desde a última 5★ é uma **linha branca acesa** até a ponta. A ponta tem um **anel tracejado pulsando**: "a próxima estrela nasce aqui". | Hover na ponta: "47 tiros · garantido". |
+| **Próxima 5★** (vidro, canto direito) | Anel de pity 0–80 que enche em branco, com a faixa suave em dourado fraco **[só se confirmada]**. Dentro dele, um anel de 10 segmentos violeta para a 4★, o número grande em mono, o chip **Garantido** / **50/50** e "33 tiros até o máximo · 5.280 Astrite". | Troca com o braço em foco. |
+| **Braços** (vidro, canto esquerdo) | Conta mascarada, total de tiros e um chip por braço (cor + nome). | Clique liga e desliga o braço, como as camadas do Céu. |
+| **Reviver** (linha do tempo embaixo) | Botão ▶ e uma régua de datas. | ▶ refaz a galáxia na ordem real dos tiros: as estrelas acendem, e cada 5★ faz um pulso e mostra a arte. Arrastar a régua volta no tempo ("como estava em mar/2025"). |
+| **Salão das 5★** (faixa de baixo) | Cards com a **arte de corpo** do Resonator ou da arma (biblioteca, pelo id), nome, tiros em mono e uma barra de custo na cor do braço. | Clique faz a câmera voar até a estrela na galáxia (como a busca do Céu), que pulsa. |
+| **Registro** | Gaveta lateral (como o inspetor do Céu), com a tabela virtualizada da §4.2. | Tecla `R` ou botão. Clique numa linha acende a estrela. |
 
-**Cor:**
-- Tudo neutro (zinc), como o resto do app.
-- Só três cores, e só sobre o dado: 5★ `#E8C26A`, 4★ `#B59CEB` e Lament `#E86A6A` para "perdeu o 50/50".
-- "Garantido" é um chip com contorno dourado, sem fundo.
+**Cor:** fundo do Céu. Dourado `#E8C26A` = 5★, violeta `#B59CEB` = 4★, cinza = 3★. As cores dos braços (dourado, céu, violeta, cinza) só aparecem no traçado fraco e nos chips. Lament `#E86A6A` só em "perdeu o 50/50".
 
-**Movimento** (`motion.rs`, com "Reduzir movimento" = só troca de opacidade):
-- Ao abrir um banner, a barra de pity **enche de baixo para cima** em `TRAVEL` (420 ms), e o espectro se desenha da esquerda para a direita.
-- Ao importar, cada traço novo **acende** no fim do espectro. Uma 5★ nova faz um único pulso dourado no marco, sem confete.
-- A barra de 4★ acende segmento por segmento (40 ms cada).
+**Movimento:** a mesma órbita lenta do Céu. Reviver leva ~20 s para a conta toda (acelera em trechos sem 5★). A 5★ nova da importação nasce com o anel de nascimento das "estrelas novas" do Céu. Com "Reduzir movimento", a galáxia fica parada e Reviver vira um corte por data.
 
-**Estado vazio:**
-- A marca Black Bloom (o único lugar dela, como manda a direção) sobre um espectro apagado: traços cinzas finos, sem dado, que só indicam onde o histórico vai aparecer.
-- Abaixo, os três passos e o botão **Importar do jogo**.
-- O progresso da importação aparece como banners acendendo um a um na lista da esquerda.
+**Estado vazio:** uma galáxia apagada, com braços tracejados sem estrelas, e o cartão de importação no centro (§4.1). Durante a importação, cada banner que chega **acende o seu braço**, estrela a estrela.
 
-**Interação:**
-- Hover no espectro mostra uma linha vertical e um tooltip rico: tiro nº, item, ★, pity no momento e data.
-- Clique num traço de 5★ rola o registro até ele.
-- Clique num marco abre a ficha.
-- Teclado: ↑ ↓ trocam de banner, `/` busca no registro e Esc limpa os filtros.
+**Reaproveitamento do Céu:** câmera (zoom, arrasto, voo até a estrela), tooltips ricos, anel de estrela nova, vidros do HUD, gaveta do inspetor e o desenho de estrela e halo. A galáxia é uma view irmã do Céu, não um painel.
 
 ### 4.1 Sem histórico
 - Cartão "Preserve seu histórico de Convene" com os três passos: abrir o jogo → **Convocar → Histórico** → **Importar do jogo**.
