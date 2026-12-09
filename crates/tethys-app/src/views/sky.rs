@@ -725,6 +725,10 @@ struct SkyPrefs {
     swallowed: Vec<u32>,
     #[serde(default)]
     rescued: Vec<u32>,
+    /// Quanto o céu já girou (s de órbita, arredondado): ao voltar ao céu ou reabrir o app, as
+    /// constelações continuam de onde pararam em vez de voltar à posição inicial.
+    #[serde(default)]
+    orbit_s: u32,
 }
 
 const PREFS_KEY: &str = "sky_prefs";
@@ -741,6 +745,7 @@ impl SkyState {
             rarity: self.rarity,
             swallowed: self.swallowed.clone(),
             rescued: self.rescued.clone(),
+            orbit_s: self.orbit_t.max(0.0) as u32,
         }
     }
     fn apply(&mut self, p: SkyPrefs) {
@@ -765,6 +770,7 @@ impl SkyState {
         }
         self.swallowed = p.swallowed;
         self.rescued = p.rescued;
+        self.orbit_t = p.orbit_s as f64;
         if layers.len() == N_LAYERS {
             self.layers.copy_from_slice(&layers);
         }
@@ -1805,20 +1811,21 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
             }
             for (g, (hub, members, col)) in groups.iter().enumerate() {
                 let Some(hi) = idx_of(*hub).filter(|i| !held(*i)) else { continue };
-                // (1) a figura gira em volta da guia como um corpo rígido: todos os membros com o
-                // mesmo ângulo, então a forma (e o espaço entre as estrelas) nunca muda. Kepler por
-                // membro fazia os de perto girarem rápido e passarem por cima dos vizinhos. O sentido
-                // alterna entre grupos e a velocidade é lenta (uma volta a cada ~5 min).
-                let dir = if g % 2 == 0 { 1.0 } else { -1.0 };
-                let ang_in = phase * 0.02 * dir;
+                // (1) a figura balança em volta da guia como um corpo rígido (todos os membros com
+                // o mesmo ângulo: a forma nunca muda). É uma oscilação de poucos graus, não um giro
+                // contínuo: girar sem parar fazia constelações grandes (Huanglong) varrerem as
+                // vizinhas. Fase própria por grupo, para não balançarem em uníssono.
+                let sway = 0.16 * (phase * 0.035 + g as f32 * 1.7).sin() * if g % 2 == 0 { 1.0 } else { -1.0 };
                 for m in members.iter().filter(|m| *m != hub) {
                     let Some(i) = idx_of(*m).filter(|i| !held(*i)) else { continue };
-                    let rot = spin(screen[i], screen[hi], ang_in, 1.0);
+                    let rot = spin(screen[i], screen[hi], sway, 1.0);
                     screen[i] = screen[i].lerp(rot, w);
                 }
-                // (2) o grupo inteiro em volta do centro (Kepler suave, com teto baixo).
-                let rc = (units[hi] - pos2(0.5, 0.5)).length().max(0.04);
-                let ang = phase * (0.0025 / rc.powf(1.5)).min(0.03);
+                // (2) o grupo inteiro em volta do centro, com o MESMO ângulo para todos: o céu gira
+                // como um disco. Kepler (cada raio na sua velocidade) fazia as de dentro alcançarem
+                // e atravessarem as de fora com o tempo; assim a distância entre constelações nunca
+                // muda. Uma volta a cada ~10 min.
+                let ang = phase * 0.0105;
                 let before = screen[hi];
                 let after = spin(before, core, ang, squash);
                 let shift = (after - before) * w;
@@ -1841,13 +1848,12 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
             match near {
                 Some((_, shift)) => screen[i] += *shift,
                 None => {
-                    let rc = (units[i] - pos2(0.5, 0.5)).length().max(0.04);
-                    let rot = spin(screen[i], core, phase * (0.004 / rc.powf(1.5)).min(0.05), squash);
+                    let rot = spin(screen[i], core, phase * 0.0105, squash);
                     screen[i] = screen[i].lerp(rot, w_orb);
                 }
             }
         }
-        // Kepler faz órbitas de raios diferentes se cruzarem; um passe de separação garante que
+        // A elipse da órbita achata as distâncias num sentido; um passe de separação garante que
         // dois ícones nunca ocupem o mesmo lugar (empurra os dois pela metade da sobreposição).
         let scale = zoom.sqrt().clamp(0.8, 2.4);
         let free: Vec<usize> = (0..stars.len()).filter(|i| !held(*i)).collect();

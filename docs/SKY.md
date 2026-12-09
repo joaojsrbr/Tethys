@@ -42,10 +42,12 @@ As variantes do Rover publicadas pela Kuro com outro id (`mayRoleGbId`) são can
 
 ## Órbitas
 
-Com a camada **Órbitas** no arranjo Céu, o céu gira em dois níveis, com velocidade de Kepler (ω ∝ r^-1,5):
+Com a camada **Órbitas** (arranjos Céu e Elementos; indisponível na Linha do tempo), o céu se move em dois níveis:
 
-1. Os membros giram em volta da estrela-guia da constelação.
-2. Cada constelação inteira gira em volta da **singularidade central**, um buraco negro supermassivo no centro do céu. Ele tem disco de acreção inclinado, braços de matéria em espiral e anel de Einstein. A elipse da órbita acompanha o formato da tela.
+1. Cada constelação (ou aglomerado de elemento) **balança** alguns graus em volta da estrela-guia, como corpo rígido: a forma nunca muda, e ela não varre as vizinhas.
+2. O céu inteiro gira em volta da **singularidade central** com **um único ângulo**, como um disco (uma volta a cada ~10 min). Com Kepler, cada raio na sua velocidade, as constelações de dentro alcançavam e atravessavam as de fora. A elipse da órbita acompanha o formato da tela. Em Elementos, com a camada Buraco negro, o próprio buraco negro vai para o centro.
+
+O quanto o céu já girou fica salvo nas preferências (`orbit_s`): ao voltar ou reabrir o app, ele continua de onde parou.
 
 Garantias:
 
