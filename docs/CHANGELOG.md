@@ -10,7 +10,10 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 - **Céu do Tethys: minijogos.** Abrem num painel que nasce do ponto clicado, por cima do céu (Esc, ✕ ou clique fora fecham). Só com dados reais da biblioteca, e o melhor resultado de cada um fica salvo.
   - **Quem é essa estrela?** (clique na singularidade central): a silhueta de um Resonator, com o elemento e a raridade como pistas, e quatro nomes (até dois do mesmo elemento). A resposta revela o retrato. São 10 rodadas, teclas 1–4 e Enter. No fim, as dez estrelas da partida abrem a ficha.
   - **Pôr em órbita** (clique simples no buraco negro; o duplo clique continua ejetando): um estilingue gravitacional com física de verdade (órbitas de Kepler). Puxe a estrela da vez no anel de fora e solte; a mira mostra só o primeiro segundo da trajetória. Uma volta inteira sem cair no horizonte, escapar ou bater em quem já orbita põe a estrela em órbita (+1), e ela fica girando com rastro. Órbita quase circular vale +2. São 3 vidas, e no fim quem ficou em órbita abre a ficha.
-- **Céu do Tethys: menu Camadas.** O hover de cada cápsula abre com uma frase curta do que a camada desenha. O menu e o botão continuam como antes.
+- **Céu do Tethys: Camadas abrem dentro da barra.** Clicar em "Camadas" (ou L) faz o próprio vidro da barra crescer para baixo, com animação, em vez de soltar um menu por cima do céu.
+  - Duas linhas com o rótulo à esquerda: Céu, e Em foco (que avisa "escolha uma estrela" quando não há nenhuma).
+  - A seta do botão gira, e Esc fecha.
+  - O hover de cada cápsula abre com uma frase curta do que a camada desenha.
 - **Céu do Tethys: revisão da tela.**
   - **Nome uma vez só:** as constelações com o nome em arco sobre o emblema mostram embaixo só "✦ 18 estrelas", e a etiqueta continua clicável. As outras seguem com o nome.
   - **Pontes:** somem ao passar por cima de outra constelação. As etiquetas têm fundo quase opaco, então nenhum traço atravessa o texto.
