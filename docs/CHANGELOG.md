@@ -7,6 +7,7 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Adicionado
+- **Convene: trilha do hero viva.** Ao abrir a tela, os quadrados acendem em onda até o tiro atual. Cada um cresce do centro com um clarão, e as 4★ abrem um anel roxo quando a onda passa. Depois de importar, só os tiros novos acendem; com uma 5★ nova, a trilha recomeça do zero. O "próximo tiro" respira devagar. Com "reduzir movimento" ligado, nada anima.
 - **Convene: animação nas abas.** O sublinhado desliza até a aba escolhida: a ponta da frente sai primeiro, então ele estica no caminho, com um brilho fraco enquanto se move. A cor das abas entra e sai suave no hover. O conteúdo da aba nova aparece subindo um pouco, e o histórico ao lado junto. Com "reduzir movimento" ligado, a troca é imediata.
 - **Plano de farm: total em grupos e "pronto".**
   - **Faixa de números** no topo: quantos materiais estão prontos (com barra), o crédito, o EXP de nível (e em quantas poções) e quantos Resonators.

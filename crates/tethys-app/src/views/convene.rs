@@ -452,6 +452,11 @@ pub struct ConveneState {
     /// não foi lido neste quadro).
     tab_t0: f64,
     tab_new: bool,
+    /// Onda na trilha do hero: a partir de qual tiro os quadrados acendem, e quando começou.
+    /// Ao entrar na tela é do zero; depois de importar, só os tiros novos.
+    wave: Option<(usize, f64)>,
+    /// Último estado visto da trilha (conta, banner, tiros), para saber o que a importação trouxe.
+    hero_seen: Option<(String, u32, usize)>,
     hview: HView,
     rar: Rar,
     /// Trechos abertos no histórico.
@@ -841,6 +846,8 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState) {
     // Voltou de uma ficha aberta daqui: a imagem dela volta voando para o card.
     let pass = ui.ctx().cumulative_pass_nr();
     if s.last_pass + 1 < pass {
+        // Entrou na tela (ou voltou de outra página): a trilha do hero acende do começo.
+        s.wave = (!reduced).then_some((0, now));
         let key = egui::Id::unique(BACK);
         let back = ui.ctx().data_mut(|d| {
             let v = d.get_temp::<(Rect, f32)>(key);
@@ -1055,28 +1062,85 @@ fn paint_hero(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, st: &Import
         let ty = big_r.bottom() + 20.0;
         let tail = acc.tails.get(&fs.pool.pool_type).map(Vec::as_slice).unwrap_or(&[]);
         let n = fs.pool.hard_pity as usize;
-        let pulse = if theme::reduced(ui.ctx()) { 0.5 } else { (now * 3.9).sin() as f32 * 0.5 + 0.5 };
+        let reduced = theme::reduced(ui.ctx());
+        // O que mudou desde o último quadro: tiros novos acendem só eles; uma 5★ nova (a trilha
+        // encurtou) ou outra conta/banner acende tudo de novo.
+        let seen = (acc.profile.player_id.clone(), fs.pool.pool_type, tail.len());
+        if let Some((pid, pt, old)) = &s.hero_seen {
+            if !reduced {
+                if *pid != seen.0 || *pt != seen.1 || tail.len() < *old {
+                    s.wave = Some((0, now));
+                } else if tail.len() > *old {
+                    s.wave = Some((*old, now));
+                }
+            }
+        }
+        s.hero_seen = Some(seen);
+        // Onda: cada quadrado acende um pouco depois do anterior (a trilha toda em ~0,5 s).
+        let (w_from, w_t0) = s.wave.unwrap_or((usize::MAX, 0.0));
+        let lit = tail.len().saturating_sub(w_from).max(1);
+        let step = (0.5 / lit as f64).min(0.03);
+        let cell_k = |i: usize| -> f32 {
+            if i < w_from {
+                return 1.0;
+            }
+            (((now - w_t0 - (i - w_from) as f64 * step) / 0.2).clamp(0.0, 1.0)) as f32
+        };
+        if s.wave.is_some() {
+            if now - w_t0 > lit as f64 * step + 0.45 {
+                s.wave = None;
+            } else {
+                ui.ctx().request_repaint();
+            }
+        }
+        // O próximo tiro respira devagar (parado com "reduzir movimento").
+        let pulse = if reduced { 0.5 } else { (now * 2.4).sin() as f32 * 0.5 + 0.5 };
+        let dashed = |r: Rect, alpha: f32| {
+            let pts = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
+            p.extend(egui::Shape::dashed_line(&pts, Stroke::new(1.0, col(with_alpha(LINE_STRONG, alpha))), 2.0, 2.0));
+        };
         for i in 0..n {
             let (cx_, cy_) = (i % TRACK_COLS, i / TRACK_COLS);
             let r = Rect::from_min_size(pos2(x0 + cx_ as f32 * (cell + gap), ty + cy_ as f32 * (cell + gap)), Vec2::splat(cell));
+            let k = cell_k(i);
+            // Acendendo: o quadrado cresce do centro, com um clarão que se apaga.
+            let grow = |r: Rect| Rect::from_center_size(r.center(), r.size() * (0.55 + 0.45 * crate::motion::ease_out(k)));
+            if k < 1.0 && i <= tail.len() {
+                dashed(r, 1.0 - k);
+            }
             let tip = match tail.get(i) {
                 Some((4, kind, rid)) => {
-                    p.rect_filled(r.expand(1.5), 4.0, col(with_alpha(rarity_color(4), 0.25)));
-                    p.rect_filled(r, 3.0, col(rarity_color(4)));
+                    if k > 0.0 {
+                        let rr = grow(r);
+                        p.rect_filled(rr.expand(1.5), 4.0, col(with_alpha(rarity_color(4), 0.25 * k)));
+                        p.rect_filled(rr, 3.0, col(with_alpha(rarity_color(4), k)));
+                        if k < 1.0 {
+                            // Anel roxo que se abre quando a onda passa por uma 4★.
+                            p.rect_stroke(r.expand(1.0 + 7.0 * k), 4.0 + 4.0 * k, Stroke::new(1.5, col(with_alpha(rarity_color(4), 0.6 * (1.0 - k)))), egui::StrokeKind::Outside);
+                            p.rect_filled(rr, 3.0, col(with_alpha(Color32::WHITE, 0.55 * (1.0 - k))));
+                        }
+                    }
                     format!("Tiro {} desde a última 5★\n{} · 4★", i + 1, item_art(cx.store, kind, rid, "", false).name)
                 }
                 Some(_) => {
-                    p.rect_filled(r, 3.0, col(CELL3));
+                    if k > 0.0 {
+                        let rr = grow(r);
+                        p.rect_filled(rr, 3.0, col(with_alpha(CELL3, k)));
+                        if k < 1.0 {
+                            p.rect_filled(rr, 3.0, col(with_alpha(Color32::WHITE, 0.30 * (1.0 - k))));
+                        }
+                    }
                     format!("Tiro {} desde a última 5★\n3★", i + 1)
                 }
                 None if i == tail.len() => {
-                    p.rect_stroke(r, 3.0, Stroke::new(1.5, col(STAR)), egui::StrokeKind::Inside);
-                    p.rect_filled(r.expand(2.0), 4.0, col(with_alpha(STAR, 0.10 * pulse)));
+                    if k > 0.0 {
+                        p.rect_stroke(r, 3.0, Stroke::new(1.5, col(with_alpha(STAR, k * (0.7 + 0.3 * pulse)))), egui::StrokeKind::Inside);
+                        p.rect_filled(r.expand(2.0), 4.0, col(with_alpha(STAR, k * 0.14 * pulse)));
+                    }
                     if fs.next == NextFive::Guaranteed { "O próximo tiro\nSe vier 5★, é a do destaque (garantido)".into() } else { "O próximo tiro".into() }
                 }
                 None => {
-                    let pts = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
-                    p.extend(egui::Shape::dashed_line(&pts, Stroke::new(1.0, col(LINE_STRONG)), 2.0, 2.0));
+                    dashed(r, 1.0);
                     if i + 1 == n { format!("Tiro {}: pity máximo, 5★ certa", i + 1) } else { format!("Tiro {}", i + 1) }
                 }
             };
