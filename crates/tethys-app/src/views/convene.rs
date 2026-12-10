@@ -452,6 +452,12 @@ pub struct ConveneState {
     /// não foi lido neste quadro).
     tab_t0: f64,
     tab_new: bool,
+    /// De que lado a aba nova entra: 1 = veio de uma aba à esquerda, -1 = à direita.
+    tab_dir: f32,
+    /// Abas com coisa nova da importação desta sessão (pontinho), até serem abertas.
+    unseen: Vec<Sec>,
+    /// 5★ da conta antes da importação que acabou (para saber se veio 5★ nova).
+    fives_before: Option<usize>,
     /// Onda na trilha do hero: a partir de qual tiro os quadrados acendem, e quando começou.
     /// Ao entrar na tela é do zero; depois de importar, só os tiros novos.
     wave: Option<(usize, f64)>,
@@ -524,7 +530,10 @@ impl ConveneState {
     fn go(&mut self, tab: Sec) {
         if tab != self.tab {
             self.tab_new = true;
+            let at = |t: Sec| Sec::ALL.iter().position(|x| *x == t).unwrap_or(0);
+            self.tab_dir = if at(tab) > at(self.tab) { 1.0 } else { -1.0 };
         }
+        self.unseen.retain(|t| *t != tab);
         self.tab = tab;
         self.anim = None;
     }
@@ -835,11 +844,40 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState) {
     let now = ui.input(|i| i.time);
     let reduced = theme::reduced(ui.ctx());
     if let Some(sum) = s.ctl.take_finished() {
+        if sum.new_pulls > 0 {
+            s.fives_before = Some(s.accounts.get(s.sel).map_or(0, |a| a.fives.len()));
+        }
         s.last_summary = Some(sum);
         s.loaded_dir = None;
     }
     if s.loaded_dir.as_deref() != Some(cx.store.data_dir.as_path()) {
         s.reload(&cx.store.data_dir.clone());
+        // Tiros novos: pontinho no Histórico (e nas 5★ se veio alguma), até abrir a aba.
+        if let Some(before) = s.fives_before.take() {
+            let mut new = vec![Sec::History, Sec::Timeline];
+            if s.accounts.get(s.sel).is_some_and(|a| a.fives.len() > before) {
+                new.extend([Sec::Fives, Sec::Luck, Sec::Collection]);
+            }
+            new.retain(|t| *t != s.tab);
+            s.unseen = new;
+        }
+    }
+    // Atalhos: 1–6 vão direto para a aba; Ctrl+Tab e Ctrl+Shift+Tab andam entre elas.
+    if !ui.ctx().egui_wants_keyboard_input() {
+        let keys = [egui::Key::Num1, egui::Key::Num2, egui::Key::Num3, egui::Key::Num4, egui::Key::Num5, egui::Key::Num6];
+        let at = Sec::ALL.iter().position(|x| *x == s.tab).unwrap_or(0);
+        let pick = ui.input_mut(|i| {
+            if i.consume_key(egui::Modifiers::CTRL | egui::Modifiers::SHIFT, egui::Key::Tab) {
+                return Some((at + Sec::ALL.len() - 1) % Sec::ALL.len());
+            }
+            if i.consume_key(egui::Modifiers::CTRL, egui::Key::Tab) {
+                return Some((at + 1) % Sec::ALL.len());
+            }
+            keys.iter().position(|k| i.consume_key(egui::Modifiers::NONE, *k))
+        });
+        if let Some(n) = pick {
+            s.go(Sec::ALL[n]);
+        }
     }
     let st = s.ctl.status();
     let area = ui.available_rect_before_wrap();
@@ -891,7 +929,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState) {
         s.tab_new = false;
         s.tab_t0 = now;
     }
-    let enter = if reduced { 1.0 } else { crate::motion::ease_out(((now - s.tab_t0) / 0.28).clamp(0.0, 1.0) as f32) };
+    let enter = tab_enter(ui.ctx(), s, now);
     if enter < 1.0 {
         ui.ctx().request_repaint();
     }
@@ -902,42 +940,27 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState) {
     let mini_w = if history { MINI_W } else { 0.0 };
     // Lugar da coluna do histórico no Pity (desenhada depois, fora da rolagem, para ficar presa).
     let mut side_slot: Option<Rect> = None;
+    // A aba nova entra pelo lado de onde veio (indo para a direita, vem da direita). Só o
+    // desenho anda: o layout fica parado, então nada muda de coluna no caminho.
+    let slide = egui::emath::TSTransform::from_translation(vec2(s.tab_dir * (1.0 - enter) * 32.0, 0.0));
     let out = scroll.show(ui, |ui| {
         let origin = ui.min_rect().top();
         ui.add_space(HERO_MAX + NAV_H + tool_h);
-        // A régua de meses fica à esquerda da lista, fora da margem.
-        egui::Frame::new().inner_margin(egui::Margin { left: (S5 + mini_w) as i8, right: S5 as i8, top: S4 as i8, bottom: 64 }).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            if enter < 1.0 {
-                ui.multiply_opacity(0.15 + 0.85 * enter);
-                ui.add_space((1.0 - enter) * 14.0);
-            }
-            match s.tab {
-                // Tela larga: cards e histórico em duas colunas da mesma rolagem.
-                Sec::Pity if side_w > 0.0 => {
-                    // Desconta o espaçamento entre itens do layout: a coluna da direita para na
-                    // mesma margem (S5) da esquerda.
-                    let main_w = ui.available_width() - side_w - S5 - 2.0 * ui.spacing().item_spacing.x;
-                    ui.horizontal_top(|ui| {
-                        ui.vertical(|ui| {
-                            ui.set_width(main_w);
-                            pity_tab(ui, cx, s, &acc, true);
-                        });
-                        ui.add_space(S5);
-                        // Só reserva o lugar (com a altura do quadro anterior): a coluna é
-                        // desenhada por cima, presa sob as abas enquanto a página rola.
-                        let (slot, _) = ui.allocate_exact_size(vec2(side_w, s.side_h.max(1.0)), Sense::hover());
-                        side_slot = Some(slot);
-                    });
+        let mut content = |ui: &mut egui::Ui| {
+            // A régua de meses fica à esquerda da lista, fora da margem.
+            egui::Frame::new().inner_margin(egui::Margin { left: (S5 + mini_w) as i8, right: S5 as i8, top: S4 as i8, bottom: 64 }).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                if enter < 1.0 {
+                    ui.multiply_opacity(0.15 + 0.85 * enter);
                 }
-                Sec::Pity => pity_tab(ui, cx, s, &acc, false),
-                Sec::Collection => collection_section(ui, cx, s, &acc),
-                Sec::Fives => fives_section(ui, cx, &acc),
-                Sec::Luck => luck_section(ui, cx, &acc),
-                Sec::Timeline => timeline_section(ui, cx, &acc),
-                Sec::History => history_list(ui, cx, s, &acc, origin),
-            }
-        });
+                tab_content(ui, cx, s, &acc, side_w, origin, &mut side_slot);
+            });
+        };
+        if enter < 1.0 {
+            ui.with_visual_transform(slide, content);
+        } else {
+            content(ui);
+        }
     });
     s.scroll_y = out.state.clamped_offset().y;
     s.max_scroll = (out.content_size.y - out.inner_rect.height()).max(0.0);
@@ -952,7 +975,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState) {
     let tool = Rect::from_min_size(pos2(area.left(), nav.bottom()), vec2(area.width(), tool_h));
     ui.interact(hero.union(nav).union(tool), ui.scope_id().with("convene_hero_block"), Sense::click());
     paint_hero(ui, cx, s, &st, &acc, hero, t, now);
-    paint_nav(ui, s, nav);
+    paint_nav(ui, cx.store, s, &acc, nav);
     if history {
         ui.painter().rect_filled(tool, 0.0, BASE);
         ui.painter().line_segment([tool.left_bottom(), tool.right_bottom()], Stroke::new(1.0, LINE));
@@ -966,7 +989,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState) {
         // Acompanha a página até encostar sob as abas e fica ali. Se for mais alta que a tela,
         // rola até o fim dela aparecer e prende pelo pé.
         let pin = (nav.bottom() + S4).min(area.bottom() - s.side_h - S4);
-        let top = slot.top().max(pin) + (1.0 - enter) * 14.0;
+        let top = slot.top().max(pin);
         let r = Rect::from_min_size(pos2(slot.left(), top), vec2(slot.width(), area.bottom() - top));
         let clip = Rect::from_min_max(pos2(area.left(), nav.bottom()), area.max);
         let h = ui
@@ -974,8 +997,10 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState) {
                 ui.set_clip_rect(clip);
                 if enter < 1.0 {
                     ui.multiply_opacity(0.15 + 0.85 * enter);
+                    ui.with_visual_transform(slide, |ui| side_history(ui, cx, s, &acc));
+                } else {
+                    side_history(ui, cx, s, &acc);
                 }
-                side_history(ui, cx, s, &acc);
                 ui.min_rect().height()
             })
             .inner;
@@ -1029,10 +1054,16 @@ fn paint_hero(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, st: &Import
     // O conteúdo aberto some antes da metade do recolhimento e a linha recolhida só entra
     // depois (t < 0,35): as duas nunca aparecem sobrepostas.
     let ta = ((t - 0.45) / 0.55).clamp(0.0, 1.0);
-    let a = ta * ta * (3.0 - 2.0 * ta);
+    let a_open = ta * ta * (3.0 - 2.0 * ta);
+    // Cada aba põe o próprio resumo no hero; na troca, o novo entra subindo um pouco.
+    let enter = tab_enter(ui.ctx(), s, now);
+    let a = if s.tab == Sec::Pity { a_open * enter } else { 0.0 };
     // Mesma margem do conteúdo e do trilho (S5), para as bordas da página baterem.
     let x0 = hero.left() + S5;
-    let y0 = hero.top() + 24.0 - (1.0 - t) * 24.0 - shift * 0.2;
+    let y0 = hero.top() + 24.0 - (1.0 - t) * 24.0 - shift * 0.2 + (1.0 - enter) * 10.0;
+    if s.tab != Sec::Pity && a_open * enter > 0.02 {
+        tab_hero(&p, ui.ctx(), cx, acc, s.tab, pos2(x0, y0), w, a_open * enter);
+    }
     if a > 0.02 {
         let col = |c: Color32| with_alpha(c, a * c.a() as f32 / 255.0);
         let eyebrow = format!("PITY AGORA  ·  CONTA {}  ·  {}", convene::mask_id(&acc.profile.player_id), acc.profile.region.to_uppercase());
@@ -1177,8 +1208,11 @@ fn paint_hero(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, st: &Import
             let tr = text(&p, pos2(r.right() + 5.0, ly), Align2::LEFT_TOP, label, FontId::proportional(11.0), col(FAINT));
             lx = tr.right() + 16.0;
         }
+    }
 
-        // Etiqueta da 5★ do hero.
+    // Etiqueta da 5★ do hero (em todas as abas: a arte é a mesma).
+    if a_open > 0.02 {
+        let col = |c: Color32| with_alpha(c, a_open * c.a() as f32 / 255.0);
         if let (Some(f), Some(art)) = (star, art.as_ref()) {
             let bx = hero.right() - S5;
             let by = hero.bottom() - 24.0;
@@ -1263,11 +1297,307 @@ fn paint_hero(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, st: &Import
     }
 }
 
+/// O conteúdo da aba ativa, dentro da rolagem.
+fn tab_content(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Account, side_w: f32, origin: f32, side_slot: &mut Option<Rect>) {
+    match s.tab {
+        // Tela larga: cards e histórico em duas colunas da mesma rolagem.
+        Sec::Pity if side_w > 0.0 => {
+            // Desconta o espaçamento entre itens do layout: a coluna da direita para na
+            // mesma margem (S5) da esquerda.
+            let main_w = ui.available_width() - side_w - S5 - 2.0 * ui.spacing().item_spacing.x;
+            ui.horizontal_top(|ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(main_w);
+                    pity_tab(ui, cx, s, acc, true);
+                });
+                ui.add_space(S5);
+                // Só reserva o lugar (com a altura do quadro anterior): a coluna é
+                // desenhada por cima, presa sob as abas enquanto a página rola.
+                let (slot, _) = ui.allocate_exact_size(vec2(side_w, s.side_h.max(1.0)), Sense::hover());
+                *side_slot = Some(slot);
+            });
+        }
+        Sec::Pity => pity_tab(ui, cx, s, acc, false),
+        Sec::Collection => collection_section(ui, cx, s, acc),
+        Sec::Fives => fives_section(ui, cx, acc),
+        Sec::Luck => luck_section(ui, cx, acc),
+        Sec::Timeline => timeline_section(ui, cx, acc),
+        Sec::History => history_list(ui, cx, s, acc, origin),
+    }
+}
+
+/// Entrada da aba (0 → 1) depois de uma troca; 1 com "reduzir movimento".
+fn tab_enter(ctx: &egui::Context, s: &ConveneState, now: f64) -> f32 {
+    if theme::reduced(ctx) {
+        1.0
+    } else {
+        crate::motion::ease_out(((now - s.tab_t0) / 0.28).clamp(0.0, 1.0) as f32)
+    }
+}
+
+fn pct(n: u32, of: u32) -> String {
+    format!("{:.1}%", n as f64 * 100.0 / of.max(1) as f64).replace('.', ",")
+}
+
+/// `DD/MM/AAAA` de um dia contado desde 1970-01-01.
+fn day_br(day: i32) -> String {
+    let (y, m) = civil_from_days(day);
+    let d = day - days_from_civil(y, m, 1) + 1;
+    format!("{d:02}/{m:02}/{y}")
+}
+
+/// O resumo de cada aba no hero (o Pity tem o dele, com a trilha): rótulo, número grande,
+/// linhas ao lado e um desenho na altura da trilha. Tudo sai dos tiros guardados.
+#[allow(clippy::too_many_arguments)]
+fn tab_hero(p: &Painter, ctx: &egui::Context, cx: &Ctx, acc: &Account, tab: Sec, o: Pos2, w: f32, a: f32) {
+    let col = |c: Color32| with_alpha(c, a * c.a() as f32 / 255.0);
+    let store = cx.store;
+    let charted: Vec<(u32, &Five)> = acc.fives.iter().filter(|f| CHART_POOLS.contains(&f.pool_type) && !f.beginner()).filter_map(|f| f.star.cost.map(|c| (c, f))).collect();
+    let fifty = |list: &mut dyn Iterator<Item = &Five>| {
+        list.fold((0u32, 0u32), |(w, l), f| match f.star.fifty_fifty {
+            Some(FiftyFifty::Won) => (w + 1, l),
+            Some(FiftyFifty::Lost) => (w, l + 1),
+            _ => (w, l),
+        })
+    };
+    let mut days: BTreeMap<i32, u32> = BTreeMap::new();
+    for ((_, d), n) in &acc.days {
+        *days.entry(*d).or_default() += n;
+    }
+    let lib = store.library.as_deref();
+    let five_ids = |weapons: bool| -> Vec<u32> {
+        let Some(lib) = lib else { return vec![] };
+        let mut v: Vec<(u32, u32)> = if weapons {
+            lib.weapons.iter().filter(|x| x.rarity == 5).map(|x| (x.id, x.source_order)).collect()
+        } else {
+            lib.resonators.iter().filter(|x| x.rarity == 5).map(|x| (x.id, x.source_order)).collect()
+        };
+        v.sort_by_key(|x| std::cmp::Reverse(x.1));
+        v.into_iter().map(|x| x.0).collect()
+    };
+
+    // --- números ---
+    let (big, unit, sub, lines): (String, String, String, Vec<(String, Color32)>) = match tab {
+        Sec::Fives => {
+            let n = acc.fives.len();
+            let (won, lost) = fifty(&mut acc.fives.iter());
+            let chars = acc.fives.iter().filter(|f| f.star.pull.resource_type != "weapon").count();
+            let distinct = acc.fives.iter().map(|f| f.star.pull.resource_id.as_str()).collect::<std::collections::HashSet<_>>().len();
+            let mut l = vec![];
+            if won + lost > 0 {
+                l.push((format!("50/50: venceu {won} de {}", won + lost), rarity_color(5)));
+            }
+            l.push((format!("{chars} Ressonantes · {} armas", n - chars), TEXT));
+            if n > distinct {
+                l.push((format!("{distinct} diferentes · {} repetidas", n - distinct), MUTED));
+            }
+            let sub = if n == 0 { "Nenhuma 5★ nos tiros guardados ainda".to_string() } else { "obtidas nos tiros guardados, em todos os banners".to_string() };
+            (n.to_string(), "5★".into(), sub, l)
+        }
+        Sec::Luck => {
+            if charted.is_empty() {
+                ("—".into(), "tiros por 5★".into(), "Ainda sem 5★ com custo conhecido nos banners de destaque, arma e colaboração".into(), vec![])
+            } else {
+                let avg = charted.iter().map(|x| x.0 as f64).sum::<f64>() / charted.len() as f64;
+                let fast = charted.iter().min_by_key(|x| x.0).expect("não vazio");
+                let slow = charted.iter().max_by_key(|x| x.0).expect("não vazio");
+                let name = |f: &Five| item_art(store, &f.star.pull.resource_type, &f.star.pull.resource_id, &f.star.pull.name, false).name;
+                let mut l = vec![(format!("Mais rápida: {} tiros · {}", fast.0, name(fast.1)), rarity_color(5)), (format!("Mais cara: {} tiros · {}", slow.0, name(slow.1)), MUTED)];
+                let (won, lost) = fifty(&mut charted.iter().map(|x| x.1));
+                if won + lost > 0 {
+                    l.push((format!("50/50 vencidos: {} ({won} de {})", pct(won, won + lost), won + lost), TEXT));
+                }
+                (format!("{avg:.0}"), "tiros por 5★".into(), format!("média de {} 5★ nos banners de destaque, arma e colaboração", charted.len()), l)
+            }
+        }
+        Sec::Collection => {
+            let (res, wep) = (five_ids(false), five_ids(true));
+            let got_r = res.iter().filter(|id| acc.copies(**id) > 0).count();
+            let got_w = wep.iter().filter(|id| acc.copies(**id) > 0).count();
+            let miss = res.len() - got_r;
+            let mut l = vec![(format!("Armas 5★: {got_w} de {}", wep.len()), TEXT)];
+            l.push(if miss > 0 { (format!("Faltam {miss} Ressonantes 5★"), MUTED) } else { ("Todos os Ressonantes 5★".into(), rarity_color(5)) });
+            (got_r.to_string(), format!("/ {}", res.len()), "Ressonantes 5★ que já vieram nos seus tiros".into(), l)
+        }
+        Sec::Timeline => match (days.keys().next().copied(), days.keys().next_back().copied()) {
+            (Some(first), Some(last)) => {
+                let (bd, bn) = days.iter().max_by_key(|(d, n)| (**n, -**d)).map(|(d, n)| (*d, *n)).unwrap_or((first, 0));
+                let span = last - first + 1;
+                let mut l = vec![(format!("Dia mais cheio: {bn} tiros · {}", day_br(bd)), TEXT)];
+                l.push((if span >= 60 { format!("{} meses de histórico", span / 30) } else { format!("{span} dias de histórico") }, MUTED));
+                l.push((format!("{} 5★ no período", acc.fives.len()), rarity_color(5)));
+                (days.len().to_string(), "dias".into(), format!("com tiros, de {} a {}", day_br(first), day_br(last)), l)
+            }
+            _ => ("—".into(), "dias".into(), "Sem tiros guardados".into(), vec![]),
+        },
+        _ => {
+            let total: u32 = acc.stats.iter().map(|s| s.total).sum();
+            let (c5, c4, c3) = acc.stats.iter().fold((0, 0, 0), |t, s| (t.0 + s.count5, t.1 + s.count4, t.2 + s.count3));
+            let l = vec![(format!("≈ {} Astrite", fmt_thousands(total as u64 * ASTRITE as u64)), TEXT), (format!("{c5} 5★ · {c4} 4★ · {c3} 3★"), MUTED)];
+            (fmt_thousands(total as u64), "tiros".into(), format!("guardados em {} banners", acc.stats.len()), l)
+        }
+    };
+    let eyebrow = format!("{}  ·  CONTA {}  ·  {}", tab.title().to_uppercase(), convene::mask_id(&acc.profile.player_id), acc.profile.region.to_uppercase());
+    text(p, o, Align2::LEFT_TOP, &eyebrow, FontId::proportional(11.0), col(FAINT));
+    text(p, o + vec2(0.0, 22.0), Align2::LEFT_TOP, &sub, FontId::proportional(FS_CONTROL), col(MUTED));
+    let g = p.layout_no_wrap(big, mono(104.0), col(STAR));
+    let big_r = Rect::from_min_size(pos2(o.x - 4.0, o.y + 44.0), g.size());
+    p.galley(big_r.min, g, col(STAR));
+    let unit_font = if unit.starts_with('/') { mono(26.0) } else { FontId::new(20.0, theme::strong()) };
+    let ur = text(p, pos2(big_r.right() + 8.0, big_r.bottom() - 14.0), Align2::LEFT_BOTTOM, &unit, unit_font, col(FAINT));
+    let sx = ur.right() + 18.0;
+    let mut sy = big_r.top() + 22.0;
+    for (t, c) in &lines {
+        sy = text(p, pos2(sx, sy), Align2::LEFT_TOP, t, FontId::proportional(FS_LABEL), col(*c)).bottom() + 6.0;
+    }
+
+    // --- desenho, na altura da trilha do Pity ---
+    let vis = Rect::from_min_size(pos2(o.x, big_r.bottom() + 20.0), vec2((w * 0.52).min(760.0), 36.0));
+    let legend = |s: &str| {
+        text(p, pos2(vis.left(), vis.bottom() + 8.0), Align2::LEFT_TOP, s, FontId::proportional(11.0), col(FAINT));
+    };
+    match tab {
+        Sec::Fives => {
+            // As mais novas em retrato; anel vermelho quando perdeu o 50/50.
+            let (d, gap) = (34.0, 6.0);
+            let fit = ((vis.width() + gap) / (d + gap)).floor() as usize;
+            for (i, f) in acc.fives.iter().take(fit).enumerate() {
+                let art = item_art(store, &f.star.pull.resource_type, &f.star.pull.resource_id, &f.star.pull.name, false);
+                let r = Rect::from_min_size(pos2(vis.left() + i as f32 * (d + gap), vis.top()), Vec2::splat(d));
+                p.circle_filled(r.center(), d / 2.0, col(CONTROL));
+                if let Some(uri) = &art.face {
+                    paint_round_image(ctx, p, uri, r, with_alpha(Color32::WHITE, a));
+                }
+                let ring = if f.star.fifty_fifty == Some(FiftyFifty::Lost) { LAMENT } else { with_alpha(art.tint, 0.8) };
+                p.circle_stroke(r.center(), d / 2.0, Stroke::new(1.5, col(ring)));
+            }
+            if !acc.fives.is_empty() {
+                legend("da mais nova para a mais antiga  ·  anel vermelho: perdeu o 50/50");
+            }
+        }
+        Sec::Luck => {
+            if charted.is_empty() {
+                return;
+            }
+            // Cada 5★ num ponto da escala de tiros; a linha branca é a média.
+            let top = charted.iter().map(|x| x.1.hard_pity).max().unwrap_or(80).max(1) as f32;
+            let base = vis.top() + 26.0;
+            let x_of = |c: f32| vis.left() + vis.width() * (c / top).clamp(0.0, 1.0);
+            p.line_segment([pos2(vis.left(), base), pos2(vis.right(), base)], Stroke::new(1.0, col(LINE_STRONG)));
+            for t in (0..=top as u32).step_by(20) {
+                let x = x_of(t as f32);
+                p.line_segment([pos2(x, base - 2.0), pos2(x, base + 2.0)], Stroke::new(1.0, col(LINE_STRONG)));
+                text(p, pos2(x, base + 5.0), Align2::CENTER_TOP, &t.to_string(), mono(10.5), col(FAINT));
+            }
+            for (i, (c, f)) in charted.iter().enumerate() {
+                let c32 = match f.star.fifty_fifty {
+                    Some(FiftyFifty::Won) => rarity_color(5),
+                    Some(FiftyFifty::Lost) => LAMENT,
+                    _ => with_alpha(STAR, 0.75),
+                };
+                p.circle_filled(pos2(x_of(*c as f32), base - 6.0 - (i % 3) as f32 * 7.0), 3.5, col(c32));
+            }
+            let avg = charted.iter().map(|x| x.0 as f32).sum::<f32>() / charted.len() as f32;
+            let ax = x_of(avg);
+            p.line_segment([pos2(ax, vis.top() - 2.0), pos2(ax, base + 3.0)], Stroke::new(1.5, col(STAR)));
+            text(p, pos2(ax + 4.0, vis.top() - 4.0), Align2::LEFT_TOP, "média", FontId::proportional(10.5), col(STAR));
+            text(p, pos2(vis.right(), base + 5.0), Align2::RIGHT_TOP, "dourado: venceu o 50/50  ·  vermelho: perdeu", FontId::proportional(10.5), col(FAINT));
+        }
+        Sec::Collection => {
+            // Um quadrado por 5★ do jogo (a mais nova primeiro), aceso se veio nos seus tiros.
+            let rows = [five_ids(false), five_ids(true)];
+            let cols = rows.iter().map(Vec::len).max().unwrap_or(0).clamp(1, TRACK_COLS);
+            let gap = 3.0;
+            let cell = ((vis.width() - gap * (cols as f32 - 1.0)) / cols as f32).min(16.0);
+            for (ri, ids) in rows.iter().enumerate() {
+                for (i, id) in ids.iter().take(cols).enumerate() {
+                    let r = Rect::from_min_size(pos2(vis.left() + i as f32 * (cell + gap), vis.top() + ri as f32 * (cell + gap)), Vec2::splat(cell));
+                    if acc.copies(*id) > 0 {
+                        let c = if ri == 0 { rarity_color(5) } else { with_alpha(rarity_color(5), 0.6) };
+                        p.rect_filled(r.expand(1.5), 4.0, col(with_alpha(rarity_color(5), 0.18)));
+                        p.rect_filled(r, 3.0, col(c));
+                    } else {
+                        let pts = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
+                        p.extend(egui::Shape::dashed_line(&pts, Stroke::new(1.0, col(LINE_STRONG)), 2.0, 2.0));
+                    }
+                }
+            }
+            legend("em cima: Ressonantes  ·  embaixo: armas  ·  a mais nova primeiro");
+        }
+        Sec::Timeline => {
+            let (Some(first), Some(last)) = (days.keys().next().copied(), days.keys().next_back().copied()) else { return };
+            // Tiros por semana, do primeiro ao último dia; ponto dourado na semana de cada 5★.
+            let weeks = ((last - first) / 7 + 1) as usize;
+            let mut per = vec![0u32; weeks];
+            for (d, n) in &days {
+                per[((d - first) / 7) as usize] += n;
+            }
+            let mx = per.iter().copied().max().unwrap_or(1).max(1) as f32;
+            let bw = vis.width() / weeks as f32;
+            let floor = vis.top() + 30.0;
+            for (i, n) in per.iter().enumerate() {
+                if *n == 0 {
+                    continue;
+                }
+                let h = (*n as f32 / mx * 26.0).max(2.0);
+                let x = vis.left() + i as f32 * bw;
+                let r = Rect::from_min_max(pos2(x, floor - h), pos2(x + (bw - if bw > 3.0 { 1.0 } else { 0.0 }).max(1.0), floor));
+                p.rect_filled(r, 1.0, col(with_alpha(STAR, 0.32)));
+            }
+            for f in &acc.fives {
+                if let Some(d) = day_of(&f.star.pull.obtained_at) {
+                    let x = vis.left() + ((d - first) / 7) as f32 * bw + bw / 2.0;
+                    p.circle_filled(pos2(x, vis.top() - 1.0), 2.5, col(rarity_color(5)));
+                }
+            }
+            p.line_segment([pos2(vis.left(), floor), pos2(vis.right(), floor)], Stroke::new(1.0, col(LINE)));
+            text(p, pos2(vis.left(), floor + 5.0), Align2::LEFT_TOP, &day_br(first), mono(10.5), col(FAINT));
+            text(p, pos2(vis.right(), floor + 5.0), Align2::RIGHT_TOP, &day_br(last), mono(10.5), col(FAINT));
+            text(p, pos2(vis.center().x, floor + 5.0), Align2::CENTER_TOP, "tiros por semana  ·  ponto dourado: 5★", FontId::proportional(10.5), col(FAINT));
+        }
+        _ => {
+            // As raridades numa barra só.
+            let (c5, c4, c3) = acc.stats.iter().fold((0u32, 0u32, 0u32), |t, s| (t.0 + s.count5, t.1 + s.count4, t.2 + s.count3));
+            let total = (c5 + c4 + c3).max(1);
+            let bar = Rect::from_min_size(pos2(vis.left(), vis.top() + 6.0), vec2(vis.width(), 10.0));
+            p.rect_filled(bar, 5.0, col(CONTROL));
+            let mut x = bar.left();
+            for (n, c) in [(c5, rarity_color(5)), (c4, rarity_color(4)), (c3, CELL3)] {
+                let ww = bar.width() * n as f32 / total as f32;
+                if ww > 0.0 {
+                    p.rect_filled(Rect::from_min_size(pos2(x, bar.top()), vec2(ww.max(2.0), bar.height())), 2.0, col(c));
+                }
+                x += ww;
+            }
+            let mut lx = vis.left();
+            for (n, c, label) in [(c5, rarity_color(5), "5★"), (c4, rarity_color(4), "4★"), (c3, CELL3, "3★")] {
+                let r = Rect::from_min_size(pos2(lx, bar.bottom() + 12.0), Vec2::splat(9.0));
+                p.rect_filled(r, 2.0, col(c));
+                lx = text(p, pos2(r.right() + 5.0, r.top() - 2.0), Align2::LEFT_TOP, &format!("{label} {}", pct(n, total)), FontId::proportional(11.0), col(FAINT)).right() + 16.0;
+            }
+        }
+    }
+}
+
 fn h_frac(r: Rect, f: f32) -> f32 {
     r.height() * f
 }
 
-fn paint_nav(ui: &mut egui::Ui, s: &mut ConveneState, nav: Rect) {
+/// Contagem discreta ao lado do nome da aba (só onde ela diz algo).
+fn tab_count(store: &Store, acc: &Account, sec: Sec) -> Option<String> {
+    match sec {
+        Sec::Fives => Some(acc.fives.len().to_string()),
+        Sec::History => Some(fmt_thousands(acc.stats.iter().map(|s| s.total as u64).sum())),
+        Sec::Collection => {
+            let lib = store.library.as_deref()?;
+            let ids: Vec<u32> = lib.resonators.iter().filter(|r| r.rarity == 5).map(|r| r.id).collect();
+            Some(format!("{}/{}", ids.iter().filter(|id| acc.copies(**id) > 0).count(), ids.len()))
+        }
+        _ => None,
+    }
+}
+
+fn paint_nav(ui: &mut egui::Ui, store: &Store, s: &mut ConveneState, acc: &Account, nav: Rect) {
     let p = ui.painter_at(nav);
     // Opaco: com o hero recolhido, nada do conteúdo rolado aparece por baixo das abas.
     p.rect_filled(nav, 0.0, BASE);
@@ -1278,25 +1608,45 @@ fn paint_nav(ui: &mut egui::Ui, s: &mut ConveneState, nav: Rect) {
     let mut x = nav.left() + S5 + 4.0;
     let mut target: Option<Rect> = None;
     let mut go: Option<Sec> = None;
-    for sec in Sec::ALL {
+    let now = ctx.input(|i| i.time);
+    for (k, sec) in Sec::ALL.into_iter().enumerate() {
         let on = sec == active;
         let g = p.layout_no_wrap(sec.title().into(), FontId::proportional(FS_CONTROL), Color32::WHITE);
+        let count = tab_count(store, acc, sec).map(|c| p.layout_no_wrap(c, mono(FS_LABEL - 1.0), Color32::WHITE));
+        let cw = count.as_ref().map_or(0.0, |c| c.size().x + 6.0);
+        // O sublinhado cobre só o nome; a área de clique pega a contagem junto.
         let r = Rect::from_min_size(pos2(x, nav.top()), vec2(g.size().x, NAV_H));
+        let hit = Rect::from_min_size(r.min, vec2(g.size().x + cw, NAV_H));
         let id = ui.scope_id().with(("convene_nav", sec.title()));
-        let resp = ui.interact(r, id, Sense::click());
+        let resp = ui.interact(hit, id, Sense::click());
         // A cor acompanha (ativa/hover entram e saem suaves, não piscam).
         let lit = ctx.animate_value_with_time(id.with("lit"), if on { 1.0 } else if resp.hovered() { 0.7 } else { 0.0 }, dur * 0.6);
-        p.galley(pos2(x, nav.center().y - g.size().y / 2.0), g, mix(MUTED, STAR, lit));
+        let gy = nav.center().y - g.size().y / 2.0;
+        p.galley(pos2(x, gy), g, mix(MUTED, STAR, lit));
+        if let Some(c) = count {
+            let cy = nav.center().y - c.size().y / 2.0 + 1.0;
+            p.galley(pos2(r.right() + 6.0, cy), c, mix(FAINT, MUTED, lit));
+        }
+        // Pontinho: coisa nova da última importação, até abrir a aba. Pulsa de leve.
+        if s.unseen.contains(&sec) {
+            let breathe = if dur == 0.0 { 1.0 } else { 0.75 + 0.25 * (now * 2.4).sin() as f32 };
+            let c = if matches!(sec, Sec::Fives | Sec::Luck | Sec::Collection) { rarity_color(5) } else { STAR };
+            p.circle_filled(pos2(r.right() + 3.0, nav.center().y - 8.0), 3.0, with_alpha(c, breathe));
+            if dur > 0.0 {
+                ctx.request_repaint();
+            }
+        }
         if on {
             target = Some(r);
         }
         if resp.hovered() {
             ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
         }
-        if resp.clicked() {
+        let new = if s.unseen.contains(&sec) { "Tem coisa nova da última importação" } else { sec.title() };
+        if action_tip(resp, new, Some(&(k + 1).to_string())).clicked() {
             go = Some(sec);
         }
-        x = r.right() + S5;
+        x = hit.right() + S5;
     }
     // Sublinhado que desliza até a aba ativa. As pontas andam em tempos diferentes (a da frente
     // primeiro), então ele estica no caminho e encolhe ao chegar.

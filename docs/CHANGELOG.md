@@ -7,6 +7,16 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Adicionado
+- **Convene: hero e abas por aba.**
+  - **Hero com o resumo de cada aba**, sempre a partir dos tiros guardados. Na troca, o resumo novo entra subindo um pouco.
+    - **5★ obtidas:** total, 50/50 vencidos, Ressonantes e armas, repetidas, e os retratos das mais novas (anel vermelho quando perdeu o 50/50).
+    - **Sorte:** média de tiros por 5★, a mais rápida e a mais cara, a porcentagem de 50/50 vencidos e cada 5★ como ponto numa escala de 0 ao pity máximo, com a linha da média.
+    - **Coleção:** Ressonantes 5★ que vieram e armas 5★, com um quadrado aceso por 5★ do jogo.
+    - **Linha do tempo:** dias com tiros, o período, o dia mais cheio e uma barra por semana com pontos dourados nas semanas de 5★.
+    - **Histórico:** total de tiros, o Astrite equivalente e as raridades numa barra só.
+  - **Abas:** contagem discreta ao lado do nome (5★ obtidas, Coleção, Histórico). Depois de uma importação com tiros novos, aparece um pontinho nas abas com novidade até você abrir cada uma.
+  - **Atalhos:** as teclas 1 a 6 vão direto para a aba, e Ctrl+Tab e Ctrl+Shift+Tab andam entre elas. O atalho aparece no hover.
+  - **Entrada pelo lado certo:** a aba nova entra deslizando do lado de onde veio. Só o desenho anda; o layout fica parado.
 - **Convene: trilha do hero viva.** Ao abrir a tela, os quadrados acendem em onda até o tiro atual. Cada um cresce do centro com um clarão, e as 4★ abrem um anel roxo quando a onda passa. Depois de importar, só os tiros novos acendem; com uma 5★ nova, a trilha recomeça do zero. O "próximo tiro" respira devagar. Com "reduzir movimento" ligado, nada anima.
 - **Convene: animação nas abas.** O sublinhado desliza até a aba escolhida: a ponta da frente sai primeiro, então ele estica no caminho, com um brilho fraco enquanto se move. A cor das abas entra e sai suave no hover. O conteúdo da aba nova aparece subindo um pouco, e o histórico ao lado junto. Com "reduzir movimento" ligado, a troca é imediata.
 - **Plano de farm: total em grupos e "pronto".**
