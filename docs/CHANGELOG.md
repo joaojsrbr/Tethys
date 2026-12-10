@@ -7,6 +7,11 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Adicionado
+- **Pasta do app: `conta.db` separado do cache.**
+  - O histórico de convocações e as suas preferências (céu, pulso de entrada, "Pronto" do farm, planejador, recordes dos minijogos) saíram do `tethys.db` e da memória da interface para o `conta.db`. Apagar o `tethys.db` agora só apaga cache.
+  - Instalações antigas são migradas sozinhas: o histórico é copiado e só depois de conferido sai do `tethys.db`, e as preferências vêm na primeira leitura.
+  - Antes de cada importação de convocações, uma cópia vai para `backups/` (as 10 últimas).
+  - Depois de cada sync, o banco junta o arquivo `-wal` e devolve ao disco o espaço das imagens que saíram.
 - **Céu do Tethys: minijogos.** Abrem num painel que nasce do ponto clicado, por cima do céu (Esc, ✕ ou clique fora fecham). Só com dados reais da biblioteca, e o melhor resultado de cada um fica salvo.
   - **Quem é essa estrela?** (clique na singularidade central): a silhueta de um Resonator, com o elemento e a raridade como pistas, e quatro nomes (até dois do mesmo elemento). A resposta revela o retrato. São 10 rodadas, teclas 1–4 e Enter. No fim, as dez estrelas da partida abrem a ficha.
   - **Pôr em órbita** (clique simples no buraco negro; o duplo clique continua ejetando): um estilingue gravitacional com física de verdade (órbitas de Kepler). Puxe a estrela da vez no anel de fora e solte; a mira mostra só o primeiro segundo da trajetória. Uma volta inteira sem cair no horizonte, escapar ou bater em quem já orbita põe a estrela em órbita (+1), e ela fica girando com rastro. Órbita quase circular vale +2. São 3 vidas, e no fim quem ficou em órbita abre a ficha.

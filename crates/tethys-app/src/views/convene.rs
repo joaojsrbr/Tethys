@@ -1978,13 +1978,13 @@ fn banner_tile(ui: &mut egui::Ui, cx: &mut Ctx, s: &ConveneState, acc: &Account,
 /// Planejador: Astrite e bilhetes que você tem, e o que isso cobre em cada banner com 5★ em
 /// destaque (os números ficam guardados entre as sessões).
 fn planner(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Account) {
-    let key = egui::Id::unique("convene_plan");
+    // No conta.db (veja `user.rs`), junto com o histórico.
+    crate::user::init(ui.ctx(), &cx.store.data_dir);
     if s.plan_astrite == 0 && s.plan_tide_char == 0 && s.plan_tide_weapon == 0 {
-        if let Some((a, c, w)) = ui.ctx().data_mut(|d| d.get_persisted::<(u32, u32, u32)>(key)) {
+        if let Some((a, c, w)) = crate::user::get_or_migrate::<(u32, u32, u32)>(ui.ctx(), "convene_plan", egui::Id::unique("convene_plan")) {
             (s.plan_astrite, s.plan_tide_char, s.plan_tide_weapon) = (a, c, w);
         }
     }
-    let _ = cx;
     section_header(ui, "Planejar", "Digite o que você tem. Os banners de agora mostram se cobre o pior caso.");
     theme::panel_frame().show(ui, |ui| {
         ui.set_width(ui.available_width());
@@ -2005,7 +2005,7 @@ fn planner(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Account)
         });
         if before != (s.plan_astrite, s.plan_tide_char, s.plan_tide_weapon) {
             let v = (s.plan_astrite, s.plan_tide_char, s.plan_tide_weapon);
-            ui.ctx().data_mut(|d| d.insert_persisted(key, v));
+            crate::user::set(ui.ctx(), "convene_plan", &v);
         }
         ui.add_space(S3);
         // Um resumo por banner de destaque: o que cobre, contando o pity guardado.

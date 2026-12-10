@@ -1,7 +1,8 @@
 //! Histórico de Convene (convocações) da conta.
 //!
 //! Acha a URL do histórico no log do jogo, busca os registros na API oficial e guarda tudo no
-//! `tethys.db`, **somando** ao que já existe. Porta para Rust a lógica do Sonalith
+//! `conta.db` (o banco da conta, separado do cache da biblioteca; veja `account.rs`), **somando**
+//! ao que já existe e com uma cópia em `backups/` antes de cada importação. Porta para Rust a lógica do Sonalith
 //! (`internal/sources/convene`, `internal/usecase/convene_history.go`). A leitura do log segue o
 //! `import.ps1` do wuwatracker (GPL-3.0) só como referência; o código não é copiado.
 //!
@@ -13,11 +14,12 @@
 //! ```
 //!
 //! **O histórico só cresce.** A API devolve só o período recente; o que já foi importado fica
-//! para a pessoa consultar depois. Por isso estas tabelas ficam **fora** do esquema versionado de
-//! `db.rs` (que recria a biblioteca quando o esquema muda): são criadas com `IF NOT EXISTS`, o
-//! sync da biblioteca nunca as toca e nada neste módulo apaga tiros. A URL (com o token
+//! para a pessoa consultar depois. Por isso estas tabelas ficam em outro arquivo, fora do
+//! esquema versionado de `db.rs` (que recria a biblioteca quando o esquema muda): são criadas com
+//! `IF NOT EXISTS`, o sync da biblioteca nunca as toca e nada neste módulo apaga tiros. A URL (com o token
 //! `record_id`) nunca é guardada.
 
+#[cfg(test)]
 use crate::db;
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -676,6 +678,11 @@ pub fn import_url(data_dir: &Path, raw_url: &str, source: &str, on_event: &(dyn 
     let cred = parse_history_url(raw_url)?;
     let http = http_client()?;
     let mut conn = open(data_dir)?;
+    // Cópia antes de gravar (o histórico não volta da API). Sem histórico ainda, não há o que guardar.
+    let has_pulls: i64 = conn.query_row("SELECT count(*) FROM convene_pull", [], |r| r.get(0))?;
+    if has_pulls > 0 {
+        crate::account::backup(data_dir).context("copiar conta.db antes de importar")?;
+    }
     let stored = match profile_id(&conn, &cred.player_id)? {
         Some(id) => load_pools(&conn, id)?,
         None => vec![],
@@ -750,15 +757,11 @@ pub fn import_from_game(data_dir: &Path, on_event: &(dyn Fn(ConveneEvent) + Sync
 // Banco
 // ---------------------------------------------------------------------------
 
-/// Abre o `tethys.db` para o histórico. Não passa pela migração da biblioteca (`db::open`) nem
-/// mexe no `user_version`: as tabelas `convene_*` são independentes do esquema versionado.
+/// Abre o banco da conta (`conta.db`, veja [`crate::account`]): o histórico não fica mais no
+/// `tethys.db`, que é cache e pode ser apagado. Na primeira abertura, o histórico antigo é trazido
+/// de lá.
 pub fn open(data_dir: &Path) -> Result<Connection> {
-    std::fs::create_dir_all(data_dir).with_context(|| format!("criar pasta do app {}", data_dir.display()))?;
-    let conn = Connection::open(db::db_path(data_dir)).context("abrir tethys.db")?;
-    conn.busy_timeout(Duration::from_secs(10))?;
-    conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
-    ensure_tables(&conn)?;
-    Ok(conn)
+    crate::account::open(data_dir)
 }
 
 /// Cria as tabelas do histórico, se faltarem. Nunca derruba nem recria nada.

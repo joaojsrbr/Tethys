@@ -1062,9 +1062,9 @@ pub enum SkyCmd {
 
 const PULSE_KEY: &str = "sky_pulse_on";
 
-/// Pulso de entrada ligado? (persistido; padrão ligado)
+/// Pulso de entrada ligado? (conta.db; padrão ligado)
 fn pulse_enabled(ctx: &egui::Context) -> bool {
-    ctx.data_mut(|d| *d.get_persisted_mut_or(egui::Id::unique(PULSE_KEY), true))
+    crate::user::get_or_migrate::<bool>(ctx, PULSE_KEY, egui::Id::unique(PULSE_KEY)).unwrap_or(true)
 }
 
 pub fn card(ctx: &egui::Context) -> Option<SkyCard> {
@@ -1813,10 +1813,11 @@ fn show_empty_sky(ui: &mut egui::Ui, cx: &mut Ctx, now: f64) {
 pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState) {
     let now = ui.input(|i| i.time);
     // Preferências salvas: lidas uma vez; gravadas quando mudam (fim de `show`).
-    let prefs_id = egui::Id::unique(PREFS_KEY);
+    // Ficam no conta.db (veja `user.rs`); a primeira leitura traz as antigas da memória da UI.
+    crate::user::init(ui.ctx(), &cx.store.data_dir);
     if !st.prefs_loaded {
         st.prefs_loaded = true;
-        if let Some(p) = ui.ctx().data_mut(|d| d.get_persisted::<SkyPrefs>(prefs_id)) {
+        if let Some(p) = crate::user::get_or_migrate::<SkyPrefs>(ui.ctx(), PREFS_KEY, egui::Id::unique(PREFS_KEY)) {
             st.apply(p);
         }
     }
@@ -1824,7 +1825,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState) {
     show_inner(ui, cx, st, now);
     let after = st.prefs();
     if after != before {
-        ui.ctx().data_mut(|d| d.insert_persisted(prefs_id, after));
+        crate::user::set(ui.ctx(), PREFS_KEY, &after);
     }
 }
 
@@ -4753,7 +4754,7 @@ fn zoom_controls(ui: &mut egui::Ui, st: &mut SkyState, area: Rect, right_pad: f3
                     }
                     let tip = if on { "Pulso de entrada ligado: toca na 1ª visita e ao voltar depois de 45 s; qualquer gesto o encerra. Clique para desligar." } else { "Pulso de entrada desligado. Clique para ligar." };
                     if super::action_tip(resp, tip, None).clicked() {
-                        ui.ctx().data_mut(|d| d.insert_persisted(egui::Id::unique(PULSE_KEY), !on));
+                        crate::user::set(ui.ctx(), PULSE_KEY, &!on);
                     }
                     let (sep, _) = ui.allocate_exact_size(vec2(5.0, 30.0), Sense::hover());
                     ui.painter().vline(sep.center().x, sep.y_range().shrink(7.0), Stroke::new(1.0, LINE_STRONG));

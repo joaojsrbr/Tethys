@@ -586,8 +586,9 @@ pub fn show_plan(ui: &mut egui::Ui, cx: &mut Ctx) {
                 return;
             }
             // Materiais marcados como prontos (o que já tem no jogo). Guardado entre sessões.
-            let done_id = egui::Id::unique("farm_done");
-            let mut done: std::collections::BTreeSet<u32> = ui.ctx().data_mut(|d| d.get_persisted(done_id)).unwrap_or_default();
+            // No conta.db (veja `user.rs`).
+            crate::user::init(ui.ctx(), &cx.store.data_dir);
+            let mut done: std::collections::BTreeSet<u32> = crate::user::get_or_migrate(ui.ctx(), "farm_done", egui::Id::unique("farm_done")).unwrap_or_default();
             let done_before = done.clone();
             let w = ui.available_width();
             let lw = if w >= 980.0 { (w * 0.36).floor() } else { w };
@@ -761,7 +762,7 @@ pub fn show_plan(ui: &mut egui::Ui, cx: &mut Ctx) {
                 right(ui, cx.store, &mut done);
             }
             if done != done_before {
-                ui.ctx().data_mut(|d| d.insert_persisted(done_id, done));
+                crate::user::set(ui.ctx(), "farm_done", &done);
             }
             if let Some(id) = remove {
                 if let Some(p) = cx.farm.get_mut(&id) {

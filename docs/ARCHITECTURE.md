@@ -19,11 +19,16 @@
 - `encore.rs`, detalhes: Normaliza PT e EN, junta variantes, gera caminhos de asset seguros (sem `..`, só `[A-Za-z0-9/_.-]`).
 - `lib.rs`: `sync()` busca as fontes, guarda o bruto em `raw/`, baixa os assets em paralelo (3 tentativas), **reaproveita** o que já está no banco com o mesmo URL, grava tudo no `tethys.db` numa transação só e calcula as novidades. `import_legacy` converte uma pasta no formato antigo (`library.json`, `details/`, `assets/`…) para o banco uma vez, sem rede; os arquivos antigos não são apagados.
 - `db.rs`: esquema do `tethys.db` (`PRAGMA user_version`). Uma tabela por entidade com o **id do jogo como chave** (`resonator`, `weapon`, `item`, `echo`, `sonata`, `monster`, `element`, `weapon_type`, e as fichas `resonator_detail`, `weapon_detail`, `echo_detail`; registro em JSON). Imagens **deduplicadas pelo conteúdo**: `asset` (caminho → url, sha256) aponta para `blob` (sha256 → bytes, largura, altura); blob sem caminho é apagado. `sync_run` guarda o resumo de cada sync. Modo WAL: a UI lê enquanto o sync grava.
+- `db.rs`, manutenção: depois de cada sync, `compact()` junta o WAL ao arquivo (`wal_checkpoint(TRUNCATE)`) e roda `VACUUM` se mais de 15% do arquivo ficou vazio (imagens que saíram). Ao abrir para leitura, o WAL da sessão anterior também é juntado.
+- `account.rs`: **`conta.db`, o banco da conta**. Guarda só o que é seu e não volta de fonte nenhuma: o histórico de convocações (`convene_*`) e as suas preferências (`user_kv`, chave → JSON). O `tethys.db` virou só cache (dá para apagar e sincronizar de novo).
+  - Na primeira abertura, o histórico de instalações antigas é copiado do `tethys.db`. Só depois de conferir as contagens ele é apagado de lá.
+  - Antes de cada importação, `backup()` faz uma cópia consistente (`VACUUM INTO`) em `backups/conta-<ms>.db` e guarda as 10 últimas.
 - `model.rs`: `Library::build_index()` monta os índices id → posição (`lib.resonator(id)`, `lib.item(id)`…), usados pela UI em vez de varrer as listas.
 - Um asset que falha vira `None` na entidade: a UI mostra "sem imagem", nunca um placeholder inventado.
 
 ## `tethys-app`
 - `app.rs`: shell com **uma view por vez** e histórico (Alt+←/→, botões laterais do mouse). Janela sem moldura do Windows: a barra de título é do app (voltar/avançar, breadcrumb, busca Ctrl+K, minimizar/maximizar/fechar; arrastar move, duplo clique maximiza; bordas redimensionam). Preferências persistidas: view, favoritos, recentes, filtros, pasta, largura da barra e grupos fechados.
+- `user.rs`: preferências e marcações que você sentiria falta (preferências do Céu, pulso de entrada, "Pronto" do plano de farm, planejador da convocação, recordes dos minijogos). Ficam no `conta.db` (`user_kv`), não na memória da interface do egui. A leitura é carregada uma vez. A escrita vai para uma thread que junta mudanças seguidas, então arrastar um número não grava a cada quadro. A primeira leitura de cada chave traz o valor antigo da memória da interface e o apaga de lá. Favoritos, recentes e planos de farm continuam no `app.ron` (`Persisted`) por enquanto.
 - `sync_ctl.rs`: roda o motor numa thread e publica o progresso. Ao terminar, a UI cria um `Store` novo (caches por id vazios) e reabre o banco das imagens; as texturas não são apagadas, porque a URI de cada imagem é o seu conteúdo.
 - `Store` (em `app.rs`): lê o `tethys.db`. Listas em memória com índice por id; fichas lidas sob demanda e guardadas num cache por id (nunca relidas a cada quadro).
 - `assets.rs`: carregador de imagens `tethys://asset/<sha256>/<l>x<a>`. Lê o blob numa thread, decodifica e **reduz com Lanczos** (alfa pré-multiplicado) para a menor faixa que cobre o tamanho em pixels físicos (`…@<px>`; cada faixa é uma textura). Enquanto a faixa nova carrega, pinta a mais próxima já pronta; texturas ociosas há 30 s são liberadas. `assets::paint` encaixa (`Fit::Contain`) ou cobre (`Fit::Cover`) **sem esticar** e alinha à grade de pixels; `paint_ex(.., false)` para o que voa (sem tremor). `assets::ambience` calcula numa thread de imagens a paleta de uma arte (véu de cor da ficha) e a guarda no `tethys.db` (`ambience`).
@@ -52,7 +57,18 @@
 - `scripts/cargo.js`: acha o `cargo` sem depender do PATH do `cmd.exe`.
 - `scripts/release.js`: release completo e manifesto de atualização. Ver [BUILD.md](BUILD.md).
 
+## Pasta do app
+```
+tethys.db      cache da biblioteca (listas, fichas, imagens); recriável por sync
+conta.db       seu: histórico de convocações + preferências (user_kv)
+backups/       cópias do conta.db (as 10 últimas, uma antes de cada importação)
+raw/           respostas brutas das fontes (proveniência); o app não lê
+banners.json   calendário de banners em cache
+app.ron        estado da janela e do egui + Persisted (favoritos, recentes, planos)
+```
+
 ## Decisões
+- **Registro em JSON por linha** nas tabelas da biblioteca (em vez de colunas): a biblioteca inteira cabe em memória e é lida de uma vez, e as fichas (~80 KB cada) são lidas por id. Ninguém consulta por campo, então colunas só aumentariam as migrações. Fica assim enquanto nenhuma tela precisar filtrar no banco.
 - **Sem dock de abas.** Num app de consulta, uma view por vez com histórico é mais simples. O redimensionamento fica onde ajuda: barra lateral, colunas e tamanho dos cards.
 - **Sem painel de detalhes no catálogo.** Um clique leva direto à página do Resonator; um passo intermediário ("abrir dossiê") não fazia sentido.
 - **egui/eframe**: 100% Rust, nativo no Windows, sem webview.

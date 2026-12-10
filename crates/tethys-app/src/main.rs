@@ -8,6 +8,7 @@ mod motion;
 mod sidebar;
 mod sync_ctl;
 mod theme;
+mod user;
 mod views;
 
 fn main() -> eframe::Result {

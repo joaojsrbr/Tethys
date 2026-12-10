@@ -154,13 +154,11 @@ struct Orbit {
     last: f64,
 }
 
-fn best_id() -> egui::Id {
-    egui::Id::unique("sky_game_best")
-}
+const BEST_KEY: &str = "sky_game_best";
 
-/// Melhor resultado de cada jogo (persistido).
+/// Melhor resultado de cada jogo (no conta.db).
 fn best(ctx: &egui::Context) -> (u32, u32) {
-    ctx.data_mut(|d| *d.get_persisted_mut_or(best_id(), (0u32, 0u32)))
+    crate::user::get_or_migrate(ctx, BEST_KEY, egui::Id::unique(BEST_KEY)).unwrap_or((0u32, 0u32))
 }
 
 fn set_best(ctx: &egui::Context, kind: Kind, v: u32) -> bool {
@@ -169,7 +167,7 @@ fn set_best(ctx: &egui::Context, kind: Kind, v: u32) -> bool {
         Kind::Quiz => (q.max(v), h),
         Kind::Orbit => (q, h.max(v)),
     };
-    ctx.data_mut(|d| d.insert_persisted(best_id(), (q2, h2)));
+    crate::user::set(ctx, BEST_KEY, &(q2, h2));
     (q2, h2) != (q, h)
 }
 

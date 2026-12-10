@@ -54,6 +54,8 @@ pub fn open_read(data_dir: &Path) -> Result<Option<Connection>> {
     conn.busy_timeout(std::time::Duration::from_secs(5))?;
     let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     anyhow::ensure!(v == SCHEMA_VERSION, "tethys.db com esquema {v}, esperado {SCHEMA_VERSION}: sincronize de novo");
+    // Ao abrir, o WAL que sobrou da última sessão volta para o arquivo (sem leitores ainda).
+    let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
     Ok(Some(conn))
 }
 
@@ -245,7 +247,19 @@ pub fn write_snapshot(conn: &mut Connection, s: Snapshot) -> Result<()> {
         params![s.summary.synced_at_unix as i64, serde_json::to_string(s.summary)?],
     )?;
     tx.commit()?;
+    compact(conn);
     Ok(())
+}
+
+/// Depois de um sync: junta o WAL ao arquivo (o `-wal` volta a zero) e, se as imagens apagadas
+/// deixaram mais de 15% do arquivo vazio, devolve esse espaço ao disco. Falha aqui não é erro (a
+/// UI pode estar lendo; tenta de novo no próximo sync ou ao abrir).
+pub fn compact(conn: &Connection) {
+    let free = conn.query_row("SELECT (SELECT freelist_count FROM pragma_freelist_count) * 1.0 / max(1, (SELECT page_count FROM pragma_page_count))", [], |r| r.get::<_, f64>(0)).unwrap_or(0.0);
+    if free > 0.15 {
+        let _ = conn.execute_batch("VACUUM;");
+    }
+    let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA optimize;");
 }
 
 /// O blob com esse sha256 já está guardado?
