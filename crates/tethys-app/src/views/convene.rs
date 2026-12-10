@@ -448,6 +448,10 @@ struct FiveMark {
 #[derive(Default)]
 pub struct ConveneState {
     tab: Sec,
+    /// Troca de aba: início da entrada do conteúdo novo (`tab_new` marca que o relógio ainda
+    /// não foi lido neste quadro).
+    tab_t0: f64,
+    tab_new: bool,
     hview: HView,
     rar: Rar,
     /// Trechos abertos no histórico.
@@ -513,6 +517,9 @@ impl ConveneState {
 
     /// Troca de aba. A rolagem de cada aba é guardada à parte (o id da rolagem leva a aba).
     fn go(&mut self, tab: Sec) {
+        if tab != self.tab {
+            self.tab_new = true;
+        }
         self.tab = tab;
         self.anim = None;
     }
@@ -872,6 +879,15 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState) {
             ui.ctx().request_repaint();
         }
     }
+    // Entrada da aba nova: o conteúdo aparece subindo um pouco (o sublinhado desliza nas abas).
+    if s.tab_new {
+        s.tab_new = false;
+        s.tab_t0 = now;
+    }
+    let enter = if reduced { 1.0 } else { crate::motion::ease_out(((now - s.tab_t0) / 0.28).clamp(0.0, 1.0) as f32) };
+    if enter < 1.0 {
+        ui.ctx().request_repaint();
+    }
     let history = s.tab == Sec::History;
     // Em tela larga, o Pity ganha o histórico ao lado (os cards filtram na hora).
     let side_w = if s.tab == Sec::Pity && area.width() >= RAIL_FROM { (area.width() * 0.26).clamp(340.0, 440.0) } else { 0.0 };
@@ -885,6 +901,10 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState) {
         // A régua de meses fica à esquerda da lista, fora da margem.
         egui::Frame::new().inner_margin(egui::Margin { left: (S5 + mini_w) as i8, right: S5 as i8, top: S4 as i8, bottom: 64 }).show(ui, |ui| {
             ui.set_width(ui.available_width());
+            if enter < 1.0 {
+                ui.multiply_opacity(0.15 + 0.85 * enter);
+                ui.add_space((1.0 - enter) * 14.0);
+            }
             match s.tab {
                 // Tela larga: cards e histórico em duas colunas da mesma rolagem.
                 Sec::Pity if side_w > 0.0 => {
@@ -939,12 +959,15 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState) {
         // Acompanha a página até encostar sob as abas e fica ali. Se for mais alta que a tela,
         // rola até o fim dela aparecer e prende pelo pé.
         let pin = (nav.bottom() + S4).min(area.bottom() - s.side_h - S4);
-        let top = slot.top().max(pin);
+        let top = slot.top().max(pin) + (1.0 - enter) * 14.0;
         let r = Rect::from_min_size(pos2(slot.left(), top), vec2(slot.width(), area.bottom() - top));
         let clip = Rect::from_min_max(pos2(area.left(), nav.bottom()), area.max);
         let h = ui
             .scope_builder(egui::UiBuilder::new().max_rect(r), |ui| {
                 ui.set_clip_rect(clip);
+                if enter < 1.0 {
+                    ui.multiply_opacity(0.15 + 0.85 * enter);
+                }
                 side_history(ui, cx, s, &acc);
                 ui.min_rect().height()
             })
@@ -1186,21 +1209,57 @@ fn paint_nav(ui: &mut egui::Ui, s: &mut ConveneState, nav: Rect) {
     p.rect_filled(nav, 0.0, BASE);
     p.line_segment([nav.left_bottom(), nav.right_bottom()], Stroke::new(1.0, LINE));
     let active = s.tab;
+    let ctx = ui.ctx().clone();
+    let dur = if theme::reduced(&ctx) { 0.0 } else { 0.26 };
     let mut x = nav.left() + S5 + 4.0;
+    let mut target: Option<Rect> = None;
+    let mut go: Option<Sec> = None;
     for sec in Sec::ALL {
         let on = sec == active;
-        let g = p.layout_no_wrap(sec.title().into(), FontId::proportional(FS_CONTROL), if on { STAR } else { MUTED });
+        let g = p.layout_no_wrap(sec.title().into(), FontId::proportional(FS_CONTROL), Color32::WHITE);
         let r = Rect::from_min_size(pos2(x, nav.top()), vec2(g.size().x, NAV_H));
-        let resp = ui.interact(r, ui.scope_id().with(("convene_nav", sec.title())), Sense::click());
-        let color = if on || resp.hovered() { STAR } else { MUTED };
-        p.galley(pos2(x, nav.center().y - g.size().y / 2.0), g, color);
+        let id = ui.scope_id().with(("convene_nav", sec.title()));
+        let resp = ui.interact(r, id, Sense::click());
+        // A cor acompanha (ativa/hover entram e saem suaves, não piscam).
+        let lit = ctx.animate_value_with_time(id.with("lit"), if on { 1.0 } else if resp.hovered() { 0.7 } else { 0.0 }, dur * 0.6);
+        p.galley(pos2(x, nav.center().y - g.size().y / 2.0), g, mix(MUTED, STAR, lit));
         if on {
-            p.line_segment([pos2(r.left(), nav.bottom() - 1.0), pos2(r.right(), nav.bottom() - 1.0)], Stroke::new(2.0, STAR));
+            target = Some(r);
+        }
+        if resp.hovered() {
+            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
         }
         if resp.clicked() {
-            s.go(sec);
+            go = Some(sec);
         }
         x = r.right() + S5;
+    }
+    // Sublinhado que desliza até a aba ativa. As pontas andam em tempos diferentes (a da frente
+    // primeiro), então ele estica no caminho e encolhe ao chegar.
+    if let Some(r) = target {
+        let base = ui.scope_id().with("convene_nav_ul");
+        // Direção guardada só quando a aba muda (senão a duração trocaria no meio do caminho).
+        let (prev, mut right_first) = ctx.data(|d| d.get_temp::<(f32, bool)>(base.with("x"))).unwrap_or((r.left(), true));
+        if (prev - r.left()).abs() > 0.5 {
+            right_first = r.left() > prev;
+            ctx.data_mut(|d| d.insert_temp(base.with("x"), (r.left(), right_first)));
+        } else if ctx.data(|d| d.get_temp::<(f32, bool)>(base.with("x"))).is_none() {
+            ctx.data_mut(|d| d.insert_temp(base.with("x"), (r.left(), true)));
+        }
+        let (dl, dr) = if right_first { (dur * 1.25, dur) } else { (dur, dur * 1.25) };
+        let l = ctx.animate_value_with_time(base.with("l"), r.left(), dl);
+        let rr = ctx.animate_value_with_time(base.with("r"), r.right(), dr);
+        let y = nav.bottom() - 1.0;
+        let ul = Rect::from_min_max(pos2(l.min(rr), y - 1.0), pos2(l.max(rr), y + 1.0));
+        // Brilho fraco sob o traço, só enquanto se move.
+        let moving = (l - r.left()).abs() + (rr - r.right()).abs();
+        if moving > 0.5 {
+            p.rect_filled(ul.expand2(vec2(2.0, 2.0)), 3.0, with_alpha(STAR, (moving / 120.0).clamp(0.0, 0.18)));
+        }
+        p.rect_filled(ul, 1.0, STAR);
+    }
+    if let Some(sec) = go {
+        s.go(sec);
     }
 }
 

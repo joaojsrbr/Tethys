@@ -7,6 +7,7 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Adicionado
+- **Convene: animação nas abas.** O sublinhado desliza até a aba escolhida: a ponta da frente sai primeiro, então ele estica no caminho, com um brilho fraco enquanto se move. A cor das abas entra e sai suave no hover. O conteúdo da aba nova aparece subindo um pouco, e o histórico ao lado junto. Com "reduzir movimento" ligado, a troca é imediata.
 - **Plano de farm: total em grupos e "pronto".**
   - **Faixa de números** no topo: quantos materiais estão prontos (com barra), o crédito, o EXP de nível (e em quantas poções) e quantos Resonators.
   - **Grupos pelo que o material sobe:** Ascensão, Ascensão e habilidades, Habilidades e nós, EXP de nível. O crédito sai da grade e vai para a faixa. As células usam a largura toda, então os nomes cortam menos.
