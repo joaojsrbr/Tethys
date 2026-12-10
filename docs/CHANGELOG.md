@@ -7,6 +7,10 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Adicionado
+- **Convene, fase 3: 5★ obtidas e Sorte.**
+  - **5★ obtidas:** um card alto por 5★ com a arte, o banner, o selo ×N das cópias, a barra de custo, os tiros e a data. A mais recente ocupa duas colunas, e "perdeu o 50/50" aparece em vermelho. Clique abre a ficha.
+  - **Sorte:** a 5★ mais rápida e a mais cara (fora do Novato), o 50/50 vencido em ordem com retratos ✓/✕, os números da conta (tiros, 5★, 4★, Astrite) e o gráfico Tiros por 5★ com a sua média.
+  - **Bordas:** as artes dos cards respeitam os cantos e não passam da borda no hover. O hero usa a mesma margem do conteúdo, e os nomes longos são cortados com "…".
 - **Tela Convene e pity, fase 2.** Ferramentas → Convene e pity agora abre a tela:
   - **hero** com o pity do destaque, a garantia do 50/50 e a trilha de tiros desde a última 5★ até o pity máximo, com a arte da última 5★;
   - **um card por banner**, com o pity, uma trilha em miniatura, a última 5★ e quanto falta em Astrite. Clicar no card filtra o histórico;

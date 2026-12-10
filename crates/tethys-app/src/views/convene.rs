@@ -12,7 +12,8 @@ use egui::{pos2, vec2, Align2, FontFamily, FontId, Painter, Pos2};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use tethys_sync::convene::{self, ConveneEvent, FiftyFifty, ImportRecord, ImportSummary, NextFive, Pool, PoolStats, Profile, Pull};
+use crate::app::{Action, View};
+use tethys_sync::convene::{self, ConveneEvent, FiftyFifty, FiveStar, ImportRecord, ImportSummary, NextFive, Pool, PoolStats, Profile, Pull};
 
 const HERO_MAX: f32 = 400.0;
 const HERO_MIN: f32 = 64.0;
@@ -160,8 +161,30 @@ struct Account {
     tails: HashMap<u32, Vec<(u8, String, String)>>,
     /// Do mais novo para o mais antigo.
     multis: Vec<Multi>,
+    /// Todas as 5★ da conta, da mais nova para a mais antiga.
+    fives: Vec<Five>,
     last_import: Option<ImportRecord>,
 }
+
+/// Uma 5★ com o banner de onde veio.
+struct Five {
+    star: FiveStar,
+    pool_type: u32,
+    pool_short: String,
+    hard_pity: u32,
+    /// Qual cópia do item ela é (1 = a primeira).
+    copy: u32,
+}
+
+impl Five {
+    /// Novato e Seleção de Novato têm regras próprias: ficam fora de "mais rápida/cara".
+    fn beginner(&self) -> bool {
+        matches!(self.pool_type, 5 | 6)
+    }
+}
+
+/// Banners que entram no gráfico "Tiros por 5★": destaque e colaboração, Ressonante e arma.
+const CHART_POOLS: [u32; 4] = [1, 2, 10, 11];
 
 impl Account {
     fn build(profile: Profile, pools: Vec<Pool>, pulls: Vec<Pull>, last_import: Option<ImportRecord>) -> Self {
@@ -193,7 +216,20 @@ impl Account {
         }
         multis.sort_by(|a, b| b.time.cmp(&a.time).then(a.pool_type.cmp(&b.pool_type)));
         let multis = pack_singles(multis);
-        Self { profile, pools, stats, tails, multis, last_import }
+        // 5★ em ordem (para contar as cópias), depois da mais nova para a mais antiga.
+        let mut fives: Vec<Five> = stats
+            .iter()
+            .flat_map(|s| s.fives.iter().map(move |f| Five { star: f.clone(), pool_type: s.pool.pool_type, pool_short: s.pool.short_name.clone(), hard_pity: s.pool.hard_pity, copy: 0 }))
+            .collect();
+        fives.sort_by(|a, b| a.star.pull.obtained_at.cmp(&b.star.pull.obtained_at).then(b.star.pull.source_index.cmp(&a.star.pull.source_index)));
+        let mut copies: HashMap<String, u32> = HashMap::new();
+        for f in &mut fives {
+            let n = copies.entry(f.star.pull.resource_id.clone()).or_default();
+            *n += 1;
+            f.copy = *n;
+        }
+        fives.reverse();
+        Self { profile, pools, stats, tails, multis, fives, last_import }
     }
 
     fn pool(&self, t: u32) -> Option<&Pool> {
@@ -229,14 +265,18 @@ fn load(dir: &Path) -> anyhow::Result<Vec<Arc<Account>>> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Sec {
     Pity,
+    Fives,
+    Luck,
     History,
 }
 
 impl Sec {
-    const ALL: [Sec; 2] = [Sec::Pity, Sec::History];
+    const ALL: [Sec; 4] = [Sec::Pity, Sec::Fives, Sec::Luck, Sec::History];
     fn title(self) -> &'static str {
         match self {
             Sec::Pity => "Pity agora",
+            Sec::Fives => "5★ obtidas",
+            Sec::Luck => "Sorte",
             Sec::History => "Histórico",
         }
     }
@@ -473,6 +513,12 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState) {
             tops.push((Sec::Pity, ui.cursor().top() - origin));
             pity_section(ui, cx, s, &acc, now);
             ui.add_space(40.0);
+            tops.push((Sec::Fives, ui.cursor().top() - origin));
+            fives_section(ui, cx, &acc);
+            ui.add_space(40.0);
+            tops.push((Sec::Luck, ui.cursor().top() - origin));
+            luck_section(ui, cx, &acc);
+            ui.add_space(40.0);
             tops.push((Sec::History, ui.cursor().top() - origin));
             history_section(ui, cx, s, &acc);
             if rail_w == 0.0 {
@@ -534,7 +580,8 @@ fn paint_hero(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, st: &Import
     p.line_segment([hero.left_bottom(), hero.right_bottom()], Stroke::new(1.0, LINE));
 
     let a = t * t * (3.0 - 2.0 * t);
-    let x0 = hero.left() + 32.0;
+    // Mesma margem do conteúdo e do trilho (S5), para as bordas da página baterem.
+    let x0 = hero.left() + S5;
     let y0 = hero.top() + 24.0 - (1.0 - t) * 24.0 - shift * 0.2;
     if a > 0.02 {
         let col = |c: Color32| with_alpha(c, a * c.a() as f32 / 255.0);
@@ -626,7 +673,7 @@ fn paint_hero(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, st: &Import
 
         // Etiqueta da 5★ do hero.
         if let (Some(f), Some(art)) = (star, art.as_ref()) {
-            let bx = hero.right() - 32.0;
+            let bx = hero.right() - S5;
             let by = hero.bottom() - 24.0;
             let mut line = vec![];
             if let Some(e) = &art.element {
@@ -653,7 +700,7 @@ fn paint_hero(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, st: &Import
     let cy = hero.top() + HERO_MIN / 2.0;
     if ca > 0.02 {
         let col = |c: Color32| with_alpha(c, ca * c.a() as f32 / 255.0);
-        let mut x = text(&p, pos2(hero.left() + 32.0, cy), Align2::LEFT_CENTER, "Convene", FontId::new(FS_CONTROL, theme::strong()), col(STAR)).right() + 24.0;
+        let mut x = text(&p, pos2(hero.left() + S5, cy), Align2::LEFT_CENTER, "Convene", FontId::new(FS_CONTROL, theme::strong()), col(STAR)).right() + 24.0;
         for ps in acc.stats.iter().take(4) {
             let l = text(&p, pos2(x, cy), Align2::LEFT_CENTER, &ps.pool.short_name, FontId::proportional(FS_LABEL), col(MUTED));
             let v = text(&p, pos2(l.right() + 6.0, cy), Align2::LEFT_CENTER, &pity_label(ps), mono(17.0), col(STAR));
@@ -667,7 +714,7 @@ fn paint_hero(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, st: &Import
     }
 
     // Atualizar: sempre à mão, no canto do hero.
-    let br = Rect::from_min_size(pos2(hero.right() - 32.0 - 128.0, hero.top() + (HERO_MIN - 30.0) / 2.0), vec2(128.0, 30.0));
+    let br = Rect::from_min_size(pos2(hero.right() - S5 - 128.0, hero.top() + (HERO_MIN - 30.0) / 2.0), vec2(128.0, 30.0));
     let label = if st.running { "Importando…" } else { "⟳  Atualizar" };
     let resp = ui.put(br, egui::Button::new(RichText::new(label).size(FS_LABEL).color(STAR)).fill(with_alpha(BASE, 0.6)).corner_radius(R_CONTROL));
     if resp.clicked() && !st.running {
@@ -746,23 +793,23 @@ fn pool_card(ui: &egui::Ui, cx: &Ctx, acc: &Account, ps: &PoolStats, r: Rect, re
     let last = ps.fives.first().map(|f| item_art(cx.store, &f.pull.resource_type, &f.pull.resource_id, &f.pull.name, true));
     if let Some(a) = &last {
         radial(&p, pos2(r.right() - 10.0, r.top() + 60.0), 150.0, a.tint, 0.28 * fade);
-        let ar = Rect::from_min_max(pos2(r.left() + r.width() * 0.42, r.top()), r.max);
-        let shift = vec2(-6.0 * hov, 0.0);
         if a.weapon {
             if let Some(uri) = &a.face {
-                let wr = Rect::from_center_size(pos2(r.right() - 70.0, r.center().y - 6.0), Vec2::splat(140.0)).translate(shift);
-                assets::paint(&p, uri, wr, Fit::Contain, vec2(0.5, 0.5), 0.0, with_alpha(Color32::WHITE, 0.55 * fade));
+                let s = (r.height() - 2.0 * S4).min(130.0);
+                let wr = Rect::from_center_size(pos2(r.right() - S4 - s / 2.0, r.center().y + 8.0), Vec2::splat(s));
+                assets::paint(&p, uri, wr, Fit::Contain, vec2(0.5, 0.5), 0.0, with_alpha(Color32::WHITE, (0.5 + 0.2 * hov) * fade));
             }
         } else if let Some(uri) = &a.card {
-            paint_cover_faded(ui, uri, ar.translate(shift), r, vec2(0.5, 0.08), with_alpha(Color32::WHITE, 0.95 * fade), 0.45);
+            art_right(&p, uri, r, 0.42, vec2(0.5, 0.08), with_alpha(Color32::WHITE, (0.9 + 0.1 * hov) * fade));
         }
     }
     p.rect_stroke(r, R_PANEL, Stroke::new(1.0, mix(LINE, LINE_STRONG, hov)), egui::StrokeKind::Inside);
 
     let x = r.left() + S4;
-    let inner = r.width() * 0.64;
+    let inner = r.width() * 0.6;
     let c = |col: Color32| with_alpha(col, fade * col.a() as f32 / 255.0);
-    text(&p, pos2(x, r.top() + S4), Align2::LEFT_TOP, &ps.pool.name, FontId::new(FS_BODY, theme::strong()), c(STAR));
+    // Rótulo curto (o nome oficial é longo e brigava com a última 5★ no canto).
+    text_elided(&p, pos2(x, r.top() + S4), &ps.pool.short_name, FontId::new(FS_BODY, theme::strong()), c(STAR), inner);
     let big = text(&p, pos2(x - 2.0, r.top() + 44.0), Align2::LEFT_TOP, &pity_label(ps), mono(46.0), c(STAR));
     text(&p, pos2(big.right() + 6.0, big.bottom() - 8.0), Align2::LEFT_BOTTOM, &format!("/ {}", ps.pool.hard_pity), mono(15.0), c(FAINT));
     if let Some((label, col, tinted)) = pool_chip(ps) {
@@ -798,13 +845,363 @@ fn pool_card(ui: &egui::Ui, cx: &Ctx, acc: &Account, ps: &PoolStats, r: Rect, re
         Some(a) => ("última 5★", a.name.clone()),
         None => ("", "nenhuma 5★ ainda".to_string()),
     };
-    let nr = text(&p, pos2(r.right() - S4, r.top() + S3 + 14.0), Align2::RIGHT_TOP, &name, FontId::new(FS_LABEL, theme::strong()), c(STAR));
+    let nf = FontId::new(FS_LABEL, theme::strong());
+    let nw = p.layout_no_wrap(name.clone(), nf.clone(), STAR).size().x.min(r.width() * 0.36);
+    let nr = text_elided(&p, pos2(r.right() - S4 - nw, r.top() + S3 + 14.0), &name, nf, c(STAR), nw);
     if !k.is_empty() {
         text(&p, pos2(r.right() - S4, nr.top() - 1.0), Align2::RIGHT_BOTTOM, k, FontId::proportional(11.0), c(MUTED));
     }
     if let Some(avg) = ps.avg5 {
         text(&p, pos2(r.right() - S4, nr.bottom() + 2.0), Align2::RIGHT_TOP, &format!("média {avg:.0} por 5★"), FontId::proportional(11.0), c(MUTED));
     }
+}
+
+/// Arte à direita de um card arredondado: ocupa de `from` (fração da largura) até a borda, com
+/// os cantos do card, e some para a esquerda com um véu da cor do card. Fica parada no hover
+/// (só o card sobe), então nunca passa da borda.
+fn art_right(p: &Painter, uri: &str, card: Rect, from: f32, focus: Vec2, tint: Color32) {
+    let ar = Rect::from_min_max(pos2(card.left() + card.width() * from, card.top()), card.max).shrink(0.5);
+    if assets::paint(p, uri, ar, Fit::Cover, focus, R_PANEL as f32, tint) {
+        let veil = Rect::from_min_max(ar.min, pos2(ar.left() + ar.width() * 0.5, ar.bottom()));
+        theme::gradient(p, veil, PANEL, with_alpha(PANEL, 0.0), true);
+        p.rect_filled(Rect::from_min_max(pos2(ar.left() - 1.0, ar.top()), pos2(ar.left() + 1.0, ar.bottom())), 0.0, PANEL);
+    }
+}
+
+// --- 5★ obtidas -------------------------------------------------------------
+
+/// Abre a ficha do item (Ressonante ou arma), se a biblioteca o conhece.
+fn open_item(cx: &mut Ctx, kind: &str, rid: &str) {
+    let (Some(lib), Ok(id)) = (cx.store.library.as_deref(), rid.parse::<u32>()) else { return };
+    if kind != "weapon" && lib.resonator(id).is_some() {
+        cx.actions.push(Action::Go(View::Resonator(id)));
+    } else if lib.weapon(id).is_some() {
+        cx.actions.push(Action::Go(View::Weapon(id)));
+    }
+}
+
+fn fifty_label(f: Option<FiftyFifty>) -> Option<(&'static str, Color32)> {
+    match f {
+        Some(FiftyFifty::Won) => Some(("venceu o 50/50", rarity_color(5))),
+        Some(FiftyFifty::Lost) => Some(("perdeu o 50/50", LAMENT)),
+        Some(FiftyFifty::Guaranteed) => Some(("garantida", MUTED)),
+        _ => None,
+    }
+}
+
+fn fives_section(ui: &mut egui::Ui, cx: &mut Ctx, acc: &Account) {
+    let total: u32 = acc.stats.iter().map(|s| s.total).sum();
+    let sub = if acc.fives.is_empty() {
+        "Nenhuma 5★ no histórico guardado ainda.".to_string()
+    } else {
+        format!("{} 5★ em {} tiros. Clique numa para abrir a ficha.", acc.fives.len(), fmt_thousands(total as u64))
+    };
+    section_header(ui, "5★ obtidas", &sub);
+    if acc.fives.is_empty() {
+        return;
+    }
+    let w = ui.available_width();
+    let gap = S3;
+    let cols = (((w + gap) / (190.0 + gap)).floor() as usize).max(1);
+    let cw = (w - gap * (cols as f32 - 1.0)) / cols as f32;
+    let ch = 300.0;
+    // A mais recente ocupa duas colunas (quando cabe).
+    let wide = cols >= 3;
+    let cells = acc.fives.len() + usize::from(wide);
+    let rows = cells.div_ceil(cols);
+    let (grid, _) = ui.allocate_exact_size(vec2(w, rows as f32 * (ch + gap) - gap), Sense::hover());
+    let mut cell = 0;
+    for (i, f) in acc.fives.iter().enumerate() {
+        let span = if i == 0 && wide { 2 } else { 1 };
+        if cell % cols + span > cols {
+            cell += cols - cell % cols;
+        }
+        let (c, r) = (cell % cols, cell / cols);
+        let rect = Rect::from_min_size(pos2(grid.left() + c as f32 * (cw + gap), grid.top() + r as f32 * (ch + gap)), vec2(cw * span as f32 + gap * (span as f32 - 1.0), ch));
+        cell += span;
+        if !ui.is_rect_visible(rect) {
+            continue;
+        }
+        let resp = ui.interact(rect, ui.scope_id().with(("convene_five", i)), Sense::click());
+        five_card(ui, cx, f, rect, &resp, i == 0);
+        if resp.clicked() {
+            open_item(cx, &f.star.pull.resource_type, &f.star.pull.resource_id);
+        }
+    }
+}
+
+fn five_card(ui: &egui::Ui, cx: &Ctx, f: &Five, r: Rect, resp: &Response, latest: bool) {
+    let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.15);
+    let r = r.translate(vec2(0.0, -3.0 * hov));
+    let p = ui.painter_at(r.expand(1.0));
+    let pull = &f.star.pull;
+    let art = item_art(cx.store, &pull.resource_type, &pull.resource_id, &pull.name, true);
+    p.rect_filled(r, R_PANEL, PANEL);
+    radial(&p, pos2(r.center().x, r.top() + r.height() * 0.38), r.width().max(220.0) * 0.75, art.tint, 0.30);
+    if art.weapon {
+        if let Some(uri) = &art.face {
+            let s = (r.width() * 0.72).min(r.height() * 0.5);
+            let wr = Rect::from_center_size(pos2(r.center().x, r.top() + r.height() * 0.38), Vec2::splat(s));
+            assets::paint(&p, uri, wr, Fit::Contain, vec2(0.5, 0.5), 0.0, Color32::WHITE);
+        }
+    } else if let Some(uri) = art.card.as_deref().or(art.face.as_deref()) {
+        // Cantos de cima iguais aos do card; a base some no véu.
+        let ar = Rect::from_min_max(r.min, pos2(r.right(), r.bottom() - 40.0)).shrink(0.5);
+        let focus = if latest { vec2(0.5, 0.15) } else { vec2(0.5, 0.08) };
+        assets::paint(&p, uri, ar, Fit::Cover, focus, R_PANEL as f32, with_alpha(Color32::WHITE, 0.9 + 0.1 * hov));
+    }
+    // Véu de baixo para o texto.
+    let veil = Rect::from_min_max(pos2(r.left(), r.bottom() - r.height() * 0.55), r.max);
+    theme::gradient(&p, veil, with_alpha(PANEL, 0.0), with_alpha(PANEL, 0.97), false);
+    p.rect_stroke(r, R_PANEL, Stroke::new(1.0, mix(LINE, rarity_color(5), 0.25 + 0.45 * hov)), egui::StrokeKind::Inside);
+
+    // Topo: banner e cópia.
+    let weapon_pool = matches!(f.pool_type, 2 | 4 | 9 | 11 | 13);
+    let tag_col = if weapon_pool { hex(0x8FCBEE) } else { TEXT };
+    chip_at(&p, r.min + vec2(S3, S3), &f.pool_short, tag_col, weapon_pool);
+    if f.copy > 1 {
+        let g = p.layout_no_wrap(format!("×{}", f.copy), mono(12.0), ON_SKY);
+        let br = Rect::from_min_size(pos2(r.right() - S3 - g.size().x - 12.0, r.top() + S3), g.size() + vec2(12.0, 6.0));
+        p.rect_filled(br, R_CONTROL, rarity_color(5));
+        p.galley(br.min + vec2(6.0, 3.0), g, ON_SKY);
+    }
+
+    // Base: rótulo, nome, barra de custo, tiros e data.
+    let x = r.left() + S4;
+    let mut y = r.bottom() - S4;
+    let (d, _) = date_br(&pull.obtained_at);
+    let cost_txt = f.star.cost.map_or("?".to_string(), |c| c.to_string());
+    let cr = text(&p, pos2(x, y), Align2::LEFT_BOTTOM, &cost_txt, mono(if latest { 30.0 } else { 24.0 }), if f.star.cost.is_some() { STAR } else { FAINT });
+    text(&p, pos2(cr.right() + 5.0, y - 4.0), Align2::LEFT_BOTTOM, "tiros", FontId::proportional(11.0), MUTED);
+    if f.star.cost.is_none() {
+        resp.clone().on_hover_text("A primeira 5★ do banner no histórico guardado: o começo da contagem não está no histórico, então o custo é desconhecido.");
+    }
+    text(&p, pos2(r.right() - S4, y - 4.0), Align2::RIGHT_BOTTOM, &d, mono(11.0), FAINT);
+    y = cr.top() - 8.0;
+    let bar = Rect::from_min_max(pos2(x, y - 4.0), pos2(r.right() - S4, y));
+    p.rect_filled(bar, 2.0, with_alpha(LINE_STRONG, 0.6));
+    if let Some(c) = f.star.cost {
+        let k = (c as f32 / f.hard_pity.max(1) as f32).clamp(0.0, 1.0);
+        let fill = if f.star.fifty_fifty == Some(FiftyFifty::Lost) { LAMENT } else { rarity_color(5) };
+        p.rect_filled(Rect::from_min_max(bar.min, pos2(bar.left() + bar.width() * k, bar.bottom())), 2.0, fill);
+    }
+    y = bar.top() - 8.0;
+    let nf = FontId::new(if latest { 22.0 } else { 17.0 }, theme::strong());
+    let nh = p.layout_no_wrap(art.name.clone(), nf.clone(), STAR).size().y;
+    let nr = text_elided(&p, pos2(x, y - nh), &art.name, nf, STAR, r.width() - 2.0 * S4);
+    y = nr.top() - 6.0;
+    if let Some((label, col)) = fifty_label(f.star.fifty_fifty).filter(|(_, c)| *c == LAMENT) {
+        let g = p.layout_no_wrap(label.into(), FontId::proportional(FS_LABEL), col);
+        let h = g.size().y + 6.0;
+        // Fundo sólido: o chip fica sobre a arte e precisa ser legível.
+        let back = Rect::from_min_size(pos2(x, y - h), g.size() + vec2(16.0, 6.0));
+        p.rect_filled(back, R_CONTROL, with_alpha(SHELL, 0.92));
+        chip_at(&p, back.min, label, col, true);
+        y -= h + 6.0;
+    }
+    if latest {
+        text(&p, pos2(x, y), Align2::LEFT_BOTTOM, "A mais recente", FontId::proportional(11.0), FAINT);
+    }
+}
+
+// --- Sorte --------------------------------------------------------------------
+
+fn luck_section(ui: &mut egui::Ui, cx: &mut Ctx, acc: &Account) {
+    section_header(ui, "Sorte", "Só os números da sua conta: as 5★ mais rápidas e mais caras, o 50/50 e quanto cada 5★ custou.");
+    let known: Vec<&Five> = acc.fives.iter().filter(|f| f.star.cost.is_some() && !f.beginner()).collect();
+    let fastest = known.iter().min_by_key(|f| f.star.cost).copied();
+    let priciest = known.iter().max_by_key(|f| f.star.cost).copied();
+    // 50/50, em ordem: só os que foram de fato 50/50 (vencido ou perdido).
+    let mut coin: Vec<&Five> = acc.fives.iter().filter(|f| matches!(f.star.fifty_fifty, Some(FiftyFifty::Won | FiftyFifty::Lost))).collect();
+    coin.reverse();
+
+    let w = ui.available_width();
+    let gap = S3;
+    let cols = if w >= 3.0 * 260.0 + 2.0 * gap { 3 } else { 1 };
+    let cw = (w - gap * (cols as f32 - 1.0)) / cols as f32;
+    let ch = 196.0;
+    let rows = 3usize.div_ceil(cols);
+    let (grid, _) = ui.allocate_exact_size(vec2(w, rows as f32 * (ch + gap) - gap), Sense::hover());
+    let cell = |i: usize| Rect::from_min_size(pos2(grid.left() + (i % cols) as f32 * (cw + gap), grid.top() + (i / cols) as f32 * (ch + gap)), vec2(cw, ch));
+    for (i, (label, f)) in [("Mais rápida", fastest), ("Mais cara", priciest)].into_iter().enumerate() {
+        let r = cell(i);
+        let resp = ui.interact(r, ui.scope_id().with(("convene_luck", i)), Sense::click());
+        luck_card(ui, cx, label, f, r, &resp);
+        if let (true, Some(f)) = (resp.clicked(), f) {
+            open_item(cx, &f.star.pull.resource_type, &f.star.pull.resource_id);
+        }
+    }
+    coin_card(ui, cx, acc, &coin, cell(2));
+
+    // Números da conta.
+    ui.add_space(gap);
+    let total: u32 = acc.stats.iter().map(|s| s.total).sum();
+    let c4: u32 = acc.stats.iter().map(|s| s.count4).sum();
+    let readouts = [
+        ("Tiros guardados", fmt_thousands(total as u64), STAR),
+        ("5★", acc.fives.len().to_string(), rarity_color(5)),
+        ("4★", fmt_thousands(c4 as u64), rarity_color(4)),
+        ("Astrite (×160 por tiro)", fmt_thousands(total as u64 * ASTRITE as u64), STAR),
+    ];
+    let rc = if w >= 4.0 * 170.0 + 3.0 * gap { 4 } else { 2 };
+    let rw = (w - gap * (rc as f32 - 1.0)) / rc as f32;
+    let rh = 76.0;
+    let (rg, _) = ui.allocate_exact_size(vec2(w, (4 / rc) as f32 * (rh + gap) - gap), Sense::hover());
+    for (i, (label, value, col)) in readouts.iter().enumerate() {
+        let r = Rect::from_min_size(pos2(rg.left() + (i % rc) as f32 * (rw + gap), rg.top() + (i / rc) as f32 * (rh + gap)), vec2(rw, rh));
+        let p = ui.painter_at(r);
+        p.rect(r, CornerRadius::same(R_PANEL), PANEL, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
+        text(&p, r.min + vec2(S4, S3), Align2::LEFT_TOP, label, FontId::proportional(11.0), MUTED);
+        text(&p, pos2(r.left() + S4, r.bottom() - S3), Align2::LEFT_BOTTOM, value, mono(26.0), *col);
+    }
+
+    ui.add_space(gap);
+    let mut bars: Vec<&Five> = acc.fives.iter().filter(|f| CHART_POOLS.contains(&f.pool_type) && f.star.cost.is_some()).collect();
+    bars.reverse();
+    cost_chart(ui, cx, &bars);
+}
+
+fn luck_card(ui: &egui::Ui, cx: &Ctx, label: &str, f: Option<&Five>, r: Rect, resp: &Response) {
+    let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered() && f.is_some(), 0.12);
+    let r = r.translate(vec2(0.0, -2.0 * hov));
+    let p = ui.painter_at(r.expand(1.0));
+    p.rect_filled(r, R_PANEL, PANEL);
+    let x = r.left() + S4;
+    text(&p, pos2(x, r.top() + S4), Align2::LEFT_TOP, label, FontId::new(FS_LABEL, theme::strong()), MUTED);
+    let Some(f) = f else {
+        text(&p, pos2(x, r.top() + 48.0), Align2::LEFT_TOP, "Precisa de duas 5★ no mesmo banner.", FontId::proportional(FS_LABEL), FAINT);
+        p.rect_stroke(r, R_PANEL, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
+        return;
+    };
+    let pull = &f.star.pull;
+    let art = item_art(cx.store, &pull.resource_type, &pull.resource_id, &pull.name, true);
+    radial(&p, pos2(r.right() - r.width() * 0.2, r.center().y), 170.0, art.tint, 0.26);
+    if art.weapon {
+        if let Some(uri) = &art.face {
+            let s = (r.height() - 2.0 * S4).min(150.0);
+            let wr = Rect::from_center_size(pos2(r.right() - S4 - s / 2.0, r.center().y), Vec2::splat(s));
+            assets::paint(&p, uri, wr, Fit::Contain, vec2(0.5, 0.5), 0.0, with_alpha(Color32::WHITE, 0.7));
+        }
+    } else if let Some(uri) = &art.card {
+        art_right(&p, uri, r, 0.45, vec2(0.5, 0.08), Color32::WHITE);
+    }
+    p.rect_stroke(r, R_PANEL, Stroke::new(1.0, mix(LINE, LINE_STRONG, hov)), egui::StrokeKind::Inside);
+    let big = text(&p, pos2(x - 2.0, r.top() + 44.0), Align2::LEFT_TOP, &f.star.cost.unwrap_or(0).to_string(), mono(52.0), STAR);
+    text(&p, pos2(big.right() + 6.0, big.bottom() - 10.0), Align2::LEFT_BOTTOM, "tiros", FontId::proportional(FS_LABEL), MUTED);
+    let nr = text(&p, pos2(x, big.bottom() + 8.0), Align2::LEFT_TOP, &art.name, FontId::new(FS_BODY, theme::strong()), STAR);
+    let (d, _) = date_br(&pull.obtained_at);
+    text(&p, pos2(x, nr.bottom() + 4.0), Align2::LEFT_TOP, &format!("{} · {d}", f.pool_short), FontId::proportional(11.0), FAINT);
+}
+
+fn coin_card(ui: &egui::Ui, cx: &Ctx, acc: &Account, coin: &[&Five], r: Rect) {
+    let p = ui.painter_at(r);
+    p.rect(r, CornerRadius::same(R_PANEL), PANEL, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
+    let x = r.left() + S4;
+    text(&p, pos2(x, r.top() + S4), Align2::LEFT_TOP, "50/50 no destaque", FontId::new(FS_LABEL, theme::strong()), MUTED);
+    if coin.is_empty() {
+        text(&p, pos2(x, r.top() + 48.0), Align2::LEFT_TOP, "Nenhum 50/50 no histórico ainda.", FontId::proportional(FS_LABEL), FAINT);
+        return;
+    }
+    let won = coin.iter().filter(|f| f.star.fifty_fifty == Some(FiftyFifty::Won)).count();
+    let big = text(&p, pos2(x - 2.0, r.top() + 44.0), Align2::LEFT_TOP, &won.to_string(), mono(52.0), STAR);
+    let of = text(&p, pos2(big.right() + 6.0, big.bottom() - 10.0), Align2::LEFT_BOTTOM, &format!("de {} vencidos", coin.len()), FontId::proportional(FS_LABEL), MUTED);
+    text(&p, pos2(of.right() + 8.0, big.bottom() - 10.0), Align2::LEFT_BOTTOM, &format!("{:.0}%", won as f32 * 100.0 / coin.len() as f32), mono(FS_LABEL), FAINT);
+    // Média de tiros por 5★ nos banners com 50/50.
+    let costs: Vec<u32> = acc.fives.iter().filter(|f| convene::FIFTY_FIFTY_POOLS.contains(&f.pool_type)).filter_map(|f| f.star.cost).collect();
+    if !costs.is_empty() {
+        let avg = costs.iter().sum::<u32>() as f32 / costs.len() as f32;
+        text(&p, pos2(x, big.bottom() + 6.0), Align2::LEFT_TOP, &format!("média de {avg:.0} tiros por 5★ nesses banners"), FontId::proportional(11.0), FAINT);
+    }
+    // Retratos em ordem, com ✓ ou ✕.
+    let d = 30.0;
+    let step = d + 6.0;
+    let room = ((r.width() - S4 * 2.0 + 6.0) / step).floor().max(1.0) as usize;
+    let shown = &coin[coin.len().saturating_sub(room)..];
+    let y = r.bottom() - S4 - d;
+    for (i, f) in shown.iter().enumerate() {
+        let c = Rect::from_min_size(pos2(x + i as f32 * step, y), Vec2::splat(d));
+        let art = item_art(cx.store, &f.star.pull.resource_type, &f.star.pull.resource_id, &f.star.pull.name, false);
+        let lost = f.star.fifty_fifty == Some(FiftyFifty::Lost);
+        let ring = if lost { LAMENT } else { rarity_color(5) };
+        p.circle_filled(c.center(), d / 2.0, CONTROL);
+        if let Some(uri) = &art.face {
+            assets::paint(&p, uri, c.shrink(1.5), Fit::Cover, vec2(0.5, 0.0), d / 2.0, if lost { with_alpha(Color32::WHITE, 0.55) } else { Color32::WHITE });
+        }
+        p.circle_stroke(c.center(), d / 2.0, Stroke::new(1.5, ring));
+        let b = pos2(c.right() - 3.0, c.bottom() - 3.0);
+        p.circle_filled(b, 7.0, ring);
+        text(&p, b, Align2::CENTER_CENTER, if lost { "✕" } else { "✓" }, FontId::proportional(9.0), ON_SKY);
+        let (dd, _) = date_br(&f.star.pull.obtained_at);
+        let tip = format!("{} · {}\n{} · {dd}", art.name, if lost { "perdeu o 50/50" } else { "venceu o 50/50" }, f.pool_short);
+        ui.interact(c, ui.scope_id().with(("convene_coin", i)), Sense::hover()).on_hover_text(tip);
+    }
+}
+
+/// "Tiros por 5★": uma barra por 5★ dos banners de destaque, em ordem, com a média tracejada.
+fn cost_chart(ui: &mut egui::Ui, cx: &Ctx, bars: &[&Five]) {
+    let w = ui.available_width();
+    let h = 280.0;
+    let (r, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
+    let p = ui.painter_at(r);
+    p.rect(r, CornerRadius::same(R_PANEL), PANEL, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
+    text(&p, r.min + vec2(S4, S4), Align2::LEFT_TOP, "Tiros por 5★", FontId::new(FS_BODY, theme::strong()), STAR);
+    text(&p, r.min + vec2(S4, S4 + 22.0), Align2::LEFT_TOP, "Destaque e Colaboração (Ressonante e arma), da mais antiga para a mais nova. Contorno vermelho = perdeu o 50/50.", FontId::proportional(11.0), FAINT);
+    if bars.is_empty() {
+        text(&p, r.center(), Align2::CENTER_CENTER, "Sem 5★ com custo conhecido nesses banners.", FontId::proportional(FS_LABEL), FAINT);
+        return;
+    }
+    let top = 80.0_f32.max(bars.iter().map(|f| f.hard_pity).max().unwrap_or(80) as f32);
+    let plot = Rect::from_min_max(pos2(r.left() + S4 + 28.0, r.top() + 82.0), pos2(r.right() - S4, r.bottom() - S4 - 6.0));
+    let yof = |v: f32| plot.bottom() - plot.height() * (v / top).clamp(0.0, 1.0);
+    for g in [20.0, 40.0, 60.0, 80.0] {
+        if g > top {
+            continue;
+        }
+        let y = yof(g);
+        p.line_segment([pos2(plot.left(), y), pos2(plot.right(), y)], Stroke::new(1.0, with_alpha(LINE, 0.7)));
+        text(&p, pos2(plot.left() - 6.0, y), Align2::RIGHT_CENTER, &format!("{g:.0}"), mono(10.0), FAINT);
+    }
+    p.line_segment([plot.left_bottom(), plot.right_bottom()], Stroke::new(1.0, LINE_STRONG));
+    let n = bars.len() as f32;
+    let slot = plot.width() / n;
+    let bw = (slot * 0.62).clamp(4.0, 34.0);
+    let avatar = bw >= 16.0;
+    for (i, f) in bars.iter().enumerate() {
+        let cost = f.star.cost.unwrap_or(0) as f32;
+        let cxp = plot.left() + slot * (i as f32 + 0.5);
+        let br = Rect::from_min_max(pos2(cxp - bw / 2.0, yof(cost)), pos2(cxp + bw / 2.0, plot.bottom()));
+        let pull = &f.star.pull;
+        let art = item_art(cx.store, &pull.resource_type, &pull.resource_id, &pull.name, false);
+        let col = if art.weapon { rarity_color(5) } else { art.tint };
+        let resp = ui.interact(br.expand2(vec2((slot - bw) / 2.0, 0.0)).union(Rect::from_min_size(pos2(br.left(), br.top() - bw - 4.0), vec2(bw, bw))), ui.scope_id().with(("convene_bar", i)), Sense::hover());
+        let a = if resp.hovered() { 1.0 } else { 0.85 };
+        theme::gradient_rounded(&p, br, 3, with_alpha(col, a), with_alpha(col, 0.35 * a), false);
+        let lost = f.star.fifty_fifty == Some(FiftyFifty::Lost);
+        if lost {
+            p.rect_stroke(br, 3, Stroke::new(1.5, LAMENT), egui::StrokeKind::Outside);
+        }
+        if avatar {
+            let c = Rect::from_center_size(pos2(cxp, br.top() - bw / 2.0 - 4.0), Vec2::splat(bw));
+            p.circle_filled(c.center(), bw / 2.0, CONTROL);
+            if let Some(uri) = &art.face {
+                assets::paint(&p, uri, c.shrink(1.0), Fit::Cover, vec2(0.5, 0.0), bw / 2.0, Color32::WHITE);
+            }
+            p.circle_stroke(c.center(), bw / 2.0, Stroke::new(1.0, if lost { LAMENT } else { with_alpha(col, 0.8) }));
+        }
+        let (d, _) = date_br(&pull.obtained_at);
+        let mut tip = format!("{}\n{} tiros · {}\n{d}", art.name, cost as u32, f.pool_short);
+        if let Some((l, _)) = fifty_label(f.star.fifty_fifty) {
+            tip.push_str(&format!(" · {l}"));
+        }
+        resp.on_hover_text(tip);
+    }
+    let avg = bars.iter().filter_map(|f| f.star.cost).sum::<u32>() as f32 / n;
+    let y = yof(avg);
+    p.extend(egui::Shape::dashed_line(&[pos2(plot.left(), y), pos2(plot.right(), y)], Stroke::new(1.0, with_alpha(STAR, 0.7)), 5.0, 4.0));
+    let g = p.layout_no_wrap(format!("sua média {avg:.0}"), mono(10.0), STAR);
+    let lr = Rect::from_min_size(pos2(plot.right() - g.size().x - 10.0, y - g.size().y - 6.0), g.size() + vec2(8.0, 4.0));
+    p.rect_filled(lr, 3.0, with_alpha(PANEL, 0.9));
+    p.galley(lr.min + vec2(4.0, 2.0), g, STAR);
 }
 
 // --- Histórico ------------------------------------------------------------
@@ -1128,6 +1525,20 @@ mod tests {
         assert_eq!(day1, vec!["a", "b", "c"]);
         assert!(acc.multis[1].single);
         assert_eq!(acc.multis[1].time, "2025-01-01 12:18:00");
+    }
+
+    #[test]
+    fn cinco_estrelas_em_ordem_com_copias() {
+        let profile = Profile { id: 1, player_id: "1".into(), server_id: "s".into(), region: "global".into(), language_code: "pt".into(), first_imported_at: 0, last_imported_at: 0, pulls: 0 };
+        let mut a1 = pull(1, "2025-01-01 10:00:00", 0, 5, "x");
+        a1.resource_id = "1506".into();
+        let mut b = pull(3, "2025-01-03 10:00:00", 0, 5, "y");
+        b.resource_id = "1104".into();
+        let mut a2 = pull(1, "2025-01-05 10:00:00", 0, 5, "x");
+        a2.resource_id = "1506".into();
+        let acc = Account::build(profile, convene::known_pools(), vec![a1, b, a2], None);
+        let got: Vec<(&str, u32, &str)> = acc.fives.iter().map(|f| (f.star.pull.resource_id.as_str(), f.copy, f.pool_short.as_str())).collect();
+        assert_eq!(got, vec![("1506", 2, "Destaque"), ("1104", 1, "Permanente"), ("1506", 1, "Destaque")]);
     }
 
     #[test]

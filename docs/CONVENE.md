@@ -10,7 +10,7 @@ Tela que importa o histórico de convocações da conta e mostra o pity de cada 
 
 O TETHYS **porta essa lógica para Rust** e corrige os pontos fracos listados em §5. A referência original da leitura do log é o `import.ps1` do wuwatracker (GPL-3.0), que recebe o crédito; o código não é copiado.
 
-Status: plano e design **aprovados** (2026-12-09). **Fase 1 pronta** (`tethys-sync/src/convene.rs` e `tethys-sync convene`), testada com a conta real (§8). **Fase 2 feita** (`tethys-app/src/views/convene.rs`); falta conferir o pity de cada banner com o jogo.
+Status: plano e design **aprovados** (2026-12-09). **Fase 1 pronta** (`tethys-sync/src/convene.rs` e `tethys-sync convene`), testada com a conta real (§8). **Fases 2 e 3 feitas** (`tethys-app/src/views/convene.rs`); falta conferir o pity e o 50/50 de cada banner com o jogo.
 
 ---
 
@@ -109,7 +109,7 @@ Por banner, em ordem cronológica (empate de hora: `source_index` decrescente, o
 - **50/50 (tipos 1 e 10)**: se a última 5★ do banner é **padrão**, a próxima é **garantida**; senão, é 50/50. A garantia conta por banner.
   - "Padrão" é uma lista de **ids** em `convene.rs` (Lingyang 1104, Encore 1203, Calcharo 1301, Jianxin 1405, Verina 1503), com o nome como reserva.
   - A Colaboração de Ressonantes (tipo 10) entrou depois do import real, onde a Verina saiu nela. Reverberação (12) e Nova Viagem (8) ficam sem 50/50 até haver um caso real.
-- **Taxa de 50/50 vencidos**: entre as 5★ do tipo 1 que **não** vieram garantidas, quantas eram de destaque.
+- **Taxa de 50/50 vencidos**: entre as 5★ dos tipos com 50/50 (1 e 10) que **não** vieram garantidas, quantas eram de destaque.
 
 ## 4. A tela (egui, `View::Convene`)
 
@@ -183,7 +183,7 @@ A direção atual segue a **ficha do Resonator** (`resonator.rs`) e responde pri
 |---|---|---|
 | 1 · Dados ✅ | `convene.rs`, tabelas, CLI | importa a sua conta pela CLI; testes de XOR, parse e validação de URL, impressão digital (reimportar = 0 novos), histórico preservado na migração e pity com fixture; import real com 969 tiros (§8) |
 | 2 · Tela (feita, falta conferir) | `views/convene.rs`, 4.1 e 4.2 sem os marcos | importa pela UI; o pity bate com o jogo em todos os banners |
-| 3 · Marcos e 50/50 | linha das 5★, garantia, taxa | o 50/50 confere com a sua conta |
+| 3 · Marcos e 50/50 (feita, falta conferir) | seções 5★ obtidas e Sorte (mais rápida/cara, 50/50 vencidos em ordem, números da conta, gráfico Tiros por 5★) | o 50/50 confere com a sua conta |
 | 4 · Ligações | ficha, camada Coleção, barra lateral | — |
 
 ## 7. Decisões (aprovadas em 2026-12-09)
