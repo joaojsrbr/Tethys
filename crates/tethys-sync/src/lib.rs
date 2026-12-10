@@ -130,6 +130,7 @@ impl Default for SyncOptions {
 #[derive(Debug, Clone)]
 pub enum SyncEvent {
     Stage(Stage),
+    Fetching { source: String, files: usize },
     Assets { done: usize, total: usize, downloaded: usize, reused: usize, failed: usize },
     Finished(SyncSummary),
 }
@@ -164,7 +165,6 @@ pub fn sync_with(opts: &SyncOptions, sources: &[Box<dyn Source>], on_event: &(dy
 
     // 1. Fontes
     on_event(SyncEvent::Stage(Stage::FetchingSources));
-    let raw_sink = |rel: &str, bytes: &[u8]| write_atomic(&dir.join(rel), bytes);
     let mut lib = Library {
         schema: LIBRARY_SCHEMA,
         meta: LibraryMeta { synced_at_unix: now_unix(), langs: opts.langs.clone(), sources: vec![] },
@@ -188,17 +188,26 @@ pub fn sync_with(opts: &SyncOptions, sources: &[Box<dyn Source>], on_event: &(dy
     let mut aliases: Vec<(u32, u32)> = vec![];
     let mut item_exp = vec![];
     for (i, src) in sources.iter().enumerate() {
+        let src_info = src.info(&opts.langs);
+        let src_name = src_info.name.clone();
+        let fetched = AtomicUsize::new(0);
+        let raw_sink = |rel: &str, bytes: &[u8]| {
+            write_atomic(&dir.join(rel), bytes)?;
+            let n = fetched.fetch_add(1, Ordering::Relaxed) + 1;
+            on_event(SyncEvent::Fetching { source: src_name.clone(), files: n });
+            Ok(())
+        };
         // A primeira fonte é a base: se falhar, o sync falha. As outras só complementam; uma
         // falha delas vira aviso e o resto do arquivo segue.
         let batch = match src.fetch(&http, &opts.langs, &raw_sink) {
             Ok(b) => b,
             Err(e) if i > 0 => {
-                details_failed.push(format!("{}: {e:#}", src.info(&opts.langs).name));
+                details_failed.push(format!("{src_name}: {e:#}"));
                 continue;
             }
             Err(e) => return Err(e),
         };
-        lib.meta.sources.push(src.info(&opts.langs));
+        lib.meta.sources.push(src_info);
         extras.extend(batch.resonator_extras);
         aliases.extend(batch.id_aliases);
         item_exp.extend(batch.item_exp);

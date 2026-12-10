@@ -9,6 +9,8 @@ use tethys_sync::{SourceSet, Stage, SyncEvent, SyncOptions};
 pub struct SyncStatus {
     pub running: bool,
     pub stage: Option<Stage>,
+    pub source: Option<String>,
+    pub fetched_files: usize,
     pub done: usize,
     pub total: usize,
     pub downloaded: usize,
@@ -50,6 +52,10 @@ impl SyncController {
                     let mut s = status.lock().unwrap();
                     match e {
                         SyncEvent::Stage(st) => s.stage = Some(st),
+                        SyncEvent::Fetching { source, files } => {
+                            s.source = Some(source);
+                            s.fetched_files = files;
+                        }
                         SyncEvent::Assets { done, total, downloaded, reused, failed } => {
                             (s.done, s.total, s.downloaded, s.reused, s.failed) = (done, total, downloaded, reused, failed)
                         }
