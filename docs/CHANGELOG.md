@@ -7,6 +7,16 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Adicionado
+- **Céu do Tethys: revisão da tela.**
+  - **Nome uma vez só:** as constelações com o nome em arco sobre o emblema mostram embaixo só "✦ 18 estrelas", e a etiqueta continua clicável. As outras seguem com o nome.
+  - **Pontes:** somem ao passar por cima de outra constelação. As etiquetas têm fundo quase opaco, então nenhum traço atravessa o texto.
+  - **Buraco negro:** o nome vai para o lado com menos estrelas (só troca de lado com folga, para não pular), e os nomes das constelações desviam dele.
+  - **Enquadrar:** na primeira vez na sessão e com 0/F, o zoom e o centro saem das estrelas visíveis, em vez do zoom fixo que deixava o céu pequeno no meio.
+  - **Sem estrela em foco:** o painel mostra um resumo do céu: contagem, a temporada, as maiores constelações e as pontes mais fortes, todas clicáveis. Recolhido, mostra a temporada (o Resonator mais novo) e leva até ela.
+  - **Barra de cima numa linha:** as camadas do céu e as relações foram para o menu "Camadas n/m ⌄", e os filtros de elemento e raridade ficam à vista.
+  - **Legenda** recolhível no canto: o que é traço fino, traço com brilho, ponte, estrela-guia e buraco negro.
+  - **Atalhos do rodapé:** aparecem por 10 s ao entrar na tela e depois viram um "?". O clique no "?" (ou a tecla ?) fixa ou esconde a lista.
+- **Barra lateral:** a pílula "Mais ⌄" ganhou uma faixa própria sob o menu e não cobre mais o último item.
 - **Céu do Tethys: traço das constelações sem piscar.** Com as estrelas se mexendo, duas ligações de tamanho quase igual se revezavam a cada quadro (dava para ver na Nova Federação). Agora cada constelação mantém o mesmo traçado até o novo ficar bem mais curto (mais de 4%) ou os membros mudarem. Vale para todas.
 - **Convene: hero e abas por aba.**
   - **Hero com o resumo de cada aba**, sempre a partir dos tiros guardados. Na troca, o resumo novo entra subindo um pouco.

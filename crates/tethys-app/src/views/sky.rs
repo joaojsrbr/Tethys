@@ -1221,6 +1221,17 @@ pub struct SkyState {
     /// novo é bem mais curto: com as estrelas se mexendo, duas ligações de tamanho quase igual
     /// trocavam de lugar a cada quadro e o traço piscava.
     bones: HashMap<usize, Bones>,
+    /// Enquadrar o céu inteiro no próximo quadro (ao entrar na tela e com 0/F).
+    fit_req: bool,
+    /// Quando se entrou na tela por último (`Ctx::entered`), para enquadrar e mostrar os atalhos.
+    last_entered: f64,
+    /// Lista de atalhos do rodapé: aparece por alguns segundos ao entrar; o "?" a fixa.
+    hints_t0: f64,
+    hints_pin: bool,
+    /// Legenda das linhas aberta.
+    legend_open: bool,
+    /// Lado do nome do buraco negro (0 embaixo, 1 em cima, 2 direita, 3 esquerda).
+    hole_side: usize,
     /// Passeio guiado: posição na ordem das constelações e início da parada atual.
     tour: Option<(usize, f64)>,
     /// Estrelas novas do último sync já vistas (focadas ou abertas) e de qual sync é a lista.
@@ -1289,6 +1300,12 @@ impl Default for SkyState {
             drag_star: None,
             fig_focus: None,
             bones: HashMap::new(),
+            fit_req: false,
+            last_entered: -1.0,
+            hints_t0: 0.0,
+            hints_pin: false,
+            legend_open: false,
+            hole_side: 0,
             tour: None,
             new_seen: vec![],
             new_sync: 0,
@@ -1320,9 +1337,10 @@ impl SkyState {
             self.weapon = None;
         }
     }
+    /// Enquadra o céu: o zoom e o centro saem das estrelas visíveis (no próximo quadro, que
+    /// sabe onde elas estão).
     fn fit(&mut self) {
-        self.zoom_t = 1.0;
-        self.pan_t = Vec2::ZERO;
+        self.fit_req = true;
         self.follow = None;
     }
     fn zoom_by(&mut self, f: f32) {
@@ -1837,6 +1855,15 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
     let area = ui.max_rect();
     ui.allocate_rect(area, Sense::hover());
 
+    // Entrou na tela: os atalhos do rodapé aparecem por uns segundos; na primeira vez na sessão,
+    // o céu também se enquadra (depois, a câmera fica onde você deixou).
+    if cx.entered != st.last_entered {
+        if st.last_entered < 0.0 {
+            st.fit_req = true;
+        }
+        st.last_entered = cx.entered;
+        st.hints_t0 = ui.input(|i| i.time);
+    }
     // Atalhos (fora de campos de texto).
     let typing = ui.memory(|m| m.focused().is_some());
     if !typing {
@@ -1853,6 +1880,9 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
                 }
                 if i.key_pressed(egui::Key::I) {
                     st.inspector = !st.inspector;
+                }
+                if i.key_pressed(egui::Key::Questionmark) {
+                    st.hints_pin = !st.hints_pin;
                 }
                 if i.key_pressed(egui::Key::H) {
                     st.hud_min = !st.hud_min;
@@ -2108,7 +2138,31 @@ fn mini_inspector(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkySt
         st.insp_min = false;
     }
     let Some(res) = focus.and_then(|id| lib.resonator(id)) else {
-        p.text(pos2(r.left() + 16.0, r.center().y), Align2::LEFT_CENTER, "Nenhuma estrela em foco", FontId::proportional(FS_LABEL + 1.0), FAINT);
+        // Sem foco: um ponto de partida em vez de um aviso vazio — a temporada (a região do
+        // Resonator mais novo). Clique voa até ele.
+        let season = st.graph.as_ref().and_then(|g| g.season.map(|(sg, sid)| (g.groups.get(sg).map(|x| x.2.clone()).unwrap_or_default(), sid)));
+        let Some((reg, sr)) = season.and_then(|(reg, sid)| lib.resonator(sid).map(|x| (reg, x))) else {
+            p.text(pos2(r.left() + 16.0, r.center().y - 8.0), Align2::LEFT_CENTER, "Nenhuma estrela em foco", FontId::proportional(FS_LABEL + 1.0), MUTED);
+            p.text(pos2(r.left() + 16.0, r.center().y + 9.0), Align2::LEFT_CENTER, "Passe o mouse ou clique numa estrela", FontId::proportional(FS_LABEL - 1.0), FAINT);
+            return;
+        };
+        let col = element_color(&element_key(lib, sr));
+        let hit = Rect::from_min_max(r.min, pos2(er.left() - 6.0, r.bottom()));
+        let resp = ui.interact(hit, egui::Id::unique("sky_mini_season"), Sense::click());
+        let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
+        let ar = Rect::from_center_size(pos2(r.left() + 34.0, r.center().y), Vec2::splat(38.0));
+        radial(&p, ar.center(), Vec2::splat(60.0), with_alpha(col, 0.12 + 0.08 * hov));
+        avatar(ui, cx.store, ar, sr.icon.as_deref(), col);
+        let tx = ar.right() + 12.0;
+        let maxw = hit.right() - 8.0 - tx;
+        super::text_elided(&p, pos2(tx, r.center().y - 17.0), &format!("TEMPORADA · {}", reg.to_uppercase()), FontId::proportional(FS_LABEL - 2.0), mix(FAINT, col, 0.4), maxw);
+        super::text_elided(&p, pos2(tx, r.center().y - 1.0), &format!("{} · o mais novo", loc(&sr.name)), FontId::new(FS_LABEL + 1.0, theme::strong()), mix(TEXT, STAR, hov), maxw);
+        if resp.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if super::action_tip(resp, "Nenhuma estrela em foco. Clique para ir até a temporada", None).clicked() {
+            send(ui.ctx(), SkyCmd::Focus(sr.id));
+        }
         return;
     };
     let col = element_color(&element_key(lib, res));
@@ -2242,6 +2296,20 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         // Prende a câmera na estrela mais perto do ponto (a constelação gira no modo Órbitas).
         let near = (0..stars.len()).min_by(|a, b| (units[*a] - u).length().total_cmp(&(units[*b] - u).length()));
         st.follow = near.map(|i| (stars[i].r.id, u - units[i]));
+    }
+    // Enquadrar: as estrelas visíveis ocupam a área livre (com folga para os nomes embaixo e o
+    // giro das órbitas), em vez do zoom fixo que deixava o céu miúdo no meio da tela.
+    if std::mem::take(&mut st.fit_req) {
+        let pts: Vec<Pos2> = stars.iter().zip(&units).filter(|(s, _)| !st.hidden.contains(&s.r.element_id) && (st.rarity == 0 || s.r.rarity == st.rarity)).map(|(_, u)| world_of(*u)).collect();
+        if pts.len() >= 2 {
+            let b = Rect::from_points(&pts);
+            let z = (plot.width() * 0.80 / b.width().max(1.0)).min(plot.height() * 0.74 / b.height().max(1.0)).clamp(0.5, 3.0);
+            st.zoom_t = z;
+            st.pan_t = -(b.center() - c0) * z;
+        } else {
+            st.zoom_t = 1.0;
+            st.pan_t = Vec2::ZERO;
+        }
     }
     let lim = plot.size() * (st.zoom_t - 1.0).max(0.0) / 2.0 + vec2(160.0, 120.0);
     st.pan_t = vec2(st.pan_t.x.clamp(-lim.x, lim.x), st.pan_t.y.clamp(-lim.y, lim.y));
@@ -2683,10 +2751,31 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         }
     }
     let mut hole_hover = false;
+    // Lugar do nome do buraco negro (os nomes das constelações desviam dele).
+    let mut hole_label: Option<Rect> = None;
     if w_bh > 0.01 {
         paint_black_hole(&p, hole, hr, w_bh, if reduced { 0.0 } else { now }, st.drag_star.is_some());
         let n_in = in_hole.len();
-        p.text(hole + vec2(0.0, hr * 1.6 + 14.0), Align2::CENTER_TOP, if n_in == 0 { "buraco negro".to_string() } else { format!("buraco negro · {n_in}") }, FontId::proportional(FS_LABEL - 2.0), with_alpha(mix(FAINT, HOLE, 0.35), 0.85 * w_bh));
+        let g = p.layout_no_wrap(if n_in == 0 { "buraco negro".to_string() } else { format!("buraco negro · {n_in}") }, FontId::proportional(FS_LABEL - 2.0), with_alpha(mix(FAINT, HOLE, 0.35), 0.85 * w_bh));
+        // Embaixo, em cima ou dos lados: o lado com menos estrelas por perto (antes ficava
+        // sempre embaixo, em cima da constelação vizinha).
+        let sz = g.size();
+        let off = hr * 1.6 + 12.0;
+        let cands = [
+            Rect::from_center_size(hole + vec2(0.0, off + sz.y / 2.0), sz),
+            Rect::from_center_size(hole - vec2(0.0, off + sz.y / 2.0), sz),
+            Rect::from_center_size(hole + vec2(off + sz.x / 2.0, 0.0), sz),
+            Rect::from_center_size(hole - vec2(off + sz.x / 2.0, 0.0), sz),
+        ];
+        let crowd = |r: &Rect| screen.iter().enumerate().filter(|(i, q)| !in_hole.contains(i) && r.expand(18.0).contains(**q)).count() + usize::from(!rect.shrink(4.0).contains_rect(*r)) * 100;
+        // Só troca de lado com folga (senão, com as estrelas girando, o nome pularia de lado).
+        let best = (0..4).min_by_key(|k| crowd(&cands[*k])).unwrap_or(0);
+        if crowd(&cands[best]) + 1 < crowd(&cands[st.hole_side.min(3)]) {
+            st.hole_side = best;
+        }
+        let lr = cands[st.hole_side.min(3)];
+        p.galley(lr.min, g, STAR);
+        hole_label = Some(lr);
         // Só o horizonte é alvo (as estrelas do disco continuam clicáveis para o resgate).
         let core_r = Rect::from_center_size(hole, Vec2::splat(hr * 2.4));
         let hresp = ui.interact(core_r, egui::Id::unique("sky_black_hole"), Sense::click());
@@ -2820,6 +2909,9 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     let mut const_labels: Vec<(Rect, u32, usize, Color32, usize, bool, f32)> = vec![];
     // Disco de cada constelação desenhada (centro, raio, cor), para as pontes.
     let mut g_disk: HashMap<usize, (Pos2, f32, Color32)> = HashMap::new();
+    // Constelações que já têm o nome escrito em arco sobre o emblema: a etiqueta embaixo não
+    // repete o nome, só a contagem (e continua clicável).
+    let mut arc_named: std::collections::HashSet<usize> = std::collections::HashSet::new();
     // Céu sazonal: a região do Resonator mais recente tinge o fundo (névoa ampla e bem fraca) e
     // respira devagar; perto da constelação dela, um pouco mais forte.
     if let Some((sg, _)) = graph.season.filter(|_| w_con > 0.01) {
@@ -2870,6 +2962,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
                         }
                     }
                     paint_arc_name(&p, fit, &graph.groups[g].2, with_alpha(mix(col, STAR, 0.45), (if lit { 0.75 } else { 0.42 }) * a));
+                    arc_named.insert(g);
                 }
             }
             // Traçado da figura (árvore mínima, calculada uma vez no grafo). Linha fina sempre;
@@ -2958,7 +3051,10 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
             for k in 0..n {
                 let t = (k as f32 + 0.5) / n as f32;
                 // Esmaece nas pontas: a ponte nasce e morre na névoa de cada constelação.
-                let fade = (t * (1.0 - t) * 4.0).min(1.0).sqrt();
+                // E some ao passar por cima de outra constelação (antes cortava o meio dela).
+                let mp = pts[k].lerp(pts[k + 1], 0.5);
+                let through = g_disk.iter().filter(|(g, _)| **g != ga && **g != gb).map(|(_, (c, r, _))| ((mp.distance(*c) - r - 2.0) / 22.0).clamp(0.0, 1.0)).fold(1.0f32, f32::min);
+                let fade = (t * (1.0 - t) * 4.0).min(1.0).sqrt() * through * through;
                 let base = mix(cola, colb, t);
                 let c = with_alpha(base, alpha * fade);
                 if lit {
@@ -3507,6 +3603,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
 
     // --- Rótulos (sem sobreposição; o primeiro a pedir o lugar fica) ---
     let mut taken: Vec<Rect> = st.blocked.clone();
+    taken.extend(hole_label.map(|r| r.expand(4.0)));
     let mut label = |pos: Pos2, rad: f32, text: &str, sub: &str, sub_c: Color32, strong: bool| {
         let font = FontId::new(FS_LABEL + if strong { 1.0 } else { 0.0 }, if strong { theme::strong() } else { egui::FontFamily::Proportional });
         let g = p.layout_no_wrap(text.to_owned(), font, STAR);
@@ -3625,9 +3722,12 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         let Some(faction) = graph.groups.get(g).map(|x| x.2.as_str()) else { continue };
         let guide = lib.resonator(id).map(|r| loc(&r.name)).unwrap_or("—");
         let font = FontId::new(FS_LABEL - 1.0, if top3 { theme::strong() } else { egui::FontFamily::Proportional });
-        let gal = p.layout_no_wrap(format!("{}{faction}", if top3 { "✦ " } else { "" }), font, with_alpha(mix(col, STAR, 0.4), a));
-        let cnt = p.layout_no_wrap(count.to_string(), FontId::monospace(FS_LABEL - 2.0), with_alpha(col, 0.9 * a));
-        let size = vec2(gal.size().x + cnt.size().x + 26.0, 19.0);
+        // Com o nome em arco, a etiqueta diz só "✦ 18 estrelas" (o nome já está no céu).
+        let arc = arc_named.contains(&g);
+        let text = if arc { format!("{}{count} estrelas", if top3 { "✦ " } else { "" }) } else { format!("{}{faction}", if top3 { "✦ " } else { "" }) };
+        let gal = p.layout_no_wrap(text, font, with_alpha(mix(col, STAR, 0.4), a));
+        let cnt = p.layout_no_wrap(if arc { String::new() } else { count.to_string() }, FontId::monospace(FS_LABEL - 2.0), with_alpha(col, 0.9 * a));
+        let size = vec2(gal.size().x + if arc { 18.0 } else { cnt.size().x + 26.0 }, 19.0);
         // Embaixo do grupo (como o nome numa carta celeste); sem lugar, em cima, depois dos lados.
         let c = bounds.center();
         let cands = [
@@ -3640,11 +3740,14 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         taken.push(lr);
         let resp = ui.interact(lr, egui::Id::unique(("sky_const_label", id)), Sense::click());
         let hov = resp.hovered();
-        p.rect(lr, 9.5, with_alpha(theme::hex_color("#0B0D14").unwrap_or(BASE), 0.78 * a.max(0.5)), Stroke::new(1.0, with_alpha(col, (if hov { 0.9 } else if top3 { 0.5 } else { 0.3 }) * a)), egui::StrokeKind::Inside);
+        // Fundo quase opaco: as pontes e traços que passam por baixo não atravessam o texto.
+        p.rect(lr, 9.5, with_alpha(theme::hex_color("#0B0D14").unwrap_or(BASE), 0.93 * a.max(0.5)), Stroke::new(1.0, with_alpha(col, (if hov { 0.9 } else if top3 { 0.5 } else { 0.3 }) * a)), egui::StrokeKind::Inside);
         p.galley(pos2(lr.left() + 9.0, lr.center().y - gal.size().y / 2.0), gal, STAR);
-        let cr = Rect::from_min_size(pos2(lr.right() - cnt.size().x - 12.0, lr.top() + 2.5), vec2(cnt.size().x + 8.0, 14.0));
-        p.rect_filled(cr, 7.0, with_alpha(col, 0.16 * a));
-        p.galley(pos2(cr.left() + 4.0, cr.center().y - cnt.size().y / 2.0), cnt, STAR);
+        if !arc {
+            let cr = Rect::from_min_size(pos2(lr.right() - cnt.size().x - 12.0, lr.top() + 2.5), vec2(cnt.size().x + 8.0, 14.0));
+            p.rect_filled(cr, 7.0, with_alpha(col, 0.16 * a));
+            p.galley(pos2(cr.left() + 4.0, cr.center().y - cnt.size().y / 2.0), cnt, STAR);
+        }
         if hov {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
@@ -3751,7 +3854,13 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         vec![("← →", "constelação anterior / próxima"), ("T", "para"), ("Esc", "sai")]
     } else if hovered.is_some() {
         vec![("clique", "seleciona"), ("duplo clique", "abre a ficha"), ("Shift+clique", "rota até a selecionada")]
+    } else if !st.hints_pin && t_now - st.hints_t0 > 10.0 {
+        // Depois dos primeiros segundos na tela, a lista vira só um "?" (clique ou ? a fixa).
+        vec![("?", "atalhos")]
     } else {
+        if !st.hints_pin {
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64((10.05 - (t_now - st.hints_t0)).max(0.05)));
+        }
         let mut h = vec![
             ("roda", "zoom"),
             ("arraste", "mover"),
@@ -3766,6 +3875,9 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         ];
         if w_bh > 0.5 {
             h.push(("B", "lente"));
+        }
+        if st.hints_pin {
+            h.push(("?", "esconder"));
         }
         h
     };
@@ -3789,7 +3901,83 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
             x = kr.right() + 5.0;
         }
         let r = p.text(pos2(x, y), Align2::LEFT_CENTER, what, FontId::proportional(FS_LABEL - 1.0), with_alpha(FAINT, 0.9));
+        // O "?" é clicável: fixa ou esconde a lista de atalhos.
+        if key == "?" {
+            let hit = Rect::from_min_max(pos2(x - 26.0, y - 10.0), pos2(r.right() + 2.0, y + 10.0));
+            let resp = ui.interact(hit, egui::Id::unique("sky_hints_toggle"), Sense::click());
+            if resp.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            if resp.clicked() {
+                st.hints_pin = !st.hints_pin;
+            }
+        }
         x = r.right() + 14.0;
+    }
+
+    // Legenda das linhas (só no Céu, com as constelações à vista): o que é traço fino, traço
+    // com brilho, ponte e estrela-guia. Recolhida, é uma pílula no canto.
+    if w_con > 0.5 && st.mode == Mode::Synergy {
+        let left = st.blocked.iter().filter(|b| b.bottom() > rect.bottom() - 60.0 && b.left() < rect.left() + 80.0).map(|b| b.right() + 18.0).fold(rect.left() + 20.0, f32::max);
+        let pill = Rect::from_min_size(pos2(left, rect.bottom() - 62.0), vec2(92.0, 24.0));
+        let resp = ui.interact(pill, egui::Id::unique("sky_legend"), Sense::click());
+        let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
+        let open = ui.ctx().animate_bool_with_time(egui::Id::unique("sky_legend_open"), st.legend_open, crate::motion::QUICK);
+        p.rect(pill, 12.0, with_alpha(theme::hex_color("#0B0D14").unwrap_or(BASE), 0.85), Stroke::new(1.0, with_alpha(LINE_STRONG, 0.6 + 0.4 * hov)), egui::StrokeKind::Inside);
+        p.text(pill.center(), Align2::CENTER_CENTER, if st.legend_open { "Legenda  ⌃" } else { "Legenda  ⌄" }, FontId::proportional(FS_LABEL - 1.0), mix(MUTED, STAR, hov));
+        if resp.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if resp.clicked() {
+            st.legend_open = !st.legend_open;
+        }
+        if open > 0.01 {
+            let rows: Vec<(u8, &str)> = {
+                let mut v = vec![(0u8, "Mesma constelação (região ou casa)"), (1, "Também jogam juntos nos guias"), (2, "Ponte: as duas constelações jogam juntas"), (3, "Estrela-guia: a mais votada da constelação")];
+                if w_bh > 0.5 {
+                    v.push((4, "Buraco negro: sem laço nos guias"));
+                }
+                v
+            };
+            let h = 14.0 + rows.len() as f32 * 22.0;
+            let panel = Rect::from_min_size(pos2(left, pill.top() - 8.0 - h), vec2(300.0, h));
+            let a = open;
+            p.rect(panel, 10.0, with_alpha(theme::hex_color("#0B0D14").unwrap_or(BASE), 0.92 * a), Stroke::new(1.0, with_alpha(LINE, a)), egui::StrokeKind::Inside);
+            let col = with_alpha(mix(SYN, STAR, 0.3), a);
+            for (k, (kind, txt)) in rows.iter().enumerate() {
+                let cy = panel.top() + 18.0 + k as f32 * 22.0;
+                let (s0, s1) = (pos2(panel.left() + 14.0, cy), pos2(panel.left() + 50.0, cy));
+                match kind {
+                    0 => {
+                        p.line_segment([s0, s1], Stroke::new(0.8, with_alpha(col, 0.6 * a)));
+                    }
+                    1 => {
+                        p.line_segment([s0, s1], Stroke::new(6.0, with_alpha(col, 0.08 * a)));
+                        p.line_segment([s0, s1], Stroke::new(2.0, with_alpha(col, 0.9 * a)));
+                    }
+                    2 => {
+                        let pts: Vec<Pos2> = (0..=12).map(|j| {
+                            let t = j as f32 / 12.0;
+                            pos2(egui::lerp(s0.x..=s1.x, t), cy + 5.0 - (t * (1.0 - t) * 4.0) * 9.0)
+                        }).collect();
+                        p.add(egui::Shape::line(pts, Stroke::new(1.6, with_alpha(mix(CONSTELLATION[0], CONSTELLATION[1], 0.5), 0.8 * a))));
+                    }
+                    3 => {
+                        let c = pos2((s0.x + s1.x) / 2.0, cy);
+                        for d in [vec2(1.0, 0.0), vec2(0.0, 1.0)] {
+                            p.line_segment([c - d * 8.0, c + d * 8.0], Stroke::new(1.0, with_alpha(STAR, 0.7 * a)));
+                        }
+                        p.circle_filled(c, 2.5, with_alpha(STAR, a));
+                    }
+                    _ => {
+                        let c = pos2((s0.x + s1.x) / 2.0, cy);
+                        p.circle_filled(c, 6.0, with_alpha(BASE, a));
+                        p.circle_stroke(c, 7.5, Stroke::new(1.2, with_alpha(HOLE, 0.8 * a)));
+                    }
+                }
+                p.text(pos2(panel.left() + 62.0, cy), Align2::LEFT_CENTER, *txt, FontId::proportional(FS_LABEL - 1.0), with_alpha(TEXT, a));
+            }
+        }
     }
 
     let card_links: Vec<(Pos2, Pos2, Color32)> = fi.map(|fi| lk.iter().filter_map(|l| idx_of(l.id).filter(|i| visible(&stars[*i])).map(|i| (units[fi], units[i], l.color()))).collect()).unwrap_or_default();
@@ -4173,12 +4361,30 @@ fn hud(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, area: 
                                 }
                             }
                         };
-                        // Duas linhas explícitas: a quebra automática do egui não move um grupo
-                        // inteiro (ele só sabe o tamanho depois de desenhado) e o cortava na borda.
-                        ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                        // Uma linha só: as camadas (o que o céu desenha e as relações da estrela
+                        // em foco) num menu, e os filtros à vista. Antes eram três grupos de
+                        // chips em duas linhas, mais pesados que o próprio céu.
                         ui.horizontal(|ui| {
-                        hud_group(ui, "Céu", |ui| chips(ui, st, &Layer::ALL[..SKY_LAYERS], false));
+                        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                        let n_on = Layer::ALL.iter().filter(|l| st.available(**l) && st.on(**l)).count();
+                        let n_ok = Layer::ALL.iter().filter(|l| st.available(**l)).count();
+                        let b = ui.add(
+                            egui::Button::new(RichText::new(format!("Camadas  {n_on}/{n_ok}  ⌄")).size(FS_LABEL).color(TEXT))
+                                .fill(with_alpha(STAR, 0.04))
+                                .stroke(Stroke::new(1.0, with_alpha(LINE_STRONG, 0.7)))
+                                .corner_radius(8)
+                                .min_size(vec2(0.0, 30.0)),
+                        );
+                        let b = super::action_tip(b, "O que o céu desenha e as relações da estrela em foco", None);
+                        egui::Popup::menu(&b).width(320.0).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+                            ui.set_width(320.0);
+                            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                            ui.label(RichText::new("CÉU").size(FS_LABEL - 1.0).color(FAINT).extra_letter_spacing(1.0));
+                            ui.horizontal_wrapped(|ui| chips(ui, st, &Layer::ALL[..SKY_LAYERS], false));
+                            ui.add_space(S2);
+                            ui.label(RichText::new("RELAÇÕES DA ESTRELA EM FOCO").size(FS_LABEL - 1.0).color(FAINT).extra_letter_spacing(1.0));
+                            ui.horizontal_wrapped(|ui| chips(ui, st, &Layer::ALL[SKY_LAYERS..], true));
+                        });
                         hud_group(ui, "Filtrar", |ui| {
                             element_tray(ui, cx, lib, st);
                             let (sep, _) = ui.allocate_exact_size(vec2(9.0, 30.0), Sense::hover());
@@ -4195,8 +4401,6 @@ fn hud(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, area: 
                                 }
                             }
                         });
-                        });
-                        hud_group(ui, "Relações", |ui| chips(ui, st, &Layer::ALL[SKY_LAYERS..], true));
                         });
                     });
                     let sz = r2.response.rect.size();
@@ -4719,15 +4923,72 @@ fn sec_head(ui: &mut egui::Ui, c: Color32, title: &str, n: usize) {
     ui.add_space(2.0);
 }
 
+/// Painel sem estrela em foco: um resumo do céu em vez de um aviso vazio. Constelações e
+/// pontes levam até lá no clique.
+fn sky_summary(ui: &mut egui::Ui, lib: &Library, st: &SkyState) {
+    ui.label(theme::title("O céu agora", FS_PANEL_TITLE));
+    ui.label(RichText::new("Passe o mouse ou clique numa estrela: as camadas ligadas desenham as relações dela e a lista aparece aqui.").size(FS_LABEL).color(FAINT));
+    let Some(g) = st.graph.as_ref() else { return };
+    let in_groups: std::collections::HashSet<u32> = g.groups.iter().flat_map(|x| x.1.iter().copied()).collect();
+    let loose = lib.resonators.iter().filter(|r| !in_groups.contains(&r.id)).count();
+    ui.add_space(S3);
+    ui.label(RichText::new(format!("{} estrelas · {} constelações · {loose} soltas", lib.resonators.len(), g.groups.len())).monospace().size(FS_LABEL).color(MUTED));
+    // Uma linha clicável: ponto na cor, texto e um número à direita.
+    let row = |ui: &mut egui::Ui, col: Color32, text: &str, n: &str, tip: &str| -> bool {
+        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::click());
+        let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
+        let p = ui.painter_at(r);
+        if hov > 0.0 {
+            p.rect_filled(r, 6.0, with_alpha(STAR, 0.05 * hov));
+        }
+        p.circle_filled(pos2(r.left() + 10.0, r.center().y), 3.5, col);
+        super::text_elided(&p, pos2(r.left() + 22.0, r.center().y - 8.0), text, FontId::proportional(FS_LABEL + 1.0), mix(TEXT, STAR, hov), r.width() - 70.0);
+        p.text(pos2(r.right() - 8.0, r.center().y), Align2::RIGHT_CENTER, n, FontId::monospace(FS_LABEL), FAINT);
+        if resp.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        super::action_tip(resp, tip, None).clicked()
+    };
+    if let Some((sg, sid)) = g.season {
+        if let (Some((_, _, name)), Some(r)) = (g.groups.get(sg), lib.resonator(sid)) {
+            ui.add_space(S3);
+            ui.label(theme::label("TEMPORADA"));
+            if row(ui, CONSTELLATION[sg % CONSTELLATION.len()], &format!("{name} · {}", loc(&r.name)), "nova", "A região do Resonator mais novo; o fundo do céu ganha a cor dela. Clique para ir até lá.") {
+                send(ui.ctx(), SkyCmd::Focus(sid));
+            }
+        }
+    }
+    let mut big: Vec<usize> = (0..g.groups.len()).collect();
+    big.sort_by_key(|i| std::cmp::Reverse(g.groups[*i].1.len()));
+    ui.add_space(S3);
+    ui.label(theme::label("MAIORES CONSTELAÇÕES"));
+    for i in big.into_iter().take(5) {
+        let (hub, members, name) = &g.groups[i];
+        if row(ui, CONSTELLATION[i % CONSTELLATION.len()], name, &members.len().to_string(), "Clique para ir até lá") {
+            send(ui.ctx(), SkyCmd::Focus(*hub));
+        }
+    }
+    let mut br: Vec<&(usize, usize, f32)> = g.bridges.iter().filter(|b| b.2 >= BRIDGE_MIN).collect();
+    br.sort_by(|a, b| b.2.total_cmp(&a.2));
+    if !br.is_empty() {
+        ui.add_space(S3);
+        ui.label(theme::label("PONTES MAIS FORTES"));
+        for &&(a, b, w) in br.iter().take(3) {
+            let (Some(ga), Some(gb)) = (g.groups.get(a), g.groups.get(b)) else { continue };
+            if row(ui, mix(CONSTELLATION[a % CONSTELLATION.len()], CONSTELLATION[b % CONSTELLATION.len()], 0.5), &format!("{} × {}", ga.2, gb.2), &format!("{:.0}%", w * 100.0), "Os Resonators das duas jogam juntos nos guias (força relativa à maior ponte). Clique para ir até a primeira.") {
+                send(ui.ctx(), SkyCmd::Focus(ga.0));
+            }
+        }
+    }
+}
+
 fn inspector(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, focus: Option<u32>, why: &'static str) {
     let now = ui.input(|i| i.time);
     glass().inner_margin(0).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.set_height(ui.available_height());
         let Some(r) = focus.and_then(|id| lib.resonator(id)) else {
-            egui::Frame::new().inner_margin(S4 as i8).show(ui, |ui| {
-                empty_state(ui, "Nenhuma estrela em foco", "Passe o mouse ou clique numa estrela. As camadas ligadas desenham as relações dela no céu e a lista aparece aqui.");
-            });
+            egui::Frame::new().inner_margin(S4 as i8).show(ui, |ui| sky_summary(ui, lib, st));
             return;
         };
         let rel = relations(cx.store, lib, r.id);

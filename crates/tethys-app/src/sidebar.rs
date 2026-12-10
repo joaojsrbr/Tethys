@@ -262,7 +262,11 @@ pub fn show(
         let focus = dock.map(|d| d.p).or(open.as_ref().map(|o| o.p)).unwrap_or(0.0) * (1.0 - calm);
         let dim = 1.0 - 0.6 * focus;
         let more_id = Id::unique("sidebar_more");
-        let menu = egui::ScrollArea::vertical().max_height(scroll_h).auto_shrink([false, false]).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
+        // A pílula "Mais" ganha uma faixa própria sob o menu (antes ficava por cima do último
+        // item, tapando o nome). A faixa só existe quando sobra menu para rolar.
+        let room_id = Id::unique("sidebar_more_room");
+        let more_room = ctx.data(|d| d.get_temp::<f32>(room_id)).unwrap_or(0.0);
+        let menu = egui::ScrollArea::vertical().max_height((scroll_h - more_room).max(60.0)).auto_shrink([false, false]).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
             // Pedido do botão "Mais": rola uma página com a animação padrão.
             if let Some(dy) = ctx.data_mut(|d| d.remove_temp::<f32>(more_id)) {
                 ui.scroll_with_delta(vec2(0.0, -dy));
@@ -359,9 +363,17 @@ pub fn show(
             if above > 0.0 {
                 views::vgradient(&p, Rect::from_min_size(r.min, vec2(r.width(), fade)), with_alpha(bg, above), with_alpha(bg, 0.0));
             }
-            if below > 0.0 && k > 0.5 {
+            let want = if max > 1.0 && k > 0.5 { 26.0 } else { 0.0 };
+            if (want - more_room).abs() > 0.5 {
+                ctx.data_mut(|d| d.insert_temp(room_id, want));
+                ctx.request_repaint();
+            }
+            if below > 0.0 {
                 views::vgradient(&p, Rect::from_min_max(pos2(r.left(), r.bottom() - fade), r.max), with_alpha(bg, 0.0), with_alpha(bg, below));
-                let pr = Rect::from_center_size(pos2(r.center().x, r.bottom() - 12.0), vec2(64.0, 20.0));
+            }
+            if below > 0.0 && k > 0.5 && more_room > 0.0 {
+                let pr = Rect::from_center_size(pos2(r.center().x, r.bottom() + more_room / 2.0), vec2(64.0, 20.0));
+                let p = ui.painter_at(pr.expand(1.0));
                 let resp = ui.interact(pr, Id::unique("sidebar_more_btn"), Sense::click());
                 let hov = ctx.animate_bool_with_time(resp.id, resp.hovered(), 0.12);
                 let a = below * dim;
