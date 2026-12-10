@@ -12,7 +12,10 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
   - **Por trecho de pity (padrão):** o histórico vem agrupado por 5★. Cada trecho fica fechado numa linha com o retrato, o 50/50, as datas, uma faixa de tiros e o custo; o clique abre os tiros. As 3★ viram quadradinhos e só 4★ e 5★ aparecem em carta.
   - **Multis por dia:** um cabeçalho por dia, com os multis lado a lado. **Tabela:** uma linha por tiro, virtualizada. As duas abrem em "Com 4★".
   - **Barra presa e régua de meses:** filtros, busca (`/`) e contagem ficam presos no topo. À direita, uma régua com os meses e os retratos das 5★ leva a qualquer ponto com um clique ou arrastando.
-  - **Painel ao lado do Pity** (tela larga): clicar num banner mostra os trechos dele ali mesmo. A importação foi para o menu ⋯ do hero.
+  - **Painel ao lado do Pity** (tela larga): clicar num banner mostra os trechos dele ali mesmo, numa segunda coluna da mesma rolagem. A importação foi para o menu ⋯ do hero.
+  - **Pista de sorte:** cada trecho mostra a escala inteira até o pity máximo. A 5★ é um losango no ponto em que saiu, o resto da pista fica apagado e, no trecho em andamento, o próximo tiro pulsa. Uma 5★ antes da metade do máximo fica com o número dourado ("cedo"). A arte da 5★ surge pela direita da linha.
+  - **Régua de meses à esquerda:** o ano aparece quando muda, o mês do topo da tela fica aceso e a parte visível vira um trecho aceso da linha. Os retratos das 5★ ficam na altura do mês, lado a lado quando se juntam.
+  - **Sem cortes secos:** a lista some num degradê sob a barra e no pé da tela, e a arte dos cards de banner some pelo pé.
 - **Convene: linha do tempo, voo até a ficha e volta, banners ligados ao histórico.**
   - **Linha do tempo:** uma faixa por banner com a densidade de tiros e cada 5★ como retrato na data. O contorno é vermelho quando perdeu o 50/50.
   - **Voo de ida e volta:** clicar numa 5★, num tiro do histórico, num retrato do 50/50, numa barra do gráfico ou num retrato da linha do tempo abre a ficha com a imagem voando até o topo dela. Ao voltar, a imagem volta voando para o card (`motion::fly_back`).
