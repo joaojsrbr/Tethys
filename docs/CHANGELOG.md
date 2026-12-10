@@ -16,6 +16,7 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
   - **Barra de cima numa linha:** as camadas do céu e as relações foram para o menu "Camadas n/m ⌄", e os filtros de elemento e raridade ficam à vista.
   - **Legenda** recolhível no canto: o que é traço fino, traço com brilho, ponte, estrela-guia e buraco negro.
   - **Atalhos do rodapé:** aparecem por 10 s ao entrar na tela e depois viram um "?". O clique no "?" (ou a tecla ?) fixa ou esconde a lista.
+- **Barra lateral, dock do Observatório:** em barra estreita o botão "Fechar" encolhe até virar só o ×, sem cobrir o título. O mini-mapa também encolhe e o "sem foco" é cortado com reticências em vez de sair do card.
 - **Barra lateral:** a pílula "Mais ⌄" ganhou uma faixa própria sob o menu e não cobre mais o último item.
 - **Céu do Tethys: traço das constelações sem piscar.** Com as estrelas se mexendo, duas ligações de tamanho quase igual se revezavam a cada quadro (dava para ver na Nova Federação). Agora cada constelação mantém o mesmo traçado até o novo ficar bem mais curto (mais de 4%) ou os membros mudarem. Vale para todas.
 - **Convene: hero e abas por aba.**

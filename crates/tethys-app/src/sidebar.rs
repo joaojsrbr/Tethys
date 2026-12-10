@@ -896,7 +896,9 @@ pub fn observatory(ui: &mut egui::Ui, store: &Store, sync: &SyncStatus, card: Re
     let hov = ctx.animate_bool_with_time(resp.id, resp.hovered(), motion::QUICK);
     p.rect(btn, R_PANEL, mix(glass, CONTROL, hov.max(k * 0.6)), Stroke::new(1.0, mix(LINE, with_alpha(views::sky::SYN, 0.6), k.max(hov * 0.4))), egui::StrokeKind::Inside);
     let ic = mix(MUTED, STAR, hov.max(k));
-    let ix = btn.left() + 20.0;
+    // Estreito (só o ×): o ícone vai para o meio e o texto some.
+    let narrow = ((70.0 - btn.width()) / 20.0).clamp(0.0, 1.0);
+    let ix = egui::lerp((btn.left() + 20.0)..=btn.center().x, narrow);
     let cy = btn.center().y;
     // Três linhas → ×: a do meio some, as de fora giram 45° em sentidos opostos.
     let ang = kb * std::f32::consts::FRAC_PI_4;
@@ -907,7 +909,9 @@ pub fn observatory(ui: &mut egui::Ui, store: &Store, sync: &SyncStatus, card: Re
     }
     p.line_segment([pos2(ix - 6.0 * (1.0 - kb), cy), pos2(ix + 6.0 * (1.0 - kb), cy)], Stroke::new(1.5, with_alpha(ic, 1.0 - kb)));
     let (label, la_) = if k < 0.5 { ("Menu", 1.0 - k * 2.0) } else { ("Fechar", k * 2.0 - 1.0) };
-    p.text(pos2(ix + 14.0, cy), Align2::LEFT_CENTER, label, FontId::new(FS_CONTROL, theme::strong()), with_alpha(ic, la_.max(0.15)));
+    if narrow < 1.0 {
+        p.with_clip_rect(btn.shrink(2.0)).text(pos2(ix + 14.0, cy), Align2::LEFT_CENTER, label, FontId::new(FS_CONTROL, theme::strong()), with_alpha(ic, la_.max(0.15) * (1.0 - narrow)));
+    }
     if resp.hovered() {
         ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
     }
@@ -981,7 +985,10 @@ pub fn menu_btn_rect(ctx: &egui::Context, btn: Rect, k: f32, drop: f32) -> Rect 
     let kb = ease_in_out(k);
     match ctx.data(|d| d.get_temp::<Rect>(Id::unique(OBS_DOCK))).filter(|_| k > 0.0) {
         Some(dc) => {
-            let to = Rect::from_min_size(pos2(dc.right() - 88.0, dc.top() - 26.0), vec2(88.0, 24.0));
+            // Cabe à direita do título "Observatório" (~84 px): em barra estreita o botão encolhe
+            // até virar só o ×, em vez de cobrir o título.
+            let bw = (dc.width() - 92.0).clamp(30.0, 88.0);
+            let to = Rect::from_min_size(pos2(dc.right() - bw, dc.top() - 26.0), vec2(bw, 24.0));
             Rect::from_min_max(btn.min.lerp(to.min, kb), btn.max.lerp(to.max, kb))
         }
         None => btn.translate(vec2(0.0, drop * kb)),
@@ -1003,7 +1010,8 @@ const OBS_DOCK_CARD: f32 = 92.0;
 const OBS_DOCK_H: f32 = S2 + 22.0 + OBS_DOCK_CARD;
 
 fn dock_rects(card: Rect) -> (Rect, Rect) {
-    (card, Rect::from_min_size(card.min + vec2(8.0, 8.0), vec2(112.0, card.height() - 16.0)))
+    // Em barra estreita o mini-mapa encolhe e sobra lugar para o texto ao lado.
+    (card, Rect::from_min_size(card.min + vec2(8.0, 8.0), vec2((card.width() * 0.55).min(112.0), card.height() - 16.0)))
 }
 
 /// Observatório pousado na barra aberta por cima do Céu, no formato do "Aberto agora": mini-mapa
@@ -1055,7 +1063,7 @@ fn obs_dock(ui: &mut egui::Ui, store: &Store, c: &views::sky::SkyCard, acts: &mu
                 }
             }
             None => {
-                p.text(pos2(x, card.top() + 20.0), Align2::LEFT_CENTER, "sem foco", FontId::proportional(FS_LABEL), FAINT);
+                views::text_elided(p, pos2(x, card.top() + 12.0), "sem foco", FontId::proportional(FS_LABEL), FAINT, maxw);
             }
         }
         // Camadas: pontos que ligam/desligam (a cor cheia = ligada).
