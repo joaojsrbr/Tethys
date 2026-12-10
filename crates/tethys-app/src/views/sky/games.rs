@@ -3,9 +3,10 @@
 //!
 //! - **Quem é essa estrela?** (clique na singularidade central): a silhueta de um Resonator e
 //!   quatro nomes; a resposta revela o retrato. Dez rodadas.
-//! - **Horizonte de eventos** (clique no buraco negro): estrelas caem em espiral no horizonte;
-//!   resgate (clique) as do elemento pedido antes que sumam. Três vidas; o elemento pedido muda de
-//!   tempos em tempos e o ritmo acelera.
+//! - **Pôr em órbita** (clique no buraco negro): estilingue gravitacional. Puxe a estrela da vez e
+//!   solte; ela cai sob a gravidade do buraco (simulação de verdade, órbitas de Kepler). Uma volta
+//!   inteira sem cair no horizonte, escapar ou bater em quem já orbita = em órbita, e ela fica
+//!   girando. Órbita quase circular vale ponto extra. Três vidas.
 //!
 //! O painel nasce do ponto clicado, por cima do céu (camada da frente: o céu embaixo não recebe
 //! cliques nem zoom enquanto o jogo está aberto). Esc, ✕ ou clique fora fecham.
@@ -16,7 +17,7 @@ use super::*;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Kind {
     Quiz,
-    Horizon,
+    Orbit,
 }
 
 #[derive(Clone)]
@@ -33,14 +34,11 @@ pub(super) struct Game {
 #[derive(Clone)]
 enum Play {
     Quiz(Quiz),
-    Horizon(Horizon),
+    Orbit(Orbit),
 }
 
 const QUIZ_ROUNDS: usize = 10;
 const LIVES: u8 = 3;
-/// Quanto tempo o elemento pedido fica antes de trocar (s).
-const TARGET_EVERY: f64 = 14.0;
-const COUNTDOWN: f64 = 2.4;
 
 #[derive(Clone)]
 struct Quiz {
@@ -57,40 +55,103 @@ struct Quiz {
     record: bool,
 }
 
+/// Força do buraco negro (raio da arena = 1, tempo em segundos): uma órbita circular em r = 0,5
+/// leva uns 3 s.
+const GM: f32 = 0.55;
+/// Raio do horizonte (cair aqui = engolida).
+const HORIZON: f32 = 0.085;
+/// Longe demais: escapou.
+const ESCAPE_R: f32 = 1.22;
+/// Distância em que duas estrelas se chocam.
+const HIT_R: f32 = 0.075;
+/// Anel onde a próxima estrela espera.
+const PAD_R: f32 = 0.86;
+/// Quanto dá para puxar o estilingue e a velocidade máxima do lançamento.
+const PULL_MAX: f32 = 0.38;
+const MAX_V: f32 = 1.45;
+/// Quanto da trajetória a mira mostra (s): o resto é com você.
+const AIM_PREVIEW: f32 = 1.1;
+/// Excentricidade abaixo da qual a órbita é "perfeita" (quase um círculo).
+const PERFECT_E: f32 = 0.12;
+
+/// Uma estrela sob a gravidade do buraco negro (em unidades da arena).
 #[derive(Clone)]
-struct Faller {
+struct Body {
     id: u32,
     el: u32,
-    ang: f32,
-    t0: f64,
-    dur: f32,
-    spin: f32,
+    pos: Vec2,
+    vel: Vec2,
+    /// Ângulo varrido em volta do buraco: uma volta inteira (2π) = em órbita.
+    sweep: f32,
+    last_ang: f32,
+    rmin: f32,
+    rmax: f32,
+    trail: Vec<Vec2>,
+    /// Quando entrou em órbita.
+    settled: f64,
 }
 
+impl Body {
+    fn new(id: u32, el: u32, pos: Vec2, vel: Vec2) -> Self {
+        let r = pos.length();
+        Self { id, el, pos, vel, sweep: 0.0, last_ang: pos.y.atan2(pos.x), rmin: r, rmax: r, trail: vec![], settled: 0.0 }
+    }
+
+    /// Um passo de Euler semi-implícito (conserva bem a energia da órbita) e a conta da volta.
+    fn step(&mut self, h: f32) {
+        let r2 = self.pos.length_sq().max(1e-4);
+        self.vel -= self.pos * (GM / (r2 * r2.sqrt())) * h;
+        self.pos += self.vel * h;
+        let a = self.pos.y.atan2(self.pos.x);
+        let mut d = a - self.last_ang;
+        if d > PI {
+            d -= TAU;
+        } else if d < -PI {
+            d += TAU;
+        }
+        self.sweep += d;
+        self.last_ang = a;
+        let r = self.pos.length();
+        self.rmin = self.rmin.min(r);
+        self.rmax = self.rmax.max(r);
+    }
+
+    fn ecc(&self) -> f32 {
+        (self.rmax - self.rmin) / (self.rmax + self.rmin).max(1e-4)
+    }
+}
+
+/// Texto que sobe e some (resultado de um lançamento).
 #[derive(Clone)]
-struct Fx {
-    at: Pos2,
+struct Note {
+    text: &'static str,
     col: Color32,
+    at: Vec2,
     t0: f64,
-    good: bool,
-    id: Option<u32>,
 }
 
+/// "Pôr em órbita": estilingue gravitacional em volta do buraco negro.
 #[derive(Clone)]
-struct Horizon {
-    start: f64,
-    stars: Vec<Faller>,
-    next_spawn: f64,
-    target: u32,
-    target_t: f64,
+struct Orbit {
+    /// Próximos Resonators (embaralhados; o último é o da vez).
+    queue: Vec<u32>,
+    /// Onde a estrela da vez espera (ângulo no anel de lançamento).
+    pad_ang: f32,
+    /// Puxando o estilingue: ponto puxado (unidades da arena).
+    aim: Option<Vec2>,
+    flying: Option<Body>,
+    /// Estrelas em órbita (continuam girando até o fim).
+    bodies: Vec<Body>,
     lives: u8,
     score: u32,
-    fx: Vec<Fx>,
-    over: Option<f64>,
-    /// Quando a última vida foi perdida (o contador de vidas pisca).
+    perfect: u32,
+    notes: Vec<Note>,
+    /// Ondas: onde, cor e início (queda no horizonte, choque, entrada em órbita).
+    rings: Vec<(Vec2, Color32, f64)>,
     hurt: f64,
-    /// A partida bateu o recorde.
+    over: Option<f64>,
     record: bool,
+    last: f64,
 }
 
 fn best_id() -> egui::Id {
@@ -106,7 +167,7 @@ fn set_best(ctx: &egui::Context, kind: Kind, v: u32) -> bool {
     let (q, h) = best(ctx);
     let (q2, h2) = match kind {
         Kind::Quiz => (q.max(v), h),
-        Kind::Horizon => (q, h.max(v)),
+        Kind::Orbit => (q, h.max(v)),
     };
     ctx.data_mut(|d| d.insert_persisted(best_id(), (q2, h2)));
     (q2, h2) != (q, h)
@@ -133,7 +194,7 @@ impl Game {
         let mut rng = Rng::new((now * 1000.0) as u64 ^ 0x5EED);
         let play = match kind {
             Kind::Quiz => Play::Quiz(Quiz::new(&mut rng, lib)),
-            Kind::Horizon => Play::Horizon(Horizon::new(&mut rng, lib, now)),
+            Kind::Orbit => Play::Orbit(Orbit::new(&mut rng, lib, now)),
         };
         Self { kind, origin, t0: now, closing: None, rng, play }
     }
@@ -141,7 +202,7 @@ impl Game {
     fn restart(&mut self, lib: &Library, now: f64) {
         self.play = match self.kind {
             Kind::Quiz => Play::Quiz(Quiz::new(&mut self.rng, lib)),
-            Kind::Horizon => Play::Horizon(Horizon::new(&mut self.rng, lib, now)),
+            Kind::Orbit => Play::Orbit(Orbit::new(&mut self.rng, lib, now)),
         };
     }
 }
@@ -202,59 +263,59 @@ impl Quiz {
     }
 }
 
-impl Horizon {
+impl Orbit {
     fn new(rng: &mut Rng, lib: &Library, now: f64) -> Self {
-        let target = Self::elements(lib).first().copied().unwrap_or(0);
-        let mut h = Self { start: now + COUNTDOWN, stars: vec![], next_spawn: now + COUNTDOWN, target, target_t: now, lives: LIVES, score: 0, fx: vec![], over: None, hurt: -10.0, record: false };
-        h.retarget(rng, lib, now);
-        h
+        let mut o = Self { queue: vec![], pad_ang: 0.0, aim: None, flying: None, bodies: vec![], lives: LIVES, score: 0, perfect: 0, notes: vec![], rings: vec![], hurt: -10.0, over: None, record: false, last: now };
+        o.refill(rng, lib);
+        o.pad_ang = rng.next() * TAU;
+        o
     }
 
-    /// Elementos que têm alguém com retrato.
-    fn elements(lib: &Library) -> Vec<u32> {
-        lib.elements.iter().filter(|e| lib.resonators.iter().any(|r| r.icon.is_some() && r.element_id == e.id)).map(|e| e.id).collect()
-    }
-
-    fn retarget(&mut self, rng: &mut Rng, lib: &Library, now: f64) {
-        let all = Self::elements(lib);
-        let one = all.len() == 1;
-        let els: Vec<u32> = all.into_iter().filter(|e| *e != self.target || one).collect();
-        if let Some(e) = pick(rng, &els) {
-            self.target = e;
+    /// Fila nova, sem repetir quem já está em órbita enquanto houver gente de fora.
+    fn refill(&mut self, rng: &mut Rng, lib: &Library) {
+        if !self.queue.is_empty() {
+            return;
         }
-        self.target_t = now;
+        let mut ids: Vec<u32> = pool(lib).iter().map(|r| r.id).filter(|id| !self.bodies.iter().any(|b| b.id == *id)).collect();
+        if ids.is_empty() {
+            ids = pool(lib).iter().map(|r| r.id).collect();
+        }
+        shuffle(rng, &mut ids);
+        self.queue = ids;
     }
 
-    /// Segundos de jogo (sem a contagem).
-    fn played(&self, now: f64) -> f32 {
-        (now - self.start).max(0.0) as f32
+    fn pad(&self) -> Vec2 {
+        vec2(self.pad_ang.cos(), self.pad_ang.sin()) * PAD_R
     }
 
-    fn spawn(&mut self, rng: &mut Rng, lib: &Library, now: f64) {
-        let all = pool(lib);
-        let tgt: Vec<&Resonator> = all.iter().copied().filter(|r| r.element_id == self.target).collect();
-        let rest: Vec<&Resonator> = all.iter().copied().filter(|r| r.element_id != self.target).collect();
-        let from = if (rng.next() < 0.45 && !tgt.is_empty()) || rest.is_empty() { &tgt } else { &rest };
-        let Some(r) = pick(rng, from) else { return };
-        let e = self.played(now);
-        self.stars.push(Faller {
-            id: r.id,
-            el: r.element_id,
-            ang: rng.next() * TAU,
-            t0: now,
-            dur: (6.2 - e * 0.05).max(2.8) + rng.next() * 1.2,
-            spin: if rng.next() < 0.5 { 1.0 } else { -1.0 } * (0.5 + rng.next() * 0.5),
-        });
-        self.next_spawn = now + ((1.35 - e as f64 * 0.012).max(0.5) * (0.75 + 0.5 * rng.next() as f64));
+    /// Velocidade do lançamento para o ponto puxado (o estilingue empurra para o lado oposto).
+    fn launch_v(&self, aim: Vec2) -> Vec2 {
+        let v = (self.pad() - aim) * (MAX_V / PULL_MAX);
+        let l = v.length();
+        if l > MAX_V { v * (MAX_V / l) } else { v }
     }
 
-    /// Posição de uma estrela: espiral de fora (borda da arena) até o horizonte, acelerando.
-    fn pos(f: &Faller, c: Pos2, rad: f32, hr: f32, now: f64) -> (Pos2, f32) {
-        let u = (((now - f.t0) as f32) / f.dur).clamp(0.0, 1.0);
-        let fall = u.powf(1.7);
-        let r = egui::lerp(rad..=hr * 0.9, fall);
-        let a = f.ang + f.spin * fall * TAU * 0.8;
-        (c + vec2(a.cos() * r, a.sin() * r * 0.78), u)
+    /// Puxada limitada ao alcance do estilingue.
+    fn clamp_aim(&self, aim: Vec2) -> Vec2 {
+        let d = aim - self.pad();
+        let l = d.length();
+        if l > PULL_MAX { self.pad() + d * (PULL_MAX / l) } else { aim }
+    }
+
+    fn lose(&mut self, ctx: &egui::Context, now: f64) {
+        self.lives = self.lives.saturating_sub(1);
+        self.hurt = now;
+        if self.lives == 0 {
+            self.over = Some(now);
+            self.record = set_best(ctx, Kind::Orbit, self.score);
+        }
+    }
+
+    /// Depois de um lançamento (deu certo ou não): a próxima estrela, num ponto novo do anel.
+    fn next(&mut self, rng: &mut Rng, lib: &Library) {
+        self.queue.pop();
+        self.refill(rng, lib);
+        self.pad_ang += PI * (0.4 + 1.2 * rng.next());
     }
 }
 
@@ -312,7 +373,7 @@ pub(super) fn show(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyS
             // Cabeçalho comum.
             let (kicker, title, tint) = match g.kind {
                 Kind::Quiz => ("MINIJOGO · SINGULARIDADE", "Quem é essa estrela?", CONSTELLATION[1]),
-                Kind::Horizon => ("MINIJOGO · BURACO NEGRO", "Horizonte de eventos", HOLE),
+                Kind::Orbit => ("MINIJOGO · BURACO NEGRO", "Pôr em órbita", HOLE),
             };
             p.text(inner.left_top(), Align2::LEFT_TOP, kicker, FontId::new(FS_LABEL - 1.0, theme::strong()), with_alpha(tint, 0.9));
             p.text(inner.left_top() + vec2(0.0, 16.0), Align2::LEFT_TOP, title, FontId::new(FS_PANEL_TITLE + 4.0, theme::display()), STAR);
@@ -332,7 +393,7 @@ pub(super) fn show(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyS
             let body = Rect::from_min_max(inner.min + vec2(0.0, 56.0), inner.max);
             let out = match &mut g.play {
                 Play::Quiz(q) => quiz(ui, cx, lib, q, &mut g.rng, body, now, reduced),
-                Play::Horizon(h) => horizon(ui, cx, lib, h, &mut g.rng, body, now, reduced),
+                Play::Orbit(o) => orbit(ui, cx, lib, o, &mut g.rng, body, now, reduced),
             };
             if let Some(a) = out {
                 match a {
@@ -343,7 +404,7 @@ pub(super) fn show(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyS
             // Fim de jogo: replay.
             let over = match &g.play {
                 Play::Quiz(q) => q.done.is_some(),
-                Play::Horizon(h) => h.over.is_some(),
+                Play::Orbit(o) => o.over.is_some(),
             };
             if over && ctx.input(|i| i.key_pressed(egui::Key::R)) {
                 g.restart(lib, now);
@@ -577,195 +638,289 @@ fn quiz_end(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, q: &Quiz, body: Rect
 }
 
 #[allow(clippy::too_many_arguments)]
-fn horizon(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, h: &mut Horizon, rng: &mut Rng, body: Rect, now: f64, reduced: bool) -> Option<Out> {
+fn orbit(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, o: &mut Orbit, rng: &mut Rng, body: Rect, now: f64, reduced: bool) -> Option<Out> {
     let ctx = ui.ctx().clone();
     let p = ui.painter().clone();
     let store = cx.store;
-    // Placar.
+    let dt = (now - o.last).clamp(0.0, 0.05) as f32;
+    o.last = now;
+    // Placar: pontos e vidas.
     let top = pos2(body.right() - 28.0, body.top() - 54.0);
-    let w = stat(&p, top, "RESGATES", &h.score.to_string(), STAR);
-    // Vidas: três luzes; a perdida apaga piscando.
-    let hurt = ((now - h.hurt) / 0.6) as f32;
+    let w = stat(&p, top, "PONTOS", &o.score.to_string(), STAR);
+    let w2 = stat(&p, top - vec2(w + S5, 0.0), "EM ÓRBITA", &o.bodies.len().to_string(), with_alpha(STAR, 0.8));
+    let lx = top.x - w - w2 - 2.0 * S5;
+    let hurt = ((now - o.hurt) / 0.6) as f32;
     for i in 0..LIVES {
-        let q = pos2(top.x - w - S5 - (LIVES - 1 - i) as f32 * 16.0, top.y + 24.0);
-        let alive = i < h.lives;
-        let flash = i == h.lives && hurt < 1.0;
-        if alive {
+        let q = pos2(lx - (LIVES - 1 - i) as f32 * 16.0, top.y + 24.0);
+        if i < o.lives {
             p.circle_filled(q, 5.0, HOLE);
             radial(&p, q, Vec2::splat(14.0), with_alpha(HOLE, 0.18));
         } else {
             p.circle_stroke(q, 4.5, Stroke::new(1.0, with_alpha(FAINT, 0.6)));
-            if flash {
+            if i == o.lives && hurt < 1.0 {
                 p.circle_filled(q, 5.0 + 6.0 * hurt, with_alpha(LAMENT, 0.6 * (1.0 - hurt)));
             }
         }
     }
-    p.text(pos2(top.x - w - S5 - (LIVES - 1) as f32 * 16.0 - 8.0, top.y), Align2::LEFT_TOP, "VIDAS", FontId::new(FS_LABEL - 2.0, theme::strong()), FAINT);
-    // Arena.
-    let arena = Rect::from_min_max(pos2(body.left(), body.top() + 44.0), body.max);
-    let c = arena.center();
-    let rad = (arena.width() / 2.0).min(arena.height() / 2.0 / 0.78) - 18.0;
-    let hr = (rad * 0.09).clamp(14.0, 26.0);
-    // Órbitas-guia tênues.
-    for j in 1..=3 {
-        let r = rad * j as f32 / 3.0;
-        let pts: Vec<Pos2> = (0..=72).map(|i| {
-            let t = i as f32 / 72.0 * TAU;
-            c + vec2(t.cos() * r, t.sin() * r * 0.78)
+    p.text(pos2(lx - (LIVES - 1) as f32 * 16.0 - 5.0, top.y), Align2::LEFT_TOP, "VIDAS", FontId::new(FS_LABEL - 2.0, theme::strong()), FAINT);
+
+    // Arena: raio 1 = metade do lado menor.
+    let c = body.center();
+    let rad = (body.width().min(body.height()) / 2.0 - 16.0).max(60.0);
+    let to_s = |v: Vec2| c + v * rad;
+    let sz = (rad * 0.12).clamp(22.0, 36.0);
+    let t_anim = if reduced { 0.0 } else { now as f32 };
+    // Anéis-guia: o de fora é o de lançamento.
+    for (r, a) in [(0.32, 0.05), (0.58, 0.05), (PAD_R, 0.12)] {
+        let pts: Vec<Pos2> = (0..=96).map(|i| {
+            let t = i as f32 / 96.0 * TAU;
+            to_s(vec2(t.cos(), t.sin()) * r)
         }).collect();
-        p.extend(egui::Shape::dashed_line(&pts, Stroke::new(0.8, with_alpha(STAR, 0.05)), 2.0, 8.0));
+        p.extend(egui::Shape::dashed_line(&pts, Stroke::new(0.8, with_alpha(STAR, a)), 2.0, 8.0));
     }
-    paint_black_hole(&p, c, hr, 1.0, if reduced { 0.0 } else { now as f32 }, false);
-    // Elemento pedido.
-    let el = lib.element(h.target);
-    let el_col = el.map(|e| element_color(&e.key)).unwrap_or(STAR);
-    let el_name = el.map(|e| loc(&e.name).to_string()).unwrap_or_default();
-    let tk = ((now - h.target_t) / 0.6) as f32;
-    let pulse = if tk < 1.0 { 1.0 - tk } else { 0.0 };
-    let banner = format!("Resgate só {el_name}");
-    let g = p.layout_no_wrap(banner, FontId::new(FS_BODY + 2.0 * pulse, theme::strong()), mix(el_col, STAR, 0.25 + 0.5 * pulse));
-    let br = Rect::from_center_size(pos2(c.x, body.top() + 14.0), g.size() + vec2(28.0, 12.0));
-    p.rect(br, 99, with_alpha(el_col, 0.10 + 0.15 * pulse), Stroke::new(1.0, with_alpha(el_col, 0.5 + 0.4 * pulse)), egui::StrokeKind::Inside);
-    p.circle_filled(pos2(br.left() + 12.0, br.center().y), 3.5, el_col);
-    p.galley(pos2(br.left() + 20.0, br.center().y - g.size().y / 2.0), g, STAR);
-    if h.over.is_none() && now >= h.start {
-        let left = TARGET_EVERY - (now - h.target_t);
-        let tw = br.width() - 24.0;
-        let bar = Rect::from_min_size(pos2(br.left() + 12.0, br.bottom() + 5.0), vec2(tw * (left / TARGET_EVERY).clamp(0.0, 1.0) as f32, 2.0));
-        p.rect_filled(bar, 1.0, with_alpha(el_col, 0.5));
+    paint_black_hole(&p, c, rad * HORIZON, 1.0, t_anim, o.aim.is_some());
+
+    // Física: as que estão em órbita seguem girando sempre; a lançada decide o destino.
+    enum Fate {
+        Flying,
+        Settled,
+        Swallowed,
+        Escaped,
+        Hit(usize),
     }
-    // Contagem regressiva.
-    if now < h.start {
-        let left = h.start - now;
-        let n = left.ceil() as i32;
-        let fr = (left.fract()) as f32;
-        let txt = if n >= 1 { n.to_string() } else { "Já!".to_string() };
-        p.text(c - vec2(0.0, rad * 0.45), Align2::CENTER_CENTER, txt, FontId::new(FS_PAGE + 16.0 * fr, theme::display()), with_alpha(STAR, fr.max(0.2)));
-        p.text(c + vec2(0.0, rad * 0.5), Align2::CENTER_CENTER, "Clique nas estrelas do elemento pedido antes que cruzem o horizonte.\nErrar o elemento ou deixar uma dele cair custa uma vida.", FontId::proportional(FS_LABEL), MUTED);
-        h.target_t = now;
-        return None;
-    }
-    if let Some(t_over) = h.over {
-        return horizon_end(ui, h, arena, now - t_over, reduced);
-    }
-    // Ritmo: novas estrelas e troca do elemento.
-    if now >= h.next_spawn {
-        h.spawn(rng, lib, now);
-    }
-    if now - h.target_t > TARGET_EVERY {
-        h.retarget(rng, lib, now);
-    }
-    // Estrelas caindo.
-    let ptr = ctx.input(|i| i.pointer.hover_pos());
-    let clicked = ctx.input(|i| i.pointer.primary_clicked());
-    let mut hit: Option<usize> = None;
-    let mut swallowed: Vec<usize> = vec![];
-    let sz = (rad * 0.11).clamp(24.0, 38.0);
-    for (i, f) in h.stars.iter().enumerate() {
-        let (q, u) = Horizon::pos(f, c, rad, hr, now);
-        if u >= 1.0 {
-            swallowed.push(i);
+    let mut fate = Fate::Flying;
+    let n = ((dt * 240.0).ceil() as usize).max(1);
+    let h = dt / n as f32;
+    for _ in 0..n {
+        for b in o.bodies.iter_mut() {
+            b.step(h);
+        }
+        if o.over.is_some() {
             continue;
         }
-        let Some(r) = lib.resonator(f.id) else { continue };
-        let col = lib.element(f.el).map(|e| element_color(&e.key)).unwrap_or(STAR);
-        // Espaguetificação: perto do fim a estrela estica na direção do buraco.
-        let s = sz * (1.0 - 0.45 * u.powf(3.0));
-        let fade_in = ((now - f.t0) / 0.25).min(1.0) as f32;
-        let over = ptr.is_some_and(|m| m.distance(q) < s * 0.6);
-        let tail = (q - c).normalized();
-        p.line_segment([q, q + tail * s * (0.6 + 1.2 * u)], Stroke::new(s * 0.18, with_alpha(col, 0.18 * fade_in)));
-        if over {
-            radial(&p, q, Vec2::splat(s * 1.4), with_alpha(col, 0.25));
-            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
-        ui.scope(|ui| {
-            ui.multiply_opacity(fade_in);
-            avatar(ui, store, Rect::from_center_size(q, Vec2::splat(s)), r.icon.as_deref(), col);
-        });
-        if over && clicked && hit.is_none() {
-            hit = Some(i);
-        }
-    }
-    if let Some(i) = hit {
-        let f = h.stars.remove(i);
-        let (q, _) = Horizon::pos(&f, c, rad, hr, now);
-        let ok = f.el == h.target;
-        let col = lib.element(f.el).map(|e| element_color(&e.key)).unwrap_or(STAR);
-        if ok {
-            h.score += 1;
-        } else {
-            h.lives = h.lives.saturating_sub(1);
-            h.hurt = now;
-        }
-        h.fx.push(Fx { at: q, col, t0: now, good: ok, id: Some(f.id) });
-        swallowed.retain(|j| *j != i);
-        for j in swallowed.iter_mut() {
-            if *j > i {
-                *j -= 1;
+        if let Some(f) = o.flying.as_mut() {
+            f.step(h);
+            let r = f.pos.length();
+            fate = if r < HORIZON {
+                Fate::Swallowed
+            } else if r > ESCAPE_R {
+                Fate::Escaped
+            } else if let Some(j) = o.bodies.iter().position(|b| (b.pos - f.pos).length() < HIT_R) {
+                Fate::Hit(j)
+            } else if f.sweep.abs() >= TAU {
+                Fate::Settled
+            } else {
+                Fate::Flying
+            };
+            if !matches!(fate, Fate::Flying) {
+                break;
             }
         }
     }
-    for &i in swallowed.iter().rev() {
-        let f = h.stars.remove(i);
-        if f.el == h.target {
-            h.lives = h.lives.saturating_sub(1);
-            h.hurt = now;
-            h.fx.push(Fx { at: c, col: LAMENT, t0: now, good: false, id: None });
-        } else {
-            h.fx.push(Fx { at: c, col: HOLE, t0: now, good: true, id: None });
+    // Em órbita fica longe do horizonte e da borda; se sair (erro numérico), some sem custo.
+    o.bodies.retain(|b| (HORIZON..ESCAPE_R).contains(&b.pos.length()));
+    for b in o.bodies.iter_mut().chain(o.flying.iter_mut()) {
+        b.trail.push(b.pos);
+        let keep = if b.settled > 0.0 { 44 } else { 34 };
+        if b.trail.len() > keep {
+            b.trail.remove(0);
         }
     }
-    // Efeitos: resgate (a estrela sobe e some, com anel), erro (anel vermelho), engolida (pulso).
-    h.fx.retain(|fx| now - fx.t0 < 0.8);
-    for fx in &h.fx {
-        let kk = ((now - fx.t0) / 0.8) as f32;
-        match (fx.good, fx.id) {
-            (true, Some(id)) => {
-                let out = (fx.at - c).normalized();
-                let q = fx.at + out * 60.0 * ease_out(kk);
-                if let Some(r) = lib.resonator(id) {
-                    ui.scope(|ui| {
-                        ui.multiply_opacity(1.0 - kk);
-                        avatar(ui, store, Rect::from_center_size(q, Vec2::splat(sz * (1.0 + 0.3 * kk))), r.icon.as_deref(), fx.col);
-                    });
+    if let Some(mut f) = o.flying.take() {
+        match fate {
+            Fate::Flying => o.flying = Some(f),
+            Fate::Settled => {
+                let perfect = f.ecc() < PERFECT_E;
+                o.score += 1 + u32::from(perfect);
+                o.perfect += u32::from(perfect);
+                o.notes.push(Note { text: if perfect { "Órbita perfeita  +2" } else { "Em órbita  +1" }, col: if perfect { SIGNAL } else { CALM }, at: f.pos, t0: now });
+                o.rings.push((f.pos, if perfect { SIGNAL } else { CALM }, now));
+                f.settled = now;
+                o.bodies.push(f);
+                o.next(rng, lib);
+            }
+            Fate::Swallowed => {
+                o.notes.push(Note { text: "Engolida pelo horizonte", col: LAMENT, at: vec2(0.0, -0.16), t0: now });
+                o.rings.push((Vec2::ZERO, LAMENT, now));
+                o.lose(&ctx, now);
+                o.next(rng, lib);
+            }
+            Fate::Escaped => {
+                let at = f.pos.normalized() * 0.92;
+                o.notes.push(Note { text: "Escapou", col: LAMENT, at, t0: now });
+                o.lose(&ctx, now);
+                o.next(rng, lib);
+            }
+            Fate::Hit(j) => {
+                let other = o.bodies.remove(j);
+                o.notes.push(Note { text: "Colisão", col: LAMENT, at: f.pos, t0: now });
+                o.rings.push((f.pos, LAMENT, now));
+                o.rings.push((other.pos, LAMENT, now));
+                o.lose(&ctx, now);
+                o.next(rng, lib);
+            }
+        }
+    }
+
+    // Estrelas: rastro e retrato (as em órbita um pouco menores).
+    let col_of = |el: u32| lib.element(el).map(|e| element_color(&e.key)).unwrap_or(STAR);
+    for b in o.bodies.iter().chain(o.flying.iter()) {
+        let col = col_of(b.el);
+        let len = b.trail.len().max(2) as f32;
+        for (k, w2) in b.trail.windows(2).enumerate() {
+            let a = (k as f32 + 1.0) / len;
+            p.line_segment([to_s(w2[0]), to_s(w2[1])], Stroke::new(1.0 + 1.6 * a, with_alpha(col, 0.32 * a)));
+        }
+        let Some(r) = lib.resonator(b.id) else { continue };
+        let s = if b.settled > 0.0 { sz * 0.78 } else { sz };
+        // Entrou em órbita: o retrato "assenta" com um leve pulso.
+        let pop = if b.settled > 0.0 { 1.0 + 0.25 * (1.0 - ((now - b.settled) / 0.35) as f32).clamp(0.0, 1.0) } else { 1.0 };
+        avatar(ui, store, Rect::from_center_size(to_s(b.pos), Vec2::splat(s * pop)), r.icon.as_deref(), col);
+    }
+    // Ondas e textos.
+    o.rings.retain(|r| now - r.2 < 0.8);
+    for (at, col, t0) in &o.rings {
+        let kk = ((now - t0) / 0.8) as f32;
+        p.circle_stroke(to_s(*at), sz * 0.5 + 34.0 * ease_out(kk), Stroke::new(2.0 * (1.0 - kk), with_alpha(*col, 0.9 * (1.0 - kk))));
+    }
+    o.notes.retain(|n| now - n.t0 < 1.3);
+    for n in &o.notes {
+        let kk = ((now - n.t0) / 1.3) as f32;
+        let a = (1.0 - kk).min(kk * 6.0).min(1.0);
+        p.text(to_s(n.at) - vec2(0.0, sz * 0.7 + 22.0 * ease_out(kk)), Align2::CENTER_CENTER, n.text, FontId::new(FS_CONTROL, theme::strong()), with_alpha(n.col, a));
+    }
+
+    if let Some(t_over) = o.over {
+        return orbit_end(ui, cx, lib, o, body, now - t_over, reduced);
+    }
+
+    // Estilingue: a estrela da vez espera no anel; puxe e solte.
+    if o.flying.is_none() {
+        let &id = o.queue.last()?;
+        let Some(r) = lib.resonator(id) else {
+            o.next(rng, lib);
+            return None;
+        };
+        let col = col_of(r.element_id);
+        let pad = o.pad();
+        let pad_s = to_s(pad);
+        let (ptr, pressed, down) = ctx.input(|i| (i.pointer.interact_pos().or(i.pointer.hover_pos()), i.pointer.primary_pressed(), i.pointer.primary_down()));
+        let near = ptr.is_some_and(|q| q.distance(pad_s) < sz * 0.5 + 12.0);
+        if pressed && near {
+            o.aim = Some(pad);
+        }
+        if let Some(aim) = o.aim {
+            let aim = match ptr {
+                Some(q) if down => o.clamp_aim((q - c) / rad),
+                _ => aim,
+            };
+            o.aim = Some(aim);
+            let v = o.launch_v(aim);
+            if !down {
+                o.aim = None;
+                if v.length() > 0.06 {
+                    let mut b = Body::new(id, r.element_id, pad, v);
+                    b.trail.push(pad);
+                    o.flying = Some(b);
                 }
-                p.circle_stroke(fx.at, 10.0 + 30.0 * ease_out(kk), Stroke::new(2.0 * (1.0 - kk), with_alpha(CALM, 1.0 - kk)));
-                p.text(fx.at - vec2(0.0, 24.0 + 20.0 * kk), Align2::CENTER_CENTER, "+1", FontId::new(FS_BODY, theme::strong()), with_alpha(CALM, 1.0 - kk));
-            }
-            (false, _) => {
-                p.circle_stroke(fx.at, hr + 40.0 * ease_out(kk), Stroke::new(2.0 * (1.0 - kk), with_alpha(LAMENT, 0.9 * (1.0 - kk))));
-            }
-            (true, None) => {
-                p.circle_stroke(fx.at, hr * (1.2 + 1.5 * kk), Stroke::new(1.5 * (1.0 - kk), with_alpha(fx.col, 0.6 * (1.0 - kk))));
+            } else {
+                // Mira: um pedaço da trajetória (vermelha se cai ou escapa nesse trecho).
+                let mut g = Body::new(0, 0, pad, v);
+                let mut pts = vec![pad_s];
+                let mut bad = false;
+                let steps = (AIM_PREVIEW * 60.0) as usize;
+                for _ in 0..steps {
+                    for _ in 0..4 {
+                        g.step(1.0 / 240.0);
+                    }
+                    let rr = g.pos.length();
+                    if rr < HORIZON || rr > ESCAPE_R {
+                        bad = true;
+                        break;
+                    }
+                    pts.push(to_s(g.pos));
+                }
+                let pc = if bad { LAMENT } else { col };
+                let m = pts.len().max(1) as f32;
+                for (k, q) in pts.iter().enumerate().step_by(3) {
+                    let a = 1.0 - k as f32 / m;
+                    p.circle_filled(*q, 1.2 + 1.0 * a, with_alpha(pc, 0.85 * a));
+                }
+                // Elástico do estilingue e a força (cheia = velocidade máxima).
+                let aim_s = to_s(aim);
+                let band = with_alpha(mix(col, STAR, 0.4), 0.6);
+                for side in [-1.0f32, 1.0] {
+                    let nrm = (aim_s - pad_s).normalized().rot90() * side * sz * 0.45;
+                    p.line_segment([pad_s + nrm, aim_s], Stroke::new(1.4, band));
+                }
+                let force = v.length() / MAX_V;
+                p.text(aim_s + vec2(0.0, sz * 0.5 + 12.0), Align2::CENTER_TOP, format!("{:.0}%", force * 100.0), FontId::new(FS_LABEL - 1.0, theme::strong()), with_alpha(STAR, 0.7));
+                ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
             }
         }
+        // A estrela da vez (puxada, se mirando) e o nome dela.
+        let at = o.aim.map(to_s).unwrap_or(pad_s);
+        let breathe = if reduced { 0.0 } else { (now as f32 * 2.2).sin() * 0.5 + 0.5 };
+        if o.aim.is_none() {
+            p.circle_stroke(pad_s, sz * 0.5 + 5.0 + 3.0 * breathe, Stroke::new(1.0, with_alpha(col, 0.35 + 0.3 * breathe)));
+            if near {
+                ctx.set_cursor_icon(egui::CursorIcon::Grab);
+            }
+        }
+        avatar(ui, store, Rect::from_center_size(at, Vec2::splat(sz)), r.icon.as_deref(), col);
+        let out = (pad_s - c).normalized();
+        let lp = pad_s + out * (sz * 0.5 + 14.0);
+        let al = if out.x.abs() > 0.5 { if out.x > 0.0 { Align2::LEFT_CENTER } else { Align2::RIGHT_CENTER } } else if out.y > 0.0 { Align2::CENTER_TOP } else { Align2::CENTER_BOTTOM };
+        p.text(lp, al, loc(&r.name), FontId::new(FS_LABEL, theme::strong()), with_alpha(mix(col, STAR, 0.5), 0.9));
     }
-    if h.lives == 0 {
-        h.over = Some(now);
-        h.record = h.score > best(&ctx).1;
-        set_best(&ctx, Kind::Horizon, h.score);
+    // Como jogar, até a primeira estrela entrar em órbita.
+    if o.bodies.is_empty() && o.score == 0 && o.flying.is_none() && o.aim.is_none() {
+        p.text(pos2(c.x, body.bottom() - 4.0), Align2::CENTER_BOTTOM, "Puxe a estrela para trás e solte, como um estilingue. Uma volta inteira em volta do\nburaco negro sem cair, escapar ou bater em quem já orbita = em órbita. Quase um círculo vale +2.", FontId::proportional(FS_LABEL), MUTED);
     }
     None
 }
 
-fn horizon_end(ui: &mut egui::Ui, h: &Horizon, arena: Rect, dt: f64, reduced: bool) -> Option<Out> {
+fn orbit_end(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, o: &Orbit, body: Rect, dt: f64, reduced: bool) -> Option<Out> {
     let ctx = ui.ctx().clone();
     let p = ui.painter().clone();
     let a = if reduced { 1.0 } else { ease_out((dt / 0.4) as f32) };
-    let (_, best_h) = best(&ctx);
-    let c = arena.center();
-    p.rect_filled(Rect::from_center_size(c, vec2(arena.width(), 190.0)), R_PANEL, with_alpha(theme::hex_color("#0B0D14").unwrap_or(PANEL), 0.85 * a));
-    p.text(c - vec2(0.0, 52.0), Align2::CENTER_CENTER, format!("{} resgates", h.score), FontId::new(FS_PAGE + 8.0 * a, theme::display()), with_alpha(STAR, a));
-    let sub = if h.record { "Novo recorde.".to_string() } else { format!("Melhor: {best_h}") };
-    p.text(c - vec2(0.0, 18.0), Align2::CENTER_CENTER, sub, FontId::proportional(FS_BODY), with_alpha(if h.record { SIGNAL } else { MUTED }, a));
-    let bw = 160.0;
-    let by = c.y + 20.0;
+    let (_, best_o) = best(&ctx);
+    let c = body.center();
+    let band = Rect::from_center_size(c, vec2(body.width(), 220.0));
+    p.rect_filled(band, R_PANEL, with_alpha(theme::hex_color("#0B0D14").unwrap_or(PANEL), 0.88 * a));
+    p.text(c - vec2(0.0, 74.0), Align2::CENTER_CENTER, format!("{} pontos", o.score), FontId::new(FS_PAGE + 8.0 * a, theme::display()), with_alpha(STAR, a));
+    let mut sub = format!("{} em órbita", o.bodies.len());
+    if o.perfect > 0 {
+        sub.push_str(&format!("  ·  {} perfeita{}", o.perfect, if o.perfect == 1 { "" } else { "s" }));
+    }
+    sub.push_str(&if o.record { "  ·  novo recorde".to_string() } else { format!("  ·  melhor: {best_o}") });
+    p.text(c - vec2(0.0, 40.0), Align2::CENTER_CENTER, sub, FontId::proportional(FS_BODY), with_alpha(if o.record { SIGNAL } else { MUTED }, a));
+    // Quem ficou em órbita (clique abre a ficha).
+    let n = o.bodies.len().min(12);
     let mut out = None;
-    if button(ui, Rect::from_min_size(pos2(c.x - bw - S2 / 2.0, by), vec2(bw, 34.0)), "hz_again", "Jogar de novo", true, Some("R")).clicked() || ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
+    if n > 0 {
+        let s = 30.0;
+        let row = n as f32 * s + (n - 1) as f32 * 6.0;
+        for (i, b) in o.bodies.iter().take(n).enumerate() {
+            let Some(r) = lib.resonator(b.id) else { continue };
+            let rr = Rect::from_min_size(pos2(c.x - row / 2.0 + i as f32 * (s + 6.0), c.y - 18.0), Vec2::splat(s));
+            avatar(ui, cx.store, rr, r.icon.as_deref(), lib.element(r.element_id).map(|e| element_color(&e.key)).unwrap_or(STAR));
+            let resp = ui.interact(rr, egui::Id::unique(("sky_orbit_end", i)), Sense::click());
+            if resp.hovered() {
+                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            if action_tip(resp, &format!("Abrir {}", loc(&r.name)), None).clicked() {
+                cx.actions.push(Action::Go(View::Resonator(r.id)));
+                out = Some(Out::Close);
+            }
+        }
+    }
+    let bw = 160.0;
+    let by = c.y + 34.0;
+    if button(ui, Rect::from_min_size(pos2(c.x - bw - S2 / 2.0, by), vec2(bw, 34.0)), "orb_again", "Jogar de novo", true, Some("R")).clicked() || ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
         out = Some(Out::Replay);
     }
-    if button(ui, Rect::from_min_size(pos2(c.x + S2 / 2.0, by), vec2(bw, 34.0)), "hz_back", "Voltar ao céu", false, Some("Esc")).clicked() {
+    if button(ui, Rect::from_min_size(pos2(c.x + S2 / 2.0, by), vec2(bw, 34.0)), "orb_back", "Voltar ao céu", false, Some("Esc")).clicked() {
         out = Some(Out::Close);
     }
     out

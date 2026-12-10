@@ -116,6 +116,21 @@ impl Layer {
             Layer::Favorites => "Apaga o céu e deixa acesos só os seus favoritos.",
         }
     }
+    /// Uma linha sobre o que a camada desenha (no menu Camadas; o texto inteiro fica no hover).
+    fn short(self) -> &'static str {
+        match self {
+            Layer::Synergy => "Linhas de quem aparece junto nos guias",
+            Layer::Constellations => "Facções do jogo como constelações",
+            Layer::Ambience => "Via Láctea, cintilação e estrelas cadentes",
+            Layer::BlackHole => "Quem não tem laço orbita o disco",
+            Layer::Orbits => "O céu gira em volta da singularidade",
+            Layer::Team => "Time 1 e Time 2 dos guias oficiais",
+            Layer::Calls => "Times de outros em que ela entra",
+            Layer::Weapons => "Armas recomendadas, como planetas",
+            Layer::Farm => "Quem gasta os mesmos materiais",
+            Layer::Favorites => "Deixa acesos só os seus favoritos",
+        }
+    }
     pub fn color(self) -> Color32 {
         match self {
             Layer::Synergy => SYN,
@@ -2814,7 +2829,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         if let Some((t0, at)) = st.hole_click {
             if t_now - t0 > 0.32 {
                 st.hole_click = None;
-                st.game = Some(games::Game::new(games::Kind::Horizon, at, t_now, lib));
+                st.game = Some(games::Game::new(games::Kind::Orbit, at, t_now, lib));
             } else {
                 ui.ctx().request_repaint();
             }
@@ -2831,7 +2846,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
             st.hole_burst = Some(t_now);
         }
         hresp.on_hover_text(format!(
-            "Buraco negro · {} no disco\n\nOrbitam aqui quem não tem laço nos guias (ninguém leva para o time) e quem você arrastou até ele. Perto do horizonte a luz das outras estrelas se curva.\n\n• Clique no buraco: minijogo \"Horizonte de eventos\".\n• Arraste uma estrela até ele: ela entra em espiral (e o buraco solta jatos).\n• Clique numa estrela do disco: resgata.\n• Duplo clique no buraco: ejeta todas de volta.\n• Segure B: lente gravitacional no cursor.",
+            "Buraco negro · {} no disco\n\nOrbitam aqui quem não tem laço nos guias (ninguém leva para o time) e quem você arrastou até ele. Perto do horizonte a luz das outras estrelas se curva.\n\n• Clique no buraco: minijogo \"Pôr em órbita\".\n• Arraste uma estrela até ele: ela entra em espiral (e o buraco solta jatos).\n• Clique numa estrela do disco: resgata.\n• Duplo clique no buraco: ejeta todas de volta.\n• Segure B: lente gravitacional no cursor.",
             in_hole.len()
         ));
         if !reduced {
@@ -4384,42 +4399,69 @@ fn hud(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, area: 
                         // Três cápsulas que quebram em duas linhas: o que o céu desenha e os
                         // filtros em cima; as relações da estrela em foco embaixo (contagem só
                         // nelas: é o número da estrela em foco).
-                        let chips = |ui: &mut egui::Ui, st: &mut SkyState, ls: &[Layer], with_n: bool| {
+                        // Uma linha por camada: chave, cor, nome e o que ela desenha (ou por que
+                        // está indisponível); nas relações, quantas a estrela em foco tem.
+                        let rows = |ui: &mut egui::Ui, st: &mut SkyState, ls: &[Layer], with_n: bool| {
                             for l in ls {
                                 let ok = st.available(*l);
                                 let on = st.on(*l);
                                 let n = if with_n { counts[*l as usize] } else { 0 };
-                                let resp = ui.add_enabled_ui(ok, |ui| layer_chip(ui, *l, on, n)).inner;
-                                let why = if st.mode == Mode::Elements { "em Elementos (os grupos são os aglomerados de elemento)" } else { "na Linha do tempo (a posição das estrelas é a data)" };
-                                let resp = resp.on_disabled_hover_text(format!("{}: indisponível {why}.", l.label()));
-                                if ok && resp.clicked() {
+                                let why = (!ok).then_some(if st.mode == Mode::Elements { "Indisponível em Elementos" } else { "Indisponível na Linha do tempo" });
+                                if layer_row(ui, *l, on, n, why).clicked() && ok {
                                     st.layers[*l as usize] = !st.layers[*l as usize];
                                 }
                             }
+                        };
+                        // Cabeçalho de grupo com "tudo / nada" à direita.
+                        let head = |ui: &mut egui::Ui, st: &mut SkyState, title: &str, ls: &[Layer]| {
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new(title).size(FS_LABEL - 1.0).color(FAINT).extra_letter_spacing(1.0));
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    ui.spacing_mut().item_spacing.x = 2.0;
+                                    let avail: Vec<Layer> = ls.iter().copied().filter(|l| st.available(*l)).collect();
+                                    let all_off = avail.iter().all(|l| !st.on(*l));
+                                    let all_on = avail.iter().all(|l| st.on(*l));
+                                    for (txt, val, dim) in [("nada", false, all_off), ("tudo", true, all_on)] {
+                                        let b = ui.add(egui::Button::new(RichText::new(txt).size(FS_LABEL - 1.0).color(if dim { with_alpha(FAINT, 0.5) } else { MUTED })).frame(false));
+                                        if b.hovered() && !dim {
+                                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                                        }
+                                        if b.clicked() {
+                                            for l in &avail {
+                                                st.layers[*l as usize] = val;
+                                            }
+                                        }
+                                    }
+                                });
+                            });
                         };
                         // Uma linha só: as camadas (o que o céu desenha e as relações da estrela
                         // em foco) num menu, e os filtros à vista. Antes eram três grupos de
                         // chips em duas linhas, mais pesados que o próprio céu.
                         ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-                        let n_on = Layer::ALL.iter().filter(|l| st.available(**l) && st.on(**l)).count();
-                        let n_ok = Layer::ALL.iter().filter(|l| st.available(**l)).count();
-                        let b = ui.add(
-                            egui::Button::new(RichText::new(format!("Camadas  {n_on}/{n_ok}  ⌄")).size(FS_LABEL).color(TEXT))
-                                .fill(with_alpha(STAR, 0.04))
-                                .stroke(Stroke::new(1.0, with_alpha(LINE_STRONG, 0.7)))
-                                .corner_radius(8)
-                                .min_size(vec2(0.0, 30.0)),
-                        );
+                        let b = layers_button(ui, st);
                         let b = super::action_tip(b, "O que o céu desenha e as relações da estrela em foco", None);
-                        egui::Popup::menu(&b).width(320.0).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
-                            ui.set_width(320.0);
-                            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-                            ui.label(RichText::new("CÉU").size(FS_LABEL - 1.0).color(FAINT).extra_letter_spacing(1.0));
-                            ui.horizontal_wrapped(|ui| chips(ui, st, &Layer::ALL[..SKY_LAYERS], false));
+                        egui::Popup::menu(&b).width(340.0).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+                            ui.set_width(340.0);
+                            ui.spacing_mut().item_spacing = vec2(6.0, 2.0);
+                            head(ui, st, "CÉU", &Layer::ALL[..SKY_LAYERS]);
+                            rows(ui, st, &Layer::ALL[..SKY_LAYERS], false);
                             ui.add_space(S2);
-                            ui.label(RichText::new("RELAÇÕES DA ESTRELA EM FOCO").size(FS_LABEL - 1.0).color(FAINT).extra_letter_spacing(1.0));
-                            ui.horizontal_wrapped(|ui| chips(ui, st, &Layer::ALL[SKY_LAYERS..], true));
+                            head(ui, st, "RELAÇÕES DA ESTRELA EM FOCO", &Layer::ALL[SKY_LAYERS..]);
+                            if st.sel.is_none() {
+                                ui.label(RichText::new("Aparecem quando uma estrela está em foco.").size(FS_LABEL - 1.0).color(with_alpha(FAINT, 0.8)));
+                                ui.add_space(2.0);
+                            }
+                            rows(ui, st, &Layer::ALL[SKY_LAYERS..], true);
+                            ui.add_space(S1);
+                            ui.separator();
+                            let dflt = SkyState::default().layers;
+                            let is_dflt = st.layers == dflt;
+                            let b = ui.add_enabled(!is_dflt, egui::Button::new(RichText::new("↺  Restaurar o padrão").size(FS_LABEL).color(MUTED)).frame(false));
+                            if b.clicked() {
+                                st.layers = dflt;
+                            }
                         });
                         hud_group(ui, "Filtrar", |ui| {
                             element_tray(ui, cx, lib, st);
@@ -4768,36 +4810,64 @@ fn hud_group(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
     ui.painter().set(bg, egui::epaint::RectShape::new(r, 15.0, with_alpha(CONTROL, 0.45), Stroke::new(1.0, LINE), egui::StrokeKind::Inside));
 }
 
-fn layer_chip(ui: &mut egui::Ui, l: Layer, on: bool, n: usize) -> egui::Response {
-    let c = l.color();
+/// Botão "Camadas" da barra de cima: o nome, um ponto na cor de cada camada ligada (dá para ver o
+/// que está aceso sem abrir o menu) e a seta.
+fn layers_button(ui: &mut egui::Ui, st: &SkyState) -> egui::Response {
+    let on: Vec<Layer> = Layer::ALL.iter().copied().filter(|l| st.available(*l) && st.on(*l)).collect();
     let font = FontId::proportional(FS_LABEL);
-    let tw = ui.painter().layout_no_wrap(l.label().to_owned(), font.clone(), TEXT).size().x;
-    let ng = (n > 0).then(|| ui.painter().layout_no_wrap(n.to_string(), FontId::monospace(FS_LABEL - 2.0), TEXT));
-    let nw = ng.as_ref().map_or(0.0, |g| g.size().x + 8.0 + 5.0);
-    let (slot, resp) = ui.allocate_exact_size(vec2(20.0 + tw + nw + 8.0, 30.0), Sense::click());
+    let tw = ui.painter().layout_no_wrap("Camadas".to_owned(), font.clone(), TEXT).size().x;
+    let dots_w = if on.is_empty() { 0.0 } else { on.len() as f32 * 8.0 + 6.0 };
+    let (r, resp) = ui.allocate_exact_size(vec2(12.0 + tw + dots_w + 26.0, 30.0), Sense::click());
     let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
-    let k = ui.ctx().animate_bool_with_time(resp.id.with("on"), on, crate::motion::QUICK);
+    let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&resp));
+    let k = ui.ctx().animate_bool_with_time(resp.id.with("open"), open, crate::motion::QUICK);
     let p = ui.painter();
-    // Dentro da cápsula do grupo: desligada = só o texto (fundo no hover); ligada = fundo tingido
-    // e borda fina na cor da camada.
-    let r = slot.shrink2(vec2(0.0, 3.0));
-    p.rect(r, 12.0, mix(with_alpha(STAR, 0.05 * hov), with_alpha(c, 0.11 + 0.04 * hov), k), Stroke::new(1.0, with_alpha(c, 0.30 * k)), egui::StrokeKind::Inside);
-    let dot = pos2(r.left() + 11.0, r.center().y);
-    p.circle_filled(dot, 3.0, mix(with_alpha(FAINT, 0.55), c, k));
-    if k < 1.0 {
-        p.circle_stroke(dot, 3.0, Stroke::new(1.0, with_alpha(FAINT, 0.6 * (1.0 - k))));
+    p.rect(r, 8.0, with_alpha(STAR, 0.04 + 0.04 * hov.max(k)), Stroke::new(1.0, with_alpha(mix(LINE_STRONG, STAR, 0.25 * k), 0.7 + 0.3 * k)), egui::StrokeKind::Inside);
+    p.text(pos2(r.left() + 12.0, r.center().y), Align2::LEFT_CENTER, "Camadas", font, TEXT);
+    let mut x = r.left() + 12.0 + tw + 10.0;
+    for l in &on {
+        p.circle_filled(pos2(x, r.center().y), 2.8, l.color());
+        x += 8.0;
     }
-    p.text(pos2(dot.x + 9.0, r.center().y), Align2::LEFT_CENTER, l.label(), font, mix(MUTED, STAR, k.max(hov * 0.6)));
-    if let Some(g) = ng {
-        let br = Rect::from_min_size(pos2(r.right() - 4.0 - g.size().x - 8.0, r.center().y - 7.5), vec2(g.size().x + 8.0, 15.0));
-        p.rect_filled(br, 7.5, mix(with_alpha(STAR, 0.06), with_alpha(c, 0.14), k));
-        p.galley(pos2(br.left() + 4.0, br.center().y - g.size().y / 2.0), g, mix(FAINT, TEXT, k));
-    }
+    super::chevron(p, pos2(r.right() - 13.0, r.center().y), 1.0 - k, mix(MUTED, STAR, hov.max(k)));
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
+    resp
+}
+
+/// Linha do menu Camadas: chave liga/desliga, cor, nome e uma linha do que a camada desenha (ou
+/// por que está indisponível); à direita, quantas relações a estrela em foco tem nela.
+fn layer_row(ui: &mut egui::Ui, l: Layer, on: bool, n: usize, why: Option<&str>) -> egui::Response {
+    let ok = why.is_none();
+    let w = ui.available_width();
+    let (r, resp) = ui.allocate_exact_size(vec2(w, 40.0), if ok { Sense::click() } else { Sense::hover() });
+    let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered() && ok, crate::motion::QUICK);
+    let k = ui.ctx().animate_bool_with_time(resp.id.with("on"), on && ok, crate::motion::QUICK);
+    let c = l.color();
+    let dim = if ok { 1.0 } else { 0.45 };
+    let p = ui.painter();
+    p.rect_filled(r, 8.0, with_alpha(STAR, 0.045 * hov));
+    // Chave: trilho que ganha a cor da camada e a bolinha que desliza.
+    let sw = Rect::from_min_size(pos2(r.left() + 8.0, r.center().y - 8.0), vec2(28.0, 16.0));
+    p.rect(sw, 8.0, mix(with_alpha(STAR, 0.08), with_alpha(c, 0.55), k), Stroke::new(1.0, with_alpha(mix(LINE_STRONG, c, k), dim)), egui::StrokeKind::Inside);
+    let kx = egui::lerp((sw.left() + 8.0)..=(sw.right() - 8.0), k);
+    p.circle_filled(pos2(kx, sw.center().y), 5.5, with_alpha(mix(MUTED, STAR, k), dim));
+    let x = sw.right() + 12.0;
+    let right = if n > 0 { 34.0 } else { 8.0 };
+    super::text_elided(p, pos2(x, r.top() + 5.0), l.label(), FontId::new(FS_CONTROL, theme::strong()), with_alpha(mix(MUTED, STAR, k.max(hov * 0.5)), dim), r.right() - right - x);
+    super::text_elided(p, pos2(x, r.top() + 22.0), why.unwrap_or(l.short()), FontId::proportional(FS_LABEL - 1.0), with_alpha(FAINT, dim), r.right() - right - x);
+    if n > 0 {
+        let g = p.layout_no_wrap(n.to_string(), FontId::monospace(FS_LABEL - 1.0), TEXT);
+        let br = Rect::from_min_size(pos2(r.right() - 8.0 - g.size().x - 10.0, r.center().y - 9.0), vec2(g.size().x + 10.0, 18.0));
+        p.rect_filled(br, 9.0, mix(with_alpha(STAR, 0.06), with_alpha(c, 0.18), k));
+        p.galley(pos2(br.left() + 5.0, br.center().y - g.size().y / 2.0), g, mix(FAINT, TEXT, k));
+    }
+    if resp.hovered() && ok {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
     let sub = if n > 0 { format!("{} {n} relações da estrela em foco nesta camada.", l.hint()) } else { l.hint().to_owned() };
-    super::rich_tip(resp, Some(if on { "Camada ligada" } else { "Camada desligada" }), l.label(), &sub, Some("Clique para ligar ou desligar."))
+    super::rich_tip(resp, Some(if on { "Camada ligada" } else { "Camada desligada" }), l.label(), &sub, ok.then_some("Clique para ligar ou desligar."))
 }
 
 /// Bandeja de elementos: um ícone por elemento; apagado fica fosco, aceso ganha um ponto na cor.
