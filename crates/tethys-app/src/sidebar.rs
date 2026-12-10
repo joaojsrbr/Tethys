@@ -897,7 +897,7 @@ pub fn observatory(ui: &mut egui::Ui, store: &Store, sync: &SyncStatus, card: Re
     p.rect(btn, R_PANEL, mix(glass, CONTROL, hov.max(k * 0.6)), Stroke::new(1.0, mix(LINE, with_alpha(views::sky::SYN, 0.6), k.max(hov * 0.4))), egui::StrokeKind::Inside);
     let ic = mix(MUTED, STAR, hov.max(k));
     // Estreito (só o ×): o ícone vai para o meio e o texto some.
-    let narrow = ((70.0 - btn.width()) / 20.0).clamp(0.0, 1.0);
+    let narrow = ((84.0 - btn.width()) / 24.0).clamp(0.0, 1.0);
     let ix = egui::lerp((btn.left() + 20.0)..=btn.center().x, narrow);
     let cy = btn.center().y;
     // Três linhas → ×: a do meio some, as de fora giram 45° em sentidos opostos.
@@ -985,9 +985,9 @@ pub fn menu_btn_rect(ctx: &egui::Context, btn: Rect, k: f32, drop: f32) -> Rect 
     let kb = ease_in_out(k);
     match ctx.data(|d| d.get_temp::<Rect>(Id::unique(OBS_DOCK))).filter(|_| k > 0.0) {
         Some(dc) => {
-            // Cabe à direita do título "Observatório" (~84 px): em barra estreita o botão encolhe
-            // até virar só o ×, em vez de cobrir o título.
-            let bw = (dc.width() - 92.0).clamp(30.0, 88.0);
+            // Cabe à direita do título "Observatório" (~84 px). Se "✕ Fechar" inteiro não cabe, o
+            // botão vira um quadrado só com o × (nunca corta o texto nem cobre o título).
+            let bw = if dc.width() - 92.0 >= 88.0 { 88.0 } else { 26.0 };
             let to = Rect::from_min_size(pos2(dc.right() - bw, dc.top() - 26.0), vec2(bw, 24.0));
             Rect::from_min_max(btn.min.lerp(to.min, kb), btn.max.lerp(to.max, kb))
         }
@@ -1009,9 +1009,21 @@ const OBS_DOCK: &str = "sky_obs_dock";
 const OBS_DOCK_CARD: f32 = 92.0;
 const OBS_DOCK_H: f32 = S2 + 22.0 + OBS_DOCK_CARD;
 
+/// Largura mínima por ponto de camada (abaixo disso os pontos se encostam).
+const DOCK_DOT: f32 = 14.0;
+
+/// Se os pontos das camadas não cabem ao lado do mini-mapa, vão para uma linha própria embaixo,
+/// na largura do card.
+fn dock_compact(card: Rect) -> bool {
+    let mw = (card.width() * 0.5).min(112.0);
+    card.width() - 26.0 - mw < DOCK_DOT * views::sky::N_LAYERS as f32
+}
+
 fn dock_rects(card: Rect) -> (Rect, Rect) {
     // Em barra estreita o mini-mapa encolhe e sobra lugar para o texto ao lado.
-    (card, Rect::from_min_size(card.min + vec2(8.0, 8.0), vec2((card.width() * 0.55).min(112.0), card.height() - 16.0)))
+    let mw = (card.width() * 0.5).min(112.0);
+    let mh = card.height() - 16.0 - if dock_compact(card) { 20.0 } else { 0.0 };
+    (card, Rect::from_min_size(card.min + vec2(8.0, 8.0), vec2(mw, mh)))
 }
 
 /// Observatório pousado na barra aberta por cima do Céu, no formato do "Aberto agora": mini-mapa
@@ -1067,10 +1079,10 @@ fn obs_dock(ui: &mut egui::Ui, store: &Store, c: &views::sky::SkyCard, acts: &mu
             }
         }
         // Camadas: pontos que ligam/desligam (a cor cheia = ligada).
-        let y = card.bottom() - 18.0;
-        let step = (maxw / views::sky::N_LAYERS as f32).min(20.0);
+        let (dx, y, dw) = if dock_compact(card) { (card.left() + 8.0, card.bottom() - 13.0, card.width() - 16.0) } else { (x, card.bottom() - 18.0, maxw) };
+        let step = (dw / views::sky::N_LAYERS as f32).min(20.0);
         for (i, l) in views::sky::Layer::ALL.iter().enumerate() {
-            let q = pos2(x + 6.0 + i as f32 * step, y);
+            let q = pos2(dx + step * 0.5 + i as f32 * step, y);
             let hit = Rect::from_center_size(q, Vec2::splat(step.min(18.0)));
             let resp = ui.interact(hit, Id::unique(("sky_dock_layer", i)), Sense::click());
             let on = c.layers[i];
