@@ -9,6 +9,7 @@
 //! Usa a versão `live` do manifesto (a do jogo publicado), nunca a `latest`, que pode ser de
 //! uma versão ainda não lançada.
 
+use crate::http::Http;
 use crate::model::*;
 use crate::source::{Batch, RawSink, ResonatorExtra, Source};
 use anyhow::{Context, Result};
@@ -30,15 +31,15 @@ impl Default for Nanoka {
 }
 
 impl Nanoka {
-    fn get(&self, http: &reqwest::blocking::Client, path: &str, raw: &str, raw_sink: RawSink) -> Result<Value> {
+    fn get(&self, http: &dyn Http, path: &str, raw: &str, raw_sink: RawSink) -> Result<Value> {
         let url = format!("{}{path}", self.base_url);
-        let body = http.get(&url).send().and_then(|r| r.error_for_status()).with_context(|| format!("GET {url}"))?.bytes()?;
+        let body = http.get(&url, &[]).with_context(|| format!("GET {url}"))?;
         raw_sink(raw, &body)?;
         serde_json::from_slice(&body).with_context(|| format!("formato inesperado em {url}"))
     }
 
     /// Versão publicada do jogo segundo o manifesto.
-    fn live_version(&self, http: &reqwest::blocking::Client, raw_sink: RawSink) -> Result<String> {
+    fn live_version(&self, http: &dyn Http, raw_sink: RawSink) -> Result<String> {
         let m = self.get(http, "/manifest.json", "raw/nanoka/manifest.json", raw_sink)?;
         m["ww"]["live"].as_str().map(String::from).context("manifesto da Nanoka sem ww.live")
     }
@@ -74,25 +75,19 @@ impl Source for Nanoka {
         }
     }
 
-    fn fetch(&self, http: &reqwest::blocking::Client, _langs: &[String], raw_sink: RawSink) -> Result<Batch> {
+    fn fetch(&self, http: &dyn Http, _langs: &[String], raw_sink: RawSink) -> Result<Batch> {
         let mut batch = Batch::default();
         let v = self.live_version(http, raw_sink)?;
 
         // --- Resonators: armas recomendadas e EXP por nível ---
         let index = self.get(http, &format!("/ww/{v}/character.json"), "raw/nanoka/character.json", raw_sink)?;
         let ids: Vec<u32> = index.as_object().map(|o| o.keys().filter_map(|k| k.parse().ok()).collect()).unwrap_or_default();
-        let queue = Mutex::new(ids);
         let extras = Mutex::new(vec![]);
         let failed = Mutex::new(vec![]);
-        std::thread::scope(|s| {
-            for _ in 0..8 {
-                s.spawn(|| loop {
-                    let Some(id) = queue.lock().unwrap().pop() else { break };
-                    match self.get(http, &format!("/ww/{v}/{LANG}/character/{id}.json"), &format!("raw/nanoka/character/{id}.json"), raw_sink) {
-                        Ok(d) => extras.lock().unwrap().push(ResonatorExtra { id, recommended_weapons: u32s(&d["recommend"]["weapon"]), level_exp: u32s(&d["level_exp"]), team: None }),
-                        Err(e) => failed.lock().unwrap().push(format!("nanoka {id}: {e:#}")),
-                    }
-                });
+        crate::http::par_for_each(ids, 8, |id| {
+            match self.get(http, &format!("/ww/{v}/{LANG}/character/{id}.json"), &format!("raw/nanoka/character/{id}.json"), raw_sink) {
+                Ok(d) => extras.lock().unwrap().push(ResonatorExtra { id, recommended_weapons: u32s(&d["recommend"]["weapon"]), level_exp: u32s(&d["level_exp"]), team: None }),
+                Err(e) => failed.lock().unwrap().push(format!("nanoka {id}: {e:#}")),
             }
         });
         batch.resonator_extras = extras.into_inner().unwrap();

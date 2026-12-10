@@ -1,6 +1,7 @@
 //! Encore: materiais (itens), Echoes + Sonatas, Inimigos e Regiões (emblemas).
 
 use crate::encore::Encore;
+use crate::http::Http;
 use crate::model::*;
 use crate::source::{Batch, RawSink};
 use crate::text::{plain, rich};
@@ -53,9 +54,9 @@ fn list_of(v: &Value) -> Vec<Value> {
 type SonataDraft = (Localized, Option<AssetPath>, Vec<(u32, Rich)>);
 
 impl Encore {
-    fn get_list(&self, http: &reqwest::blocking::Client, path: &str, raw: &str, raw_sink: RawSink) -> Result<Value> {
+    fn get_list(&self, http: &dyn Http, path: &str, raw: &str, raw_sink: RawSink) -> Result<Value> {
         let url = format!("{}{path}", self.base_url);
-        let body = http.get(&url).send().and_then(|r| r.error_for_status()).with_context(|| format!("GET {url}"))?.bytes()?;
+        let body = http.get(&url, &[]).with_context(|| format!("GET {url}"))?;
         raw_sink(raw, &body)?;
         serde_json::from_slice(&body).with_context(|| format!("formato inesperado em {url}"))
     }
@@ -68,7 +69,7 @@ impl Encore {
     }
 
     /// Itens referenciados pelos custos já coletados no batch (nome em cada idioma + ícone).
-    pub(crate) fn fetch_items(&self, http: &reqwest::blocking::Client, langs: &[String], raw_sink: RawSink, batch: &mut Batch) -> Result<()> {
+    pub(crate) fn fetch_items(&self, http: &dyn Http, langs: &[String], raw_sink: RawSink, batch: &mut Batch) -> Result<()> {
         let mut wanted: BTreeSet<u32> = BTreeSet::new();
         for d in &batch.details {
             d.ascension.iter().flat_map(|a| &a.items).for_each(|i| {
@@ -115,7 +116,7 @@ impl Encore {
         Ok(())
     }
 
-    pub(crate) fn fetch_echoes(&self, http: &reqwest::blocking::Client, langs: &[String], raw_sink: RawSink, batch: &mut Batch) -> Result<()> {
+    pub(crate) fn fetch_echoes(&self, http: &dyn Http, langs: &[String], raw_sink: RawSink, batch: &mut Batch) -> Result<()> {
         let mut by_lang = vec![];
         for lang in langs {
             let v = self.get_list(http, &format!("/api/{lang}/echo"), &format!("raw/encore/echo.{lang}.json"), raw_sink)?;
@@ -227,7 +228,7 @@ impl Encore {
         Ok(())
     }
 
-    pub(crate) fn fetch_monsters(&self, http: &reqwest::blocking::Client, langs: &[String], raw_sink: RawSink, batch: &mut Batch) -> Result<()> {
+    pub(crate) fn fetch_monsters(&self, http: &dyn Http, langs: &[String], raw_sink: RawSink, batch: &mut Batch) -> Result<()> {
         let mut by_lang = vec![];
         for lang in langs {
             let v = self.get_list(http, &format!("/api/{lang}/monster"), &format!("raw/encore/monster.{lang}.json"), raw_sink)?;
@@ -268,7 +269,7 @@ impl Encore {
     }
 
     /// Países (relatórios de exploração): nome em cada idioma e o emblema oficial (`Logo`).
-    pub(crate) fn fetch_regions(&self, http: &reqwest::blocking::Client, langs: &[String], raw_sink: RawSink, batch: &mut Batch) -> Result<()> {
+    pub(crate) fn fetch_regions(&self, http: &dyn Http, langs: &[String], raw_sink: RawSink, batch: &mut Batch) -> Result<()> {
         let mut by_lang = vec![];
         for lang in langs {
             let v = self.get_list(http, &format!("/api/{lang}/arearp"), &format!("raw/encore/arearp.{lang}.json"), raw_sink)?;

@@ -4,7 +4,7 @@
 use crate::model::*;
 use anyhow::Result;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AssetRequest {
     pub url: String,
     /// Caminho relativo à pasta do app onde o arquivo fica guardado.
@@ -50,5 +50,5 @@ pub type RawSink<'a> = &'a (dyn Fn(&str, &[u8]) -> Result<()> + Sync);
 
 pub trait Source: Send + Sync {
     fn info(&self, langs: &[String]) -> SourceInfo;
-    fn fetch(&self, http: &reqwest::blocking::Client, langs: &[String], raw_sink: RawSink) -> Result<Batch>;
+    fn fetch(&self, http: &dyn crate::http::Http, langs: &[String], raw_sink: RawSink) -> Result<Batch>;
 }

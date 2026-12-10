@@ -8,6 +8,7 @@
 //! A equipe mostrada é a do guia mais curtido; `presence` conta em quantos guias cada colega
 //! aparece, para a UI dizer o quanto os guias concordam.
 
+use crate::http::Http;
 use crate::model::*;
 use crate::source::{Batch, RawSink, ResonatorExtra, Source};
 use anyhow::{Context, Result};
@@ -33,9 +34,9 @@ fn id_of(v: &Value) -> Option<u32> {
 }
 
 impl KuroGuides {
-    fn get(&self, http: &reqwest::blocking::Client, path: &str, raw: &str, raw_sink: RawSink) -> Result<Value> {
+    fn get(&self, http: &dyn Http, path: &str, raw: &str, raw_sink: RawSink) -> Result<Value> {
         let url = format!("{}{path}", self.base_url);
-        let body = http.get(&url).header("x-language", "en").send().and_then(|r| r.error_for_status()).with_context(|| format!("GET {url}"))?.bytes()?;
+        let body = http.get(&url, &[("x-language", "en")]).with_context(|| format!("GET {url}"))?;
         raw_sink(raw, &body)?;
         let v: Value = serde_json::from_slice(&body).with_context(|| format!("formato inesperado em {url}"))?;
         anyhow::ensure!(v["code"].as_i64() == Some(200), "{url}: code {}", v["code"]);
@@ -139,28 +140,22 @@ impl Source for KuroGuides {
         }
     }
 
-    fn fetch(&self, http: &reqwest::blocking::Client, _langs: &[String], raw_sink: RawSink) -> Result<Batch> {
+    fn fetch(&self, http: &dyn Http, _langs: &[String], raw_sink: RawSink) -> Result<Batch> {
         let mut batch = Batch::default();
         let roles = self.get(http, "/role/avatar/list", "raw/kuro_guides/roles.json", raw_sink)?;
         batch.id_aliases = aliases_from_roles(&roles);
         let ids: Vec<u32> = roles.as_array().into_iter().flatten().filter_map(|r| id_of(&r["roleGbId"])).collect();
-        let queue = Mutex::new(ids);
         let extras = Mutex::new(vec![]);
         let failed = Mutex::new(vec![]);
-        std::thread::scope(|s| {
-            for _ in 0..6 {
-                s.spawn(|| loop {
-                    let Some(id) = queue.lock().unwrap().pop() else { break };
-                    match self.get(http, &format!("/introduction/list?roleGbId={id}"), &format!("raw/kuro_guides/{id}.json"), raw_sink) {
-                        Ok(v) => {
-                            let guides = v.as_array().cloned().unwrap_or_default();
-                            if let Some(team) = team_from_guides(id, &guides) {
-                                extras.lock().unwrap().push(ResonatorExtra { id, team: Some(team), ..Default::default() });
-                            }
-                        }
-                        Err(e) => failed.lock().unwrap().push(format!("guias {id}: {e:#}")),
+        crate::http::par_for_each(ids, 6, |id| {
+            match self.get(http, &format!("/introduction/list?roleGbId={id}"), &format!("raw/kuro_guides/{id}.json"), raw_sink) {
+                Ok(v) => {
+                    let guides = v.as_array().cloned().unwrap_or_default();
+                    if let Some(team) = team_from_guides(id, &guides) {
+                        extras.lock().unwrap().push(ResonatorExtra { id, team: Some(team), ..Default::default() });
                     }
-                });
+                }
+                Err(e) => failed.lock().unwrap().push(format!("guias {id}: {e:#}")),
             }
         });
         batch.resonator_extras = extras.into_inner().unwrap();

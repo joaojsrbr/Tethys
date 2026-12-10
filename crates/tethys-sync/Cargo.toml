@@ -10,7 +10,17 @@ anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-reqwest.workspace = true
 rusqlite.workspace = true
 # Só para ler largura × altura dos assets (cabeçalho), guardadas junto do blob.
 image.workspace = true
+# `Instant`/`SystemTime` que funcionam também no navegador (no desktop são os do `std`).
+web-time = "1"
+
+# Desktop: HTTP bloqueante. No navegador quem faz a rede é o Web Worker (`tethys-worker`).
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+reqwest.workspace = true
+
+# Navegador: SQLite compilado para WebAssembly, com os bancos em memória (`memvfs`); o app guarda
+# uma cópia no armazenamento do navegador.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+sqlite-wasm-rs = { version = "0.6", features = ["wasm-bindgen"] }

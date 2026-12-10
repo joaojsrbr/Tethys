@@ -16,13 +16,17 @@ pub mod convene;
 pub mod db;
 pub mod encore;
 mod encore_more;
+pub mod http;
 pub mod kuro_guides;
 pub mod model;
 pub mod nanoka;
 pub mod source;
 pub mod text;
+#[cfg(target_arch = "wasm32")]
+pub mod web;
 
 use anyhow::{Context, Result};
+use http::Http;
 use model::*;
 use sha2::{Digest, Sha256};
 use source::{AssetRequest, Source};
@@ -30,8 +34,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+#[cfg_attr(target_arch = "wasm32", allow(unused_imports))]
 use std::sync::Mutex;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use web_time::{Instant, SystemTime, UNIX_EPOCH};
 
 /// Formato antigo (JSON + arquivos). Só lido uma vez, para importar no banco.
 const LEGACY_LIBRARY: &str = "library.json";
@@ -142,32 +147,81 @@ pub enum Stage {
     Writing,
 }
 
-/// Roda uma sincronização completa com as fontes padrão.
-pub fn sync(opts: &SyncOptions, on_event: &(dyn Fn(SyncEvent) + Sync)) -> Result<SyncSummary> {
+/// As fontes ligadas em `set`, com a base (Encore) primeiro.
+pub fn default_sources(set: SourceSet) -> Vec<Box<dyn Source>> {
     let mut sources: Vec<Box<dyn Source>> = vec![Box::new(encore::Encore::default())];
-    if opts.sources.nanoka {
+    if set.nanoka {
         sources.push(Box::new(nanoka::Nanoka::default()));
     }
-    if opts.sources.kuro_guides {
+    if set.kuro_guides {
         sources.push(Box::new(kuro_guides::KuroGuides::default()));
     }
-    sync_with(opts, &sources, on_event)
+    sources
 }
 
+/// Roda uma sincronização completa com as fontes padrão.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn sync(opts: &SyncOptions, on_event: &(dyn Fn(SyncEvent) + Sync)) -> Result<SyncSummary> {
+    sync_with(opts, &default_sources(opts.sources), on_event)
+}
+
+/// Sincronização completa no desktop: as três fases ([`collect`], assets, [`finish`]) com o
+/// `reqwest` e downloads em paralelo. No navegador as fases rodam separadas (rede no Web Worker,
+/// gravação na página).
+#[cfg(not(target_arch = "wasm32"))]
 pub fn sync_with(opts: &SyncOptions, sources: &[Box<dyn Source>], on_event: &(dyn Fn(SyncEvent) + Sync)) -> Result<SyncSummary> {
     let started = Instant::now();
     let dir = &opts.data_dir;
-    fs::create_dir_all(dir).with_context(|| format!("criar pasta do app {}", dir.display()))?;
-    let http = reqwest::blocking::Client::builder()
-        .user_agent(concat!("TETHYS/", env!("CARGO_PKG_VERSION")))
-        .timeout(Duration::from_secs(30))
-        .build()?;
+    http::ensure_dir(dir)?;
+    let http = http::native::Reqwest::new()?;
+    let raw_sink = |rel: &str, bytes: &[u8]| write_atomic(&dir.join(rel), bytes);
+    let collected = collect(&opts.langs, sources, &http, &raw_sink, on_event)?;
 
-    // 1. Fontes
+    // 2. Assets: reaproveita o que já está no banco (mesmo URL e blob presente)
+    on_event(SyncEvent::Stage(Stage::Assets));
+    // Pasta ainda no formato antigo: importa antes, para reaproveitar os assets sem baixar de novo.
+    import_legacy(dir)?;
+    let mut conn = db::open(dir)?;
+    let plan = plan_assets(&conn, &collected.wanted, opts.force_assets)?;
+    let total = collected.wanted.len();
+    let downloads = Mutex::new(Downloads::reusing(plan.reuse));
+    on_event(downloads.lock().unwrap().event(total));
+    http::par_for_each(plan.download, opts.concurrency.max(1), |req| {
+        let got = download(&http, &req.url);
+        let ev = {
+            let mut d = downloads.lock().unwrap();
+            d.add(&req, got);
+            d.event(total)
+        };
+        on_event(ev);
+    });
+    finish(&mut conn, &opts.langs, collected, downloads.into_inner().unwrap(), started, on_event)
+}
+
+/// Fase 1 do sync: o que as fontes trouxeram, já juntado, e os assets que a biblioteca usa.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Collected {
+    pub library: Library,
+    pub details: Vec<ResonatorDetail>,
+    pub details_failed: Vec<String>,
+    pub weapon_details: Vec<WeaponDetail>,
+    pub echo_details: Vec<EchoDetail>,
+    pub wanted: Vec<AssetRequest>,
+}
+
+/// Fase 1: consulta as fontes (a primeira é a base) e junta tudo. `raw_sink` guarda as respostas
+/// brutas (no navegador, nada).
+pub fn collect(
+    langs: &[String],
+    sources: &[Box<dyn Source>],
+    http: &dyn Http,
+    raw_sink: &(dyn Fn(&str, &[u8]) -> Result<()> + Sync),
+    on_event: &(dyn Fn(SyncEvent) + Sync),
+) -> Result<Collected> {
     on_event(SyncEvent::Stage(Stage::FetchingSources));
     let mut lib = Library {
         schema: LIBRARY_SCHEMA,
-        meta: LibraryMeta { synced_at_unix: now_unix(), langs: opts.langs.clone(), sources: vec![] },
+        meta: LibraryMeta { synced_at_unix: now_unix(), langs: langs.to_vec(), sources: vec![] },
         elements: vec![],
         weapon_types: vec![],
         resonators: vec![],
@@ -188,18 +242,18 @@ pub fn sync_with(opts: &SyncOptions, sources: &[Box<dyn Source>], on_event: &(dy
     let mut aliases: Vec<(u32, u32)> = vec![];
     let mut item_exp = vec![];
     for (i, src) in sources.iter().enumerate() {
-        let src_info = src.info(&opts.langs);
+        let src_info = src.info(langs);
         let src_name = src_info.name.clone();
         let fetched = AtomicUsize::new(0);
-        let raw_sink = |rel: &str, bytes: &[u8]| {
-            write_atomic(&dir.join(rel), bytes)?;
+        let sink = |rel: &str, bytes: &[u8]| {
+            raw_sink(rel, bytes)?;
             let n = fetched.fetch_add(1, Ordering::Relaxed) + 1;
             on_event(SyncEvent::Fetching { source: src_name.clone(), files: n });
             Ok(())
         };
         // A primeira fonte é a base: se falhar, o sync falha. As outras só complementam; uma
         // falha delas vira aviso e o resto do arquivo segue.
-        let batch = match src.fetch(&http, &opts.langs, &raw_sink) {
+        let batch = match src.fetch(http, langs, &sink) {
             Ok(b) => b,
             Err(e) if i > 0 => {
                 details_failed.push(format!("{src_name}: {e:#}"));
@@ -263,64 +317,84 @@ pub fn sync_with(opts: &SyncOptions, sources: &[Box<dyn Source>], on_event: &(dy
             it.exp.get_or_insert(exp);
         }
     }
+    Ok(Collected { library: lib, details, details_failed, weapon_details, echo_details, wanted: wanted.into_values().collect() })
+}
 
-    // 2. Assets: reaproveita o que já está no banco (mesmo URL e blob presente)
-    on_event(SyncEvent::Stage(Stage::Assets));
-    // Pasta ainda no formato antigo: importa antes, para reaproveitar os assets sem baixar de novo.
-    import_legacy(dir)?;
-    let mut conn = db::open(dir)?;
-    let old_library = db::load_library(&conn)?;
-    let previous = db::load_manifest(&conn)?;
-    // Só os assets cujo blob ainda existe contam como reaproveitáveis.
-    let stored: BTreeSet<String> = db::asset_index(&conn)?.into_values().map(|a| a.sha256).collect();
-    let total = wanted.len();
-    let (done, downloaded, reused) = (AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0));
-    let entries: Mutex<BTreeMap<AssetPath, AssetEntry>> = Mutex::new(BTreeMap::new());
-    // Conteúdo novo, deduplicado pelo sha256 (a fonte repete a mesma imagem em caminhos diferentes).
-    let new_blobs: Mutex<HashMap<String, db::NewAsset>> = Mutex::new(HashMap::new());
-    let failed: Mutex<Vec<String>> = Mutex::new(vec![]);
-    let queue: Mutex<Vec<&AssetRequest>> = Mutex::new(wanted.values().collect());
-    let report = || {
-        on_event(SyncEvent::Assets {
-            done: done.load(Ordering::Relaxed),
-            total,
-            downloaded: downloaded.load(Ordering::Relaxed),
-            reused: reused.load(Ordering::Relaxed),
-            failed: failed.lock().unwrap().len(),
-        })
-    };
-    report();
-    std::thread::scope(|s| {
-        for _ in 0..opts.concurrency.max(1) {
-            s.spawn(|| loop {
-                let Some(req) = queue.lock().unwrap().pop() else { break };
-                let cached = previous.assets.get(&req.path).filter(|e| e.url == req.url && stored.contains(&e.sha256));
-                match (cached, opts.force_assets) {
-                    (Some(e), false) => {
-                        entries.lock().unwrap().insert(req.path.clone(), e.clone());
-                        reused.fetch_add(1, Ordering::Relaxed);
-                    }
-                    _ => match download(&http, &req.url) {
-                        Ok(bytes) => {
-                            let entry = AssetEntry { url: req.url.clone(), bytes: bytes.len() as u64, sha256: sha256_hex(&bytes) };
-                            entries.lock().unwrap().insert(req.path.clone(), entry.clone());
-                            let mut blobs = new_blobs.lock().unwrap();
-                            if !blobs.contains_key(&entry.sha256) {
-                                blobs.insert(entry.sha256.clone(), db::NewAsset { path: req.path.clone(), entry, bytes });
-                            }
-                            downloaded.fetch_add(1, Ordering::Relaxed);
-                        }
-                        Err(e) => failed.lock().unwrap().push(format!("{}: {e:#}", req.url)),
-                    },
-                }
-                done.fetch_add(1, Ordering::Relaxed);
-                report();
-            });
+/// Fase 2a: o que dá para reaproveitar do banco (mesmo URL e blob ainda presente) e o que precisa
+/// baixar.
+pub struct AssetPlan {
+    pub reuse: BTreeMap<AssetPath, AssetEntry>,
+    pub download: Vec<AssetRequest>,
+}
+
+pub fn plan_assets(conn: &rusqlite::Connection, wanted: &[AssetRequest], force: bool) -> Result<AssetPlan> {
+    let previous = db::load_manifest(conn)?;
+    let stored: BTreeSet<String> = db::asset_index(conn)?.into_values().map(|a| a.sha256).collect();
+    let mut plan = AssetPlan { reuse: BTreeMap::new(), download: vec![] };
+    for req in wanted {
+        match previous.assets.get(&req.path).filter(|e| !force && e.url == req.url && stored.contains(&e.sha256)) {
+            Some(e) => {
+                plan.reuse.insert(req.path.clone(), e.clone());
+            }
+            None => plan.download.push(req.clone()),
         }
-    });
-    let entries = entries.into_inner().unwrap();
-    let new_blobs: Vec<db::NewAsset> = new_blobs.into_inner().unwrap().into_values().collect();
-    let failed = failed.into_inner().unwrap();
+    }
+    Ok(plan)
+}
+
+/// Fase 2b: o resultado dos assets, montado conforme os downloads terminam.
+#[derive(Default)]
+pub struct Downloads {
+    entries: BTreeMap<AssetPath, AssetEntry>,
+    /// Conteúdo novo, deduplicado pelo sha256 (a fonte repete a mesma imagem em caminhos diferentes).
+    new_blobs: HashMap<String, db::NewAsset>,
+    failed: Vec<String>,
+    downloaded: usize,
+    reused: usize,
+}
+
+impl Downloads {
+    pub fn reusing(reuse: BTreeMap<AssetPath, AssetEntry>) -> Self {
+        Self { reused: reuse.len(), entries: reuse, ..Default::default() }
+    }
+
+    pub fn add(&mut self, req: &AssetRequest, got: Result<Vec<u8>>) {
+        match got {
+            Ok(bytes) => {
+                let entry = AssetEntry { url: req.url.clone(), bytes: bytes.len() as u64, sha256: sha256_hex(&bytes) };
+                self.entries.insert(req.path.clone(), entry.clone());
+                self.new_blobs.entry(entry.sha256.clone()).or_insert(db::NewAsset { path: req.path.clone(), entry, bytes });
+                self.downloaded += 1;
+            }
+            Err(e) => self.failed.push(format!("{}: {e:#}", req.url)),
+        }
+    }
+
+    pub fn event(&self, total: usize) -> SyncEvent {
+        SyncEvent::Assets {
+            done: self.reused + self.downloaded + self.failed.len(),
+            total,
+            downloaded: self.downloaded,
+            reused: self.reused,
+            failed: self.failed.len(),
+        }
+    }
+}
+
+/// Fase 3: limpa referências a assets que falharam, calcula as novidades e grava o banco.
+pub fn finish(
+    conn: &mut rusqlite::Connection,
+    langs: &[String],
+    collected: Collected,
+    downloads: Downloads,
+    started: Instant,
+    on_event: &(dyn Fn(SyncEvent) + Sync),
+) -> Result<SyncSummary> {
+    let Collected { library: mut lib, mut details, details_failed, mut weapon_details, mut echo_details, wanted } = collected;
+    let total = wanted.len();
+    let old_library = db::load_library(conn)?;
+    let Downloads { entries, new_blobs, failed, downloaded, reused } = downloads;
+    let new_blobs: Vec<db::NewAsset> = new_blobs.into_values().collect();
 
     // Referência a asset que falhou vira None: a UI mostra o estado "sem imagem", nunca um placeholder inventado.
     let ok = |p: &mut Option<AssetPath>| {
@@ -352,7 +426,7 @@ pub fn sync_with(opts: &SyncOptions, sources: &[Box<dyn Source>], on_event: &(dy
 
     // 3. Diferença com a sincronização anterior ("Novidades")
     on_event(SyncEvent::Stage(Stage::Writing));
-    let primary = opts.langs.first().cloned().unwrap_or_else(|| "en".into());
+    let primary = langs.first().cloned().unwrap_or_else(|| "en".into());
     let name_of = |r: &Resonator| r.name.get(&primary).or_else(|| r.name.values().next()).cloned().unwrap_or_default();
     let (added, removed) = match old_library {
         Some(old) => {
@@ -371,8 +445,8 @@ pub fn sync_with(opts: &SyncOptions, sources: &[Box<dyn Source>], on_event: &(dy
         duration_ms: started.elapsed().as_millis() as u64,
         resonators: lib.resonators.len(),
         assets_total: total,
-        assets_downloaded: downloaded.into_inner(),
-        assets_reused: reused.into_inner(),
+        assets_downloaded: downloaded,
+        assets_reused: reused,
         assets_failed: failed,
         details: details.len(),
         details_failed,
@@ -383,7 +457,7 @@ pub fn sync_with(opts: &SyncOptions, sources: &[Box<dyn Source>], on_event: &(dy
         removed,
     };
     db::write_snapshot(
-        &mut conn,
+        conn,
         db::Snapshot {
             library: &lib,
             details: &details,
@@ -399,20 +473,22 @@ pub fn sync_with(opts: &SyncOptions, sources: &[Box<dyn Source>], on_event: &(dy
     Ok(summary)
 }
 
-fn download(http: &reqwest::blocking::Client, url: &str) -> Result<Vec<u8>> {
+#[cfg(not(target_arch = "wasm32"))]
+fn download(http: &dyn Http, url: &str) -> Result<Vec<u8>> {
     let mut last = None;
     for attempt in 0..3 {
-        match http.get(url).send().and_then(|r| r.error_for_status()).and_then(|r| r.bytes()) {
-            Ok(b) => return Ok(b.to_vec()),
+        match http.get(url, &[]) {
+            Ok(b) => return Ok(b),
             Err(e) => {
                 last = Some(e);
-                std::thread::sleep(Duration::from_millis(300 * (attempt + 1)));
+                std::thread::sleep(std::time::Duration::from_millis(300 * (attempt + 1)));
             }
         }
     }
-    Err(last.unwrap().into())
+    Err(last.unwrap())
 }
 
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;

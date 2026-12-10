@@ -1,6 +1,7 @@
 //! Fonte: Encore API (api-v2.encore.moe), dados extraídos do cliente do jogo.
 //! Formato descoberto em 2026-12-07; amostras em `data/samples/encore/`.
 
+use crate::http::Http;
 use crate::model::*;
 use crate::source::{AssetRequest, Batch, RawSink, Source};
 use anyhow::{Context, Result};
@@ -156,11 +157,11 @@ impl Source for Encore {
         }
     }
 
-    fn fetch(&self, http: &reqwest::blocking::Client, langs: &[String], raw_sink: RawSink) -> Result<Batch> {
+    fn fetch(&self, http: &dyn Http, langs: &[String], raw_sink: RawSink) -> Result<Batch> {
         let mut by_lang = Vec::new();
         for lang in langs {
             let url = format!("{}{}", self.base_url, Self::endpoint(lang));
-            let body = http.get(&url).send().and_then(|r| r.error_for_status()).with_context(|| format!("GET {url}"))?.bytes()?;
+            let body = http.get(&url, &[]).with_context(|| format!("GET {url}"))?;
             raw_sink(&format!("raw/encore/character.{lang}.json"), &body)?;
             let list: RawRoleList = serde_json::from_slice(&body).with_context(|| format!("formato inesperado em {url}"))?;
             by_lang.push((lang.clone(), list.role_list));
@@ -197,35 +198,24 @@ impl Encore {
     }
 
     /// Busca o detalhe de cada Resonator em paralelo. Falha de um não derruba a sincronização.
-    fn fetch_details(&self, http: &reqwest::blocking::Client, lang: &str, raw_sink: RawSink, batch: &mut Batch) {
+    fn fetch_details(&self, http: &dyn Http, lang: &str, raw_sink: RawSink, batch: &mut Batch) {
         use std::sync::Mutex;
-        let queue: Mutex<Vec<u32>> = Mutex::new(batch.resonators.iter().map(|r| r.id).collect());
+        let ids: Vec<u32> = batch.resonators.iter().map(|r| r.id).collect();
         let results: Mutex<Vec<(ResonatorDetail, Vec<AssetRequest>)>> = Mutex::new(vec![]);
         let failed: Mutex<Vec<String>> = Mutex::new(vec![]);
-        std::thread::scope(|s| {
-            for _ in 0..8 {
-                s.spawn(|| loop {
-                    let Some(id) = queue.lock().unwrap().pop() else { break };
-                    let url = format!("{}{}", self.base_url, Self::detail_endpoint(lang, id));
-                    let got = http
-                        .get(&url)
-                        .send()
-                        .and_then(|r| r.error_for_status())
-                        .and_then(|r| r.bytes())
-                        .map_err(anyhow::Error::from)
-                        .and_then(|body| {
-                            raw_sink(&format!("raw/encore/character/{id}.{lang}.json"), &body)?;
-                            Ok(serde_json::from_slice::<serde_json::Value>(&body)?)
-                        });
-                    match got {
-                        Ok(v) => {
-                            let mut assets = vec![];
-                            let d = self.normalize_detail(id, lang, &v, &mut assets);
-                            results.lock().unwrap().push((d, assets));
-                        }
-                        Err(e) => failed.lock().unwrap().push(format!("{url}: {e:#}")),
-                    }
-                });
+        crate::http::par_for_each(ids, 8, |id| {
+            let url = format!("{}{}", self.base_url, Self::detail_endpoint(lang, id));
+            let got = http.get(&url, &[]).and_then(|body| {
+                raw_sink(&format!("raw/encore/character/{id}.{lang}.json"), &body)?;
+                Ok(serde_json::from_slice::<serde_json::Value>(&body)?)
+            });
+            match got {
+                Ok(v) => {
+                    let mut assets = vec![];
+                    let d = self.normalize_detail(id, lang, &v, &mut assets);
+                    results.lock().unwrap().push((d, assets));
+                }
+                Err(e) => failed.lock().unwrap().push(format!("{url}: {e:#}")),
             }
         });
         let mut results = results.into_inner().unwrap();
@@ -484,12 +474,12 @@ pub fn enrich_detail_from_raw(detail: &mut ResonatorDetail, data_dir: &std::path
 
 impl Encore {
     /// Busca a lista de armas em cada idioma e o detalhe de cada uma (idioma principal).
-    fn fetch_weapons(&self, http: &reqwest::blocking::Client, langs: &[String], raw_sink: RawSink, batch: &mut Batch) -> Result<()> {
+    fn fetch_weapons(&self, http: &dyn Http, langs: &[String], raw_sink: RawSink, batch: &mut Batch) -> Result<()> {
         use serde_json::Value;
         let mut by_lang: Vec<(String, Vec<Value>)> = vec![];
         for lang in langs {
             let url = format!("{}/api/{lang}/weapon", self.base_url);
-            let body = http.get(&url).send().and_then(|r| r.error_for_status()).with_context(|| format!("GET {url}"))?.bytes()?;
+            let body = http.get(&url, &[]).with_context(|| format!("GET {url}"))?;
             raw_sink(&format!("raw/encore/weapon.{lang}.json"), &body)?;
             let v: Value = serde_json::from_slice(&body).with_context(|| format!("formato inesperado em {url}"))?;
             // PT vem como lista; EN vem como {"weapons": [...]}.
@@ -540,37 +530,25 @@ impl Encore {
     /// GET paralelo (8 de cada vez) de um endpoint por id; guarda o bruto. Falha de um não derruba os outros.
     pub(crate) fn fetch_many(
         &self,
-        http: &reqwest::blocking::Client,
+        http: &dyn Http,
         ids: &[u32],
         endpoint: &(dyn Fn(u32) -> String + Sync),
         raw_path: &(dyn Fn(u32) -> String + Sync),
         raw_sink: RawSink,
     ) -> (Vec<(u32, serde_json::Value)>, Vec<String>) {
         use std::sync::Mutex;
-        let queue = Mutex::new(ids.to_vec());
         let results = Mutex::new(vec![]);
         let failed = Mutex::new(vec![]);
-        std::thread::scope(|s| {
-            for _ in 0..8 {
-                s.spawn(|| loop {
-                    let Some(id) = queue.lock().unwrap().pop() else { break };
+        crate::http::par_for_each(ids.to_vec(), 8, |id| {
                     let url = format!("{}{}", self.base_url, endpoint(id));
-                    let got = http
-                        .get(&url)
-                        .send()
-                        .and_then(|r| r.error_for_status())
-                        .and_then(|r| r.bytes())
-                        .map_err(anyhow::Error::from)
-                        .and_then(|body| {
-                            raw_sink(&raw_path(id), &body)?;
-                            Ok(serde_json::from_slice::<serde_json::Value>(&body)?)
-                        });
+                    let got = http.get(&url, &[]).and_then(|body| {
+                        raw_sink(&raw_path(id), &body)?;
+                        Ok(serde_json::from_slice::<serde_json::Value>(&body)?)
+                    });
                     match got {
                         Ok(v) => results.lock().unwrap().push((id, v)),
                         Err(e) => failed.lock().unwrap().push(format!("{url}: {e:#}")),
                     }
-                });
-            }
         });
         let mut r = results.into_inner().unwrap();
         r.sort_by_key(|(id, _)| *id);

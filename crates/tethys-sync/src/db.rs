@@ -33,7 +33,7 @@ pub fn db_path(data_dir: &Path) -> PathBuf {
 
 /// Abre (e cria, se preciso) o banco para escrita.
 pub fn open(data_dir: &Path) -> Result<Connection> {
-    std::fs::create_dir_all(data_dir).with_context(|| format!("criar pasta do app {}", data_dir.display()))?;
+    crate::http::ensure_dir(data_dir)?;
     let conn = Connection::open(db_path(data_dir)).context("abrir tethys.db")?;
     conn.busy_timeout(std::time::Duration::from_secs(10))?;
     conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
@@ -46,7 +46,7 @@ pub fn open(data_dir: &Path) -> Result<Connection> {
 /// `-shm` quando nenhum outro processo está com o banco aberto.
 pub fn open_read(data_dir: &Path) -> Result<Option<Connection>> {
     let path = db_path(data_dir);
-    if !path.is_file() {
+    if !crate::http::db_exists(&path) {
         return Ok(None);
     }
     let conn = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)

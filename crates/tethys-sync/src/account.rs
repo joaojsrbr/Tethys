@@ -33,7 +33,7 @@ pub fn account_path(data_dir: &Path) -> PathBuf {
 
 /// Abre (e cria, se preciso) o banco da conta, já com o histórico antigo trazido do `tethys.db`.
 pub fn open(data_dir: &Path) -> Result<Connection> {
-    std::fs::create_dir_all(data_dir).with_context(|| format!("criar pasta do app {}", data_dir.display()))?;
+    crate::http::ensure_dir(data_dir)?;
     let conn = Connection::open(account_path(data_dir)).context("abrir conta.db")?;
     conn.busy_timeout(Duration::from_secs(10))?;
     conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;

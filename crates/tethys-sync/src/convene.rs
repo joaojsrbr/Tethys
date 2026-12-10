@@ -26,11 +26,13 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
+use crate::http::Http;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
+use web_time::{SystemTime, UNIX_EPOCH};
 
 /// Só o fim do log é lido: a URL mais recente está lá, e o log pode ter centenas de MB.
 const MAX_LOG_TAIL: u64 = 16 << 20;
@@ -293,12 +295,13 @@ pub fn log_candidates() -> Vec<PathBuf> {
 /// Logs que existem, do modificado mais recentemente para o mais antigo, sem repetir.
 pub fn find_logs() -> Vec<PathBuf> {
     let mut seen = HashSet::new();
-    let mut logs: Vec<(SystemTime, PathBuf)> = log_candidates()
+    // Datas do sistema de arquivos: sempre o `SystemTime` do `std` (não há logs no navegador).
+    let mut logs: Vec<(std::time::SystemTime, PathBuf)> = log_candidates()
         .into_iter()
         .filter(|p| seen.insert(p.to_string_lossy().to_lowercase()))
         .filter_map(|p| {
             let m = std::fs::metadata(&p).ok().filter(|m| m.is_file())?;
-            Some((m.modified().unwrap_or(UNIX_EPOCH), p))
+            Some((m.modified().unwrap_or(std::time::UNIX_EPOCH), p))
         })
         .collect();
     logs.sort_by_key(|a| std::cmp::Reverse(a.0));
@@ -339,6 +342,7 @@ fn registry_game_dirs() -> Vec<PathBuf> {
 }
 
 /// Extrai pastas do jogo da saída do `reg query`.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 fn game_dirs_from_reg(text: &str) -> Vec<PathBuf> {
     const EXE: &str = "client-win64-shipping.exe";
     let mut out = vec![];
@@ -586,22 +590,13 @@ fn parse_records(player: &str, pool_type: u32, body: &[u8]) -> Result<Vec<Pull>>
     Ok(out)
 }
 
-fn http_client() -> Result<reqwest::blocking::Client> {
-    Ok(reqwest::blocking::Client::builder()
-        .user_agent(concat!("TETHYS/", env!("CARGO_PKG_VERSION")))
-        .timeout(Duration::from_secs(30))
-        .build()?)
-}
-
-fn read_limited(r: impl Read, max: u64) -> Result<Vec<u8>> {
-    let mut buf = Vec::new();
-    r.take(max + 1).read_to_end(&mut buf)?;
+fn limited(buf: Vec<u8>, max: u64) -> Result<Vec<u8>> {
     ensure!(buf.len() as u64 <= max, "resposta maior que o limite seguro");
     Ok(buf)
 }
 
 /// Lista oficial de banners (`selectList`: chave → nome no idioma da conta).
-fn fetch_catalog(http: &reqwest::blocking::Client, c: &Credentials) -> Result<BTreeMap<String, String>> {
+fn fetch_catalog(http: &dyn Http, c: &Credentials) -> Result<BTreeMap<String, String>> {
     let mut lang = c.lang.to_ascii_lowercase();
     if let Some(i) = lang.find(['-', '_']) {
         lang.truncate(i);
@@ -609,19 +604,18 @@ fn fetch_catalog(http: &reqwest::blocking::Client, c: &Credentials) -> Result<BT
     if !(2..=3).contains(&lang.len()) || !lang.bytes().all(|b| b.is_ascii_lowercase()) {
         lang = "pt".into();
     }
-    let resp = http.get(format!("{}{lang}.json", c.locale_base)).header("Accept", "application/json").send()?;
-    ensure!(resp.status().is_success(), "lista oficial de banners: HTTP {}", resp.status().as_u16());
+    let body = http.get(&format!("{}{lang}.json", c.locale_base), &[("Accept", "application/json")]).context("lista oficial de banners")?;
     #[derive(Deserialize)]
     struct Locale {
         #[serde(rename = "selectList", default)]
         select_list: BTreeMap<String, String>,
     }
-    let l: Locale = serde_json::from_slice(&read_limited(resp, MAX_CATALOG)?)?;
+    let l: Locale = serde_json::from_slice(&limited(body, MAX_CATALOG)?)?;
     ensure!(!l.select_list.is_empty(), "a lista oficial de banners veio vazia");
     Ok(l.select_list)
 }
 
-fn fetch_pool(http: &reqwest::blocking::Client, c: &Credentials, pool: &Pool) -> Result<Vec<Pull>> {
+fn fetch_pool(http: &dyn Http, c: &Credentials, pool: &Pool) -> Result<Vec<Pull>> {
     let body = serde_json::json!({
         "playerId": c.player_id,
         "serverId": c.server_id,
@@ -630,15 +624,8 @@ fn fetch_pool(http: &reqwest::blocking::Client, c: &Credentials, pool: &Pool) ->
         "languageCode": c.lang,
         "recordId": c.record_id,
     });
-    let resp = http
-        .post(&c.endpoint)
-        .header("Content-Type", "application/json")
-        .header("Accept", "application/json")
-        .body(serde_json::to_vec(&body)?)
-        .send()
-        .with_context(|| format!("consultar {}", pool.name))?;
-    ensure!(resp.status().is_success(), "consultar {}: o servidor respondeu HTTP {}", pool.name, resp.status().as_u16());
-    let raw = read_limited(resp, MAX_RESPONSE).with_context(|| format!("consultar {}", pool.name))?;
+    let resp = http.post_json(&c.endpoint, &serde_json::to_vec(&body)?).with_context(|| format!("consultar {}", pool.name))?;
+    let raw = limited(resp, MAX_RESPONSE).with_context(|| format!("consultar {}", pool.name))?;
     parse_records(&c.player_id, pool.pool_type, &raw).with_context(|| format!("consultar {}", pool.name))
 }
 
@@ -673,41 +660,32 @@ pub struct ImportSummary {
     pub catalog_fallback: bool,
 }
 
-/// Importa a partir de uma URL do histórico (colada, de um log escolhido ou achada no jogo).
-pub fn import_url(data_dir: &Path, raw_url: &str, source: &str, on_event: &(dyn Fn(ConveneEvent) + Sync)) -> Result<ImportSummary> {
-    let cred = parse_history_url(raw_url)?;
-    let http = http_client()?;
-    let mut conn = open(data_dir)?;
-    // Cópia antes de gravar (o histórico não volta da API). Sem histórico ainda, não há o que guardar.
-    let has_pulls: i64 = conn.query_row("SELECT count(*) FROM convene_pull", [], |r| r.get(0))?;
-    if has_pulls > 0 {
-        crate::account::backup(data_dir).context("copiar conta.db antes de importar")?;
-    }
-    let stored = match profile_id(&conn, &cred.player_id)? {
-        Some(id) => load_pools(&conn, id)?,
-        None => vec![],
-    };
+/// O que a API devolveu numa importação, antes de gravar.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Fetched {
+    pub pools: Vec<Pool>,
+    pub pulls: Vec<Pull>,
+    pub pools_with_records: usize,
+    pub catalog_fallback: bool,
+}
+
+/// Parte de rede da importação: a lista de banners e os tiros de cada um. `stored` são os banners
+/// já guardados desse perfil (nomes de antes, quando a lista oficial não traz o banner).
+pub fn fetch_history(http: &dyn Http, cred: &Credentials, stored: &[Pool], on_event: &(dyn Fn(ConveneEvent) + Sync)) -> Result<Fetched> {
     on_event(ConveneEvent::Catalog);
-    let (pools, catalog_fallback) = match fetch_catalog(&http, &cred) {
-        Ok(sel) => (pools_from_select_list(&sel, &stored), false),
+    let (pools, catalog_fallback) = match fetch_catalog(http, cred) {
+        Ok(sel) => (pools_from_select_list(&sel, stored), false),
         Err(_) => (known_pools(), true),
     };
-
-    let next = AtomicUsize::new(0);
     let done = AtomicUsize::new(0);
     let slots: Vec<Mutex<Option<Result<Vec<Pull>>>>> = pools.iter().map(|_| Mutex::new(None)).collect();
-    std::thread::scope(|s| {
-        for _ in 0..CONCURRENCY.min(pools.len()) {
-            s.spawn(|| loop {
-                let i = next.fetch_add(1, Ordering::Relaxed);
-                let Some(pool) = pools.get(i) else { break };
-                let r = fetch_pool(&http, &cred, pool);
-                let records = r.as_ref().map_or(0, Vec::len);
-                *slots[i].lock().unwrap() = Some(r);
-                let d = done.fetch_add(1, Ordering::Relaxed) + 1;
-                on_event(ConveneEvent::Pool { done: d, total: pools.len(), name: pool.name.clone(), records });
-            });
-        }
+    crate::http::par_for_each((0..pools.len()).collect(), CONCURRENCY, |i| {
+        let pool = &pools[i];
+        let r = fetch_pool(http, cred, pool);
+        let records = r.as_ref().map_or(0, Vec::len);
+        *slots[i].lock().unwrap() = Some(r);
+        let d = done.fetch_add(1, Ordering::Relaxed) + 1;
+        on_event(ConveneEvent::Pool { done: d, total: pools.len(), name: pool.name.clone(), records });
     });
     let mut pulls = vec![];
     let mut pools_with_records = 0;
@@ -717,27 +695,57 @@ pub fn import_url(data_dir: &Path, raw_url: &str, source: &str, on_event: &(dyn 
         pulls.extend(got);
     }
     ensure!(!pulls.is_empty(), "nenhum tiro veio na resposta: abra Convocar → Histórico no jogo e importe de novo");
+    Ok(Fetched { pools, pulls, pools_with_records, catalog_fallback })
+}
 
+/// Banners já guardados do perfil dessa conta (vazio se é a primeira importação).
+pub fn stored_pools(conn: &Connection, player_id: &str) -> Result<Vec<Pool>> {
+    Ok(match profile_id(conn, player_id)? {
+        Some(id) => load_pools(conn, id)?,
+        None => vec![],
+    })
+}
+
+/// Parte de gravação da importação.
+pub fn save_fetched(conn: &mut Connection, cred: &Credentials, f: &Fetched, source: &str, on_event: &(dyn Fn(ConveneEvent) + Sync)) -> Result<ImportSummary> {
     on_event(ConveneEvent::Saving);
-    let (new_pulls, duplicates) = save(&mut conn, &cred, &pools, &pulls, source)?;
+    let (new_pulls, duplicates) = save(conn, cred, &f.pools, &f.pulls, source)?;
     Ok(ImportSummary {
         player_id: cred.player_id.clone(),
         region: cred.region.into(),
         new_pulls,
         duplicates,
-        pools_with_records,
-        pools_total: pools.len(),
-        catalog_fallback,
+        pools_with_records: f.pools_with_records,
+        pools_total: f.pools.len(),
+        catalog_fallback: f.catalog_fallback,
     })
 }
 
+/// Importa a partir de uma URL do histórico (colada, de um log escolhido ou achada no jogo).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn import_url(data_dir: &Path, raw_url: &str, source: &str, on_event: &(dyn Fn(ConveneEvent) + Sync)) -> Result<ImportSummary> {
+    let cred = parse_history_url(raw_url)?;
+    let http = crate::http::native::Reqwest::new()?;
+    let mut conn = open(data_dir)?;
+    // Cópia antes de gravar (o histórico não volta da API). Sem histórico ainda, não há o que guardar.
+    let has_pulls: i64 = conn.query_row("SELECT count(*) FROM convene_pull", [], |r| r.get(0))?;
+    if has_pulls > 0 {
+        crate::account::backup(data_dir).context("copiar conta.db antes de importar")?;
+    }
+    let stored = stored_pools(&conn, &cred.player_id)?;
+    let fetched = fetch_history(&http, &cred, &stored, on_event)?;
+    save_fetched(&mut conn, &cred, &fetched, source, on_event)
+}
+
 /// Importa usando a URL de um arquivo de log escolhido pela pessoa.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn import_log(data_dir: &Path, log: &Path, on_event: &(dyn Fn(ConveneEvent) + Sync)) -> Result<ImportSummary> {
     let url = url_from_log(log)?;
     import_url(data_dir, &url, "log_file", on_event)
 }
 
 /// Acha a URL nos logs do jogo (o mais recente primeiro) e importa.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn import_from_game(data_dir: &Path, on_event: &(dyn Fn(ConveneEvent) + Sync)) -> Result<ImportSummary> {
     on_event(ConveneEvent::SearchingLogs);
     let logs = find_logs();
@@ -1131,6 +1139,7 @@ pub const SCHEDULE_SOURCE: &str = "https://github.com/ethanxiang6/tide-tracker-d
 /// Cópia local: o app abre com a última agenda baixada, sem esperar a rede.
 const SCHEDULE_FILE: &str = "banners.json";
 /// Baixa de novo quando a cópia tem mais que isto.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 const SCHEDULE_MAX_AGE: Duration = Duration::from_secs(6 * 3600);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1239,6 +1248,7 @@ pub fn cached_schedule(data_dir: &Path) -> Option<Schedule> {
 
 /// Agenda atualizada: a cópia local se for recente; senão baixa, guarda e devolve. Se a rede
 /// falhar, devolve a cópia velha (quando houver) em vez de erro.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn refresh_schedule(data_dir: &Path, force: bool) -> Result<Schedule> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let cached = cached_schedule(data_dir);
@@ -1248,10 +1258,8 @@ pub fn refresh_schedule(data_dir: &Path, force: bool) -> Result<Schedule> {
         }
     }
     let fetched = (|| -> Result<Schedule> {
-        let resp = http_client()?.get(SCHEDULE_URL).send().context("baixar o calendário de banners")?;
-        ensure!(resp.status().is_success(), "calendário de banners: HTTP {}", resp.status().as_u16());
-        let body = read_limited(resp, 8 << 20)?;
-        parse_schedule(&body, now)
+        let body = crate::http::native::Reqwest::new()?.get(SCHEDULE_URL, &[]).context("baixar o calendário de banners")?;
+        parse_schedule(&limited(body, 8 << 20)?, now)
     })();
     match (fetched, cached) {
         (Ok(s), _) => {
