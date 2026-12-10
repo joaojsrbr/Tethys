@@ -20,6 +20,10 @@ const HERO_MIN: f32 = 64.0;
 const NAV_H: f32 = 44.0;
 /// Largura de conteúdo a partir da qual a importação vira coluna fixa à direita (como a ficha).
 const RAIL_FROM: f32 = 1400.0;
+/// Barra de filtros presa no topo do histórico.
+const TOOL_H: f32 = 92.0;
+/// Régua de meses à direita do histórico.
+const MINI_W: f32 = 64.0;
 /// Astrite por tiro (Lustrous/Radiant Tide).
 const ASTRITE: u32 = 160;
 const TRACK_COLS: usize = 40;
@@ -113,6 +117,7 @@ impl Controller {
 // ---------------------------------------------------------------------------
 
 /// Um tiro como aparece no histórico.
+#[derive(Clone)]
 struct Slot {
     rarity: u8,
     kind: String,
@@ -152,8 +157,30 @@ fn pack_singles(multis: Vec<Multi>) -> Vec<Multi> {
     out
 }
 
+/// Um trecho de pity: os tiros de um banner desde a 5★ anterior até a próxima (ou até agora).
+struct Seg {
+    pool_type: u32,
+    /// Em ordem (o primeiro é o mais antigo).
+    slots: Vec<Slot>,
+    /// A 5★ que fechou o trecho; `None` = trecho em andamento (o pity de agora).
+    five: Option<FiveStar>,
+    /// (banner, posição do trecho no banner): chave para abrir e fechar.
+    key: (u32, usize),
+}
+
+impl Seg {
+    fn first_time(&self) -> &str {
+        self.slots.first().map_or("", |s| s.time.as_str())
+    }
+    fn last_time(&self) -> &str {
+        self.slots.last().map_or("", |s| s.time.as_str())
+    }
+}
+
 struct Account {
     profile: Profile,
+    /// Trechos de pity de todos os banners, do mais recente para o mais antigo.
+    segs: Vec<Seg>,
     pools: Vec<Pool>,
     /// Só banners com registros, na ordem oficial.
     stats: Vec<PoolStats>,
@@ -193,29 +220,41 @@ impl Account {
         let stats: Vec<PoolStats> = pools.iter().map(|p| convene::pool_stats(p, &pulls)).filter(|s| s.total > 0).collect();
         let mut tails = HashMap::new();
         let mut multis = vec![];
+        let mut segs = vec![];
         for pool in &pools {
             let mut chrono: Vec<&Pull> = pulls.iter().filter(|p| p.pool_type == pool.pool_type).collect();
             if chrono.is_empty() {
                 continue;
             }
             chrono.sort_by(|a, b| a.obtained_at.cmp(&b.obtained_at).then(b.source_index.cmp(&a.source_index)));
+            let pool_fives = stats.iter().find(|s| s.pool.pool_type == pool.pool_type).map(|s| s.fives.as_slice()).unwrap_or(&[]);
             let mut pity = 0;
             let mut tail = vec![];
+            let mut cur: Vec<Slot> = vec![];
             for p in chrono {
                 pity += 1;
                 tail.push((p.rarity, p.resource_type.clone(), p.resource_id.clone()));
                 let slot = Slot { rarity: p.rarity, kind: p.resource_type.clone(), resource_id: p.resource_id.clone(), name: p.name.clone(), pity, time: p.obtained_at.clone() };
+                cur.push(slot.clone());
                 match multis.last_mut() {
                     Some(Multi { pool_type, time, slots, .. }) if *pool_type == pool.pool_type && *time == p.obtained_at => slots.push(slot),
                     _ => multis.push(Multi { pool_type: pool.pool_type, time: p.obtained_at.clone(), single: false, slots: vec![slot] }),
                 }
                 if p.rarity == 5 {
+                    let five = pool_fives.iter().find(|f| f.pull.fingerprint == p.fingerprint).cloned();
+                    let key = (pool.pool_type, segs.iter().filter(|s: &&Seg| s.pool_type == pool.pool_type).count());
+                    segs.push(Seg { pool_type: pool.pool_type, slots: std::mem::take(&mut cur), five, key });
                     pity = 0;
                     tail.clear();
                 }
             }
+            if !cur.is_empty() {
+                let key = (pool.pool_type, segs.iter().filter(|s: &&Seg| s.pool_type == pool.pool_type).count());
+                segs.push(Seg { pool_type: pool.pool_type, slots: cur, five: None, key });
+            }
             tails.insert(pool.pool_type, tail);
         }
+        segs.sort_by(|a, b| b.last_time().cmp(a.last_time()).then(a.pool_type.cmp(&b.pool_type)));
         multis.sort_by(|a, b| b.time.cmp(&a.time).then(a.pool_type.cmp(&b.pool_type)));
         let multis = pack_singles(multis);
         // 5★ em ordem (para contar as cópias), depois da mais nova para a mais antiga.
@@ -237,7 +276,7 @@ impl Account {
                 *days.entry((p.pool_type, d)).or_insert(0) += 1;
             }
         }
-        Self { profile, pools, stats, tails, multis, fives, days, last_import }
+        Self { profile, segs, pools, stats, tails, multis, fives, days, last_import }
     }
 
     fn pool(&self, t: u32) -> Option<&Pool> {
@@ -270,8 +309,10 @@ fn load(dir: &Path) -> anyhow::Result<Vec<Arc<Account>>> {
 // Estado da tela
 // ---------------------------------------------------------------------------
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// As abas da tela (antes eram seções de uma página só; o histórico ficava no fim de tudo).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash)]
 enum Sec {
+    #[default]
     Pity,
     Fives,
     Luck,
@@ -292,8 +333,65 @@ impl Sec {
     }
 }
 
+/// Como o histórico aparece.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+enum HView {
+    /// Um bloco por trecho de pity (de uma 5★ até a próxima), fechado até um clique.
+    #[default]
+    Segs,
+    /// Os multis de cada dia, lado a lado.
+    Multis,
+    /// Uma linha por tiro.
+    Table,
+}
+
+/// Filtro de raridade do histórico (multis e tabela). Começa em "Com 4★".
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+enum Rar {
+    #[default]
+    Four,
+    Five,
+    All,
+}
+
+impl Rar {
+    fn min(self) -> u8 {
+        match self {
+            Rar::Four => 4,
+            Rar::Five => 5,
+            Rar::All => 0,
+        }
+    }
+}
+
+/// Marca na régua de meses do histórico: posição no conteúdo da rolagem.
+struct Mark {
+    y: f32,
+    label: String,
+    year: bool,
+}
+
+/// 5★ na régua de meses.
+struct FiveMark {
+    y: f32,
+    face: Option<String>,
+    lost: bool,
+    name: String,
+}
+
 #[derive(Default)]
 pub struct ConveneState {
+    tab: Sec,
+    hview: HView,
+    rar: Rar,
+    /// Trechos abertos no histórico.
+    open_segs: std::collections::HashSet<(u32, usize)>,
+    marks: Vec<Mark>,
+    five_marks: Vec<FiveMark>,
+    content_h: f32,
+    view_h: f32,
+    /// "N tiros em M grupos" do último quadro (mostrado na barra presa).
+    count_label: String,
     ctl: Controller,
     loaded_dir: Option<PathBuf>,
     accounts: Vec<Arc<Account>>,
@@ -307,14 +405,12 @@ pub struct ConveneState {
     // Página
     scroll_y: f32,
     max_scroll: f32,
-    tops: Vec<(Sec, f32)>,
     anim: Option<(f32, f32, f64)>,
     /// Último quadro em que a tela foi desenhada (para saber que se voltou de outra página).
     last_pass: u64,
     /// Voo de volta da ficha para o card: imagem da ficha, card, cantos e início.
     flight_back: Option<(crate::motion::Landed, Rect, f32, f64)>,
     // Histórico
-    f_rarity: u8,
     f_pool: Option<u32>,
     query: String,
 }
@@ -338,20 +434,10 @@ impl ConveneState {
         self.anim = Some((self.scroll_y, y.clamp(0.0, self.max_scroll.max(0.0)), now));
     }
 
-    fn jump(&mut self, s: Sec, now: f64) {
-        let top = self.tops.iter().find(|(t, _)| *t == s).map_or(0.0, |(_, y)| *y);
-        let y = if s == Sec::Pity { 0.0 } else { top - HERO_MIN - NAV_H };
-        self.scroll_to(y, now);
-    }
-
-    fn active(&self) -> Sec {
-        if self.max_scroll > 0.0 && self.scroll_y >= self.max_scroll - 2.0 {
-            if let Some((s, _)) = self.tops.last() {
-                return *s;
-            }
-        }
-        let probe = self.scroll_y + HERO_MIN + NAV_H + 80.0;
-        self.tops.iter().rev().find(|(_, top)| *top <= probe).map_or(Sec::Pity, |(s, _)| *s)
+    /// Troca de aba. A rolagem de cada aba é guardada à parte (o id da rolagem leva a aba).
+    fn go(&mut self, tab: Sec) {
+        self.tab = tab;
+        self.anim = None;
     }
 
     /// Abre o campo de colar e importa o que veio: URL do histórico ou caminho de um log.
@@ -639,7 +725,8 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState) {
     if ui.input(|i| i.smooth_scroll_delta().y != 0.0) {
         s.anim = None;
     }
-    let mut scroll = egui::ScrollArea::vertical().id_salt(("convene", acc.profile.id)).auto_shrink([false, false]);
+    // Cada aba tem a sua rolagem (o id leva a aba): trocar de aba não perde onde se estava.
+    let mut scroll = egui::ScrollArea::vertical().id_salt(("convene", acc.profile.id, s.tab)).auto_shrink([false, false]);
     if let Some((from, to, t0)) = s.anim {
         let k = if reduced { 1.0 } else { ((now - t0) / 0.45).clamp(0.0, 1.0) as f32 };
         scroll = scroll.vertical_scroll_offset(from + (to - from) * crate::motion::ease_out(k));
@@ -649,51 +736,49 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState) {
             ui.ctx().request_repaint();
         }
     }
-    let rail_w = if area.width() >= RAIL_FROM { (area.width() * 0.24).clamp(320.0, 400.0) } else { 0.0 };
-    let mut tops = vec![];
+    let history = s.tab == Sec::History;
+    // Em tela larga, o Pity ganha o histórico ao lado (os cards filtram na hora).
+    let side_w = if s.tab == Sec::Pity && area.width() >= RAIL_FROM { (area.width() * 0.26).clamp(340.0, 440.0) } else { 0.0 };
+    let tool_h = if history { TOOL_H } else { 0.0 };
+    let mini_w = if history { MINI_W } else { 0.0 };
     let out = scroll.show(ui, |ui| {
         let origin = ui.min_rect().top();
-        ui.add_space(HERO_MAX + NAV_H);
+        ui.add_space(HERO_MAX + NAV_H + tool_h);
         egui::Frame::new().inner_margin(egui::Margin { left: S5 as i8, right: S5 as i8, top: S4 as i8, bottom: 64 }).show(ui, |ui| {
-            ui.set_width(ui.available_width() - if rail_w > 0.0 { rail_w + S5 } else { 0.0 });
-            tops.push((Sec::Pity, ui.cursor().top() - origin));
-            pity_section(ui, cx, s, &acc, now);
-            ui.add_space(40.0);
-            tops.push((Sec::Fives, ui.cursor().top() - origin));
-            fives_section(ui, cx, &acc);
-            ui.add_space(40.0);
-            tops.push((Sec::Luck, ui.cursor().top() - origin));
-            luck_section(ui, cx, &acc);
-            ui.add_space(40.0);
-            tops.push((Sec::Timeline, ui.cursor().top() - origin));
-            timeline_section(ui, cx, &acc);
-            ui.add_space(40.0);
-            tops.push((Sec::History, ui.cursor().top() - origin));
-            history_section(ui, cx, s, &acc);
-            if rail_w == 0.0 {
-                ui.add_space(40.0);
-                rail_cards(ui, cx, s, &st);
+            ui.set_width(ui.available_width() - if side_w > 0.0 { side_w + S5 } else { 0.0 } - mini_w);
+            match s.tab {
+                Sec::Pity => pity_section(ui, cx, s, &acc, side_w > 0.0),
+                Sec::Fives => fives_section(ui, cx, &acc),
+                Sec::Luck => luck_section(ui, cx, &acc),
+                Sec::Timeline => timeline_section(ui, cx, &acc),
+                Sec::History => history_list(ui, cx, s, &acc, origin),
             }
         });
     });
     s.scroll_y = out.state.clamped_offset().y;
     s.max_scroll = (out.content_size.y - out.inner_rect.height()).max(0.0);
-    s.tops = tops;
+    s.content_h = out.content_size.y;
+    s.view_h = out.inner_rect.height();
 
-    // --- Hero e navegação (por cima do conteúdo) --------------------------
+    // --- Hero, abas e barra do histórico (por cima do conteúdo) -------------
     let h = (HERO_MAX - s.scroll_y).clamp(HERO_MIN, HERO_MAX);
     let t = (h - HERO_MIN) / (HERO_MAX - HERO_MIN);
     let hero = Rect::from_min_size(area.min, vec2(area.width(), h));
     let nav = Rect::from_min_size(pos2(area.left(), hero.bottom()), vec2(area.width(), NAV_H));
-    ui.interact(hero.union(nav), ui.scope_id().with("convene_hero_block"), Sense::click());
+    let tool = Rect::from_min_size(pos2(area.left(), nav.bottom()), vec2(area.width(), tool_h));
+    ui.interact(hero.union(nav).union(tool), ui.scope_id().with("convene_hero_block"), Sense::click());
     paint_hero(ui, cx, s, &st, &acc, hero, t, now);
-    paint_nav(ui, s, nav, now);
-
-    if rail_w > 0.0 {
-        let rail = Rect::from_min_max(pos2(area.right() - rail_w - S5, nav.bottom() + S4), pos2(area.right() - S5, area.bottom() - S4));
-        ui.scope_builder(egui::UiBuilder::new().max_rect(rail), |ui| {
-            egui::ScrollArea::vertical().id_salt("convene_rail").auto_shrink([false, false]).show(ui, |ui| rail_cards(ui, cx, s, &st));
-        });
+    paint_nav(ui, s, nav);
+    if history {
+        ui.painter().rect_filled(tool, 0.0, with_alpha(BASE, 0.96));
+        ui.painter().line_segment([tool.left_bottom(), tool.right_bottom()], Stroke::new(1.0, LINE));
+        ui.scope_builder(egui::UiBuilder::new().max_rect(tool.shrink2(vec2(S5, S3))), |ui| history_toolbar(ui, cx, s, &acc));
+        let rail = Rect::from_min_max(pos2(area.right() - S5 - mini_w + S3, tool.bottom() + S3), pos2(area.right() - S5 + 6.0, area.bottom() - S3));
+        month_rail(ui, s, rail, tool.bottom(), now);
+    }
+    if side_w > 0.0 {
+        let side = Rect::from_min_max(pos2(area.right() - side_w - S5, nav.bottom() + S4), pos2(area.right() - S5, area.bottom() - S4));
+        ui.scope_builder(egui::UiBuilder::new().max_rect(side), |ui| side_history(ui, cx, s, &acc));
     }
 }
 
@@ -862,25 +947,54 @@ fn paint_hero(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, st: &Import
         }
     }
 
-    // Atualizar: sempre à mão, no canto do hero.
-    let br = Rect::from_min_size(pos2(hero.right() - S5 - 128.0, hero.top() + (HERO_MIN - 30.0) / 2.0), vec2(128.0, 30.0));
+    // Atualizar e ⋯ (importação, contas e privacidade): sempre à mão, no canto do hero.
+    let by = hero.top() + (HERO_MIN - 30.0) / 2.0;
+    let mr = Rect::from_min_size(pos2(hero.right() - S5 - 30.0, by), vec2(30.0, 30.0));
+    let br = Rect::from_min_size(pos2(mr.left() - 6.0 - 128.0, by), vec2(128.0, 30.0));
     let label = if st.running { "Importando…" } else { "⟳  Atualizar" };
     let resp = ui.put(br, egui::Button::new(RichText::new(label).size(FS_LABEL).color(STAR)).fill(with_alpha(BASE, 0.6)).corner_radius(R_CONTROL));
     if resp.clicked() && !st.running {
         s.ctl.start(cx.store.data_dir.clone(), ImportFrom::Game, ui.ctx().clone());
     }
     action_tip(resp, "Importa os tiros novos do jogo (abra Convocar → Histórico no jogo antes)", None);
+    let more = ui.put(mr, egui::Button::new(RichText::new("⋯").size(FS_BODY).color(STAR)).fill(with_alpha(BASE, 0.6)).corner_radius(R_CONTROL));
+    let more = action_tip(more, "Importação, contas e privacidade", None);
+    egui::Popup::menu(&more).width(340.0).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+        ui.set_width(340.0);
+        rail_cards(ui, cx, s, st);
+    });
+    // Progresso e resultado da importação ao lado dos botões.
+    let status = if st.running {
+        Some((st.step.clone(), MUTED))
+    } else if let Some(e) = &st.error {
+        Some((format!("Erro na importação: {}", e.lines().next().unwrap_or("")), LAMENT))
+    } else {
+        s.last_summary.as_ref().map(|sum| {
+            let t = if sum.new_pulls == 0 { "Nada novo: tudo já estava guardado".to_string() } else { format!("{} tiros novos guardados", fmt_thousands(sum.new_pulls as u64)) };
+            (t, TEXT)
+        })
+    };
+    if let Some((txt, col)) = status {
+        let g = p.layout_no_wrap(txt, FontId::proportional(FS_LABEL), col);
+        let w = g.size().x.min(420.0);
+        let tr = Rect::from_min_size(pos2(br.left() - S3 - w - 16.0, by), vec2(w + 16.0, 30.0));
+        p.rect_filled(tr, R_CONTROL, with_alpha(BASE, 0.7));
+        p.with_clip_rect(tr).galley(pos2(tr.left() + 8.0, tr.center().y - g.size().y / 2.0), g, col);
+        if st.running {
+            ui.ctx().request_repaint();
+        }
+    }
 }
 
 fn h_frac(r: Rect, f: f32) -> f32 {
     r.height() * f
 }
 
-fn paint_nav(ui: &mut egui::Ui, s: &mut ConveneState, nav: Rect, now: f64) {
+fn paint_nav(ui: &mut egui::Ui, s: &mut ConveneState, nav: Rect) {
     let p = ui.painter_at(nav);
     p.rect_filled(nav, 0.0, with_alpha(BASE, 0.94));
     p.line_segment([nav.left_bottom(), nav.right_bottom()], Stroke::new(1.0, LINE));
-    let active = s.active();
+    let active = s.tab;
     let mut x = nav.left() + S5 + 4.0;
     for sec in Sec::ALL {
         let on = sec == active;
@@ -893,7 +1007,7 @@ fn paint_nav(ui: &mut egui::Ui, s: &mut ConveneState, nav: Rect, now: f64) {
             p.line_segment([pos2(r.left(), nav.bottom() - 1.0), pos2(r.right(), nav.bottom() - 1.0)], Stroke::new(2.0, STAR));
         }
         if resp.clicked() {
-            s.jump(sec, now);
+            s.go(sec);
         }
         x = r.right() + S5;
     }
@@ -907,8 +1021,14 @@ fn section_header(ui: &mut egui::Ui, title: &str, sub: &str) {
 
 // --- Pity por banner ------------------------------------------------------
 
-fn pity_section(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Account, now: f64) {
-    section_header(ui, "Pity por banner", "Cada tracinho é um tiro desde a última 5★ daquele banner. Clique num card para ver o histórico dele.");
+/// `side`: o histórico está ao lado (tela larga); o clique só filtra, sem trocar de aba.
+fn pity_section(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Account, side: bool) {
+    let sub = if side {
+        "Cada tracinho é um tiro desde a última 5★ daquele banner. Clique num card para ver só ele no histórico ao lado."
+    } else {
+        "Cada tracinho é um tiro desde a última 5★ daquele banner. Clique num card para abrir o histórico dele."
+    };
+    section_header(ui, "Pity por banner", sub);
     let w = ui.available_width();
     let gap = S3;
     let cols = (((w + gap) / (330.0 + gap)).floor() as usize).max(1);
@@ -923,15 +1043,20 @@ fn pity_section(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Acc
                     pool_card(ui, cx, acc, ps, r, &resp, selected);
                 }
                 let avg = ps.avg5.map_or(String::new(), |a| format!("Média de {a:.0} tiros por 5★ neste banner\n"));
-                let what = if selected { "Mostrando no histórico · clique para ver todos os banners" } else { "Clique para ver o histórico só deste banner" };
+                let what = match (selected, side) {
+                    (true, _) => "Mostrando no histórico · clique para ver todos os banners",
+                    (false, true) => "Clique para ver só este banner no histórico ao lado",
+                    (false, false) => "Clique para abrir o histórico deste banner",
+                };
                 let resp = resp.on_hover_text(format!("{}\n{avg}{what}", ps.pool.name));
                 if resp.clicked() {
-                    if selected {
+                    if selected && side {
                         s.f_pool = None;
                     } else {
                         s.f_pool = Some(ps.pool.pool_type);
-                        s.f_rarity = 0;
-                        s.jump(Sec::History, now);
+                        if !side {
+                            s.go(Sec::History);
+                        }
                     }
                 }
             }
@@ -1522,40 +1647,509 @@ fn timeline_section(ui: &mut egui::Ui, cx: &mut Ctx, acc: &Account) {
 
 // --- Histórico ------------------------------------------------------------
 
-fn history_section(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Account) {
-    section_header(ui, "Histórico", "Todos os tiros guardados neste computador, mesmo os que o jogo já não mostra. O número no canto é o pity naquele tiro.");
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-        for (v, label) in [(0u8, "Todos"), (5, "Com 5★"), (4, "Com 4★")] {
-            if chip(ui, cx.store, s.f_rarity == v, None, None, label, None).clicked() {
-                s.f_rarity = v;
+/// Cartas de 4★/5★ no histórico; as 3★ viram um quadradinho (`DOT`) na mesma fileira.
+const CARD: Vec2 = Vec2::new(40.0, 54.0);
+const DOT: f32 = 10.0;
+const FLOW_GAP: f32 = 4.0;
+
+/// Posição de cada tiro numa fileira que quebra linha (relativa ao canto da fileira) e a altura.
+fn flow_layout(slots: &[Slot], max_w: f32) -> (Vec<Rect>, f32) {
+    let mut out = Vec::with_capacity(slots.len());
+    let (mut x, mut y) = (0.0f32, 0.0f32);
+    for sl in slots {
+        let w = if sl.rarity >= 4 { CARD.x } else { DOT };
+        if x > 0.0 && x + w > max_w {
+            x = 0.0;
+            y += CARD.y + 6.0;
+        }
+        out.push(if sl.rarity >= 4 { Rect::from_min_size(pos2(x, y), CARD) } else { Rect::from_min_size(pos2(x, y + (CARD.y - DOT) / 2.0), Vec2::splat(DOT)) });
+        x += w + FLOW_GAP;
+    }
+    (out, if slots.is_empty() { 0.0 } else { y + CARD.y })
+}
+
+/// Largura da fileira sem quebra.
+fn flow_width(slots: &[Slot]) -> f32 {
+    (slots.iter().map(|sl| if sl.rarity >= 4 { CARD.x } else { DOT } + FLOW_GAP).sum::<f32>() - FLOW_GAP).max(0.0)
+}
+
+/// Pinta a fileira com o canto em `origin`: cada tiro tem tooltip e abre a ficha no clique.
+#[allow(clippy::too_many_arguments)]
+fn flow_paint(ui: &egui::Ui, cx: &mut Ctx, acc: &Account, pool_type: u32, slots: &[Slot], rects: &[Rect], origin: Pos2, salt: (&'static str, u64)) {
+    let pool = acc.pool(pool_type).map_or(String::new(), |p| p.short_name.clone());
+    for (k, (sl, r)) in slots.iter().zip(rects).enumerate() {
+        let r = r.translate(origin.to_vec2());
+        if !ui.is_rect_visible(r) {
+            continue;
+        }
+        let resp = ui.interact(r.expand(if sl.rarity >= 4 { 0.0 } else { 2.0 }), ui.scope_id().with((salt, k)), Sense::click());
+        if sl.rarity >= 4 {
+            paint_slot(ui, cx.store, sl, r, resp.hovered());
+        } else {
+            ui.painter().rect_filled(r, 2.0, if resp.hovered() { MUTED } else { CELL3 });
+        }
+        let art = item_art(cx.store, &sl.kind, &sl.resource_id, &sl.name, false);
+        let (d, t) = date_br(&sl.time);
+        let resp = resp.on_hover_text(format!("{} · {}★\nPity naquele tiro: {}\n{pool} · {d} {t}", art.name, sl.rarity, sl.pity));
+        if resp.clicked() {
+            let from = if art.weapon { r.shrink(r.width() * 0.12) } else { Rect::from_min_size(r.min, Vec2::splat(r.width())) };
+            open_item(cx, ui.ctx(), &sl.kind, &sl.resource_id, from, 6.0);
+        }
+    }
+}
+
+fn slot_matches(store: &Store, sl: &Slot, q: &str) -> bool {
+    q.is_empty() || fold(&sl.name).contains(q) || fold(&item_art(store, &sl.kind, &sl.resource_id, &sl.name, false).name).contains(q)
+}
+
+/// Marca o começo de cada mês na régua (a lista vem do mais novo para o mais antigo).
+fn mark_month(s: &mut ConveneState, last: &mut String, time: &str, y: f32) {
+    let ym = time.get(..7).unwrap_or("");
+    if ym.is_empty() || ym == last.as_str() {
+        return;
+    }
+    let (yy, mm) = (ym.get(..4).and_then(|v| v.parse::<i32>().ok()).unwrap_or(0), ym.get(5..7).and_then(|v| v.parse::<usize>().ok()).unwrap_or(1));
+    let year = s.marks.last().is_none_or(|m| !m.label.ends_with(&format!("{:02}", yy % 100)));
+    s.marks.push(Mark { y, label: format!("{}/{:02}", MESES[mm.clamp(1, 12) - 1], yy % 100), year });
+    *last = ym.to_string();
+}
+
+fn mark_five(s: &mut ConveneState, store: &Store, kind: &str, rid: &str, name: &str, lost: bool, y: f32) {
+    let art = item_art(store, kind, rid, name, false);
+    s.five_marks.push(FiveMark { y, face: art.face, lost, name: art.name });
+}
+
+/// Barra presa no topo do histórico: vista, raridade, busca, banners e a contagem.
+fn history_toolbar(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Account) {
+    ui.spacing_mut().item_spacing = vec2(6.0, 8.0);
+    ui.horizontal(|ui| {
+        for (v, label) in [(HView::Segs, "Por trecho de pity"), (HView::Multis, "Multis por dia"), (HView::Table, "Tabela")] {
+            if chip(ui, cx.store, s.hview == v, None, None, label, None).clicked() {
+                s.hview = v;
+                s.anim = None;
+            }
+        }
+        if s.hview != HView::Segs {
+            ui.add_space(S3);
+            for (v, label) in [(Rar::Four, "Com 4★"), (Rar::Five, "Com 5★"), (Rar::All, "Todos os tiros")] {
+                if chip(ui, cx.store, s.rar == v, None, None, label, None).clicked() {
+                    s.rar = v;
+                }
             }
         }
         ui.add_space(S3);
-        if chip(ui, cx.store, s.f_pool.is_none(), None, None, "Todos os banners", None).clicked() {
-            s.f_pool = None;
+        let search = ui.add(egui::TextEdit::singleline(&mut s.query).hint_text("⌕  Buscar item   /").desired_width(200.0).margin(egui::Margin::symmetric(S2 as i8, 6)));
+        // "/" leva à busca; Esc na busca limpa.
+        if !ui.ctx().egui_wants_keyboard_input() && ui.input(|i| i.key_pressed(egui::Key::Slash)) {
+            search.request_focus();
         }
-        for ps in &acc.stats {
-            let on = s.f_pool == Some(ps.pool.pool_type);
-            if chip(ui, cx.store, on, None, None, &ps.pool.short_name, Some(ps.total as usize)).clicked() {
-                s.f_pool = if on { None } else { Some(ps.pool.pool_type) };
-            }
+        if s.query.starts_with('/') {
+            s.query.remove(0);
         }
-        ui.add_space(S3);
-        ui.add(egui::TextEdit::singleline(&mut s.query).hint_text("⌕  Buscar item").desired_width(200.0).margin(egui::Margin::symmetric(S2 as i8, 6)));
+        if search.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            s.query.clear();
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(RichText::new(&s.count_label).size(FS_LABEL).color(FAINT));
+        });
     });
-    ui.add_space(S3);
+    egui::ScrollArea::horizontal().id_salt("convene_pool_chips").show(ui, |ui| {
+        ui.horizontal(|ui| {
+            if chip(ui, cx.store, s.f_pool.is_none(), None, None, "Todos os banners", None).clicked() {
+                s.f_pool = None;
+            }
+            for ps in &acc.stats {
+                let on = s.f_pool == Some(ps.pool.pool_type);
+                if chip(ui, cx.store, on, None, None, &ps.pool.short_name, Some(ps.total as usize)).clicked() {
+                    s.f_pool = if on { None } else { Some(ps.pool.pool_type) };
+                }
+            }
+        });
+    });
+}
+
+/// A aba Histórico: a vista escolhida, com as marcas da régua de meses.
+fn history_list(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Account, origin: f32) {
+    s.marks.clear();
+    s.five_marks.clear();
+    pool_strip(ui, s, acc);
     let q = fold(s.query.trim());
-    let lib_name = |sl: &Slot| item_art(cx.store, &sl.kind, &sl.resource_id, &sl.name, false).name;
+    match s.hview {
+        HView::Segs => segs_view(ui, cx, s, acc, &q, origin, false),
+        HView::Multis => multis_view(ui, cx, s, acc, &q, origin),
+        HView::Table => table_view(ui, cx, s, acc, &q, origin),
+    }
+}
+
+fn nothing_found(ui: &mut egui::Ui) {
+    theme::panel_frame().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        empty_state(ui, "Nada com esses filtros", "Troque o banner, a raridade ou a busca.");
+    });
+}
+
+/// Trechos de pity, do mais recente. `compact`: a versão do painel ao lado do Pity (sem régua).
+#[allow(clippy::too_many_arguments)]
+fn segs_view(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Account, q: &str, origin: f32, compact: bool) {
+    let segs: Vec<&Seg> = acc
+        .segs
+        .iter()
+        .filter(|g| s.f_pool.is_none_or(|t| g.pool_type == t))
+        .filter(|g| q.is_empty() || g.slots.iter().any(|sl| slot_matches(cx.store, sl, q)))
+        .collect();
+    if !compact {
+        let pulls: usize = segs.iter().map(|g| g.slots.len()).sum();
+        s.count_label = format!("{} trechos · {} tiros", segs.len(), fmt_thousands(pulls as u64));
+    }
+    if segs.is_empty() {
+        nothing_found(ui);
+        return;
+    }
+    let mut last = String::new();
+    for g in segs {
+        let r = seg_row(ui, cx, s, acc, g, compact);
+        if !compact {
+            mark_month(s, &mut last, g.last_time(), r.top() - origin);
+            if let Some(f) = &g.five {
+                mark_five(s, cx.store, &f.pull.resource_type, &f.pull.resource_id, &f.pull.name, f.fifty_fifty == Some(FiftyFifty::Lost), r.top() - origin);
+            }
+        }
+        ui.add_space(6.0);
+    }
+}
+
+/// Um trecho: retrato da 5★ (ou o pity de agora), nome, banner e datas, a faixa de tiros e o
+/// custo. Abre com um clique e mostra os tiros (3★ em ponto, 4★/5★ em carta).
+fn seg_row(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Account, g: &Seg, compact: bool) -> Rect {
+    let w = ui.available_width();
+    let open = s.open_segs.contains(&g.key);
+    let head = if compact { 60.0 } else { 72.0 };
+    let pad = if compact { S3 } else { S4 };
+    let (rects, fh) = if open { flow_layout(&g.slots, w - 2.0 * pad) } else { (vec![], 0.0) };
+    let h = head + if open { fh + pad } else { 0.0 };
+    let (r, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
+    if !ui.is_rect_visible(r) {
+        return r;
+    }
+    let hr = Rect::from_min_size(r.min, vec2(w, head));
+    let resp = ui.interact(hr, ui.scope_id().with(("convene_seg", g.key)), Sense::click());
+    let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.12);
+    let p = ui.painter_at(r);
+    let five = g.five.as_ref();
+    let lost = five.is_some_and(|f| f.fifty_fifty == Some(FiftyFifty::Lost));
+    let accent = match five {
+        Some(_) if lost => LAMENT,
+        Some(_) => rarity_color(5),
+        None => STAR,
+    };
+    p.rect(r, CornerRadius::same(R_PANEL), mix(PANEL, CONTROL, 0.5 * hov), Stroke::new(1.0, mix(LINE, with_alpha(accent, 0.6), 0.3 + 0.4 * hov)), egui::StrokeKind::Inside);
+
+    // Retrato da 5★ ou, no trecho em andamento, o pity de agora.
+    let d = if compact { 36.0 } else { 44.0 };
+    let pc = Rect::from_min_size(pos2(r.left() + pad, hr.center().y - d / 2.0), Vec2::splat(d));
+    let art = five.map(|f| item_art(cx.store, &f.pull.resource_type, &f.pull.resource_id, &f.pull.name, false));
+    p.circle_filled(pc.center(), d / 2.0, CONTROL);
+    match &art {
+        Some(a) => {
+            if let Some(uri) = &a.face {
+                if a.weapon {
+                    assets::paint(&p, uri, pc.shrink(5.0), Fit::Contain, vec2(0.5, 0.5), 0.0, Color32::WHITE);
+                } else {
+                    assets::paint(&p, uri, pc.shrink(1.5), Fit::Cover, vec2(0.5, 0.0), d / 2.0, Color32::WHITE);
+                }
+            }
+            p.circle_stroke(pc.center(), d / 2.0, Stroke::new(1.5, accent));
+        }
+        None => {
+            p.circle_stroke(pc.center(), d / 2.0, Stroke::new(1.5, with_alpha(STAR, 0.45)));
+            text(&p, pc.center(), Align2::CENTER_CENTER, "…", FontId::proportional(16.0), STAR);
+        }
+    }
+
+    // Custo à direita (o primeiro trecho de cada banner pode ter começado antes do histórico).
+    let n = g.slots.len();
+    let partial = g.key.1 == 0;
+    let chev = text(&p, pos2(r.right() - pad, hr.center().y), Align2::RIGHT_CENTER, if open { "▾" } else { "▸" }, FontId::proportional(14.0), if resp.hovered() { STAR } else { MUTED });
+    let rx = chev.left() - S3;
+    let cost = text(&p, pos2(rx, hr.top() + if compact { 10.0 } else { 14.0 }), Align2::RIGHT_TOP, &format!("{}{n}", if partial { "≥" } else { "" }), mono(if compact { 18.0 } else { 22.0 }), STAR);
+    text(&p, pos2(rx, cost.bottom() + 1.0), Align2::RIGHT_TOP, if five.is_some() { "tiros" } else { "tiros até agora" }, FontId::proportional(11.0), FAINT);
+    let info_w = if compact { 70.0 } else { 110.0 };
+
+    // Nome, banner e datas, e a faixa de tiros (um traço por tiro).
+    let x0 = pc.right() + S3;
+    let tw = (rx - info_w - x0).max(40.0);
+    let title = art.as_ref().map_or("Em andamento".to_string(), |a| a.name.clone());
+    let tr = text_elided(&p, pos2(x0, hr.top() + if compact { 9.0 } else { 12.0 }), &title, FontId::new(if compact { FS_LABEL } else { FS_BODY }, theme::strong()), if five.is_some() { STAR } else { MUTED }, tw);
+    if let (false, Some((label, col))) = (compact, five.and_then(|f| fifty_label(f.fifty_fifty))) {
+        text(&p, pos2(tr.right() + S3, tr.center().y), Align2::LEFT_CENTER, label, FontId::proportional(11.0), col);
+    }
+    let pool = acc.pool(g.pool_type).map_or(String::new(), |p| p.short_name.clone());
+    let (d1, d2) = (date_br(g.first_time()).0, date_br(g.last_time()).0);
+    let dates = if d1 == d2 { d1 } else { format!("{d1} – {d2}") };
+    let sub = if compact && s.f_pool.is_some() { dates } else { format!("{pool} · {dates}") };
+    text_elided(&p, pos2(x0, tr.bottom() + 2.0), &sub, FontId::proportional(11.0), FAINT, tw);
+    let sy = hr.bottom() - if compact { 12.0 } else { 15.0 };
+    let cw = (tw / n.max(1) as f32).clamp(1.5, 7.0);
+    for (k, sl) in g.slots.iter().enumerate() {
+        let cr = Rect::from_min_size(pos2(x0 + k as f32 * cw, sy), vec2((cw - 1.0).max(1.0), 6.0));
+        let col = match sl.rarity {
+            5 => accent,
+            4 => rarity_color(4),
+            _ => CELL3,
+        };
+        p.rect_filled(cr, 1.0, col);
+    }
+
+    if resp.clicked() && !s.open_segs.remove(&g.key) {
+        s.open_segs.insert(g.key);
+    }
+    // O retrato abre a ficha (registrado depois do cabeçalho: fica por cima no clique).
+    if let (Some(f), Some(a)) = (five, &art) {
+        let pr = ui.interact(pc, ui.scope_id().with(("convene_seg_face", g.key)), Sense::click()).on_hover_text(format!("{}: abrir a ficha", a.name));
+        if pr.clicked() {
+            open_item(cx, ui.ctx(), &f.pull.resource_type, &f.pull.resource_id, pc, if a.weapon { 0.0 } else { d / 2.0 });
+        }
+    }
+    if open {
+        let key = ((g.key.0 as u64) << 32) | g.key.1 as u64;
+        flow_paint(ui, cx, acc, g.pool_type, &g.slots, &rects, pos2(r.left() + pad, r.top() + head), ("convene_seg_slot", key));
+    }
+    r
+}
+
+/// Multis de cada dia, lado a lado (quebrando linha), com o dia como cabeçalho.
+fn multis_view(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Account, q: &str, origin: f32) {
+    let min = s.rar.min();
     let shown: Vec<&Multi> = acc
         .multis
         .iter()
         .filter(|m| s.f_pool.is_none_or(|t| m.pool_type == t))
-        .filter(|m| s.f_rarity == 0 || m.slots.iter().any(|sl| sl.rarity >= s.f_rarity))
-        .filter(|m| q.is_empty() || m.slots.iter().any(|sl| fold(&lib_name(sl)).contains(&q) || fold(&sl.name).contains(&q)))
+        .filter(|m| min == 0 || m.slots.iter().any(|sl| sl.rarity >= min))
+        .filter(|m| q.is_empty() || m.slots.iter().any(|sl| slot_matches(cx.store, sl, q)))
         .collect();
     let pulls: usize = shown.iter().map(|m| m.slots.len()).sum();
-    // Banner escolhido num card lá em cima: a faixa diz qual é e o estado dele, e desfaz o filtro.
+    s.count_label = format!("{} tiros em {} grupos", fmt_thousands(pulls as u64), shown.len());
+    if shown.is_empty() {
+        nothing_found(ui);
+        return;
+    }
+    let w = ui.available_width();
+    let (pad, gap) = (10.0, 8.0);
+    let mut last = String::new();
+    let mut i = 0;
+    while i < shown.len() {
+        let day = shown[i].time.get(..10).unwrap_or("");
+        let mut j = i;
+        while j < shown.len() && shown[j].time.get(..10).unwrap_or("") == day {
+            j += 1;
+        }
+        let group = &shown[i..j];
+        let (hr, _) = ui.allocate_exact_size(vec2(w, 26.0), Sense::hover());
+        mark_month(s, &mut last, day, hr.top() - origin);
+        if ui.is_rect_visible(hr) {
+            let p = ui.painter_at(hr);
+            let n: usize = group.iter().map(|m| m.slots.len()).sum();
+            let dr = text(&p, pos2(hr.left(), hr.center().y), Align2::LEFT_CENTER, &date_br(&group[0].time).0, FontId::new(FS_LABEL, theme::strong()), TEXT);
+            let nr = text(&p, pos2(dr.right() + 8.0, hr.center().y), Align2::LEFT_CENTER, &format!("{n} tiros"), FontId::proportional(11.0), FAINT);
+            p.line_segment([pos2(nr.right() + S3, hr.center().y), pos2(hr.right(), hr.center().y)], Stroke::new(1.0, with_alpha(LINE, 0.6)));
+        }
+        // Cada multi é um bloco do tamanho dos seus tiros; os blocos se encaixam na largura.
+        let mut blocks: Vec<(Rect, Vec<Rect>)> = vec![];
+        let (mut x, mut y, mut row_h) = (0.0f32, 0.0f32, 0.0f32);
+        for m in group {
+            let inner = flow_width(&m.slots).min(w - 2.0 * pad);
+            let (rects, fh) = flow_layout(&m.slots, inner + 0.5);
+            let bw = inner.max(132.0) + 2.0 * pad;
+            let bh = 20.0 + fh + 2.0 * pad;
+            if x > 0.0 && x + bw > w {
+                x = 0.0;
+                y += row_h + gap;
+                row_h = 0.0;
+            }
+            blocks.push((Rect::from_min_size(pos2(x, y), vec2(bw, bh)), rects));
+            x += bw + gap;
+            row_h = row_h.max(bh);
+        }
+        let (area, _) = ui.allocate_exact_size(vec2(w, y + row_h), Sense::hover());
+        for (k, (m, (br, rects))) in group.iter().zip(&blocks).enumerate() {
+            let br = br.translate(area.min.to_vec2());
+            let five = m.slots.iter().find(|sl| sl.rarity == 5);
+            if let Some(f) = five {
+                mark_five(s, cx.store, &f.kind, &f.resource_id, &f.name, false, br.top() - origin);
+            }
+            if !ui.is_rect_visible(br) {
+                continue;
+            }
+            let p = ui.painter_at(br);
+            let (fill, edge) = if five.is_some() { (mix(PANEL, rarity_color(5), 0.06), with_alpha(rarity_color(5), 0.5)) } else { (PANEL, LINE) };
+            p.rect(br, CornerRadius::same(R_PANEL), fill, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
+            let pool = acc.pool(m.pool_type).map_or(String::new(), |p| p.short_name.clone());
+            let (_, t) = date_br(&m.time);
+            let label = match (m.single, m.slots.len()) {
+                (true, 1) => format!("{t} · {pool} · tiro único"),
+                (true, n) => {
+                    let first = date_br(&m.slots[0].time).1;
+                    let span = if first == t { t.clone() } else { format!("{first}–{t}") };
+                    format!("{span} · {pool} · {n} avulsos")
+                }
+                _ => format!("{t} · {pool}"),
+            };
+            text_elided(&p, pos2(br.left() + pad, br.top() + pad - 2.0), &label, FontId::proportional(11.0), MUTED, br.width() - 2.0 * pad);
+            flow_paint(ui, cx, acc, m.pool_type, &m.slots, rects, pos2(br.left() + pad, br.top() + pad + 18.0), ("convene_ms", (i + k) as u64));
+        }
+        ui.add_space(S4);
+        i = j;
+    }
+}
+
+/// Uma linha por tiro, do mais novo; só as linhas visíveis são desenhadas.
+fn table_view(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Account, q: &str, origin: f32) {
+    let min = s.rar.min();
+    let rows: Vec<(&Multi, &Slot)> = acc
+        .multis
+        .iter()
+        .filter(|m| s.f_pool.is_none_or(|t| m.pool_type == t))
+        .flat_map(|m| m.slots.iter().rev().map(move |sl| (m, sl)))
+        .filter(|(_, sl)| sl.rarity >= min)
+        .filter(|(_, sl)| slot_matches(cx.store, sl, q))
+        .collect();
+    s.count_label = format!("{} tiros", fmt_thousands(rows.len() as u64));
+    if rows.is_empty() {
+        nothing_found(ui);
+        return;
+    }
+    let w = ui.available_width();
+    let (rh, head) = (30.0, 30.0);
+    let (r, _) = ui.allocate_exact_size(vec2(w, head + rh * rows.len() as f32), Sense::hover());
+    let mut last = String::new();
+    for (k, (_, sl)) in rows.iter().enumerate() {
+        let y = r.top() + head + k as f32 * rh;
+        mark_month(s, &mut last, &sl.time, y - origin);
+        if sl.rarity == 5 {
+            mark_five(s, cx.store, &sl.kind, &sl.resource_id, &sl.name, false, y - origin);
+        }
+    }
+    let p = ui.painter_at(r);
+    p.rect(r, CornerRadius::same(R_PANEL), PANEL, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
+    let cols = [r.left() + S4, r.left() + S4 + 140.0, r.left() + w * 0.58, r.left() + w * 0.78];
+    let hy = r.top() + head / 2.0;
+    for (x, label) in cols.iter().zip(["Quando", "Item", "Banner", "Raridade"]) {
+        text(&p, pos2(*x, hy), Align2::LEFT_CENTER, label, FontId::proportional(11.0), FAINT);
+    }
+    text(&p, pos2(r.right() - S4, hy), Align2::RIGHT_CENTER, "Pity", FontId::proportional(11.0), FAINT);
+    p.line_segment([pos2(r.left(), r.top() + head), pos2(r.right(), r.top() + head)], Stroke::new(1.0, LINE));
+    let clip = ui.clip_rect();
+    let k0 = ((clip.top() - r.top() - head) / rh).floor().max(0.0) as usize;
+    let k1 = (((clip.bottom() - r.top() - head) / rh).ceil().max(0.0) as usize + 1).min(rows.len());
+    for (k, (m, sl)) in rows.iter().enumerate().take(k1).skip(k0) {
+        let row = Rect::from_min_size(pos2(r.left() + 1.0, r.top() + head + k as f32 * rh), vec2(w - 2.0, rh));
+        let resp = ui.interact(row, ui.scope_id().with(("convene_row", k)), Sense::click());
+        if sl.rarity == 5 {
+            p.rect_filled(row, 0.0, with_alpha(rarity_color(5), 0.07));
+        } else if resp.hovered() {
+            p.rect_filled(row, 0.0, with_alpha(ACTIVE, 0.6));
+        }
+        let cy = row.center().y;
+        let (d, t) = date_br(&sl.time);
+        text(&p, pos2(cols[0], cy), Align2::LEFT_CENTER, &format!("{d} {t}"), mono(11.0), FAINT);
+        let art = item_art(cx.store, &sl.kind, &sl.resource_id, &sl.name, false);
+        let ir = Rect::from_center_size(pos2(cols[1] + 11.0, cy), Vec2::splat(22.0));
+        if let Some(uri) = &art.face {
+            if art.weapon {
+                assets::paint(&p, uri, ir, Fit::Contain, vec2(0.5, 0.5), 0.0, Color32::WHITE);
+            } else {
+                assets::paint(&p, uri, ir, Fit::Cover, vec2(0.5, 0.0), 11.0, Color32::WHITE);
+            }
+        }
+        let col = match sl.rarity {
+            5 => rarity_color(5),
+            4 => rarity_color(4),
+            _ => TEXT,
+        };
+        text_elided(&p, pos2(cols[1] + 30.0, cy - 8.0), &art.name, FontId::proportional(FS_LABEL), col, cols[2] - cols[1] - 40.0);
+        let pool = acc.pool(m.pool_type).map_or(String::new(), |p| p.short_name.clone());
+        text(&p, pos2(cols[2], cy), Align2::LEFT_CENTER, &pool, FontId::proportional(FS_LABEL), MUTED);
+        text(&p, pos2(cols[3], cy), Align2::LEFT_CENTER, &format!("{}★", sl.rarity), mono(FS_LABEL), col);
+        text(&p, pos2(r.right() - S4, cy), Align2::RIGHT_CENTER, &sl.pity.to_string(), mono(FS_LABEL), if sl.rarity >= 4 { col } else { MUTED });
+        if resp.on_hover_text("Clique para abrir a ficha").clicked() {
+            open_item(cx, ui.ctx(), &sl.kind, &sl.resource_id, ir, if art.weapon { 0.0 } else { 11.0 });
+        }
+    }
+}
+
+/// Régua de meses ao lado do histórico: meses, 5★ e a parte visível. Clique ou arraste para ir.
+fn month_rail(ui: &mut egui::Ui, s: &mut ConveneState, rail: Rect, _list_top: f32, now: f64) {
+    if s.content_h <= 0.0 || s.marks.is_empty() || rail.height() < 40.0 {
+        return;
+    }
+    let header = HERO_MIN + NAV_H + TOOL_H;
+    let p = ui.painter_at(rail.expand(4.0));
+    let lx = rail.right() - 10.0;
+    let yof = |cy: f32| rail.top() + rail.height() * (cy / s.content_h).clamp(0.0, 1.0);
+    p.line_segment([pos2(lx, rail.top()), pos2(lx, rail.bottom())], Stroke::new(1.0, LINE));
+    let v0 = yof(s.scroll_y + header);
+    let v1 = yof(s.scroll_y + s.view_h).max(v0 + 8.0);
+    p.rect_filled(Rect::from_min_max(pos2(rail.left(), v0), pos2(rail.right(), v1)), 4.0, with_alpha(STAR, 0.08));
+    let mut last = f32::MIN;
+    for m in &s.marks {
+        let y = yof(m.y);
+        p.line_segment([pos2(lx - 4.0, y), pos2(lx, y)], Stroke::new(1.0, LINE_STRONG));
+        if y - last >= 15.0 {
+            text(&p, pos2(lx - 8.0, y), Align2::RIGHT_CENTER, &m.label, mono(9.5), if m.year { MUTED } else { FAINT });
+            last = y;
+        }
+    }
+    for f in &s.five_marks {
+        let c = pos2(lx, yof(f.y));
+        let ring = if f.lost { LAMENT } else { rarity_color(5) };
+        p.circle_filled(c, 6.0, CONTROL);
+        if let Some(uri) = &f.face {
+            assets::paint(&p, uri, Rect::from_center_size(c, Vec2::splat(11.0)), Fit::Cover, vec2(0.5, 0.0), 5.5, Color32::WHITE);
+        }
+        p.circle_stroke(c, 6.0, Stroke::new(1.0, ring));
+    }
+    let resp = ui.interact(rail, ui.scope_id().with("convene_month_rail"), Sense::click_and_drag());
+    let resp = resp.on_hover_ui(|ui| {
+        let near = ui.ctx().pointer_hover_pos().and_then(|hp| s.five_marks.iter().find(|f| (yof(f.y) - hp.y).abs() < 7.0));
+        match near {
+            Some(f) => ui.label(format!("{} · clique para ir", f.name)),
+            None => ui.label("Clique ou arraste para ir a um mês"),
+        };
+    });
+    if let Some(pos) = resp.interact_pointer_pos() {
+        if resp.clicked() || resp.dragged() {
+            let cy = (pos.y - rail.top()) / rail.height() * s.content_h;
+            let target = (cy - header - 8.0).clamp(0.0, s.max_scroll.max(0.0));
+            if resp.dragged() {
+                s.anim = Some((target, target, 0.0));
+            } else {
+                s.scroll_to(target, now);
+            }
+        }
+    }
+}
+
+/// Painel ao lado do Pity (tela larga): os trechos do banner escolhido nos cards, na hora.
+fn side_history(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Account) {
+    let title = s.f_pool.and_then(|t| acc.pool(t)).map_or("Histórico · todos os banners".to_string(), |p| format!("Histórico · {}", p.short_name));
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(title).strong().color(STAR));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui.add(egui::Button::new(RichText::new("Abrir a aba →").size(FS_LABEL)).corner_radius(R_CONTROL)).clicked() {
+                s.go(Sec::History);
+            }
+            if s.f_pool.is_some() && ui.add(egui::Button::new(RichText::new("✕").size(FS_LABEL)).corner_radius(R_CONTROL)).on_hover_text("Todos os banners").clicked() {
+                s.f_pool = None;
+            }
+        });
+    });
+    ui.label(RichText::new("Trechos de pity, do mais recente. Clique num trecho para ver os tiros.").size(11.0).color(FAINT));
+    ui.add_space(S2);
+    egui::ScrollArea::vertical().id_salt(("convene_side", s.f_pool)).auto_shrink([false, false]).show(ui, |ui| segs_view(ui, cx, s, acc, "", 0.0, true));
+}
+
+/// Banner escolhido: a faixa diz qual é e o estado dele, e desfaz o filtro.
+fn pool_strip(ui: &mut egui::Ui, s: &mut ConveneState, acc: &Account) {
     if let Some(ps) = s.f_pool.and_then(|t| acc.stats.iter().find(|p| p.pool.pool_type == t)) {
         let (strip, _) = ui.allocate_exact_size(vec2(ui.available_width(), 52.0), Sense::hover());
         let p = ui.painter_at(strip);
@@ -1574,68 +2168,7 @@ fn history_section(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &
         if ui.put(br, egui::Button::new(RichText::new("Todos os banners  ✕").size(FS_LABEL)).corner_radius(R_CONTROL)).clicked() {
             s.f_pool = None;
         }
-        ui.add_space(S2);
-    }
-    ui.label(RichText::new(format!("{} tiros em {} grupos", fmt_thousands(pulls as u64), shown.len())).size(FS_LABEL).color(FAINT));
-    ui.add_space(S2);
-    if shown.is_empty() {
-        theme::panel_frame().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            empty_state(ui, "Nada com esses filtros", "Troque o banner, a raridade ou a busca.");
-        });
-        return;
-    }
-    let w = ui.available_width();
-    let left_w = 150.0;
-    let slot_w = ((w - left_w - S4 * 3.0 - 9.0 * 6.0) / 10.0).clamp(36.0, 84.0);
-    let slot_h = slot_w * 4.0 / 3.0;
-    let row_h = slot_h + S3 * 2.0;
-    let total_h = row_h * shown.len() as f32;
-    let (frame, _) = ui.allocate_exact_size(vec2(w, total_h), Sense::hover());
-    ui.painter().rect(frame, CornerRadius::same(R_PANEL), PANEL, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
-    for (i, m) in shown.iter().enumerate() {
-        let row = Rect::from_min_size(pos2(frame.left(), frame.top() + i as f32 * row_h), vec2(w, row_h));
-        if !ui.is_rect_visible(row) {
-            continue;
-        }
-        let p = ui.painter_at(row);
-        // Linha com 5★: fundo dourado bem leve, para achar as 5★ rolando o histórico.
-        if m.slots.iter().any(|sl| sl.rarity == 5) {
-            p.rect_filled(row.shrink(1.0), 0.0, with_alpha(rarity_color(5), 0.05));
-        }
-        if i > 0 {
-            p.line_segment([row.left_top() + vec2(1.0, 0.0), row.right_top() - vec2(1.0, 0.0)], Stroke::new(1.0, with_alpha(LINE, 0.6)));
-        }
-        let (d, mut hm) = date_br(&m.time);
-        if m.single && m.slots.len() > 1 {
-            // Avulsos juntos: do primeiro ao último horário da linha.
-            let first = date_br(&m.slots[0].time).1;
-            if first != hm {
-                hm = format!("{first} – {hm}");
-            }
-        }
-        let x = row.left() + S4;
-        let dr = text(&p, pos2(x, row.center().y - 18.0), Align2::LEFT_TOP, &d, FontId::new(FS_LABEL, theme::strong()), TEXT);
-        let tr = text(&p, pos2(x, dr.bottom() + 1.0), Align2::LEFT_TOP, &hm, mono(11.0), FAINT);
-        let pool = acc.pool(m.pool_type).map_or(String::new(), |p| p.short_name.clone());
-        let kind = match (m.single, m.slots.len()) {
-            (true, 1) => format!("{pool} · tiro único"),
-            (true, n) => format!("{pool} · {n} avulsos"),
-            _ => pool.clone(),
-        };
-        text(&p, pos2(x, tr.bottom() + 1.0), Align2::LEFT_TOP, &kind, FontId::proportional(11.0), FAINT);
-        for (k, sl) in m.slots.iter().enumerate() {
-            let sr = Rect::from_min_size(pos2(row.left() + left_w + S4 + k as f32 * (slot_w + 6.0), row.top() + S3), vec2(slot_w, slot_h));
-            let resp = ui.interact(sr, ui.scope_id().with(("convene_slot", i, k)), Sense::click());
-            paint_slot(ui, cx.store, sl, sr, resp.hovered());
-            let art = item_art(cx.store, &sl.kind, &sl.resource_id, &sl.name, false);
-            let (sd, st) = date_br(&sl.time);
-            let resp = resp.on_hover_text(format!("{} · {}★\nPity naquele tiro: {}\n{} · {} {}\nClique para abrir a ficha", art.name, sl.rarity, sl.pity, pool, sd, st));
-            if resp.clicked() {
-                let from = if art.weapon { sr.shrink(sr.width() * 0.12) } else { Rect::from_min_size(sr.min, Vec2::splat(sr.width())) };
-                open_item(cx, ui.ctx(), &sl.kind, &sl.resource_id, from, 6.0);
-            }
-        }
+        ui.add_space(S3);
     }
 }
 
@@ -1853,6 +2386,26 @@ mod tests {
         // Trilha: só o que veio depois da 5★.
         assert_eq!(acc.tails[&1].iter().map(|t| t.0).collect::<Vec<_>>(), vec![4, 3]);
         assert_eq!(acc.featured().map(|s| s.pity5), Some(2));
+    }
+
+    #[test]
+    fn trechos_de_pity_fecham_na_cinco_estrelas() {
+        let profile = Profile { id: 1, player_id: "1".into(), server_id: "s".into(), region: "global".into(), language_code: "pt".into(), first_imported_at: 0, last_imported_at: 0, pulls: 0 };
+        let pulls = vec![
+            pull(1, "2025-01-01 10:00:00", 0, 3, "a"),
+            pull(1, "2025-01-01 11:00:00", 0, 5, "cinco"),
+            pull(1, "2025-01-02 10:00:00", 0, 4, "b"),
+            pull(1, "2025-01-03 10:00:00", 0, 3, "c"),
+        ];
+        let acc = Account::build(profile, convene::known_pools(), pulls, None);
+        assert_eq!(acc.segs.len(), 2);
+        // O mais recente primeiro: o trecho em andamento, sem 5★.
+        assert!(acc.segs[0].five.is_none());
+        assert_eq!(acc.segs[0].slots.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), vec!["b", "c"]);
+        assert_eq!(acc.segs[1].five.as_ref().map(|f| f.pull.name.as_str()), Some("cinco"));
+        assert_eq!(acc.segs[1].slots.len(), 2);
+        assert_eq!(acc.segs[1].first_time(), "2025-01-01 10:00:00");
+        assert_ne!(acc.segs[0].key, acc.segs[1].key);
     }
 
     #[test]
