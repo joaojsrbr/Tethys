@@ -508,13 +508,7 @@ pub fn show_plan(ui: &mut egui::Ui, cx: &mut Ctx) {
                 rows.push((r, d, total, summary));
             }
             if rows.is_empty() {
-                theme::panel_frame().show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    empty_state(ui, "Nenhum Resonator no plano", "Abra um Resonator e use “+ Plano de farm” na Mesa de farm. A soma de todos aparece aqui.");
-                    if ui.button("Ver Resonators").clicked() {
-                        cx.actions.push(Action::Go(View::Catalog));
-                    }
-                });
+                empty_plan(ui, cx, &lib);
                 return;
             }
             let w = ui.available_width();
@@ -645,4 +639,223 @@ pub fn show_plan(ui: &mut egui::Ui, cx: &mut Ctx) {
             }
         });
     });
+}
+
+// ---------------------------------------------------------------------------
+// Plano vazio: como funciona, prévia do total e atalhos para começar
+// ---------------------------------------------------------------------------
+
+/// Plano vazio. Em vez de um aviso solto: os três passos, uma prévia apagada de como o total
+/// fica e Resonators para somar com um clique (o card já abre em Editar).
+fn empty_plan(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library) {
+    let w = ui.available_width();
+    if w >= 900.0 {
+        let lw = ((w - S4) * 0.46).floor();
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = S4;
+            let lh = ui
+                .allocate_ui_with_layout(vec2(lw, 0.0), Layout::top_down(Align::Min), |ui| {
+                    ui.set_width(lw);
+                    how_it_works(ui, cx);
+                })
+                .response
+                .rect
+                .height();
+            let rw = ui.available_width();
+            plan_preview(ui, vec2(rw, lh));
+        });
+    } else {
+        how_it_works(ui, cx);
+        ui.add_space(S4);
+        plan_preview(ui, vec2(w, 240.0));
+    }
+    ui.add_space(S4);
+    starters_card(ui, cx, lib);
+}
+
+fn how_it_works(ui: &mut egui::Ui, cx: &mut Ctx) {
+    theme::panel_frame().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.label(theme::title("Nenhum Resonator no plano", FS_PANEL_TITLE));
+        ui.add_space(S1);
+        ui.label(RichText::new("Três passos e a lista de materiais se monta sozinha.").color(MUTED));
+        ui.add_space(S4);
+        let steps = [
+            ("Escolha um Resonator", "Na página dele, desça até a Mesa de farm."),
+            ("Marque “+ Plano de farm”", "Ajuste o nível, as habilidades e os nós que faltam. Dá para mudar depois, aqui mesmo."),
+            ("Veja a soma aqui", "Os materiais de todos os marcados viram uma lista só, com o crédito e o EXP em poções."),
+        ];
+        for (i, (t, b)) in steps.iter().enumerate() {
+            step_row(ui, i + 1, t, b, i + 1 < steps.len());
+        }
+        ui.add_space(S1);
+        let b = egui::Button::new(RichText::new("Ver Resonators").color(STAR)).fill(CONTROL).corner_radius(R_CONTROL);
+        if ui.add(b).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            cx.actions.push(Action::Go(View::Catalog));
+        }
+    });
+}
+
+/// Um passo: número num círculo e um fio até o próximo, para ler como sequência.
+fn step_row(ui: &mut egui::Ui, n: usize, title: &str, body: &str, more: bool) {
+    const D: f32 = 26.0;
+    let row = ui.horizontal_top(|ui| {
+        let (c, _) = ui.allocate_exact_size(Vec2::splat(D), Sense::hover());
+        let p = ui.painter();
+        p.circle_filled(c.center(), D / 2.0, CONTROL);
+        p.circle_stroke(c.center(), D / 2.0, Stroke::new(1.0, LINE_STRONG));
+        p.text(c.center(), Align2::CENTER_CENTER, n.to_string(), FontId::monospace(FS_CONTROL), STAR);
+        ui.add_space(S2);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.add_space(4.0);
+            ui.label(RichText::new(title).family(theme::strong()).size(FS_BODY).color(TEXT));
+            ui.label(RichText::new(body).size(FS_LABEL + 1.0).color(MUTED));
+        });
+        c
+    });
+    let gap = S3;
+    if more {
+        let c = row.inner;
+        let next_top = row.response.rect.bottom() + ui.spacing().item_spacing.y + gap;
+        ui.painter().vline(c.center().x, (c.bottom() + 4.0)..=(next_top - 4.0), Stroke::new(1.0, LINE));
+    }
+    ui.add_space(gap);
+}
+
+/// Como o total fica, sem dado nenhum: células apagadas que somem num degradê, com o texto
+/// sobre a parte apagada.
+fn plan_preview(ui: &mut egui::Ui, size: Vec2) {
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let p = ui.painter_at(rect);
+    p.rect_filled(rect, R_PANEL, PANEL);
+    let inner = rect.shrink(S4);
+    p.text(inner.left_top(), Align2::LEFT_TOP, "PRÉVIA · TOTAL DO PLANO", FontId::proportional(FS_LABEL), FAINT);
+
+    // Mesmas medidas das células do total de verdade.
+    let (cw, ch, gx, gy) = (200.0, 52.0, S3, S2);
+    let cols = (((inner.width() + gx) / (cw + gx)).floor() as usize).max(1);
+    let cw = (inner.width() - gx * (cols as f32 - 1.0)) / cols as f32;
+    let top = inner.top() + 26.0;
+    let rows = (((inner.bottom() - top + gy) / (ch + gy)).ceil() as usize).max(1);
+    for row in 0..rows {
+        let a = (1.0 - row as f32 * 0.22).max(0.15);
+        for col in 0..cols {
+            let cell = Rect::from_min_size(pos2(inner.left() + col as f32 * (cw + gx), top + row as f32 * (ch + gy)), vec2(cw, ch));
+            let sq = Rect::from_min_size(pos2(cell.left(), cell.center().y - 24.0), Vec2::splat(48.0));
+            p.rect_filled(sq, R_CONTROL, with_alpha(CONTROL, a));
+            p.rect_stroke(sq, R_CONTROL, Stroke::new(1.0, with_alpha(LINE, a)), egui::StrokeKind::Inside);
+            // Nome e quantidade: barras de larguras diferentes para não parecer carimbo.
+            let k = ((row * 7 + col * 3) % 5) as f32;
+            let tx = sq.right() + S3;
+            let room = (cell.right() - tx).max(20.0);
+            let nb = Rect::from_min_size(pos2(tx, cell.center().y - 12.0), vec2(room * (0.55 + k * 0.08).min(0.9), 8.0));
+            let qb = Rect::from_min_size(pos2(tx, cell.center().y + 6.0), vec2(room * 0.28, 8.0));
+            p.rect_filled(nb, 4.0, with_alpha(LINE, a));
+            p.rect_filled(qb, 4.0, with_alpha(LINE, a * 0.7));
+        }
+    }
+    // Degradê até o fundo do card (sem corte seco), e o texto por cima dele.
+    let fade = Rect::from_min_max(pos2(rect.left() + 1.0, rect.top() + rect.height() * 0.30), pos2(rect.right() - 1.0, rect.bottom() - R_PANEL as f32));
+    theme::gradient(&p, fade, with_alpha(PANEL, 0.0), PANEL, false);
+    p.rect_filled(Rect::from_min_max(pos2(rect.left() + 1.0, fade.bottom()), pos2(rect.right() - 1.0, rect.bottom() - 1.0)), egui::CornerRadius { nw: 0, ne: 0, sw: R_PANEL, se: R_PANEL }, PANEL);
+
+    let wrap = (inner.width() - S5 * 2.0).min(420.0);
+    let t = p.layout("O total aparece aqui".to_owned(), FontId::new(FS_PANEL_TITLE, theme::strong()), STAR, wrap);
+    // Parágrafo centrado linha a linha: com `halign` central o galley se ancora no meio.
+    let mut job = egui::text::LayoutJob::simple(
+        "Ascensão, habilidades, nós e EXP em poções, somados de todos os marcados. Passe o mouse num material para ver de qual Resonator ele vem.".to_owned(),
+        FontId::proportional(FS_LABEL + 1.0),
+        MUTED,
+        wrap,
+    );
+    job.halign = Align::Center;
+    let b = p.layout_job(job);
+    let h = t.size().y + S1 + b.size().y;
+    let y = (rect.bottom() - S5 - h).max(rect.top() + rect.height() * 0.45);
+    let cx = rect.center().x;
+    p.galley(pos2(cx - t.size().x / 2.0, y), t.clone(), STAR);
+    p.galley(pos2(cx, y + t.size().y + S1), b, MUTED);
+    p.rect_stroke(rect, R_PANEL, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
+}
+
+/// Quem sugerir: planos com ajustes guardados, favoritos, vistos por último e, para completar,
+/// os mais novos da fonte. Só quem tem custo na ficha (senão a mesa não tem o que somar).
+fn starters(cx: &Ctx, lib: &Library, n: usize) -> Vec<(u32, bool)> {
+    let mut newest: Vec<_> = lib.resonators.iter().filter(|r| r.has_detail).collect();
+    newest.sort_by_key(|r| std::cmp::Reverse(r.source_order));
+    let cands = cx.farm.keys().copied().chain(cx.favorites.iter().copied()).chain(cx.recent.iter().copied()).chain(newest.iter().map(|r| r.id));
+    let mut out: Vec<(u32, bool)> = vec![];
+    for id in cands {
+        if out.len() >= n {
+            break;
+        }
+        if out.iter().any(|(i, _)| *i == id) || lib.resonator(id).is_none() || !cx.store.detail(id).is_some_and(|d| has_costs(&d)) {
+            continue;
+        }
+        out.push((id, cx.farm.contains_key(&id)));
+    }
+    out
+}
+
+fn starters_card(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library) {
+    let list = starters(cx, lib, 12);
+    if list.is_empty() {
+        return;
+    }
+    let mut add: Option<u32> = None;
+    theme::panel_frame().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.label(theme::label("Comece por um destes"));
+        ui.add_space(2.0);
+        ui.label(RichText::new("Um clique soma ao plano e já abre para ajustar o nível, as habilidades e os nós.").color(FAINT).size(FS_LABEL));
+        ui.add_space(S3);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(S2, S2);
+            for (id, saved) in &list {
+                let Some(r) = lib.resonator(*id) else { continue };
+                let tint = element_color(&element_key(lib, r));
+                let (cell, resp) = ui.allocate_exact_size(vec2(100.0, 108.0), Sense::click());
+                let hov = resp.hovered();
+                let p = ui.painter();
+                if hov {
+                    p.rect_filled(cell, R_CONTROL, with_alpha(tint, 0.10));
+                }
+                let c = pos2(cell.center().x, cell.top() + 38.0);
+                p.circle_filled(c, 28.0, CONTROL);
+                if let Some(i) = &r.icon {
+                    paint_round_image(ui.ctx(), p, &cx.store.asset_uri(i), Rect::from_center_size(c, Vec2::splat(56.0)), Color32::WHITE);
+                }
+                p.circle_stroke(c, 28.0, Stroke::new(if hov { 1.5 } else { 1.0 }, if hov { tint } else { with_alpha(tint, 0.5) }));
+                // Selo "+": diz o que o clique faz.
+                let bc = c + vec2(20.0, 20.0);
+                p.circle_filled(bc, 9.0, if hov { tint } else { LINE_STRONG });
+                p.circle_stroke(bc, 9.0, Stroke::new(2.0, PANEL));
+                p.text(bc, Align2::CENTER_CENTER, "+", FontId::proportional(FS_CONTROL), STAR);
+                centered_elided(p, pos2(cell.center().x, cell.top() + 74.0), loc(&r.name), FontId::proportional(FS_LABEL + 1.0), if hov { STAR } else { TEXT }, cell.width() - 6.0);
+                let (sub, col) = if *saved { ("ajustes guardados".to_owned(), MUTED) } else { (format!("{}★", r.rarity), rarity_color(r.rarity.max(1))) };
+                centered_elided(p, pos2(cell.center().x, cell.top() + 92.0), &sub, FontId::proportional(FS_LABEL), col, cell.width() - 6.0);
+                let body = if *saved {
+                    "Volta para o plano com os ajustes que ficaram guardados."
+                } else {
+                    "Entra no plano do nível 1 ao máximo, com todas as habilidades e nós. Ajuste em **Editar**."
+                };
+                if super::rich_tip(resp.on_hover_cursor(egui::CursorIcon::PointingHand), Some("Plano de farm"), loc(&r.name), body, None).clicked() {
+                    add = Some(*id);
+                }
+            }
+        });
+    });
+    if let Some(id) = add {
+        cx.farm.entry(id).or_default().tracked = true;
+        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("farm_plan_open"), Some(id)));
+    }
+}
+
+/// Uma linha centrada em `top`, com "…" quando não cabe.
+fn centered_elided(p: &egui::Painter, top: egui::Pos2, text: &str, font: FontId, color: Color32, max_w: f32) {
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, color);
+    job.wrap = egui::text::TextWrapping { max_width: max_w.max(10.0), max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
+    let g = p.layout_job(job);
+    p.galley(pos2(top.x - g.size().x / 2.0, top.y), g, color);
 }

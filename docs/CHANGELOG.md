@@ -7,6 +7,7 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Adicionado
+- **Plano de farm vazio:** em vez de um aviso solto, os três passos numerados, uma prévia apagada de como o total fica e uma fileira "Comece por um destes" (planos com ajustes guardados, favoritos, vistos por último e os mais novos da fonte). Um clique soma o Resonator ao plano e já abre o card em Editar.
 - **Convene: banners de agora, planejador e coleção.**
   - **Banners de agora:** os 5★ em destaque hoje (Ressonantes em cards altos com a arte inteira, armas numa fileira mais baixa), com reprise ou novo, as cópias no histórico (S/R), o pior caso com o seu pity e quanto falta para o fim. A agenda vem do `schedule.json` do [tide-tracker-data](https://github.com/ethanxiang6/tide-tracker-data), refeito todo dia a partir da Wuthering Waves Wiki (CC BY-SA). Só entram as entradas confirmadas. O app guarda uma cópia local (`banners.json`) e baixa de novo a cada 6 h.
   - **Planejar:** Astrite e bilhetes que você tem; cada banner mostra se cobre o pior caso, com uma barra. Os números ficam guardados.
