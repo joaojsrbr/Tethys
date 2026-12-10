@@ -7,6 +7,11 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Adicionado
+- **Convene: linha do tempo, voo até a ficha e volta, banners ligados ao histórico.**
+  - **Linha do tempo:** uma faixa por banner com a densidade de tiros e cada 5★ como retrato na data. O contorno é vermelho quando perdeu o 50/50.
+  - **Voo de ida e volta:** clicar numa 5★, num tiro do histórico, num retrato do 50/50, numa barra do gráfico ou num retrato da linha do tempo abre a ficha com a imagem voando até o topo dela. Ao voltar, a imagem volta voando para o card (`motion::fly_back`).
+  - **Banners e histórico:** o card do banner filtrado fica marcado ("no histórico ↓"), e clicar de novo desfaz o filtro. O histórico mostra uma faixa com o pity, o chip e os números do banner, mais "Todos os banners ✕". Linhas com 5★ ganham um fundo dourado leve.
+  - **Fundos:** o brilho atrás das artes virou um degradê suave, sem anéis. A arte some pela própria opacidade, sem véu escuro por cima, com os cantos do card. As armas ganham um brilho mais fraco.
 - **Convene, fase 3: 5★ obtidas e Sorte.**
   - **5★ obtidas:** um card alto por 5★ com a arte, o banner, o selo ×N das cópias, a barra de custo, os tiros e a data. A mais recente ocupa duas colunas, e "perdeu o 50/50" aparece em vermelho. Clique abre a ficha.
   - **Sorte:** a 5★ mais rápida e a mais cara (fora do Novato), o 50/50 vencido em ordem com retratos ✓/✕, os números da conta (tiros, 5★, 4★, Astrite) e o gráfico Tiros por 5★ com a sua média.

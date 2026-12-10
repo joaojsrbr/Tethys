@@ -223,6 +223,8 @@ pub fn launch(ctx: &egui::Context, from: Rect, radius: f32) {
 /// de 24 px) numa camada acima dos painéis. Devolve a opacidade da imagem da própria página
 /// (0 enquanto voa). Com "Reduzir movimento" não há voo.
 pub fn land(ctx: &egui::Context, uri: &str, to: Rect, to_radius: f32) -> f32 {
+    // Onde a imagem da página está agora: a tela de origem usa no voo de volta (`landed`).
+    ctx.data_mut(|d| d.insert_temp(Id::unique(LANDED), Landed { uri: uri.to_owned(), to, radius: to_radius }));
     let key = Id::unique(FLIGHT);
     let Some(f) = ctx.data(|d| d.get_temp::<Launch>(key)) else {
         return 1.0;
@@ -242,6 +244,40 @@ pub fn land(ctx: &egui::Context, uri: &str, to: Rect, to_radius: f32) -> f32 {
     let lp = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, Id::unique("motion_flight_layer")));
     paint_fit(ctx, &lp, uri, Rect::from_center_size(c, size), r, a);
     0.0
+}
+
+const LANDED: &str = "motion_landed";
+
+/// A última imagem que uma página pousou (`land`), com o lugar dela no último quadro.
+#[derive(Clone)]
+pub struct Landed {
+    pub uri: String,
+    pub to: Rect,
+    pub radius: f32,
+}
+
+/// Para o voo de volta: a imagem da página que acabou de ser deixada e onde ela estava.
+pub fn landed(ctx: &egui::Context) -> Option<Landed> {
+    ctx.data(|d| d.get_temp::<Landed>(Id::unique(LANDED)))
+}
+
+/// Voo de volta (página → card): pinta `l` indo de onde estava na página até `to`, com a mesma
+/// curva e duração da ida. Devolve `false` quando terminou (ou com "Reduzir movimento").
+pub fn fly_back(ctx: &egui::Context, l: &Landed, to: Rect, to_radius: f32, t0: f64) -> bool {
+    let k = progress(ctx, t0, TRAVEL);
+    if k >= 1.0 || theme::reduced(ctx) {
+        return false;
+    }
+    let e = ease_in_out(k);
+    let arc = (std::f32::consts::PI * e).sin() * 24.0;
+    let c = l.to.center().lerp(to.center(), e) - Vec2::new(0.0, arc);
+    let size = l.to.size() + (to.size() - l.to.size()) * e;
+    let r = egui::lerp(l.radius..=to_radius, e);
+    // Some no fim, onde o card já mostra a própria arte.
+    let a = ((1.0 - k) / 0.2).clamp(0.0, 1.0);
+    let lp = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, Id::unique("motion_flight_layer")));
+    paint_fit(ctx, &lp, &l.uri, Rect::from_center_size(c, size), r, a);
+    true
 }
 
 /// Imagem ajustada para caber (centralizada), com cantos `radius`, num `Painter` qualquer.
