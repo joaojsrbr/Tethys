@@ -21,3 +21,7 @@ eframe = { version = "0.38", default-features = false, features = ["persistence"
 # Imagens: carregador próprio (`src/assets.rs`) lendo do tethys.db; `image` decodifica e reduz.
 image.workspace = true
 rusqlite.workspace = true
+
+[build-dependencies]
+# Ícone e versão dentro do .exe (recurso do Windows, via rc.exe do SDK).
+winresource = "0.1"

@@ -7,6 +7,9 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Adicionado
+- **Ícone novo: o Pilar do Tethys** (torre de luz com três colares e órbitas, branca sobre fundo transparente).
+  - Aparece na janela, na barra de tarefas, na marca da barra lateral, na saudação e nos estados vazios.
+  - Agora o próprio `tethys.exe` também leva o ícone, em dev e em release (Explorer, atalhos, Gerenciador de Tarefas).
 - **Pasta do app: `conta.db` separado do cache.**
   - O histórico de convocações e as suas preferências (céu, pulso de entrada, "Pronto" do farm, planejador, recordes dos minijogos) saíram do `tethys.db` e da memória da interface para o `conta.db`. Apagar o `tethys.db` agora só apaga cache.
   - Instalações antigas são migradas sozinhas: o histórico é copiado e só depois de conferido sai do `tethys.db`, e as preferências vêm na primeira leitura.

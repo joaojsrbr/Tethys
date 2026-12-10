@@ -69,8 +69,16 @@ dist/
 
 ## Ícone
 
-O ícone é desenhado em código (`crates/tethys-app/src/icon.rs`, campos de distância com 4×4 amostras por pixel), sem arquivo de imagem nem arte de terceiros. A mesma função gera:
+A arte é `crates/tethys-app/assets/icon/tethys.png`: o Pilar do Tethys em branco sobre fundo transparente, 1024 px, embutido no executável. `icon.rs` reduz essa imagem (Lanczos) para:
 
 - o ícone da janela e da barra de tarefas (`icon::window_icon`);
-- a marca da barra lateral (`icon::texture`);
+- a marca dentro do app: barra lateral, saudação e estados vazios (`icon::texture` / `icon::paint`);
 - o `tethys.ico` (16–256 px) e os PNGs (`tethys.exe --export-icon <pasta>`), que o release coloca no zip.
+
+O ícone do próprio `.exe` (Explorer, atalhos, Gerenciador de Tarefas), em dev e em release, vem de `assets/icon/tethys.ico`. O `build.rs` grava esse arquivo no executável com o crate `winresource`, que usa o `rc.exe` do SDK do Windows. Sem o SDK, o app compila igual, só sem o ícone no `.exe`.
+
+Para trocar a arte:
+
+1. Substitua o `tethys.png`.
+2. Rode `tethys.exe --export-icon crates/tethys-app/assets/icon`.
+3. Recompile.

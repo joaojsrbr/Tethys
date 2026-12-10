@@ -39,7 +39,7 @@
   - **Cimática de ressonância**: figura de Chladni por página, parada depois de assentar.
 - `Store::usage()` (em `app.rs`): índice reverso preguiçoso material → Resonators/armas que o usam (ascensão, habilidades, nós de atributo). Alimenta "Quem mais usa".
 - `views/sky.rs`: **Céu do Tethys**, o Início de fato. Arranjos, camadas, constelações (`sky_groups`), Sentinela, órbitas com singularidade central, buraco negro e convocação da ficha. Ver [SKY.md](SKY.md).
-- `icon.rs`: ícone do app desenhado em código (janela, barra lateral, `--export-icon` → `.ico` + PNGs).
+- `icon.rs`: ícone do app a partir de `assets/icon/tethys.png`, usado na janela e barra de tarefas, na marca dentro do app e no `--export-icon` (`.ico` + PNGs). O `build.rs` grava o `tethys.ico` no `.exe`.
 - `Ctx.entered` (em `app.rs`): instante da última navegação. As animações de entrada comparam com ele, então minimizar e restaurar não as repete.
 - `views/home.rs`: painel antigo do Início (fora do roteamento). Leituras do arquivo, vistos recentemente, composição por elemento/arma e novidades do último sync.
 - `views/catalog.rs`: busca (PT/EN, sem acento), filtros em linhas com contagem por faceta, ordenação e grade de cards com a arte de corpo do Resonator (preenche a largura), navegação por teclado. Clique abre a página do Resonator.
