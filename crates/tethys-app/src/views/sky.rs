@@ -27,6 +27,8 @@ use std::collections::HashMap;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::Arc;
 
+mod games;
+
 /// Cor da sinergia (arranjo e ligações de "aparecem juntos").
 pub const SYN: Color32 = Color32::from_rgb(0xA7, 0x8B, 0xFA);
 /// Paleta das constelações (uma cor por grupo, suaves para conviver com as cores de elemento).
@@ -1237,6 +1239,11 @@ pub struct SkyState {
     /// Estrelas novas do último sync já vistas (focadas ou abertas) e de qual sync é a lista.
     new_seen: Vec<u32>,
     new_sync: u64,
+    /// Minijogo aberto (clique na singularidade ou no buraco negro).
+    game: Option<games::Game>,
+    /// Clique simples no buraco negro esperando para ver se vira duplo (ejetar) antes de abrir o
+    /// jogo: quando e onde.
+    hole_click: Option<(f64, Pos2)>,
 }
 
 impl SkyState {
@@ -1310,6 +1317,8 @@ impl Default for SkyState {
             new_seen: vec![],
             new_sync: 0,
             hole_anim: HashMap::new(),
+            game: None,
+            hole_click: None,
         }
     }
 }
@@ -1865,7 +1874,8 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
         st.hints_t0 = ui.input(|i| i.time);
     }
     // Atalhos (fora de campos de texto).
-    let typing = ui.memory(|m| m.focused().is_some());
+    // Com um minijogo aberto, as teclas são dele (1–4, Enter, R, Esc).
+    let typing = ui.memory(|m| m.focused().is_some()) || st.game.is_some();
     if !typing {
         ui.input(|i| {
             if !i.modifiers.command {
@@ -1898,7 +1908,7 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
             }
         });
     }
-    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if st.game.is_none() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         if st.tour.is_some() {
             st.tour = None;
         } else if !st.query.is_empty() {
@@ -1962,6 +1972,7 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
             search_dropdown(ui, cx, &lib, st, &matches, anchor, now);
         }
     }
+    games::show(ui, cx, &lib, st, area, ui.input(|i| i.time));
 }
 
 /// Quanto tempo o passeio fica em cada constelação (s).
@@ -2208,7 +2219,8 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     let now = t_now as f32;
     let dt = ui.input(|i| i.stable_dt).min(0.05);
     let graph = st.graph.clone().expect("grafo montado em show");
-    let ptr_raw = ui.input(|i| i.pointer.hover_pos()).filter(|q| rect.contains(*q));
+    // Minijogo aberto: o céu segue vivo embaixo, mas não reage ao mouse.
+    let ptr_raw = ui.input(|i| i.pointer.hover_pos()).filter(|q| rect.contains(*q) && st.game.is_none());
     let ptr = ptr_raw.filter(|q| !st.blocked.iter().any(|b| b.contains(*q)));
 
     // --- Fundo: noite profunda, vinheta e poeira em paralaxe ---
@@ -2695,8 +2707,17 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
             core_singularity(&p, core, sa, tt);
         }
         let hit = Rect::from_center_size(core, Vec2::splat(44.0));
-        ui.interact(hit, egui::Id::unique("sky_tethys_core"), Sense::hover())
-            .on_hover_text("Singularidade central\nO buraco negro supermassivo no centro do Céu: cada constelação gira em volta dele e, dentro dela, as estrelas giram em volta da estrela-guia (velocidade de Kepler: as de perto mais rápido). Estrelas soltas acompanham a constelação mais próxima. Camada Órbitas desliga.");
+        let cresp = ui.interact(hit, egui::Id::unique("sky_tethys_core"), Sense::click());
+        if cresp.hovered() && sa > 0.01 {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if cresp
+            .on_hover_text("Singularidade central\nO buraco negro supermassivo no centro do Céu: cada constelação gira em volta dele e, dentro dela, as estrelas giram em volta da estrela-guia (velocidade de Kepler: as de perto mais rápido). Estrelas soltas acompanham a constelação mais próxima. Camada Órbitas desliga.\n\n• Clique: minijogo \"Quem é essa estrela?\"")
+            .clicked()
+            && sa > 0.01
+        {
+            st.game = Some(games::Game::new(games::Kind::Quiz, core, t_now, lib));
+        }
     }
     // Com o buraco negro ligado, ele pesa: (1) lente fraca permanente — as estrelas perto do
     // horizonte se afastam um pouco e giram de leve em volta dele (arrasto de referencial);
@@ -2783,6 +2804,21 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         if hresp.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
+        // Clique simples abre o minijogo; espera um instante para ver se não é o duplo (ejetar).
+        if hresp.clicked() && !hresp.double_clicked() {
+            st.hole_click = Some((t_now, hole));
+        }
+        if hresp.double_clicked() {
+            st.hole_click = None;
+        }
+        if let Some((t0, at)) = st.hole_click {
+            if t_now - t0 > 0.32 {
+                st.hole_click = None;
+                st.game = Some(games::Game::new(games::Kind::Horizon, at, t_now, lib));
+            } else {
+                ui.ctx().request_repaint();
+            }
+        }
         if hresp.double_clicked() && !in_hole.is_empty() {
             for &i in &in_hole {
                 let id = stars[i].r.id;
@@ -2795,7 +2831,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
             st.hole_burst = Some(t_now);
         }
         hresp.on_hover_text(format!(
-            "Buraco negro · {} no disco\n\nOrbitam aqui quem não tem laço nos guias (ninguém leva para o time) e quem você arrastou até ele. Perto do horizonte a luz das outras estrelas se curva.\n\n• Arraste uma estrela até ele: ela entra em espiral (e o buraco solta jatos).\n• Clique numa estrela do disco: resgata.\n• Duplo clique no buraco: ejeta todas de volta.\n• Segure B: lente gravitacional no cursor.",
+            "Buraco negro · {} no disco\n\nOrbitam aqui quem não tem laço nos guias (ninguém leva para o time) e quem você arrastou até ele. Perto do horizonte a luz das outras estrelas se curva.\n\n• Clique no buraco: minijogo \"Horizonte de eventos\".\n• Arraste uma estrela até ele: ela entra em espiral (e o buraco solta jatos).\n• Clique numa estrela do disco: resgata.\n• Duplo clique no buraco: ejeta todas de volta.\n• Segure B: lente gravitacional no cursor.",
             in_hole.len()
         ));
         if !reduced {
@@ -4427,7 +4463,7 @@ fn hud(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, area: 
                     ui.painter().text(ir.center(), Align2::CENTER_CENTER, "⌕", FontId::proportional(16.0), MUTED);
                     let before = st.query.clone();
                     let search = ui.add(egui::TextEdit::singleline(&mut st.query).id(egui::Id::unique("sky_search")).hint_text("Buscar estrela, região, 5★  ( / )").frame(egui::Frame::NONE).desired_width(168.0));
-                    if ui.input(|i| i.key_pressed(egui::Key::Slash)) && ui.memory(|m| m.focused().is_none()) {
+                    if st.game.is_none() && ui.input(|i| i.key_pressed(egui::Key::Slash)) && ui.memory(|m| m.focused().is_none()) {
                         search.request_focus();
                     }
                     if st.query != before {
@@ -4466,7 +4502,7 @@ fn hud(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, area: 
                     let touring = st.tour.is_some();
                     ui.painter().rect_filled(tr, 8.0, with_alpha(STAR, if touring { 0.12 } else { 0.04 * hov }));
                     ui.painter().text(tr.center(), Align2::CENTER_CENTER, if touring { "■" } else { "✦" }, FontId::proportional(13.0), if touring { STAR } else { MUTED });
-                    if super::action_tip(resp, if touring { "Parar o passeio" } else { "Passeio pelas constelações" }, Some("T")).clicked() || (ui.input(|i| i.key_pressed(egui::Key::T)) && !ui.ctx().text_edit_focused()) {
+                    if super::action_tip(resp, if touring { "Parar o passeio" } else { "Passeio pelas constelações" }, Some("T")).clicked() || (st.game.is_none() && ui.input(|i| i.key_pressed(egui::Key::T)) && !ui.ctx().text_edit_focused()) {
                         if touring {
                             st.tour = None;
                         } else {

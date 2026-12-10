@@ -7,6 +7,9 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Adicionado
+- **Céu do Tethys: minijogos.** Abrem num painel que nasce do ponto clicado, por cima do céu (Esc, ✕ ou clique fora fecham). Só com dados reais da biblioteca, e o melhor resultado de cada um fica salvo.
+  - **Quem é essa estrela?** (clique na singularidade central): a silhueta de um Resonator, com o elemento e a raridade como pistas, e quatro nomes (até dois do mesmo elemento). A resposta revela o retrato. São 10 rodadas, teclas 1–4 e Enter. No fim, as dez estrelas da partida abrem a ficha.
+  - **Horizonte de eventos** (clique simples no buraco negro; o duplo clique continua ejetando): as estrelas caem em espiral no horizonte e é preciso resgatar as do elemento pedido. Errar o elemento ou deixar cair uma dele custa uma das 3 vidas. O elemento pedido troca a cada 14 s e o ritmo acelera.
 - **Céu do Tethys: revisão da tela.**
   - **Nome uma vez só:** as constelações com o nome em arco sobre o emblema mostram embaixo só "✦ 18 estrelas", e a etiqueta continua clicável. As outras seguem com o nome.
   - **Pontes:** somem ao passar por cima de outra constelação. As etiquetas têm fundo quase opaco, então nenhum traço atravessa o texto.

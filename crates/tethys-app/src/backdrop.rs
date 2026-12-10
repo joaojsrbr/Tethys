@@ -89,6 +89,7 @@ impl Default for BgSettings {
 // Utilidades
 // ---------------------------------------------------------------------------
 
+#[derive(Clone)]
 pub struct Rng(u64);
 
 impl Rng {
