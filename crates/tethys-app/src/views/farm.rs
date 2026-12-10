@@ -96,18 +96,19 @@ impl FarmPlan {
         Some(d.level_exp.get(a..b).map_or(0, |s| s.iter().map(|x| *x as u64).sum()))
     }
 
-    /// Soma do que falta: ascensões no intervalo, níveis de habilidade, nós marcados e o EXP
-    /// convertido em `potions` (do que dá mais EXP para o que dá menos).
-    pub fn total(&self, d: &ResonatorDetail, potions: &[(ItemCost, u32)]) -> Vec<ItemCost> {
+    /// Cada custo do intervalo com a parte do plano de onde vem: ascensões no intervalo, níveis
+    /// de habilidade, nós marcados e o EXP convertido em `potions` (do que dá mais EXP para o
+    /// que dá menos). O crédito da ascensão entra como item `GOLD`.
+    pub fn parts(&self, d: &ResonatorDetail, potions: &[(ItemCost, u32)]) -> Vec<(Use, ItemCost)> {
         let mut asc: Vec<_> = d.ascension.iter().collect();
         asc.sort_by_key(|a| a.level_limit);
-        let mut parts: Vec<&ItemCost> = vec![];
+        let mut out: Vec<(Use, ItemCost)> = vec![];
         let mut gold = 0u64;
         let mut prev = BASE_CAP;
         for a in asc {
             // A ascensão que tira o limite de `prev` é feita no nível `prev`.
             if self.from <= prev && self.to > prev {
-                parts.extend(&a.items);
+                out.extend(a.items.iter().map(|i| (Use::Ascension, i.clone())));
                 gold += a.gold;
             }
             prev = a.level_limit;
@@ -115,31 +116,94 @@ impl FarmPlan {
         for &(cur, tgt) in &self.skills {
             for c in &d.skill_costs {
                 if c.level > cur as u32 && c.level <= tgt as u32 {
-                    parts.extend(&c.items);
+                    out.extend(c.items.iter().map(|i| (Use::Skills, i.clone())));
                 }
             }
         }
         for (n, on) in d.stat_nodes.iter().zip(&self.nodes) {
             if *on {
-                parts.extend(&n.cost);
+                out.extend(n.cost.iter().map(|i| (Use::Nodes, i.clone())));
             }
         }
-        let exp_parts = self.exp_needed(d).map(|e| exp_to_items(e, potions)).unwrap_or_default();
-        let mut out = sum_costs(parts.into_iter().chain(&exp_parts));
+        if let Some(e) = self.exp_needed(d) {
+            out.extend(exp_to_items(e, potions).into_iter().map(|i| (Use::Exp, i)));
+        }
         if gold > 0 {
-            match out.iter_mut().find(|x| x.id == GOLD) {
-                Some(x) => x.count += gold as u32,
-                None => out.push(ItemCost { id: GOLD, count: gold as u32, rarity: 1, icon: None }),
-            }
+            out.push((Use::Ascension, ItemCost { id: GOLD, count: gold.min(u32::MAX as u64) as u32, rarity: 1, icon: None }));
         }
+        out
+    }
+
+    /// Soma do que falta (todas as partes juntas, por item).
+    pub fn total(&self, d: &ResonatorDetail, potions: &[(ItemCost, u32)]) -> Vec<ItemCost> {
+        let parts = self.parts(d, potions);
+        let mut out = sum_costs(parts.iter().map(|(_, c)| c));
         sort_items(&mut out);
         out
     }
 
     fn summary(&self, d: &ResonatorDetail) -> String {
-        let up = self.skills.iter().filter(|(c, t)| t > c).count();
-        let nodes = self.nodes.iter().filter(|n| **n).count();
-        format!("Nv. {} → {} · {} de {} habilidades · {} de {} nós", self.from, self.to, up, self.skills.len(), nodes, d.stat_nodes.len())
+        let mut s = format!("Nv. {} → {}", self.from, self.to);
+        // Sem habilidades com níveis na ficha, "0 de 0" só confunde: fica fora.
+        if !self.skills.is_empty() {
+            let up = self.skills.iter().filter(|(c, t)| t > c).count();
+            s += &format!(" · {up} de {} habilidades", self.skills.len());
+        }
+        if !d.stat_nodes.is_empty() {
+            s += &format!(" · {} de {} nós", self.nodes.iter().filter(|n| **n).count(), d.stat_nodes.len());
+        }
+        s
+    }
+}
+
+/// De que parte do plano vem um custo.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Use {
+    Ascension,
+    Skills,
+    Nodes,
+    Exp,
+}
+
+impl Use {
+    fn label(self) -> &'static str {
+        match self {
+            Use::Ascension => "Ascensão",
+            Use::Skills => "Habilidades",
+            Use::Nodes => "Nós de atributo",
+            Use::Exp => "EXP de nível",
+        }
+    }
+}
+
+/// Grupo do total, pelo que o material sobe. Um material de ascensão que também entra nas
+/// habilidades fica num grupo próprio, para não aparecer duas vezes.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+enum Group {
+    Ascension,
+    Both,
+    Skills,
+    Exp,
+}
+
+impl Group {
+    fn of(uses: &BTreeMap<Use, u64>) -> Group {
+        let asc = uses.contains_key(&Use::Ascension);
+        let sk = uses.contains_key(&Use::Skills) || uses.contains_key(&Use::Nodes);
+        match (asc, sk) {
+            (true, true) => Group::Both,
+            (true, false) => Group::Ascension,
+            (false, true) => Group::Skills,
+            (false, false) => Group::Exp,
+        }
+    }
+    fn title(self) -> &'static str {
+        match self {
+            Group::Ascension => "Ascensão",
+            Group::Both => "Ascensão e habilidades",
+            Group::Skills => "Habilidades e nós",
+            Group::Exp => "EXP de nível",
+        }
     }
 }
 
@@ -189,6 +253,9 @@ fn item_name(store: &crate::app::Store, id: u32) -> String {
 pub struct MesaUi {
     pub sel: Option<u32>,
     pub focus: Option<(usize, f64)>,
+    /// Aberta dentro do Plano de farm: sem o botão de marcar (o card já tem "Tirar") e sem a
+    /// nota do EXP (o total ao lado já mostra).
+    pub in_plan: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -208,17 +275,19 @@ pub fn mesa(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, rid: u32, d: &Resona
     let store = cx.store;
 
     // --- cabeçalho ---
-    ui.horizontal(|ui| {
-        ui.label(theme::label("Mesa de farm"));
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let (txt, col, fill) = if plan.tracked { ("✓ No plano de farm", STAR, with_alpha(tint, 0.28)) } else { ("+ Plano de farm", TEXT, CONTROL) };
-            let b = ui.add(egui::Button::new(RichText::new(txt).size(FS_LABEL).color(col)).fill(fill).corner_radius(R_CONTROL));
-            if super::rich_tip(b, Some("Plano de farm"), "Somar ao plano", "Soma este Resonator na tela **Plano de farm**, junto com os outros marcados.", None).clicked() {
-                plan.tracked = !plan.tracked;
-            }
+    if !st.in_plan {
+        ui.horizontal(|ui| {
+            ui.label(theme::label("Mesa de farm"));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let (txt, col, fill) = if plan.tracked { ("✓ No plano de farm", STAR, with_alpha(tint, 0.28)) } else { ("+ Plano de farm", TEXT, CONTROL) };
+                let b = ui.add(egui::Button::new(RichText::new(txt).size(FS_LABEL).color(col)).fill(fill).corner_radius(R_CONTROL));
+                if super::rich_tip(b, Some("Plano de farm"), "Somar ao plano", "Soma este Resonator na tela **Plano de farm**, junto com os outros marcados.", None).clicked() {
+                    plan.tracked = !plan.tracked;
+                }
+            });
         });
-    });
-    ui.add_space(S3);
+        ui.add_space(S3);
+    }
 
     // --- nível ---
     let caps = caps(d);
@@ -369,8 +438,10 @@ pub fn mesa(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, rid: u32, d: &Resona
             ui.label(RichText::new(fmt_thousands(exp)).monospace().color(STAR));
         });
     }
-    ui.add_space(S2);
-    ui.label(RichText::new(exp_note(!d.level_exp.is_empty() && !potions.is_empty())).color(FAINT).size(FS_LABEL));
+    if !st.in_plan {
+        ui.add_space(S2);
+        ui.label(RichText::new(exp_note(!d.level_exp.is_empty() && !potions.is_empty())).color(FAINT).size(FS_LABEL));
+    }
 
     // --- quem mais usa ---
     if let Some(id) = st.sel.filter(|id| items.iter().any(|i| i.id == *id)) {
@@ -503,25 +574,32 @@ pub fn show_plan(ui: &mut egui::Ui, cx: &mut Ctx) {
             for (id, mut plan) in tracked {
                 let (Some(r), Some(d)) = (lib.resonator(id), cx.store.detail(id)) else { continue };
                 plan.normalize(&d);
-                let total = plan.total(&d, &potions);
+                let parts = plan.parts(&d, &potions);
+                let mut total = sum_costs(parts.iter().map(|(_, c)| c));
+                sort_items(&mut total);
                 let summary = plan.summary(&d);
-                rows.push((r, d, total, summary));
+                let exp = plan.exp_needed(&d).unwrap_or(0);
+                rows.push((r, d, total, summary, parts, exp));
             }
             if rows.is_empty() {
                 empty_plan(ui, cx, &lib);
                 return;
             }
+            // Materiais marcados como prontos (o que já tem no jogo). Guardado entre sessões.
+            let done_id = egui::Id::unique("farm_done");
+            let mut done: std::collections::BTreeSet<u32> = ui.ctx().data_mut(|d| d.get_persisted(done_id)).unwrap_or_default();
+            let done_before = done.clone();
             let w = ui.available_width();
             let lw = if w >= 980.0 { (w * 0.36).floor() } else { w };
             let mut remove: Option<u32> = None;
             // Um card aberto por vez: editar aqui mesmo, sem ir até a página do Resonator.
             let open_id = egui::Id::unique("farm_plan_open");
             let now = ui.input(|i| i.time);
-            let left = |ui: &mut egui::Ui, cx: &mut Ctx, remove: &mut Option<u32>| {
+            let left = |ui: &mut egui::Ui, cx: &mut Ctx, remove: &mut Option<u32>, done: &std::collections::BTreeSet<u32>| {
                 let mut open: Option<u32> = ui.ctx().data(|d| d.get_temp(open_id)).flatten();
                 ui.label(theme::label(format!("No plano · {}", rows.len())));
                 ui.add_space(S2);
-                for (r, d, total, summary) in &rows {
+                for (r, d, total, summary, _, _) in &rows {
                     let tint = element_color(&element_key(&lib, r));
                     let editing = open == Some(r.id);
                     let frame = if editing { theme::panel_frame().stroke(Stroke::new(1.0, with_alpha(tint, 0.6))) } else { theme::panel_frame() };
@@ -538,8 +616,6 @@ pub fn show_plan(ui: &mut egui::Ui, cx: &mut Ctx) {
                                 ui.spacing_mut().item_spacing.y = 2.0;
                                 ui.label(theme::title(loc(&r.name), FS_CONTROL + 1.0));
                                 ui.label(RichText::new(summary).color(MUTED).size(FS_LABEL));
-                                let n = total.iter().filter(|i| i.id != GOLD).count();
-                                ui.label(RichText::new(format!("{n} materiais diferentes")).color(FAINT).size(FS_LABEL));
                             });
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 if super::action_tip(ui.button("Tirar"), "Tira do plano (os ajustes ficam guardados)", None).clicked() {
@@ -555,6 +631,10 @@ pub fn show_plan(ui: &mut egui::Ui, cx: &mut Ctx) {
                                 }
                             });
                         });
+                        if !editing {
+                            ui.add_space(S2);
+                            mats_strip(ui, cx.store, total, done, tint);
+                        }
                         if editing {
                             ui.add_space(S3);
                             let line = ui.available_rect_before_wrap();
@@ -562,6 +642,7 @@ pub fn show_plan(ui: &mut egui::Ui, cx: &mut Ctx) {
                             ui.add_space(S3);
                             let key = egui::Id::unique(("farm_plan_mesa", r.id));
                             let mut st: MesaUi = ui.ctx().data(|m| m.get_temp(key)).unwrap_or_default();
+                            st.in_plan = true;
                             mesa(ui, cx, &lib, r.id, d, &mut st, tint, now);
                             ui.ctx().data_mut(|m| m.insert_temp(key, st));
                         }
@@ -570,67 +651,117 @@ pub fn show_plan(ui: &mut egui::Ui, cx: &mut Ctx) {
                 }
                 ui.ctx().data_mut(|d| d.insert_temp(open_id, open));
             };
-            let right = |ui: &mut egui::Ui, store: &crate::app::Store| {
-                let all = sum_costs(rows.iter().flat_map(|(_, _, t, _)| t.iter()));
-                let mut all = all;
+            let right = |ui: &mut egui::Ui, store: &crate::app::Store, done: &mut std::collections::BTreeSet<u32>| {
+                let mut all = sum_costs(rows.iter().flat_map(|row| row.2.iter()));
                 sort_items(&mut all);
-                ui.label(theme::label(format!("Total do plano · {} materiais", all.iter().filter(|i| i.id != GOLD).count())));
+                let gold = all.iter().find(|i| i.id == GOLD).map_or(0, |g| g.count as u64);
+                let mats: Vec<&ItemCost> = all.iter().filter(|i| i.id != GOLD).collect();
+                // De que parte do plano vem cada material (soma de todos os Resonators).
+                let mut uses: BTreeMap<u32, BTreeMap<Use, u64>> = BTreeMap::new();
+                for row in &rows {
+                    for (u, c) in &row.4 {
+                        *uses.entry(c.id).or_default().entry(*u).or_default() += c.count as u64;
+                    }
+                }
+                let group_of = |id: u32| uses.get(&id).map_or(Group::Exp, Group::of);
+                let exp: u64 = rows.iter().map(|row| row.5).sum();
+                let potions_n: u64 = mats.iter().filter(|i| group_of(i.id) == Group::Exp).map(|i| i.count as u64).sum();
+                let ready = mats.iter().filter(|i| done.contains(&i.id)).count();
+
+                ui.label(theme::label("Total do plano"));
                 ui.add_space(S2);
+                summary_strip(ui, store, gold, exp, potions_n, (ready, mats.len()), rows.len());
+                ui.add_space(S3);
+
+                let mut toggle: Option<u32> = None;
+                let mut clear = false;
                 theme::panel_frame().show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing = vec2(S3, S2);
-                        for it in &all {
-                            let (cell, cresp) = ui.allocate_exact_size(vec2(230.0, 52.0), Sense::hover());
-                            let mut cu = ui.new_child(egui::UiBuilder::new().max_rect(cell).layout(Layout::left_to_right(Align::Center)));
-                            let mut shown = it.clone();
-                            if shown.icon.is_none() {
-                                shown.icon = store.item(it.id).and_then(|i| i.icon.clone());
-                            }
-                            item_tile(&mut cu, store, &shown, 48.0);
-                            let name = item_name(store, it.id);
-                            let tr = Rect::from_min_max(pos2(cell.left() + 58.0, cell.top()), cell.max);
-                            let p = ui.painter_at(tr);
-                            text_elided(&p, pos2(tr.left(), cell.center().y - 17.0), &name, FontId::proportional(FS_LABEL + 1.0), TEXT, tr.width() - 4.0);
-                            p.text(pos2(tr.left(), cell.center().y + 10.0), Align2::LEFT_CENTER, format!("× {}", fmt_thousands(it.count as u64)), FontId::monospace(FS_LABEL), rarity_color(it.rarity.max(1)));
-                            // Quanto vem de cada Resonator.
-                            cresp.on_hover_ui(|ui| {
-                                super::tip_title(ui, &name, Some("Material"));
-                                super::tip_section(ui, "Quanto vem de cada Resonator");
-                                for (r, _, t, _) in &rows {
-                                    if let Some(x) = t.iter().find(|x| x.id == it.id) {
-                                        ui.horizontal(|ui| {
-                                            ui.label(RichText::new(loc(&r.name)).size(FS_LABEL + 1.0).color(TEXT));
-                                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                                ui.label(RichText::new(format!("× {}", fmt_thousands(x.count as u64))).monospace().size(FS_LABEL).color(STAR));
-                                            });
-                                        });
-                                    }
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(format!("{} materiais", mats.len())).family(theme::strong()).size(FS_CONTROL).color(STAR));
+                        ui.label(RichText::new("clique no que já tem para marcar como pronto").size(FS_LABEL).color(FAINT));
+                        if ready > 0 {
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if link(ui, "Desmarcar todos") {
+                                    clear = true;
                                 }
                             });
                         }
                     });
-                    ui.add_space(S2);
+                    for g in [Group::Ascension, Group::Both, Group::Skills, Group::Exp] {
+                        let mut items: Vec<&ItemCost> = mats.iter().copied().filter(|i| group_of(i.id) == g).collect();
+                        if items.is_empty() {
+                            continue;
+                        }
+                        // O que falta primeiro; os prontos descem para o fim do grupo.
+                        items.sort_by_key(|i| done.contains(&i.id));
+                        ui.add_space(S3);
+                        group_head(ui, g.title(), items.len(), items.iter().filter(|i| done.contains(&i.id)).count());
+                        ui.add_space(S2);
+                        let cw = fill_width(ui.available_width(), 250.0, S2);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = vec2(S2, S1);
+                            for it in items {
+                                let is_done = done.contains(&it.id);
+                                let resp = total_tile(ui, store, it, cw, is_done);
+                                let name = item_name(store, it.id);
+                                let resp = resp.on_hover_ui(|ui| {
+                                    super::tip_title(ui, &name, Some(if is_done { "Material · pronto" } else { "Material" }));
+                                    if let Some(u) = uses.get(&it.id) {
+                                        super::tip_section(ui, "Para quê");
+                                        for (k, n) in u {
+                                            tip_line(ui, k.label(), *n);
+                                        }
+                                    }
+                                    if rows.len() > 1 {
+                                        super::tip_section(ui, "De cada Resonator");
+                                        for row in &rows {
+                                            if let Some(x) = row.2.iter().find(|x| x.id == it.id) {
+                                                tip_line(ui, loc(&row.0.name), x.count as u64);
+                                            }
+                                        }
+                                    }
+                                    ui.add_space(S1);
+                                    ui.label(RichText::new(if is_done { "Clique para voltar a faltar." } else { "Clique se já tem tudo isso." }).size(FS_LABEL).color(FAINT));
+                                });
+                                if resp.clicked() {
+                                    toggle = Some(it.id);
+                                }
+                            }
+                        });
+                    }
+                    ui.add_space(S3);
                     ui.label(RichText::new(exp_note(!potions.is_empty())).color(FAINT).size(FS_LABEL));
                 });
+                if let Some(id) = toggle {
+                    if !done.remove(&id) {
+                        done.insert(id);
+                    }
+                }
+                if clear {
+                    done.clear();
+                }
             };
             if lw < w {
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = S4;
                     ui.allocate_ui_with_layout(vec2(lw, 0.0), Layout::top_down(Align::Min), |ui| {
                         ui.set_width(lw);
-                        left(ui, cx, &mut remove);
+                        left(ui, cx, &mut remove, &done);
                     });
                     let rw = ui.available_width();
                     ui.allocate_ui_with_layout(vec2(rw, 0.0), Layout::top_down(Align::Min), |ui| {
                         ui.set_width(rw);
-                        right(ui, cx.store);
+                        right(ui, cx.store, &mut done);
                     });
                 });
             } else {
-                left(ui, cx, &mut remove);
+                left(ui, cx, &mut remove, &done);
                 ui.add_space(S4);
-                right(ui, cx.store);
+                right(ui, cx.store, &mut done);
+            }
+            if done != done_before {
+                ui.ctx().data_mut(|d| d.insert_persisted(done_id, done));
             }
             if let Some(id) = remove {
                 if let Some(p) = cx.farm.get_mut(&id) {
@@ -639,6 +770,175 @@ pub fn show_plan(ui: &mut egui::Ui, cx: &mut Ctx) {
             }
         });
     });
+}
+
+fn item_icon(store: &crate::app::Store, it: &ItemCost) -> Option<String> {
+    it.icon.clone().or_else(|| store.item(it.id).and_then(|i| i.icon.clone())).map(|i| store.asset_uri(&i))
+}
+
+/// Ícone de material no degradê da raridade (igual ao `item_tile`, mas só pintura: quem chama
+/// cuida do clique). `done` apaga o tile e põe um visto.
+fn paint_mat(ui: &egui::Ui, store: &crate::app::Store, it: &ItemCost, r: Rect, done: bool, hov: f32) {
+    let (t, b) = theme::rarity_gradient(it.rarity);
+    let p = ui.painter_at(r.expand(4.0));
+    let rad = if r.width() < 32.0 { 4 } else { R_CONTROL };
+    p.rect_filled(r, rad, SHELL);
+    theme::gradient_rounded(&p, r, rad, with_alpha(t, 0.30 + 0.15 * hov), with_alpha(b, 0.55 + 0.15 * hov), false);
+    if let Some(uri) = item_icon(store, it) {
+        paint_rounded_image(ui, &uri, r.shrink(1.0), rad.saturating_sub(1));
+    }
+    p.rect_stroke(r, rad, Stroke::new(1.0, with_alpha(t, 0.25 + 0.5 * hov)), egui::StrokeKind::Inside);
+    if done {
+        p.rect_filled(r, rad, with_alpha(SHELL, 0.68));
+        let rr = (r.width() * 0.2).clamp(5.0, 9.0);
+        let c = r.right_bottom() - vec2(rr - 1.0, rr - 1.0);
+        p.circle_filled(c, rr, STAR);
+        p.circle_stroke(c, rr, Stroke::new(1.5, PANEL));
+        // Visto desenhado (a fonte da UI não garante o glifo ✓ em todo tamanho).
+        let s = rr * 0.5;
+        p.line_segment([c + vec2(-s, 0.0), c + vec2(-s * 0.25, s * 0.7)], Stroke::new(1.6, SHELL));
+        p.line_segment([c + vec2(-s * 0.25, s * 0.7), c + vec2(s, -s * 0.6)], Stroke::new(1.6, SHELL));
+    }
+}
+
+/// Uma célula do total: ícone, nome e quantidade. O clique marca como pronto.
+fn total_tile(ui: &mut egui::Ui, store: &crate::app::Store, it: &ItemCost, w: f32, done: bool) -> egui::Response {
+    let (cell, resp) = ui.allocate_exact_size(vec2(w, 58.0), Sense::click());
+    let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.12);
+    if hov > 0.0 {
+        ui.painter().rect_filled(cell, R_CONTROL, with_alpha(STAR, 0.035 * hov));
+    }
+    let ir = Rect::from_min_size(pos2(cell.left() + 5.0, cell.center().y - 24.0), Vec2::splat(48.0));
+    paint_mat(ui, store, it, ir, done, hov);
+    let p = ui.painter_at(cell);
+    let tx = ir.right() + S3;
+    let name = item_name(store, it.id);
+    let nr = text_elided(&p, pos2(tx, cell.center().y - 17.0), &name, FontId::proportional(FS_LABEL + 1.0), if done { FAINT } else { TEXT }, cell.right() - tx - 6.0);
+    if done {
+        p.hline(nr.x_range(), nr.center().y + 1.0, Stroke::new(1.0, with_alpha(FAINT, 0.8)));
+        p.text(pos2(tx, cell.center().y + 10.0), Align2::LEFT_CENTER, format!("× {} · pronto", fmt_thousands(it.count as u64)), FontId::monospace(FS_LABEL), FAINT);
+    } else {
+        p.text(pos2(tx, cell.center().y + 10.0), Align2::LEFT_CENTER, format!("× {}", fmt_thousands(it.count as u64)), FontId::monospace(FS_LABEL + 1.0), rarity_color(it.rarity.max(1)));
+    }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Cabeçalho de grupo: nome, quantos e um fio que some até a direita (sem corte seco).
+fn group_head(ui: &mut egui::Ui, title: &str, n: usize, ready: usize) {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 16.0), Sense::hover());
+    let p = ui.painter_at(r);
+    let g = p.layout_no_wrap(title.to_uppercase(), FontId::proportional(FS_LABEL - 1.0), MUTED);
+    let gw = g.size().x;
+    p.galley(pos2(r.left(), r.center().y - g.size().y / 2.0), g, MUTED);
+    let cnt = if ready > 0 { format!("{ready}/{n}") } else { n.to_string() };
+    let cr = p.text(pos2(r.left() + gw + S2, r.center().y), Align2::LEFT_CENTER, cnt, FontId::monospace(FS_LABEL - 1.0), FAINT);
+    let line = Rect::from_min_max(pos2(cr.right() + S2, r.center().y), pos2(r.right(), r.center().y + 1.0));
+    if line.width() > 4.0 {
+        theme::gradient(&p, line, LINE, with_alpha(LINE, 0.0), true);
+    }
+}
+
+fn tip_line(ui: &mut egui::Ui, label: &str, n: u64) {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(label).size(FS_LABEL + 1.0).color(TEXT));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.label(RichText::new(format!("× {}", fmt_thousands(n))).monospace().size(FS_LABEL).color(STAR));
+        });
+    });
+}
+
+/// Faixa com os números do plano: prontos (com barra), crédito, EXP e Resonators.
+fn summary_strip(ui: &mut egui::Ui, store: &crate::app::Store, gold: u64, exp: u64, potions_n: u64, (ready, total): (usize, usize), n_res: usize) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 82.0), Sense::hover());
+    let p = ui.painter_at(rect);
+    p.rect(rect, R_PANEL, PANEL, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
+    let n = 4;
+    let bw = rect.width() / n as f32;
+    let gold_name = item_name(store, GOLD);
+    let frac = if total == 0 { 0.0 } else { ready as f32 / total as f32 };
+    for i in 0..n {
+        let b = Rect::from_min_size(pos2(rect.left() + i as f32 * bw, rect.top()), vec2(bw, rect.height())).shrink2(vec2(S4, S3));
+        if i > 0 {
+            // Divisória que some nas pontas.
+            let x = rect.left() + i as f32 * bw;
+            let top = Rect::from_min_max(pos2(x, rect.top() + S3), pos2(x + 1.0, rect.center().y));
+            let bot = Rect::from_min_max(pos2(x, rect.center().y), pos2(x + 1.0, rect.bottom() - S3));
+            theme::gradient(&p, top, with_alpha(LINE, 0.0), LINE, false);
+            theme::gradient(&p, bot, LINE, with_alpha(LINE, 0.0), false);
+        }
+        let kick = |t: &str, x: f32| {
+            text_elided(&p, pos2(x, b.top()), &t.to_uppercase(), FontId::proportional(FS_LABEL - 1.0), FAINT, b.right() - x);
+        };
+        let val_y = b.top() + 18.0;
+        let sub_y = b.bottom() - 13.0;
+        let val = |t: String, c: Color32| {
+            text_elided(&p, pos2(b.left(), val_y), &t, FontId::monospace(FS_READOUT), c, b.width());
+        };
+        let sub = |t: &str| {
+            text_elided(&p, pos2(b.left(), sub_y), t, FontId::proportional(FS_LABEL), MUTED, b.width());
+        };
+        match i {
+            0 => {
+                kick("Prontos", b.left());
+                val(format!("{ready} de {total}"), if total > 0 && ready == total { SIGNAL } else { STAR });
+                let bar = Rect::from_min_size(pos2(b.left(), sub_y + 4.0), vec2(b.width(), 4.0));
+                p.rect_filled(bar, 2.0, CONTROL);
+                if frac > 0.0 {
+                    let fill = Rect::from_min_size(bar.min, vec2((bar.width() * frac).max(4.0), bar.height()));
+                    p.rect_filled(fill, 2.0, if ready == total { SIGNAL } else { STAR });
+                }
+            }
+            1 => {
+                let mut x = b.left();
+                if let Some(uri) = store.item(GOLD).and_then(|i| i.icon.clone()).map(|i| store.asset_uri(&i)) {
+                    super::paint_icon(ui, &uri, Rect::from_min_size(pos2(x, b.top() - 2.0), Vec2::splat(14.0)), Color32::WHITE);
+                    x += 18.0;
+                }
+                kick(&gold_name, x);
+                val(if gold > 0 { fmt_thousands(gold) } else { "—".into() }, SIGNAL);
+                sub("ascensão e habilidades");
+            }
+            2 => {
+                kick("EXP de nível", b.left());
+                val(if exp > 0 { fmt_thousands(exp) } else { "—".into() }, STAR);
+                sub(&if potions_n > 0 { format!("em {} poções", fmt_thousands(potions_n)) } else if exp > 0 { "sem poções na fonte".into() } else { "nada no intervalo".into() });
+            }
+            _ => {
+                kick("Resonators", b.left());
+                val(n_res.to_string(), STAR);
+                sub("no plano");
+            }
+        }
+    }
+}
+
+/// Os materiais de um Resonator numa fileira de ícones pequenos, com quantos já estão prontos.
+fn mats_strip(ui: &mut egui::Ui, store: &crate::app::Store, total: &[ItemCost], done: &std::collections::BTreeSet<u32>, tint: Color32) {
+    let mats: Vec<&ItemCost> = total.iter().filter(|i| i.id != GOLD).collect();
+    if mats.is_empty() {
+        ui.label(RichText::new("Nada a farmar neste intervalo.").size(FS_LABEL).color(FAINT));
+        return;
+    }
+    let ready = mats.iter().filter(|i| done.contains(&i.id)).count();
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover());
+    let p = ui.painter_at(row);
+    let label = format!("{ready} de {} prontos", mats.len());
+    let lg = p.layout_no_wrap(label, FontId::proportional(FS_LABEL), if ready == mats.len() { SIGNAL } else { FAINT });
+    let room = row.width() - lg.size().x - S3;
+    let (sz, gap) = (24.0, 4.0);
+    let fit = (((room + gap) / (sz + gap)).floor() as usize).max(1);
+    let shown = if mats.len() > fit { fit.saturating_sub(1) } else { mats.len() };
+    let mut x = row.left();
+    for it in mats.iter().take(shown) {
+        paint_mat(ui, store, it, Rect::from_min_size(pos2(x, row.center().y - sz / 2.0), Vec2::splat(sz)), done.contains(&it.id), 0.0);
+        x += sz + gap;
+    }
+    if shown < mats.len() {
+        let r = Rect::from_min_size(pos2(x, row.center().y - sz / 2.0), Vec2::splat(sz));
+        p.rect(r, 4.0, with_alpha(tint, 0.14), Stroke::new(1.0, with_alpha(tint, 0.35)), egui::StrokeKind::Inside);
+        p.text(r.center(), Align2::CENTER_CENTER, format!("+{}", mats.len() - shown), FontId::monospace(FS_LABEL - 1.0), TEXT);
+    }
+    p.galley(pos2(row.right() - lg.size().x, row.center().y - lg.size().y / 2.0), lg, FAINT);
 }
 
 // ---------------------------------------------------------------------------

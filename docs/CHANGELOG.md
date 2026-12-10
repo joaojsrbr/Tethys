@@ -7,6 +7,12 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Adicionado
+- **Plano de farm: total em grupos e "pronto".**
+  - **Faixa de números** no topo: quantos materiais estão prontos (com barra), o crédito, o EXP de nível (e em quantas poções) e quantos Resonators.
+  - **Grupos pelo que o material sobe:** Ascensão, Ascensão e habilidades, Habilidades e nós, EXP de nível. O crédito sai da grade e vai para a faixa. As células usam a largura toda, então os nomes cortam menos.
+  - **Marcar como pronto:** o clique num material do total marca que você já tem. Ele fica apagado, com visto, e desce para o fim do grupo. Fica guardado; "Desmarcar todos" limpa.
+  - **Hover** mostra para quê é cada material (ascensão, habilidades, nós, EXP) e, com mais de um Resonator, quanto vem de cada um.
+  - **Cards da esquerda:** fileira com os ícones dos materiais de cada Resonator e quantos estão prontos. "0 de 0 habilidades" some quando a ficha não tem habilidade com níveis. A Mesa aberta no plano não repete o botão de marcar nem a nota do EXP.
 - **Plano de farm vazio:** em vez de um aviso solto, os três passos numerados, uma prévia apagada de como o total fica e uma fileira "Comece por um destes" (planos com ajustes guardados, favoritos, vistos por último e os mais novos da fonte). Um clique soma o Resonator ao plano e já abre o card em Editar.
 - **Convene: banners de agora, planejador e coleção.**
   - **Banners de agora:** os 5★ em destaque hoje (Ressonantes em cards altos com a arte inteira, armas numa fileira mais baixa), com reprise ou novo, as cópias no histórico (S/R), o pior caso com o seu pity e quanto falta para o fim. A agenda vem do `schedule.json` do [tide-tracker-data](https://github.com/ethanxiang6/tide-tracker-data), refeito todo dia a partir da Wuthering Waves Wiki (CC BY-SA). Só entram as entradas confirmadas. O app guarda uma cópia local (`banners.json`) e baixa de novo a cada 6 h.
