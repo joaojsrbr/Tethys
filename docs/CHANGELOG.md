@@ -7,6 +7,7 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Adicionado
+- **Céu do Tethys: traço das constelações sem piscar.** Com as estrelas se mexendo, duas ligações de tamanho quase igual se revezavam a cada quadro (dava para ver na Nova Federação). Agora cada constelação mantém o mesmo traçado até o novo ficar bem mais curto (mais de 4%) ou os membros mudarem. Vale para todas.
 - **Convene: hero e abas por aba.**
   - **Hero com o resumo de cada aba**, sempre a partir dos tiros guardados. Na troca, o resumo novo entra subindo um pouco.
     - **5★ obtidas:** total, 50/50 vencidos, Ressonantes e armas, repetidas, e os retratos das mais novas (anel vermelho quando perdeu o 50/50).

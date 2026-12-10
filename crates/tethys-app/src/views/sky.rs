@@ -1138,6 +1138,10 @@ impl SkyState {
     }
 }
 
+/// Traçado guardado de uma constelação: ids dos membros (na ordem do quadro) e as ligações
+/// entre posições dessa lista.
+type Bones = (Vec<u32>, Vec<(usize, usize)>);
+
 /// Estado da tela (o que não está em `SkyPrefs` não persiste entre sessões).
 #[derive(Clone)]
 pub struct SkyState {
@@ -1213,6 +1217,10 @@ pub struct SkyState {
     hole_anim: HashMap<u32, (f64, bool)>,
     /// Constelação em foco e quando entrou em foco (o emblema se desenha nesse instante).
     fig_focus: Option<(usize, f64)>,
+    /// Traçado de cada constelação no quadro anterior (membros e ligações). Só troca quando o
+    /// novo é bem mais curto: com as estrelas se mexendo, duas ligações de tamanho quase igual
+    /// trocavam de lugar a cada quadro e o traço piscava.
+    bones: HashMap<usize, Bones>,
     /// Passeio guiado: posição na ordem das constelações e início da parada atual.
     tour: Option<(usize, f64)>,
     /// Estrelas novas do último sync já vistas (focadas ou abertas) e de qual sync é a lista.
@@ -1280,6 +1288,7 @@ impl Default for SkyState {
             rescued: vec![],
             drag_star: None,
             fig_focus: None,
+            bones: HashMap::new(),
             tour: None,
             new_seen: vec![],
             new_sync: 0,
@@ -2824,6 +2833,8 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
             radial(&p, c, Vec2::splat(reach * 3.2 + 80.0), with_alpha(col, 0.06 * w_con * breath));
         }
     }
+    // Fora do `st` durante o laço (o filtro `on` empresta o `st`); volta no fim.
+    let mut bones_cache = std::mem::take(&mut st.bones);
     if w_con > 0.01 {
         let on = |s: &Star| !st.hidden.contains(&s.r.element_id) && (st.rarity == 0 || s.r.rarity == st.rarity);
         for (g, (hub, members, _)) in graph.groups.iter().enumerate() {
@@ -2872,8 +2883,21 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
                     graph.edges.iter().find(|(x, y, _)| (*x == ua && *y == ub) || (*x == ub && *y == ua)).map_or(0.0, |e| e.2 as f32 / graph.max_w.max(1) as f32)
                 })
             };
+            // Mesmo traçado do quadro anterior enquanto ele continuar bom (até 4% mais longo
+            // que a árvore nova): sem isso, ligações de tamanho quase igual se revezavam e o
+            // traço piscava com o movimento das estrelas.
+            let key: Vec<u32> = ids.iter().map(|i| stars[*i].r.id).collect();
+            let fresh = prim_tree(&pts);
+            let span = |t: &[(usize, usize)]| t.iter().map(|(x, y)| pts[*x].distance(pts[*y])).sum::<f32>();
+            let keep = bones_cache.get(&g).is_some_and(|(k, t)| *k == key && span(t) <= span(&fresh) * 1.04);
+            let tree = if keep {
+                bones_cache[&g].1.clone()
+            } else {
+                bones_cache.insert(g, (key, fresh.clone()));
+                fresh
+            };
             let mut shapes = vec![];
-            for (ia, ib) in prim_tree(&pts).into_iter().map(|(a, b)| (ids[a], ids[b])) {
+            for (ia, ib) in tree.into_iter().map(|(a, b)| (ids[a], ids[b])) {
                 let s = bone_s(stars[ia].r.id, stars[ib].r.id);
                 let (pu, pv) = (screen[ia], screen[ib]);
                 let d = pv - pu;
@@ -2949,6 +2973,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
             }
         }
     }
+    st.bones = bones_cache;
     if w_el > 0.01 {
         for e in els {
             let pts: Vec<Pos2> = stars.iter().zip(&screen).filter(|(s, _)| s.r.element_id == e.id).map(|(_, q)| *q).collect();
