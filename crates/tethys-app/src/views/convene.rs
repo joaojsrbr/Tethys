@@ -485,6 +485,8 @@ pub struct ConveneState {
     plan_astrite: u32,
     plan_tide_char: u32,
     plan_tide_weapon: u32,
+    /// Altura da coluna do histórico no Pity (do quadro anterior), para reservar o lugar.
+    side_h: f32,
     // Coleção
     coll_weapons: bool,
     coll_missing: bool,
@@ -713,7 +715,11 @@ fn art_mesh(p: &Painter, uri: &str, rect: Rect, focus: Vec2, tint: Color32, radi
         let (top, bot) = (rect.top() + inset(x), rect.bottom() - inset(x));
         for j in 0..=ROWS {
             let y = top + (bot - top) * j as f32 / ROWS as f32;
-            let al = if fade_left > 0.0 { smooth((x - rect.left()) / (rect.width() * fade_left)) } else { 1.0 }
+            // Além dos degradês pedidos, um fio de ~10 px em todas as bordas: artes com fundo
+            // próprio (retângulo colorido) não cobrem a borda do card nem parecem cortadas.
+            let edge = smooth((y - rect.top()) / 10.0) * smooth((rect.right() - x) / 10.0) * smooth((rect.bottom() - y) / 10.0) * smooth((x - rect.left()) / 10.0);
+            let al = edge
+                * if fade_left > 0.0 { smooth((x - rect.left()) / (rect.width() * fade_left)) } else { 1.0 }
                 * if fade_bottom > 0.0 { smooth((rect.bottom() - y) / (rect.height() * fade_bottom)) } else { 1.0 };
             let uv = pos2(u0 + vw * (x - rect.left()) / rect.width(), v0 + vh * (y - rect.top()) / rect.height());
             mesh.vertices.push(egui::epaint::Vertex { pos: pos2(x, y), uv, color: tint.gamma_multiply(al) });
@@ -817,6 +823,8 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState) {
     let side_w = if s.tab == Sec::Pity && area.width() >= RAIL_FROM { (area.width() * 0.26).clamp(340.0, 440.0) } else { 0.0 };
     let tool_h = if history { TOOL_H } else { 0.0 };
     let mini_w = if history { MINI_W } else { 0.0 };
+    // Lugar da coluna do histórico no Pity (desenhada depois, fora da rolagem, para ficar presa).
+    let mut side_slot: Option<Rect> = None;
     let out = scroll.show(ui, |ui| {
         let origin = ui.min_rect().top();
         ui.add_space(HERO_MAX + NAV_H + tool_h);
@@ -835,10 +843,10 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState) {
                             pity_tab(ui, cx, s, &acc, true);
                         });
                         ui.add_space(S5);
-                        ui.vertical(|ui| {
-                            ui.set_width(side_w);
-                            side_history(ui, cx, s, &acc);
-                        });
+                        // Só reserva o lugar (com a altura do quadro anterior): a coluna é
+                        // desenhada por cima, presa sob as abas enquanto a página rola.
+                        let (slot, _) = ui.allocate_exact_size(vec2(side_w, s.side_h.max(1.0)), Sense::hover());
+                        side_slot = Some(slot);
                     });
                 }
                 Sec::Pity => pity_tab(ui, cx, s, &acc, false),
@@ -865,13 +873,35 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState) {
     paint_hero(ui, cx, s, &st, &acc, hero, t, now);
     paint_nav(ui, s, nav);
     if history {
-        ui.painter().rect_filled(tool, 0.0, with_alpha(BASE, 0.96));
+        ui.painter().rect_filled(tool, 0.0, BASE);
         ui.painter().line_segment([tool.left_bottom(), tool.right_bottom()], Stroke::new(1.0, LINE));
         ui.scope_builder(egui::UiBuilder::new().max_rect(tool.shrink2(vec2(S5, S3))), |ui| history_toolbar(ui, cx, s, &acc));
         // Sem corte seco: a lista some num degradê sob a barra.
         edge_fade(ui.painter(), Rect::from_min_max(tool.left_bottom(), area.right_bottom()), true, 18.0);
         let rail = Rect::from_min_max(pos2(area.left() + S3, tool.bottom() + S3), pos2(area.left() + S3 + mini_w, area.bottom() - S3));
         month_rail(ui, s, rail, now);
+    }
+    if let Some(slot) = side_slot {
+        // Acompanha a página até encostar sob as abas e fica ali. Se for mais alta que a tela,
+        // rola até o fim dela aparecer e prende pelo pé.
+        let pin = (nav.bottom() + S4).min(area.bottom() - s.side_h - S4);
+        let top = slot.top().max(pin);
+        let r = Rect::from_min_size(pos2(slot.left(), top), vec2(slot.width(), area.bottom() - top));
+        let clip = Rect::from_min_max(pos2(area.left(), nav.bottom()), area.max);
+        let h = ui
+            .scope_builder(egui::UiBuilder::new().max_rect(r), |ui| {
+                ui.set_clip_rect(clip);
+                side_history(ui, cx, s, &acc);
+                ui.min_rect().height()
+            })
+            .inner;
+        if (h - s.side_h).abs() > 0.5 {
+            s.side_h = h;
+            ui.ctx().request_repaint();
+        }
+    } else if !history {
+        // Sem a barra do histórico: o conteúdo some num degradê sob as abas.
+        edge_fade(ui.painter(), Rect::from_min_max(nav.left_bottom(), area.right_bottom()), true, 16.0);
     }
     // E no pé da tela, enquanto houver mais para rolar.
     if s.scroll_y < s.max_scroll - 1.0 {
@@ -1068,8 +1098,9 @@ fn paint_hero(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, st: &Import
     // Progresso e resultado da importação ao lado dos botões.
     let status = if st.running {
         Some((st.step.clone(), MUTED))
-    } else if let Some(e) = &st.error {
-        Some((format!("Erro na importação: {}", e.lines().next().unwrap_or("")), LAMENT))
+    } else if st.error.is_some() {
+        // Curto aqui; o texto inteiro fica no hover e no menu ⋯.
+        Some(("⚠  A importação não deu certo · detalhes no ⋯".to_string(), LAMENT))
     } else {
         s.last_summary.as_ref().map(|sum| {
             let t = if sum.new_pulls == 0 { "Nada novo: tudo já estava guardado".to_string() } else { format!("{} tiros novos guardados", fmt_thousands(sum.new_pulls as u64)) };
@@ -1082,6 +1113,9 @@ fn paint_hero(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, st: &Import
         let tr = Rect::from_min_size(pos2(br.left() - S3 - w - 16.0, by), vec2(w + 16.0, 30.0));
         p.rect_filled(tr, R_CONTROL, with_alpha(BASE, 0.7));
         p.with_clip_rect(tr).galley(pos2(tr.left() + 8.0, tr.center().y - g.size().y / 2.0), g, col);
+        if let Some(e) = &st.error {
+            ui.interact(tr, ui.scope_id().with("convene_import_err"), Sense::hover()).on_hover_text(e);
+        }
         if st.running {
             ui.ctx().request_repaint();
         }
@@ -1094,7 +1128,8 @@ fn h_frac(r: Rect, f: f32) -> f32 {
 
 fn paint_nav(ui: &mut egui::Ui, s: &mut ConveneState, nav: Rect) {
     let p = ui.painter_at(nav);
-    p.rect_filled(nav, 0.0, with_alpha(BASE, 0.94));
+    // Opaco: com o hero recolhido, nada do conteúdo rolado aparece por baixo das abas.
+    p.rect_filled(nav, 0.0, BASE);
     p.line_segment([nav.left_bottom(), nav.right_bottom()], Stroke::new(1.0, LINE));
     let active = s.tab;
     let mut x = nav.left() + S5 + 4.0;
@@ -1239,21 +1274,26 @@ fn banners_now(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Acco
             }
         });
     } else {
+        // Ressonantes em cards altos com a arte inteira; as armas numa fileira mais baixa.
         let w = ui.available_width();
         let gap = S3;
-        let cols = (((w + gap) / (240.0 + gap)).floor() as usize).clamp(1, current.len());
-        let cw = (w - gap * (cols as f32 - 1.0)) / cols as f32;
-        // Ressonantes primeiro, depois as armas.
-        let mut list = current.clone();
-        list.sort_by_key(|b| (b.kind == BannerKind::Weapon, b.featured.clone()));
-        for row in list.chunks(cols) {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = gap;
-                for b in row {
-                    banner_tile(ui, cx, s, acc, b, vec2(cw, 156.0));
-                }
-            });
-            ui.add_space(gap);
+        for (weapon, h, min_w) in [(false, 230.0, 220.0), (true, 112.0, 220.0)] {
+            let mut list: Vec<&convene::ScheduledBanner> = current.iter().filter(|b| (b.kind == BannerKind::Weapon) == weapon).collect();
+            list.sort_by_key(|b| b.featured.clone());
+            if list.is_empty() {
+                continue;
+            }
+            let cols = (((w + gap) / (min_w + gap)).floor() as usize).clamp(1, list.len());
+            let cw = (w - gap * (cols as f32 - 1.0)) / cols as f32;
+            for row in list.chunks(cols) {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = gap;
+                    for b in row {
+                        banner_tile(ui, cx, s, acc, b, vec2(cw, h));
+                    }
+                });
+                ui.add_space(gap);
+            }
         }
     }
     // O que vem (só confirmado) e o crédito da fonte.
@@ -1294,72 +1334,106 @@ fn banner_tile(ui: &mut egui::Ui, cx: &mut Ctx, s: &ConveneState, acc: &Account,
     let r = r.translate(vec2(0.0, -2.0 * hov));
     let p = ui.painter_at(r.expand(1.0));
     p.rect_filled(r, R_PANEL, PANEL);
+    let tint = art.as_ref().map_or(MUTED, |a| a.tint);
+    // Arte: o Ressonante ocupa o card inteiro (rosto no alto); a arma fica à direita, inclinada
+    // pelo próprio ícone, sobre o brilho do elemento.
     if let Some(a) = &art {
-        radial(&p, pos2(r.right() - r.width() * 0.25, r.center().y), r.height() * 1.2, a.tint, glow(a) * 1.1);
         if weapon {
+            radial(&p, pos2(r.right() - r.height() * 0.6, r.center().y), r.height() * 1.3, tint, glow(a) * 1.2);
             if let Some(uri) = &a.face {
-                let sz = (r.height() - 2.0 * S4).min(110.0);
-                let wr = Rect::from_center_size(pos2(r.right() - S4 - sz / 2.0, r.center().y + 6.0), Vec2::splat(sz));
-                assets::paint(&p, uri, wr, Fit::Contain, vec2(0.5, 0.5), 0.0, with_alpha(Color32::WHITE, 0.6 + 0.2 * hov));
+                let sz = r.height() - 12.0;
+                let wr = Rect::from_center_size(pos2(r.right() - S3 - sz / 2.0, r.center().y), Vec2::splat(sz));
+                assets::paint(&p, uri, wr.translate(vec2(-3.0 * hov, 0.0)), Fit::Contain, vec2(0.5, 0.5), 0.0, with_alpha(Color32::WHITE, 0.85 + 0.15 * hov));
             }
-        } else if let Some(uri) = &a.card {
-            art_right(&p, uri, r, 0.42, vec2(0.5, 0.08), with_alpha(Color32::WHITE, 0.92 + 0.08 * hov));
+        } else {
+            radial(&p, pos2(r.center().x, r.top() + r.height() * 0.35), r.width() * 0.9, tint, glow(a) * 1.3);
+            if let Some(uri) = &a.card {
+                art_mesh(&p, uri, r.shrink(1.0), vec2(0.5, 0.12 - 0.02 * hov), with_alpha(Color32::WHITE, 0.95), R_PANEL as f32 - 1.0, 0.0, 0.0);
+            }
         }
     }
-    // Véu da esquerda: o texto lê bem mesmo onde a arte passa por baixo.
-    let veil = Rect::from_min_max(r.min + vec2(1.0, 1.0), pos2(r.left() + r.width() * 0.75, r.bottom() - 1.0));
-    theme::gradient_rounded(&p, veil, R_PANEL - 1, with_alpha(PANEL, 0.9), with_alpha(PANEL, 0.0), true);
-    p.rect_stroke(r.shrink(1.0), R_PANEL - 1, Stroke::new(1.0, with_alpha(BASE, 0.55)), egui::StrokeKind::Inside);
-    p.rect_stroke(r, R_PANEL, Stroke::new(1.0, mix(LINE_STRONG, with_alpha(TEXT, 0.35), hov)), egui::StrokeKind::Inside);
-
-    let x = r.left() + S4;
-    // O nome pode passar por cima da arte (com sombra); o resto fica na coluna do véu.
-    let inner = r.width() - 2.0 * S4;
-    // Tipo do banner e reprise.
-    let kl = text(&p, pos2(x, r.top() + S3 + 2.0), Align2::LEFT_TOP, if weapon { "ARMA EM DESTAQUE" } else { "RESSONANTE EM DESTAQUE" }, FontId::proportional(10.0), FAINT);
-    if b.rerun {
-        text(&p, pos2(kl.right() + 6.0, kl.top()), Align2::LEFT_TOP, "· reprise", FontId::proportional(10.0), FAINT);
+    // Véu por onde o texto passa: de baixo (Ressonante) ou da esquerda (arma).
+    if weapon {
+        let veil = Rect::from_min_max(r.min + vec2(1.0, 1.0), pos2(r.right() - r.height() * 0.5, r.bottom() - 1.0));
+        theme::gradient_rounded(&p, veil, R_PANEL - 1, with_alpha(PANEL, 0.95), with_alpha(PANEL, 0.0), true);
+    } else {
+        let veil = Rect::from_min_max(pos2(r.left() + 1.0, r.top() + r.height() * 0.38), r.max - vec2(1.0, 1.0));
+        theme::gradient_rounded(&p, veil, R_PANEL - 1, with_alpha(PANEL, 0.0), with_alpha(PANEL, 0.97), false);
     }
-    let name = art.as_ref().map_or(b.featured.clone(), |a| a.name.clone());
-    let nf = FontId::new(FS_BODY + 2.0, theme::strong());
-    text_elided(&p, pos2(x, kl.bottom() + 5.0), &name, nf.clone(), with_alpha(Color32::BLACK, 0.85), inner);
-    let nr = text_elided(&p, pos2(x, kl.bottom() + 4.0), &name, nf, STAR, inner);
-    // Cópias que o histórico registra (não conta prêmios fora do Convene).
-    let copies = id.map_or(0, |id| acc.copies(id));
-    let own = match (copies, weapon) {
-        (0, _) => ("nenhuma no histórico".to_string(), FAINT),
-        (n, false) => (format!("×{n} no histórico · S{}", (n - 1).min(6)), rarity_color(5)),
-        (n, true) => (format!("×{n} no histórico · R{}", n.min(5)), rarity_color(5)),
-    };
-    text_elided(&p, pos2(x, nr.bottom() + 3.0), &own.0, FontId::proportional(11.0), own.1, inner);
+    p.rect_stroke(r.shrink(1.0), R_PANEL - 1, Stroke::new(1.0, with_alpha(BASE, 0.55)), egui::StrokeKind::Inside);
+    let edge = mix(LINE_STRONG, with_alpha(tint, 0.8), 0.25 + 0.5 * hov);
+    p.rect_stroke(r, R_PANEL, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
 
-    // Pior caso com o pity do banner (destaque de Ressonante = tipo 1, de arma = tipo 2).
+    // Selos no alto: reprise à esquerda, cópias no histórico à direita (S/R como no jogo).
+    let pill = |p: &Painter, at: Pos2, right: bool, label: &str, fill: Color32, col: Color32| {
+        let g = p.layout_no_wrap(label.to_string(), FontId::proportional(10.5), col);
+        let sz = g.size() + vec2(12.0, 5.0);
+        let min = if right { pos2(at.x - sz.x, at.y) } else { at };
+        let br = Rect::from_min_size(min, sz);
+        p.rect_filled(br, R_CONTROL, fill);
+        p.galley(br.min + vec2(6.0, 2.5), g, col);
+    };
+    let pad = S3;
+    let kind_label = if b.rerun { "reprise" } else { "novo" };
+    pill(&p, r.min + vec2(pad, pad), false, kind_label, with_alpha(BASE, 0.7), if b.rerun { MUTED } else { STAR });
+    let copies = id.map_or(0, |id| acc.copies(id));
+    if copies > 0 {
+        let label = if weapon { format!("R{} · ×{copies}", copies.min(5)) } else { format!("S{} · ×{copies}", (copies - 1).min(6)) };
+        pill(&p, pos2(r.right() - pad, r.top() + pad), true, &label, rarity_color(5), ON_SKY);
+    }
+
+    // Nome, pior caso e a barra do que você tem.
+    let x = r.left() + S4;
+    // Na arma, o texto para antes do ícone (que ocupa a altura do card, à direita).
+    let tw = if weapon { r.width() - (r.height() - 12.0) - S3 - S4 - S3 } else { r.width() - 2.0 * S4 };
+    let name = art.as_ref().map_or(b.featured.clone(), |a| a.name.clone());
+    let nf = FontId::new(if weapon { FS_BODY + 1.0 } else { 20.0 }, theme::strong());
     let ps = acc.stats.iter().find(|p| p.pool.pool_type == if weapon { 2 } else { 1 });
-    let by = r.bottom() - S3 - 30.0;
+    let bottom = r.bottom() - S4;
+    let bar_y = bottom - 4.0;
+    // De baixo para cima: barra, linha do pior caso (base em `info_y`) e o nome acima dela.
+    let info_y = bar_y - 8.0;
+    let name_h = if weapon { 19.0 } else { 25.0 };
+    let name_y = info_y - 16.0 - 6.0 - name_h;
+    text_elided(&p, pos2(x, name_y + 1.0), &name, nf.clone(), with_alpha(Color32::BLACK, 0.8), tw);
+    text_elided(&p, pos2(x, name_y), &name, nf, STAR, tw);
     match ps {
         Some(ps) => {
             let need = worst_case(ps);
-            let l = text(&p, pos2(x, by), Align2::LEFT_TOP, "até", FontId::proportional(11.0), MUTED);
-            let v = text(&p, pos2(l.right() + 4.0, by - 4.0), Align2::LEFT_TOP, &need.to_string(), mono(20.0), STAR);
-            let t = text(&p, pos2(v.right() + 4.0, by), Align2::LEFT_TOP, &format!("tiros · {} Astrite", fmt_thousands((need * ASTRITE) as u64)), FontId::proportional(11.0), MUTED);
-            let _ = t;
             let have = budget(s, weapon);
-            let (msg, col) = if s.plan_astrite == 0 && have == 0 {
-                (match ps.next {
-                    NextFive::Guaranteed => "a próxima 5★ é ela (garantido)".to_string(),
-                    NextFive::FiftyFifty => "50/50 na próxima 5★".to_string(),
-                    _ if weapon => "a 5★ deste banner é sempre a do destaque".to_string(),
-                    _ => String::new(),
-                }, FAINT)
-            } else if have >= need {
-                (format!("✓ cabe no que você tem ({have} tiros)"), rarity_color(5))
-            } else {
-                (format!("faltam {} tiros no pior caso", need - have), LAMENT)
+            let planned = s.plan_astrite > 0 || have > 0;
+            // Linha: "até 135 tiros · 21.600 Astrite" e, à direita, o estado do 50/50.
+            let v = text(&p, pos2(x, info_y), Align2::LEFT_BOTTOM, &format!("até {need} tiros"), FontId::new(FS_LABEL, theme::strong()), TEXT);
+            text(&p, pos2(v.right() + 6.0, info_y), Align2::LEFT_BOTTOM, &format!("· {} Astrite", fmt_thousands((need * ASTRITE) as u64)), FontId::proportional(11.0), MUTED);
+            // À direita: com planejamento, se cobre; sem, o estado do 50/50.
+            let (state, scol) = match ps.next {
+                _ if planned && have >= need => ("✓ cobre".to_string(), rarity_color(5)),
+                _ if planned => (format!("faltam {}", need - have), MUTED),
+                NextFive::Guaranteed => ("garantido".to_string(), rarity_color(5)),
+                NextFive::FiftyFifty => ("50/50".to_string(), TEXT),
+                _ if weapon => ("sempre o destaque".to_string(), hex(0x8FCBEE)),
+                _ => (String::new(), MUTED),
             };
-            text_elided(&p, pos2(x, v.bottom() + 2.0), &msg, FontId::proportional(11.0), col, r.width() - 2.0 * S4);
+            if !state.is_empty() {
+                text(&p, pos2(x + tw, info_y), Align2::RIGHT_BOTTOM, &state, FontId::proportional(11.0), scol);
+            }
+            // Barra: quanto do pior caso o que você tem cobre (sem planejamento: o pity atual
+            // dentro do pior caso).
+            let bar = Rect::from_min_size(pos2(x, bar_y), vec2(tw, 4.0));
+            p.rect_filled(bar, 2.0, with_alpha(LINE_STRONG, 0.7));
+            let (k, col) = if planned { ((have as f32 / need.max(1) as f32).min(1.0), if have >= need { rarity_color(5) } else { STAR }) } else { (0.0, STAR) };
+            if k > 0.0 {
+                p.rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * k, 4.0)), 2.0, col);
+            }
+            // Marca do pity máximo dentro do pior caso (onde a 5★ fica garantida).
+            let left = ps.pool.hard_pity.saturating_sub(ps.pity5).max(1);
+            if left < need {
+                let mx = bar.left() + bar.width() * left as f32 / need as f32;
+                p.line_segment([pos2(mx, bar.top() - 3.0), pos2(mx, bar.bottom() + 3.0)], Stroke::new(1.0, MUTED));
+            }
         }
         None => {
-            text(&p, pos2(x, by), Align2::LEFT_TOP, "Sem tiros neste banner no histórico.", FontId::proportional(11.0), FAINT);
+            text(&p, pos2(x, info_y), Align2::LEFT_BOTTOM, "Sem tiros neste banner no histórico.", FontId::proportional(11.0), FAINT);
         }
     }
     let ends = b.end.map(|e| format!("\nTermina em {}", days_hours(e - now_unix()))).unwrap_or_default();
@@ -2880,59 +2954,81 @@ fn paint_slot(ui: &egui::Ui, store: &Store, sl: &Slot, r: Rect, hovered: bool) {
 fn rail_cards(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, st: &ImportStatus) {
     let dir = cx.store.data_dir.clone();
     let acc = s.accounts.get(s.sel).cloned();
-    theme::panel_frame().show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("Importação").strong().color(STAR));
-            if let Some(li) = acc.as_ref().and_then(|a| a.last_import.as_ref()) {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(RichText::new(ago(li.imported_at.max(0) as u64)).size(11.0).color(FAINT));
-                });
-            }
-        });
-        ui.add_space(S2);
-        import_controls(ui, s, st, &dir);
+    // Um painel só (o menu já é a moldura): título, ação principal, colar, estado, números da
+    // última importação, contas e a nota de privacidade no pé.
+    ui.set_width(ui.available_width());
+    ui.spacing_mut().item_spacing.y = S2;
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Importar histórico").size(FS_BODY).strong().color(STAR));
         if let Some(li) = acc.as_ref().and_then(|a| a.last_import.as_ref()) {
-            ui.add_space(S2);
-            ui.label(
-                RichText::new(format!(
-                    "Última importação: {} tiros novos em {} banners; {} já estavam guardados.",
-                    li.new_pulls, li.pools_with_records, li.duplicates
-                ))
-                .size(11.0)
-                .color(FAINT),
-            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(RichText::new(format!("última {}", ago(li.imported_at.max(0) as u64))).size(11.0).color(FAINT));
+            });
         }
     });
-    if s.accounts.len() > 1 {
-        ui.add_space(S3);
-        theme::panel_frame().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.label(RichText::new("Contas").strong().color(STAR));
-            ui.add_space(S2);
-            for (i, a) in s.accounts.clone().iter().enumerate() {
-                let label = format!("{}  ·  {}  ·  {} tiros", convene::mask_id(&a.profile.player_id), a.profile.region, fmt_thousands(a.profile.pulls.max(0) as u64));
-                if ui.selectable_label(s.sel == i, label).clicked() {
-                    s.sel = i;
-                    s.f_pool = None;
-                }
+    import_controls(ui, s, st, &dir);
+    if let Some(li) = acc.as_ref().and_then(|a| a.last_import.as_ref()) {
+        menu_rule(ui, None);
+        ui.label(RichText::new("Última importação").size(11.0).color(FAINT));
+        ui.columns(3, |c| {
+            for (ui, (v, l)) in c.iter_mut().zip([(li.new_pulls, "tiros novos"), (li.pools_with_records, "banners"), (li.duplicates, "já guardados")]) {
+                ui.label(RichText::new(fmt_thousands(v.max(0) as u64)).font(mono(18.0)).color(STAR));
+                ui.label(RichText::new(l).size(11.0).color(MUTED));
             }
         });
     }
-    ui.add_space(S3);
-    theme::panel_frame().show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.label(RichText::new("Privacidade").strong().color(STAR));
-        ui.add_space(S1);
-        ui.label(
-            RichText::new(
-                "Fica só neste computador, no tethys.db. Cada importação soma ao que já está guardado; nada é apagado. \
-                 O token da URL é usado na importação e descartado.",
-            )
+    if s.accounts.len() > 1 {
+        menu_rule(ui, None);
+        ui.label(RichText::new("Contas").size(11.0).color(FAINT));
+        for (i, a) in s.accounts.clone().iter().enumerate() {
+            let label = format!("{}  ·  {}  ·  {} tiros", convene::mask_id(&a.profile.player_id), a.profile.region, fmt_thousands(a.profile.pulls.max(0) as u64));
+            if ui.selectable_label(s.sel == i, label).clicked() {
+                s.sel = i;
+                s.f_pool = None;
+            }
+        }
+    }
+    menu_rule(ui, None);
+    ui.label(
+        RichText::new("🔒  Fica só neste computador, no tethys.db. Cada importação soma ao que já está guardado; o token da URL é usado e descartado.")
             .size(11.0)
             .color(FAINT),
-        );
-    });
+    );
+}
+
+/// Linha fina entre as partes do menu, com um rótulo opcional no meio ("ou").
+fn menu_rule(ui: &mut egui::Ui, label: Option<&str>) {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), if label.is_some() { 18.0 } else { 9.0 }), Sense::hover());
+    let y = r.center().y;
+    match label {
+        Some(l) => {
+            let g = ui.painter().layout_no_wrap(l.to_string(), FontId::proportional(11.0), FAINT);
+            let gw = g.size().x + 16.0;
+            let x0 = r.center().x - gw / 2.0;
+            ui.painter().line_segment([pos2(r.left(), y), pos2(x0, y)], Stroke::new(1.0, LINE));
+            ui.painter().line_segment([pos2(x0 + gw, y), pos2(r.right(), y)], Stroke::new(1.0, LINE));
+            ui.painter().galley(pos2(x0 + 8.0, y - g.size().y / 2.0), g, FAINT);
+        }
+        None => {
+            ui.painter().line_segment([pos2(r.left(), y), pos2(r.right(), y)], Stroke::new(1.0, LINE));
+        }
+    }
+}
+
+/// Aviso com ícone e cor (erro em Lament, sucesso neutro), uma vez só.
+fn callout(ui: &mut egui::Ui, icon: &str, msg: &str, col: Color32) {
+    egui::Frame::new()
+        .fill(with_alpha(col, 0.08))
+        .stroke(Stroke::new(1.0, with_alpha(col, 0.35)))
+        .corner_radius(R_CONTROL)
+        .inner_margin(egui::Margin::symmetric(10, 8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_top(|ui| {
+                ui.label(RichText::new(icon).color(col));
+                ui.add(egui::Label::new(RichText::new(msg).size(FS_LABEL).color(mix(TEXT, col, 0.35))).wrap());
+            });
+        });
 }
 
 /// Botões de importar, campo de colar, progresso e erro.
@@ -2946,23 +3042,26 @@ fn import_controls(ui: &mut egui::Ui, s: &mut ConveneState, st: &ImportStatus, d
         s.ctl.start(dir.to_path_buf(), ImportFrom::Game, ui.ctx().clone());
     }
     action_tip(main, "Lê a URL do histórico no log do jogo. Abra Convocar → Histórico no jogo antes.", None);
-    ui.add_space(S1);
-    if ui.add_enabled(!st.running, egui::Button::new("Colar URL ou caminho do log…").min_size(vec2(w, 30.0)).corner_radius(R_CONTROL)).clicked() {
-        s.paste_open = !s.paste_open;
-    }
-    if s.paste_open {
-        ui.add_space(S1);
-        let r = ui.add(egui::TextEdit::singleline(&mut s.paste).password(true).hint_text("https://aki-gm-resources… ou C:\\…\\Client.log").desired_width(w));
+    ui.label(RichText::new("No jogo, abra Convocar → Histórico e espere a lista carregar.").size(11.0).color(FAINT));
+    menu_rule(ui, Some("ou cole a URL ou o caminho do log"));
+    // Campo e botão na mesma linha, sempre à mão (sem um clique a mais para abrir).
+    ui.horizontal(|ui| {
+        let bw = 84.0;
+        let r = ui.add(
+            egui::TextEdit::singleline(&mut s.paste)
+                .password(true)
+                .hint_text("https://… ou …\\Client.log")
+                .desired_width(w - bw - ui.spacing().item_spacing.x)
+                .margin(egui::Margin::symmetric(S2 as i8, 7)),
+        );
         let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        if enter || ui.add_enabled(!st.running, egui::Button::new("Importar")).clicked() {
+        let go = ui.add_enabled(!st.running && !s.paste.trim().is_empty(), egui::Button::new("Importar").min_size(vec2(bw, 30.0)).corner_radius(R_CONTROL));
+        if (enter && !s.paste.trim().is_empty()) || go.clicked() {
             s.import_pasted(dir, ui.ctx());
         }
-        if let Some(e) = &s.paste_error {
-            ui.label(RichText::new(e).size(11.0).color(LAMENT));
-        }
-    }
+    });
+    // Estado: um aviso só, o mais recente (erro do campo, erro da importação ou o resultado).
     if st.running {
-        ui.add_space(S2);
         ui.horizontal(|ui| {
             ui.add(egui::Spinner::new().size(12.0).color(MUTED));
             ui.label(RichText::new(&st.step).size(11.0).color(MUTED));
@@ -2970,17 +3069,15 @@ fn import_controls(ui: &mut egui::Ui, s: &mut ConveneState, st: &ImportStatus, d
         if st.total > 0 {
             ui.add(egui::ProgressBar::new(st.done as f32 / st.total as f32).desired_height(4.0).fill(STAR));
         }
-    } else if let Some(e) = &st.error {
-        ui.add_space(S2);
-        ui.label(RichText::new(e).size(FS_LABEL).color(LAMENT));
+    } else if let Some(e) = s.paste_error.clone().or_else(|| st.error.clone()) {
+        callout(ui, "⚠", &e, LAMENT);
     } else if let Some(sum) = &s.last_summary {
-        ui.add_space(S2);
         let msg = if sum.new_pulls == 0 {
             "Nada novo: todos os tiros já estavam guardados.".to_string()
         } else {
             format!("{} tiros novos guardados.", fmt_thousands(sum.new_pulls as u64))
         };
-        ui.label(RichText::new(msg).size(FS_LABEL).color(TEXT));
+        callout(ui, "✓", &msg, rarity_color(5));
     }
 }
 

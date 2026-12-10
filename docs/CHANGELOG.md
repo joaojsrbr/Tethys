@@ -7,6 +7,13 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Adicionado
+- **Convene: banners de agora, planejador e coleção.**
+  - **Banners de agora:** os 5★ em destaque hoje (Ressonantes em cards altos com a arte inteira, armas numa fileira mais baixa), com reprise ou novo, as cópias no histórico (S/R), o pior caso com o seu pity e quanto falta para o fim. A agenda vem do `schedule.json` do [tide-tracker-data](https://github.com/ethanxiang6/tide-tracker-data), refeito todo dia a partir da Wuthering Waves Wiki (CC BY-SA). Só entram as entradas confirmadas. O app guarda uma cópia local (`banners.json`) e baixa de novo a cada 6 h.
+  - **Planejar:** Astrite e bilhetes que você tem; cada banner mostra se cobre o pior caso, com uma barra. Os números ficam guardados.
+  - **Cards de pity:** a sua média no banner ao lado do número ("passou da média" em dourado), "+N" com os tiros novos da última importação, hover com as 5★ do banner e o custo de cada uma e as 4★ desde a última 5★, e um lugar marcado no card sem 5★.
+  - **Coleção:** nova aba com todas as 5★ da biblioteca, acesas as que vieram no seu histórico, com S/R.
+  - **Menu ⋯:** um painel só, com o campo de colar sempre à mão, um aviso só por vez e os números da última importação.
+  - **Correções:** o histórico ao lado do Pity fica preso sob as abas enquanto a página rola; abas e barra do histórico opacas (nada aparece por baixo com o hero recolhido); artes com fundo próprio somem perto das bordas, então a borda dos cards não some mais; degradê no topo do hero.
 - **Convene: abas e um histórico novo.**
   - **Abas:** Pity agora, 5★ obtidas, Sorte, Linha do tempo e Histórico viram abas, cada uma com a própria rolagem. Não precisa mais rolar até o fim para ver o histórico.
   - **Por trecho de pity (padrão):** o histórico vem agrupado por 5★. Cada trecho fica fechado numa linha com o retrato, o 50/50, as datas, uma faixa de tiros e o custo; o clique abre os tiros. As 3★ viram quadradinhos e só 4★ e 5★ aparecem em carta.
