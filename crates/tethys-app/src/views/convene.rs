@@ -751,7 +751,9 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState) {
             match s.tab {
                 // Tela larga: cards e histórico em duas colunas da mesma rolagem.
                 Sec::Pity if side_w > 0.0 => {
-                    let main_w = ui.available_width() - side_w - S5;
+                    // Desconta o espaçamento entre itens do layout: a coluna da direita para na
+                    // mesma margem (S5) da esquerda.
+                    let main_w = ui.available_width() - side_w - S5 - 2.0 * ui.spacing().item_spacing.x;
                     ui.horizontal_top(|ui| {
                         ui.vertical(|ui| {
                             ui.set_width(main_w);
@@ -832,7 +834,10 @@ fn paint_hero(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, st: &Import
     theme::gradient(&p, Rect::from_min_max(pos2(hero.left(), hero.bottom() - h_frac(hero, 0.35)), hero.max), with_alpha(BASE, 0.0), BASE, false);
     p.line_segment([hero.left_bottom(), hero.right_bottom()], Stroke::new(1.0, LINE));
 
-    let a = t * t * (3.0 - 2.0 * t);
+    // O conteúdo aberto some antes da metade do recolhimento e a linha recolhida só entra
+    // depois (t < 0,35): as duas nunca aparecem sobrepostas.
+    let ta = ((t - 0.45) / 0.55).clamp(0.0, 1.0);
+    let a = ta * ta * (3.0 - 2.0 * ta);
     // Mesma margem do conteúdo e do trilho (S5), para as bordas da página baterem.
     let x0 = hero.left() + S5;
     let y0 = hero.top() + 24.0 - (1.0 - t) * 24.0 - shift * 0.2;
@@ -949,7 +954,7 @@ fn paint_hero(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, st: &Import
     }
 
     // Recolhido: uma linha com o pity de cada banner.
-    let ca = (1.0 - t * 1.6).clamp(0.0, 1.0);
+    let ca = (1.0 - t / 0.35).clamp(0.0, 1.0);
     let cy = hero.top() + HERO_MIN / 2.0;
     if ca > 0.02 {
         let col = |c: Color32| with_alpha(c, ca * c.a() as f32 / 255.0);
@@ -1901,6 +1906,9 @@ fn seg_row(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Account,
             let tint = with_alpha(Color32::WHITE, if a.weapon { 0.22 } else { 0.30 } + 0.12 * hov);
             art_mesh(&p, uri, zone, focus, tint, R_PANEL as f32 - 1.0, 0.75, 0.0);
         }
+        // Véu atrás do custo, para o número ler bem sobre a arte.
+        let veil = Rect::from_min_max(pos2(hr.right() - 150.0, hr.top() + 1.0), hr.max - vec2(1.0, 1.0));
+        theme::gradient_rounded(&p, veil, R_PANEL - 1, with_alpha(PANEL, 0.0), with_alpha(PANEL, 0.8), true);
     }
 
     // Retrato da 5★ ou, no trecho em andamento, o pity de agora.
