@@ -10,7 +10,7 @@ Tela que importa o histórico de convocações da conta e mostra o pity de cada 
 
 O TETHYS **porta essa lógica para Rust** e corrige os pontos fracos listados em §5. A referência original da leitura do log é o `import.ps1` do wuwatracker (GPL-3.0), que recebe o crédito; o código não é copiado.
 
-Status: plano e design **aprovados** (2026-12-09). **Fase 1 pronta** (`tethys-sync/src/convene.rs` e `tethys-sync convene`), testada com a conta real (§8).
+Status: plano e design **aprovados** (2026-12-09). **Fase 1 pronta** (`tethys-sync/src/convene.rs` e `tethys-sync convene`), testada com a conta real (§8). **Fase 2 feita** (`tethys-app/src/views/convene.rs`); falta conferir o pity de cada banner com o jogo.
 
 ---
 
@@ -98,7 +98,7 @@ convene_import  (id, profile_id, imported_at, source, new_pulls, duplicates, poo
 - Código:
   - `tethys-sync/src/convene.rs`: log, XOR, URL, banners, fetch, impressão digital, banco e pity;
   - `tethys-cli/src/convene_cmd.rs`: `tethys-sync convene import | logs | status | export`;
-  - `tethys-app/src/convene_ctl.rs` (fase 2): thread e progresso, como o `sync_ctl.rs`.
+  - `tethys-app/src/views/convene.rs` (fase 2): a tela e o `Controller` da importação (thread e progresso, como o `sync_ctl.rs`), no mesmo arquivo. Sem diálogo de arquivo no app: "Colar URL ou caminho do log…" aceita os dois.
 
 ## 3. Regras de pity (calculadas, nunca guardadas)
 
@@ -182,7 +182,7 @@ A direção atual segue a **ficha do Resonator** (`resonator.rs`) e responde pri
 | Fase | Entrega | Pronto quando |
 |---|---|---|
 | 1 · Dados ✅ | `convene.rs`, tabelas, CLI | importa a sua conta pela CLI; testes de XOR, parse e validação de URL, impressão digital (reimportar = 0 novos), histórico preservado na migração e pity com fixture; import real com 969 tiros (§8) |
-| 2 · Tela | `convene_ctl.rs`, 4.1 e 4.2 sem os marcos | importa pela UI; o pity bate com o jogo em todos os banners |
+| 2 · Tela (feita, falta conferir) | `views/convene.rs`, 4.1 e 4.2 sem os marcos | importa pela UI; o pity bate com o jogo em todos os banners |
 | 3 · Marcos e 50/50 | linha das 5★, garantia, taxa | o 50/50 confere com a sua conta |
 | 4 · Ligações | ficha, camada Coleção, barra lateral | — |
 

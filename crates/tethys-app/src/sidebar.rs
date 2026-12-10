@@ -325,7 +325,7 @@ pub fn show(
                 draw(ui, Item { icon: Icon::Glyph(theme::icon::SETTINGS), text: "Configurações", badge: None, target: View::Settings, selected: root == View::Settings, current: false, available: true });
             });
             group(ui, k, "Ferramentas", None, s.closed_groups, |ui| {
-                for sec in [Section::Builds, Section::Teams, Section::Damage, Section::Convene] {
+                for sec in [Section::Convene, Section::Builds, Section::Teams, Section::Damage] {
                     draw(ui, section_item(sec, &root));
                 }
             });
@@ -500,7 +500,9 @@ fn stretch_indicator(ctx: &egui::Context, r: Rect, origin: f32, reduced: bool) -
 }
 
 fn section_item(s: Section, root: &View) -> Item<'static> {
-    Item { icon: Icon::Glyph(s.icon()), text: s.title(), badge: Some("em breve".into()), target: View::Section(s), selected: *root == View::Section(s), current: false, available: false }
+    // Convene já existe; as outras seções ainda não.
+    let available = s == Section::Convene;
+    Item { icon: Icon::Glyph(s.icon()), text: s.title(), badge: (!available).then(|| "em breve".into()), target: View::Section(s), selected: *root == View::Section(s), current: false, available }
 }
 
 fn nav_item(ui: &mut egui::Ui, store: &Store, k: f32, it: &Item) -> Response {

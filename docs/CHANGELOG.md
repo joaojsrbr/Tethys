@@ -7,6 +7,12 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Adicionado
+- **Tela Convene e pity, fase 2.** Ferramentas → Convene e pity agora abre a tela:
+  - **hero** com o pity do destaque, a garantia do 50/50 e a trilha de tiros desde a última 5★ até o pity máximo, com a arte da última 5★;
+  - **um card por banner**, com o pity, uma trilha em miniatura, a última 5★ e quanto falta em Astrite. Clicar no card filtra o histórico;
+  - **histórico** em linhas de multi, com o pity em cada tiro. Tiros avulsos do mesmo dia ficam numa linha só;
+  - **importação** pelo botão "Atualizar do jogo" ou colando a URL ou o caminho do log, com progresso. Ela roda numa thread e soma ao que já está guardado;
+  - estado vazio com os três passos para a primeira importação.
 - **Histórico de Convene, fase 1 (dados e CLI).** O `tethys-sync convene` importa o histórico de convocações da conta:
   - `import`: acha a URL nos logs do jogo (pastas comuns e as que o registro do Windows conhece), lê `--log` ou recebe `--url` (`-` lê da entrada padrão);
   - `status`: pity 5★ e 4★ de cada banner, garantia do 50/50, média por 5★ e as 5★ com o custo;

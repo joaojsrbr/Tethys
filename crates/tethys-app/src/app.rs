@@ -453,6 +453,7 @@ pub struct TethysApp {
     monsters: MonstersState,
     weapon_page: views::weapons::WeaponPage,
     sky_view: views::sky::SkyState,
+    convene: views::convene::ConveneState,
     sources: SourcesState,
     page: views::resonator::PageState,
     palette: Palette,
@@ -730,6 +731,7 @@ impl TethysApp {
             monsters: p.monsters,
             weapon_page: Default::default(),
             sky_view: Default::default(),
+            convene: Default::default(),
             page: Default::default(),
             palette: Palette::default(),
             actions: vec![],
@@ -1773,6 +1775,7 @@ impl eframe::App for TethysApp {
                 View::Sources => views::sources::show(ui, &mut cx, &mut self.sources),
                 View::Settings => views::settings::show(ui, &mut cx, &mut self.bg, self.reduce_motion, &mut self.sync_sources),
                 View::Farm => views::farm::show_plan(ui, &mut cx),
+                View::Section(Section::Convene) => views::convene::show(ui, &mut cx, &mut self.convene),
                 View::Section(s) => views::section(ui, s),
             }
             });

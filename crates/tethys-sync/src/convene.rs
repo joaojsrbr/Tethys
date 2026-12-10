@@ -910,6 +910,29 @@ pub fn profiles(conn: &Connection) -> Result<Vec<Profile>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// Uma importação registrada.
+#[derive(Debug, Clone, Serialize)]
+pub struct ImportRecord {
+    pub imported_at: i64,
+    /// `game_log`, `log_file` ou `url`.
+    pub source: String,
+    pub new_pulls: i64,
+    pub duplicates: i64,
+    pub pools_with_records: i64,
+}
+
+/// A importação mais recente da conta.
+pub fn last_import(conn: &Connection, profile_id: i64) -> Result<Option<ImportRecord>> {
+    Ok(conn
+        .query_row(
+            "SELECT imported_at, source, new_pulls, duplicates, pools_with_records FROM convene_import
+             WHERE profile_id = ?1 ORDER BY id DESC LIMIT 1",
+            [profile_id],
+            |r| Ok(ImportRecord { imported_at: r.get(0)?, source: r.get(1)?, new_pulls: r.get(2)?, duplicates: r.get(3)?, pools_with_records: r.get(4)? }),
+        )
+        .optional()?)
+}
+
 /// Banners da conta, na ordem oficial.
 pub fn load_pools(conn: &Connection, profile_id: i64) -> Result<Vec<Pool>> {
     let mut st = conn.prepare(
