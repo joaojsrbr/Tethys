@@ -9,11 +9,11 @@
 use super::*;
 use crate::app::Ctx;
 use egui::{pos2, vec2, Align2, FontFamily, FontId, Painter, Pos2};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use crate::app::{Action, View};
-use tethys_sync::convene::{self, ConveneEvent, FiftyFifty, FiveStar, ImportRecord, ImportSummary, NextFive, Pool, PoolStats, Profile, Pull};
+use tethys_sync::convene::{self, BannerKind, ConveneEvent, FiftyFifty, FiveStar, ImportRecord, ImportSummary, NextFive, Pool, PoolStats, Profile, Pull, Schedule};
 
 const HERO_MAX: f32 = 400.0;
 const HERO_MIN: f32 = 64.0;
@@ -112,6 +112,58 @@ impl Controller {
     }
 }
 
+/// Agenda de banners (`convene::refresh_schedule`): abre com a cópia local e atualiza numa
+/// thread, no máximo a cada 6 h (a função decide).
+#[derive(Clone, Default)]
+struct Banners(Arc<Mutex<BannersState>>);
+
+#[derive(Default)]
+struct BannersState {
+    started: bool,
+    running: bool,
+    schedule: Option<Arc<Schedule>>,
+    error: Option<String>,
+}
+
+impl Banners {
+    fn get(&self) -> (Option<Arc<Schedule>>, bool, Option<String>) {
+        let s = self.0.lock().unwrap();
+        (s.schedule.clone(), s.running, s.error.clone())
+    }
+
+    /// Na primeira chamada lê a cópia local e dispara a atualização; `force` baixa de novo.
+    fn ensure(&self, dir: &Path, force: bool, ctx: &egui::Context) {
+        {
+            let mut s = self.0.lock().unwrap();
+            if s.running || (s.started && !force) {
+                return;
+            }
+            if !s.started {
+                s.schedule = convene::cached_schedule(dir).map(Arc::new);
+            }
+            s.started = true;
+            s.running = true;
+            s.error = None;
+        }
+        let (st, dir, ctx) = (self.0.clone(), dir.to_path_buf(), ctx.clone());
+        let _ = std::thread::Builder::new().name("tethys-banners".into()).spawn(move || {
+            let r = convene::refresh_schedule(&dir, force);
+            let mut s = st.lock().unwrap();
+            s.running = false;
+            match r {
+                Ok(sch) => s.schedule = Some(Arc::new(sch)),
+                Err(e) => s.error = Some(format!("{e:#}")),
+            }
+            drop(s);
+            ctx.request_repaint();
+        });
+    }
+}
+
+fn now_unix() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+}
+
 // ---------------------------------------------------------------------------
 // Dados da conta
 // ---------------------------------------------------------------------------
@@ -193,6 +245,8 @@ struct Account {
     /// Tiros por (banner, dia), para a linha do tempo. Dia = dias desde 1970-01-01.
     days: HashMap<(u32, i32), u32>,
     last_import: Option<ImportRecord>,
+    /// Tiros novos de cada banner na última importação ("+N" no card).
+    fresh: BTreeMap<u32, u32>,
 }
 
 /// Uma 5★ com o banner de onde veio.
@@ -276,7 +330,13 @@ impl Account {
                 *days.entry((p.pool_type, d)).or_insert(0) += 1;
             }
         }
-        Self { profile, segs, pools, stats, tails, multis, fives, days, last_import }
+        Self { profile, segs, pools, stats, tails, multis, fives, days, last_import, fresh: BTreeMap::new() }
+    }
+
+    /// Cópias de um item nas 5★ da conta (pelo id do jogo).
+    fn copies(&self, rid: u32) -> u32 {
+        let id = rid.to_string();
+        self.fives.iter().filter(|f| f.star.pull.resource_id == id).count() as u32
     }
 
     fn pool(&self, t: u32) -> Option<&Pool> {
@@ -300,7 +360,10 @@ fn load(dir: &Path) -> anyhow::Result<Vec<Arc<Account>>> {
         let pools = convene::load_pools(&conn, p.id)?;
         let pulls = convene::load_pulls(&conn, p.id)?;
         let last = convene::last_import(&conn, p.id)?;
-        out.push(Arc::new(Account::build(p, pools, pulls, last)));
+        let fresh = convene::new_in_last_import(&conn, p.id).unwrap_or_default();
+        let mut acc = Account::build(p, pools, pulls, last);
+        acc.fresh = fresh;
+        out.push(Arc::new(acc));
     }
     Ok(out)
 }
@@ -318,10 +381,11 @@ enum Sec {
     Luck,
     Timeline,
     History,
+    Collection,
 }
 
 impl Sec {
-    const ALL: [Sec; 5] = [Sec::Pity, Sec::Fives, Sec::Luck, Sec::Timeline, Sec::History];
+    const ALL: [Sec; 6] = [Sec::Pity, Sec::Fives, Sec::Luck, Sec::Collection, Sec::Timeline, Sec::History];
     fn title(self) -> &'static str {
         match self {
             Sec::Pity => "Pity agora",
@@ -329,6 +393,7 @@ impl Sec {
             Sec::Luck => "Sorte",
             Sec::Timeline => "Linha do tempo",
             Sec::History => "Histórico",
+            Sec::Collection => "Coleção",
         }
     }
 }
@@ -414,6 +479,15 @@ pub struct ConveneState {
     // Histórico
     f_pool: Option<u32>,
     query: String,
+    // Banners de agora e planejador
+    banners: Banners,
+    /// Astrite e Marés (bilhetes) que a pessoa tem, digitados no planejador.
+    plan_astrite: u32,
+    plan_tide_char: u32,
+    plan_tide_weapon: u32,
+    // Coleção
+    coll_weapons: bool,
+    coll_missing: bool,
 }
 
 impl ConveneState {
@@ -721,6 +795,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState) {
         return;
     }
     let acc = s.accounts[s.sel.min(s.accounts.len() - 1)].clone();
+    s.banners.ensure(&cx.store.data_dir.clone(), false, ui.ctx());
 
     // --- Rolagem ----------------------------------------------------------
     if ui.input(|i| i.smooth_scroll_delta().y != 0.0) {
@@ -757,7 +832,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState) {
                     ui.horizontal_top(|ui| {
                         ui.vertical(|ui| {
                             ui.set_width(main_w);
-                            pity_section(ui, cx, s, &acc, true);
+                            pity_tab(ui, cx, s, &acc, true);
                         });
                         ui.add_space(S5);
                         ui.vertical(|ui| {
@@ -766,7 +841,8 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState) {
                         });
                     });
                 }
-                Sec::Pity => pity_section(ui, cx, s, &acc, false),
+                Sec::Pity => pity_tab(ui, cx, s, &acc, false),
+                Sec::Collection => collection_section(ui, cx, s, &acc),
                 Sec::Fives => fives_section(ui, cx, &acc),
                 Sec::Luck => luck_section(ui, cx, &acc),
                 Sec::Timeline => timeline_section(ui, cx, &acc),
@@ -832,6 +908,8 @@ fn paint_hero(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, st: &Import
     p.rect_filled(Rect::from_min_max(hero.min, pos2(hero.left() + w * 0.30, hero.bottom())), 0.0, with_alpha(BASE, 0.94));
     theme::gradient(&p, Rect::from_min_max(pos2(hero.left() + w * 0.30, hero.top()), pos2(hero.left() + w * 0.76, hero.bottom())), with_alpha(BASE, 0.94), with_alpha(BASE, 0.0), true);
     theme::gradient(&p, Rect::from_min_max(pos2(hero.left(), hero.bottom() - h_frac(hero, 0.35)), hero.max), with_alpha(BASE, 0.0), BASE, false);
+    // E no topo: a arte de corpo começa acima do hero; some num degradê em vez de um corte reto.
+    theme::gradient(&p, Rect::from_min_max(hero.min, pos2(hero.right(), hero.top() + 72.0)), with_alpha(BASE, 0.85), with_alpha(BASE, 0.0), false);
     p.line_segment([hero.left_bottom(), hero.right_bottom()], Stroke::new(1.0, LINE));
 
     // O conteúdo aberto some antes da metade do recolhimento e a linha recolhida só entra
@@ -1066,13 +1144,12 @@ fn pity_section(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Acc
                 if ui.is_rect_visible(r) {
                     pool_card(ui, cx, acc, ps, r, &resp, selected);
                 }
-                let avg = ps.avg5.map_or(String::new(), |a| format!("Média de {a:.0} tiros por 5★ neste banner\n"));
                 let what = match (selected, side) {
                     (true, _) => "Mostrando no histórico · clique para ver todos os banners",
                     (false, true) => "Clique para ver só este banner no histórico ao lado",
                     (false, false) => "Clique para abrir o histórico deste banner",
                 };
-                let resp = resp.on_hover_text(format!("{}\n{avg}{what}", ps.pool.name));
+                let resp = resp.on_hover_ui(|ui| pool_hover(ui, cx, acc, ps, what));
                 if resp.clicked() {
                     if selected && side {
                         s.f_pool = None;
@@ -1087,6 +1164,412 @@ fn pity_section(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Acc
         });
         ui.add_space(gap);
     }
+}
+
+/// Aba Pity: os banners de hoje, o pity de cada banner e o planejador.
+fn pity_tab(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Account, side: bool) {
+    banners_now(ui, cx, s, acc);
+    ui.add_space(S5);
+    pity_section(ui, cx, s, acc, side);
+    ui.add_space(S4);
+    planner(ui, cx, s, acc);
+}
+
+/// Pior caso para tirar o item em destaque: até o pity máximo e, num 50/50, mais um ciclo
+/// inteiro (perder o 50/50 garante a próxima). `None` sem registros do banner.
+fn worst_case(ps: &PoolStats) -> u32 {
+    let left = ps.pool.hard_pity.saturating_sub(ps.pity5).max(1);
+    match ps.next {
+        NextFive::FiftyFifty | NextFive::Unknown => left + ps.pool.hard_pity,
+        _ => left,
+    }
+}
+
+/// Tiros que dá para fazer com o que foi digitado no planejador (Astrite / 160 + bilhetes).
+fn budget(s: &ConveneState, weapon: bool) -> u32 {
+    s.plan_astrite / ASTRITE + if weapon { s.plan_tide_weapon } else { s.plan_tide_char }
+}
+
+fn days_hours(secs: i64) -> String {
+    let (d, h) = (secs / 86_400, (secs % 86_400) / 3600);
+    match (d, h) {
+        (0, 0) => "menos de 1 h".into(),
+        (0, h) => format!("{h} h"),
+        (d, 0) => format!("{d} d"),
+        (d, h) => format!("{d} d {h} h"),
+    }
+}
+
+/// O item do jogo pelo nome em inglês da agenda (a biblioteca guarda o nome em inglês).
+fn featured_id(cx: &Ctx, kind: &BannerKind, en: &str) -> Option<u32> {
+    let lib = cx.store.library.as_deref()?;
+    let en = fold(en);
+    match kind {
+        BannerKind::Resonator => lib.resonators.iter().find(|r| r.name.get("en").is_some_and(|n| fold(n) == en)).map(|r| r.id),
+        BannerKind::Weapon => lib.weapons.iter().find(|w| w.name.get("en").is_some_and(|n| fold(n) == en)).map(|w| w.id),
+    }
+}
+
+/// Banners abertos agora (agenda da wiki): cada 5★ em destaque com a arte, quantas cópias o
+/// histórico tem, o pior caso com o seu pity e se o que você tem cobre. Depois, o que vem.
+fn banners_now(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Account) {
+    let (sch, running, err) = s.banners.get();
+    let now = now_unix();
+    let current: Vec<convene::ScheduledBanner> = sch.as_ref().map(|x| x.current(now).into_iter().cloned().collect()).unwrap_or_default();
+    let ends = current.iter().filter_map(|b| b.end).min();
+    let sub = match ends {
+        Some(e) => format!("Em destaque agora · terminam em {} · com o seu pity, o pior caso para tirar cada um.", days_hours(e - now)),
+        None => "Quem está em destaque hoje e o pior caso para tirar cada um com o seu pity.".into(),
+    };
+    section_header(ui, "Banners de agora", &sub);
+    if current.is_empty() {
+        theme::panel_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            let (t, d) = match (&sch, running, &err) {
+                (None, true, _) => ("Buscando a agenda de banners…", String::new()),
+                (None, false, Some(e)) => ("Não foi possível baixar a agenda de banners", e.clone()),
+                _ => ("Nenhum banner confirmado aberto agora", "A agenda só mostra o que a wiki já confirmou.".into()),
+            };
+            ui.label(RichText::new(t).color(TEXT));
+            if !d.is_empty() {
+                ui.label(RichText::new(d).size(FS_LABEL).color(FAINT));
+            }
+            if !running && ui.button("Tentar de novo").clicked() {
+                s.banners.ensure(&cx.store.data_dir.clone(), true, ui.ctx());
+            }
+        });
+    } else {
+        let w = ui.available_width();
+        let gap = S3;
+        let cols = (((w + gap) / (240.0 + gap)).floor() as usize).clamp(1, current.len());
+        let cw = (w - gap * (cols as f32 - 1.0)) / cols as f32;
+        // Ressonantes primeiro, depois as armas.
+        let mut list = current.clone();
+        list.sort_by_key(|b| (b.kind == BannerKind::Weapon, b.featured.clone()));
+        for row in list.chunks(cols) {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                for b in row {
+                    banner_tile(ui, cx, s, acc, b, vec2(cw, 156.0));
+                }
+            });
+            ui.add_space(gap);
+        }
+    }
+    // O que vem (só confirmado) e o crédito da fonte.
+    if let Some(sch) = &sch {
+        let next = sch.upcoming(now);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            if let Some(first) = next.first() {
+                let names: Vec<String> = next
+                    .iter()
+                    .map(|b| featured_id(cx, &b.kind, &b.featured).map_or(b.featured.clone(), |id| item_art(cx.store, if b.kind == BannerKind::Weapon { "weapon" } else { "character" }, &id.to_string(), &b.featured, false).name))
+                    .collect();
+                ui.label(RichText::new(format!("Depois, em {}: {}", days_hours(first.start - now), names.join(", "))).size(FS_LABEL).color(MUTED));
+                ui.label(RichText::new("·").size(FS_LABEL).color(FAINT));
+            }
+            let age = (now as u64).saturating_sub(sch.fetched_at) as i64;
+            ui.label(RichText::new(format!("Agenda da Wuthering Waves Wiki (CC BY-SA), via tide-tracker-data · baixada há {}", days_hours(age))).size(11.0).color(FAINT))
+                .on_hover_text(convene::SCHEDULE_SOURCE);
+            let label = if running { "atualizando…" } else { "atualizar" };
+            if ui.add_enabled(!running, egui::Button::new(RichText::new(label).size(11.0)).frame(false)).clicked() {
+                s.banners.ensure(&cx.store.data_dir.clone(), true, ui.ctx());
+            }
+        });
+    }
+}
+
+/// Um banner de agora: arte do item, nome, cópias no histórico, pior caso e o orçamento.
+fn banner_tile(ui: &mut egui::Ui, cx: &mut Ctx, s: &ConveneState, acc: &Account, b: &convene::ScheduledBanner, size: Vec2) {
+    let weapon = b.kind == BannerKind::Weapon;
+    let id = featured_id(cx, &b.kind, &b.featured);
+    let kind = if weapon { "weapon" } else { "character" };
+    let art = id.map(|id| item_art(cx.store, kind, &id.to_string(), &b.featured, true));
+    let (r, resp) = ui.allocate_exact_size(size, Sense::click());
+    if !ui.is_rect_visible(r) {
+        return;
+    }
+    let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.12);
+    let r = r.translate(vec2(0.0, -2.0 * hov));
+    let p = ui.painter_at(r.expand(1.0));
+    p.rect_filled(r, R_PANEL, PANEL);
+    if let Some(a) = &art {
+        radial(&p, pos2(r.right() - r.width() * 0.25, r.center().y), r.height() * 1.2, a.tint, glow(a) * 1.1);
+        if weapon {
+            if let Some(uri) = &a.face {
+                let sz = (r.height() - 2.0 * S4).min(110.0);
+                let wr = Rect::from_center_size(pos2(r.right() - S4 - sz / 2.0, r.center().y + 6.0), Vec2::splat(sz));
+                assets::paint(&p, uri, wr, Fit::Contain, vec2(0.5, 0.5), 0.0, with_alpha(Color32::WHITE, 0.6 + 0.2 * hov));
+            }
+        } else if let Some(uri) = &a.card {
+            art_right(&p, uri, r, 0.42, vec2(0.5, 0.08), with_alpha(Color32::WHITE, 0.92 + 0.08 * hov));
+        }
+    }
+    // Véu da esquerda: o texto lê bem mesmo onde a arte passa por baixo.
+    let veil = Rect::from_min_max(r.min + vec2(1.0, 1.0), pos2(r.left() + r.width() * 0.75, r.bottom() - 1.0));
+    theme::gradient_rounded(&p, veil, R_PANEL - 1, with_alpha(PANEL, 0.9), with_alpha(PANEL, 0.0), true);
+    p.rect_stroke(r.shrink(1.0), R_PANEL - 1, Stroke::new(1.0, with_alpha(BASE, 0.55)), egui::StrokeKind::Inside);
+    p.rect_stroke(r, R_PANEL, Stroke::new(1.0, mix(LINE_STRONG, with_alpha(TEXT, 0.35), hov)), egui::StrokeKind::Inside);
+
+    let x = r.left() + S4;
+    // O nome pode passar por cima da arte (com sombra); o resto fica na coluna do véu.
+    let inner = r.width() - 2.0 * S4;
+    // Tipo do banner e reprise.
+    let kl = text(&p, pos2(x, r.top() + S3 + 2.0), Align2::LEFT_TOP, if weapon { "ARMA EM DESTAQUE" } else { "RESSONANTE EM DESTAQUE" }, FontId::proportional(10.0), FAINT);
+    if b.rerun {
+        text(&p, pos2(kl.right() + 6.0, kl.top()), Align2::LEFT_TOP, "· reprise", FontId::proportional(10.0), FAINT);
+    }
+    let name = art.as_ref().map_or(b.featured.clone(), |a| a.name.clone());
+    let nf = FontId::new(FS_BODY + 2.0, theme::strong());
+    text_elided(&p, pos2(x, kl.bottom() + 5.0), &name, nf.clone(), with_alpha(Color32::BLACK, 0.85), inner);
+    let nr = text_elided(&p, pos2(x, kl.bottom() + 4.0), &name, nf, STAR, inner);
+    // Cópias que o histórico registra (não conta prêmios fora do Convene).
+    let copies = id.map_or(0, |id| acc.copies(id));
+    let own = match (copies, weapon) {
+        (0, _) => ("nenhuma no histórico".to_string(), FAINT),
+        (n, false) => (format!("×{n} no histórico · S{}", (n - 1).min(6)), rarity_color(5)),
+        (n, true) => (format!("×{n} no histórico · R{}", n.min(5)), rarity_color(5)),
+    };
+    text_elided(&p, pos2(x, nr.bottom() + 3.0), &own.0, FontId::proportional(11.0), own.1, inner);
+
+    // Pior caso com o pity do banner (destaque de Ressonante = tipo 1, de arma = tipo 2).
+    let ps = acc.stats.iter().find(|p| p.pool.pool_type == if weapon { 2 } else { 1 });
+    let by = r.bottom() - S3 - 30.0;
+    match ps {
+        Some(ps) => {
+            let need = worst_case(ps);
+            let l = text(&p, pos2(x, by), Align2::LEFT_TOP, "até", FontId::proportional(11.0), MUTED);
+            let v = text(&p, pos2(l.right() + 4.0, by - 4.0), Align2::LEFT_TOP, &need.to_string(), mono(20.0), STAR);
+            let t = text(&p, pos2(v.right() + 4.0, by), Align2::LEFT_TOP, &format!("tiros · {} Astrite", fmt_thousands((need * ASTRITE) as u64)), FontId::proportional(11.0), MUTED);
+            let _ = t;
+            let have = budget(s, weapon);
+            let (msg, col) = if s.plan_astrite == 0 && have == 0 {
+                (match ps.next {
+                    NextFive::Guaranteed => "a próxima 5★ é ela (garantido)".to_string(),
+                    NextFive::FiftyFifty => "50/50 na próxima 5★".to_string(),
+                    _ if weapon => "a 5★ deste banner é sempre a do destaque".to_string(),
+                    _ => String::new(),
+                }, FAINT)
+            } else if have >= need {
+                (format!("✓ cabe no que você tem ({have} tiros)"), rarity_color(5))
+            } else {
+                (format!("faltam {} tiros no pior caso", need - have), LAMENT)
+            };
+            text_elided(&p, pos2(x, v.bottom() + 2.0), &msg, FontId::proportional(11.0), col, r.width() - 2.0 * S4);
+        }
+        None => {
+            text(&p, pos2(x, by), Align2::LEFT_TOP, "Sem tiros neste banner no histórico.", FontId::proportional(11.0), FAINT);
+        }
+    }
+    let ends = b.end.map(|e| format!("\nTermina em {}", days_hours(e - now_unix()))).unwrap_or_default();
+    let resp = resp.on_hover_text(format!(
+        "{}{ends}\nPior caso: até o pity máximo e, num 50/50, mais um ciclo (perder o 50/50 garante a próxima).\nClique para abrir a ficha.",
+        if b.title.is_empty() { &b.featured } else { &b.title }
+    ));
+    if let (true, Some(id), Some(a)) = (resp.clicked(), id, &art) {
+        let from = if a.weapon { Rect::from_center_size(pos2(r.right() - S4 - 50.0, r.center().y), Vec2::splat(90.0)) } else { launch_square(Rect::from_min_max(pos2(r.left() + r.width() * 0.42, r.top()), r.max), 0.3, 0.6) };
+        open_item(cx, ui.ctx(), kind, &id.to_string(), from, 8.0);
+    }
+}
+
+/// Planejador: Astrite e bilhetes que você tem, e o que isso cobre em cada banner com 5★ em
+/// destaque (os números ficam guardados entre as sessões).
+fn planner(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Account) {
+    let key = egui::Id::unique("convene_plan");
+    if s.plan_astrite == 0 && s.plan_tide_char == 0 && s.plan_tide_weapon == 0 {
+        if let Some((a, c, w)) = ui.ctx().data_mut(|d| d.get_persisted::<(u32, u32, u32)>(key)) {
+            (s.plan_astrite, s.plan_tide_char, s.plan_tide_weapon) = (a, c, w);
+        }
+    }
+    let _ = cx;
+    section_header(ui, "Planejar", "Digite o que você tem. Os banners de agora mostram se cobre o pior caso.");
+    theme::panel_frame().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        let before = (s.plan_astrite, s.plan_tide_char, s.plan_tide_weapon);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(S3, S2);
+            ui.label(RichText::new("Astrite").color(MUTED));
+            ui.add(egui::DragValue::new(&mut s.plan_astrite).range(0..=999_999).speed(160.0));
+            ui.add_space(S3);
+            ui.label(RichText::new("Bilhetes de Ressonante").color(MUTED));
+            ui.add(egui::DragValue::new(&mut s.plan_tide_char).range(0..=9_999));
+            ui.add_space(S3);
+            ui.label(RichText::new("Bilhetes de arma").color(MUTED));
+            ui.add(egui::DragValue::new(&mut s.plan_tide_weapon).range(0..=9_999));
+            if before != (0, 0, 0) && ui.button("Limpar").clicked() {
+                (s.plan_astrite, s.plan_tide_char, s.plan_tide_weapon) = (0, 0, 0);
+            }
+        });
+        if before != (s.plan_astrite, s.plan_tide_char, s.plan_tide_weapon) {
+            let v = (s.plan_astrite, s.plan_tide_char, s.plan_tide_weapon);
+            ui.ctx().data_mut(|d| d.insert_persisted(key, v));
+        }
+        ui.add_space(S3);
+        // Um resumo por banner de destaque: o que cobre, contando o pity guardado.
+        for (t, weapon) in [(1u32, false), (2u32, true)] {
+            let Some(ps) = acc.stats.iter().find(|p| p.pool.pool_type == t) else { continue };
+            let have = budget(s, weapon);
+            let need = worst_case(ps);
+            let left = ps.pool.hard_pity.saturating_sub(ps.pity5);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(&ps.pool.short_name).strong().color(STAR));
+                ui.label(RichText::new(format!("· você tem {have} tiros")).color(MUTED));
+                let (msg, col) = if have >= need {
+                    ("cobre o pior caso".to_string(), rarity_color(5))
+                } else if have >= left {
+                    (format!("chega ao pity máximo (5★ garantida em {left}); para o destaque no pior caso faltam {}", need - have), TEXT)
+                } else {
+                    (format!("faltam {} para o pity máximo · {} no pior caso", left - have, need - have), LAMENT)
+                };
+                ui.label(RichText::new(msg).color(col));
+            });
+        }
+        ui.label(RichText::new("Pior caso: até o pity máximo e, se a próxima for 50/50, mais um ciclo inteiro. 1 tiro = 160 Astrite.").size(11.0).color(FAINT));
+    });
+}
+
+/// Coleção: todas as 5★ da biblioteca, acesas as que vieram no seu histórico (com as cópias).
+fn collection_section(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Account) {
+    section_header(ui, "Coleção", "As 5★ do jogo, acesas as que vieram nos seus tiros guardados. Prêmios fora do Convene (eventos, seletores) não contam.");
+    let Some(lib) = cx.store.library.clone() else {
+        empty_state(ui, "Biblioteca vazia", "Sincronize a biblioteca em Fontes de dados.");
+        return;
+    };
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        if chip(ui, cx.store, !s.coll_weapons, None, None, "Ressonantes", None).clicked() {
+            s.coll_weapons = false;
+        }
+        if chip(ui, cx.store, s.coll_weapons, None, None, "Armas", None).clicked() {
+            s.coll_weapons = true;
+        }
+        ui.add_space(S3);
+        if chip(ui, cx.store, s.coll_missing, None, None, "Só as que faltam", None).clicked() {
+            s.coll_missing = !s.coll_missing;
+        }
+    });
+    ui.add_space(S3);
+    // (id, ordem da fonte); a mais nova primeiro.
+    let mut items: Vec<(u32, u32)> = if s.coll_weapons {
+        lib.weapons.iter().filter(|w| w.rarity == 5).map(|w| (w.id, w.source_order)).collect()
+    } else {
+        lib.resonators.iter().filter(|r| r.rarity == 5).map(|r| (r.id, r.source_order)).collect()
+    };
+    items.sort_by_key(|x| std::cmp::Reverse(x.1));
+    let got = items.iter().filter(|(id, _)| acc.copies(*id) > 0).count();
+    ui.label(RichText::new(format!("{got} de {} no seu histórico", items.len())).size(FS_LABEL).color(MUTED));
+    ui.add_space(S2);
+    let shown: Vec<u32> = items.iter().map(|x| x.0).filter(|id| !s.coll_missing || acc.copies(*id) == 0).collect();
+    if shown.is_empty() {
+        empty_state(ui, "Nada aqui", "Você tem todas desta lista.");
+        return;
+    }
+    let w = ui.available_width();
+    let (tw, th, gap) = (104.0, 136.0, S3);
+    let cols = (((w + gap) / (tw + gap)).floor() as usize).max(1);
+    let tw = (w - gap * (cols as f32 - 1.0)) / cols as f32;
+    let kind = if s.coll_weapons { "weapon" } else { "character" };
+    for row in shown.chunks(cols) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            for id in row {
+                let (r, resp) = ui.allocate_exact_size(vec2(tw, th), Sense::click());
+                if !ui.is_rect_visible(r) {
+                    continue;
+                }
+                let n = acc.copies(*id);
+                let art = item_art(cx.store, kind, &id.to_string(), "", false);
+                let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.12);
+                let p = ui.painter_at(r.expand(1.0));
+                p.rect_filled(r, R_PANEL, PANEL);
+                let pic = Rect::from_min_size(r.min + vec2(8.0, 8.0), vec2(r.width() - 16.0, r.width() - 16.0));
+                let tint = if n > 0 { Color32::WHITE } else { with_alpha(Color32::WHITE, 0.22 + 0.2 * hov) };
+                if n > 0 {
+                    radial(&p, pic.center(), pic.width() * 0.8, art.tint, 0.16);
+                }
+                if let Some(uri) = &art.face {
+                    if art.weapon {
+                        assets::paint(&p, uri, pic.shrink(6.0), Fit::Contain, vec2(0.5, 0.5), 0.0, tint);
+                    } else {
+                        assets::paint(&p, uri, pic, Fit::Cover, vec2(0.5, 0.0), 8.0, tint);
+                    }
+                }
+                if n > 0 {
+                    let label = if s.coll_weapons { format!("R{}", n.min(5)) } else { format!("S{}", (n - 1).min(6)) };
+                    let g = p.layout_no_wrap(label, mono(11.0), ON_SKY);
+                    let br = Rect::from_min_size(pos2(pic.right() - g.size().x - 10.0, pic.top() + 4.0), g.size() + vec2(8.0, 4.0));
+                    p.rect_filled(br, R_CONTROL, rarity_color(5));
+                    p.galley(br.min + vec2(4.0, 2.0), g, ON_SKY);
+                }
+                text_elided(&p, pos2(r.left() + 8.0, pic.bottom() + 8.0), &art.name, FontId::new(FS_LABEL, theme::strong()), if n > 0 { STAR } else { FAINT }, r.width() - 16.0);
+                let edge = if n > 0 { with_alpha(rarity_color(5), 0.45 + 0.3 * hov) } else { mix(LINE, LINE_STRONG, hov) };
+                p.rect_stroke(r, R_PANEL, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
+                let tip = match n {
+                    0 => format!("{}\nAinda não veio nos seus tiros guardados", art.name),
+                    n => format!("{}\n×{n} no seu histórico", art.name),
+                };
+                if resp.on_hover_text(format!("{tip}\nClique para abrir a ficha")).clicked() {
+                    open_item(cx, ui.ctx(), kind, &id.to_string(), pic, if art.weapon { 0.0 } else { 8.0 });
+                }
+            }
+        });
+        ui.add_space(gap);
+    }
+}
+
+/// Hover do card: o nome oficial, a média, as 5★ do banner com o custo e as 4★ desde a última 5★.
+fn pool_hover(ui: &mut egui::Ui, cx: &Ctx, acc: &Account, ps: &PoolStats, what: &str) {
+    ui.set_max_width(340.0);
+    ui.label(RichText::new(&ps.pool.name).strong().color(STAR));
+    if let Some(a) = ps.avg5 {
+        ui.label(RichText::new(format!("Sua média: {a:.0} tiros por 5★ neste banner")).size(FS_LABEL).color(MUTED));
+    }
+    let face = |ui: &mut egui::Ui, kind: &str, rid: &str, name: &str, ring: Color32, label: &str| {
+        let art = item_art(cx.store, kind, rid, name, false);
+        ui.vertical(|ui| {
+            ui.set_width(40.0);
+            let (r, _) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
+            let c = r.center();
+            ui.painter().circle_filled(c, 18.0, CONTROL);
+            if let Some(uri) = &art.face {
+                if art.weapon {
+                    assets::paint(ui.painter(), uri, r.shrink(5.0), Fit::Contain, vec2(0.5, 0.5), 0.0, Color32::WHITE);
+                } else {
+                    assets::paint(ui.painter(), uri, r.shrink(1.5), Fit::Cover, vec2(0.5, 0.0), 16.5, Color32::WHITE);
+                }
+            }
+            ui.painter().circle_stroke(c, 18.0, Stroke::new(1.2, ring));
+            ui.label(RichText::new(label).size(10.0).color(MUTED));
+        });
+    };
+    if !ps.fives.is_empty() {
+        ui.add_space(S2);
+        ui.label(RichText::new("5★ deste banner (tiros)").size(11.0).color(FAINT));
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+            for f in ps.fives.iter().take(14) {
+                let ring = if f.fifty_fifty == Some(FiftyFifty::Lost) { LAMENT } else { rarity_color(5) };
+                let label = f.cost.map_or("?".to_string(), |c| c.to_string());
+                face(ui, &f.pull.resource_type, &f.pull.resource_id, &f.pull.name, ring, &label);
+            }
+        });
+    }
+    // 4★ desde a última 5★ (a trilha guarda raridade, tipo e id).
+    let tail = acc.tails.get(&ps.pool.pool_type).map(Vec::as_slice).unwrap_or(&[]);
+    let fours: Vec<(usize, &(u8, String, String))> = tail.iter().enumerate().filter(|(_, t)| t.0 == 4).collect();
+    if !fours.is_empty() {
+        ui.add_space(S2);
+        ui.label(RichText::new("4★ desde a última 5★ (no tiro)").size(11.0).color(FAINT));
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+            for (i, (_, kind, rid)) in fours.iter().rev().take(10) {
+                face(ui, kind, rid, "", rarity_color(4), &(i + 1).to_string());
+            }
+        });
+    }
+    ui.add_space(S2);
+    ui.label(RichText::new(what).size(11.0).color(FAINT));
 }
 
 fn pool_card(ui: &egui::Ui, cx: &Ctx, acc: &Account, ps: &PoolStats, r: Rect, resp: &Response, selected: bool) {
@@ -1108,8 +1591,24 @@ fn pool_card(ui: &egui::Ui, cx: &Ctx, acc: &Account, ps: &PoolStats, r: Rect, re
         } else if let Some(uri) = &a.card {
             art_right(&p, uri, r, 0.5, vec2(0.5, 0.08), with_alpha(Color32::WHITE, (0.9 + 0.1 * hov) * fade));
         }
+    } else {
+        // Sem 5★ ainda: um lugar marcado em vez de meio card vazio.
+        let c = pos2(r.right() - r.width() * 0.22, r.center().y + 10.0);
+        let rad = (r.height() * 0.24).min(46.0);
+        radial(&p, c, rad * 2.4, STAR, 0.035);
+        let n = 36;
+        for i in 0..n {
+            if i % 2 == 0 {
+                let (a0, a1) = (i as f32 / n as f32 * std::f32::consts::TAU, (i + 1) as f32 / n as f32 * std::f32::consts::TAU);
+                p.line_segment([c + vec2(a0.cos(), a0.sin()) * rad, c + vec2(a1.cos(), a1.sin()) * rad], Stroke::new(1.0, with_alpha(LINE_STRONG, 0.9)));
+            }
+        }
+        text(&p, c, Align2::CENTER_CENTER, "★", FontId::proportional(rad * 0.7), with_alpha(MUTED, 0.6));
+        text(&p, c + vec2(0.0, rad + 12.0), Align2::CENTER_CENTER, "sua 1ª 5★ aqui", FontId::proportional(11.0), FAINT);
     }
-    let border = if selected { Stroke::new(1.5, STAR) } else { Stroke::new(1.0, mix(LINE, LINE_STRONG, hov)) };
+    // Linha escura por dentro da borda: separa a arte clara da borda (sem parecer cortada).
+    p.rect_stroke(r.shrink(1.0), R_PANEL - 1, Stroke::new(1.0, with_alpha(BASE, 0.55)), egui::StrokeKind::Inside);
+    let border = if selected { Stroke::new(1.5, STAR) } else { Stroke::new(1.0, mix(LINE_STRONG, with_alpha(TEXT, 0.35), hov)) };
     p.rect_stroke(r, R_PANEL, border, egui::StrokeKind::Inside);
     if selected {
         let g = p.layout_no_wrap("no histórico ↓".into(), FontId::proportional(11.0), ON_SKY);
@@ -1123,9 +1622,29 @@ fn pool_card(ui: &egui::Ui, cx: &Ctx, acc: &Account, ps: &PoolStats, r: Rect, re
     let inner = r.width() * 0.56 - S4;
     let c = |col: Color32| with_alpha(col, fade * col.a() as f32 / 255.0);
     // Rótulo curto (o nome oficial é longo e brigava com a última 5★ no canto).
-    text_elided(&p, pos2(x, r.top() + S4), &ps.pool.short_name, FontId::new(FS_BODY, theme::strong()), c(STAR), inner);
+    let title = text_elided(&p, pos2(x, r.top() + S4), &ps.pool.short_name, FontId::new(FS_BODY, theme::strong()), c(STAR), inner);
+    // Tiros novos da última importação (até um dia depois dela).
+    let recent = acc.last_import.as_ref().is_some_and(|l| now_unix() - l.imported_at < 86_400);
+    if let (true, Some(&n)) = (recent, acc.fresh.get(&ps.pool.pool_type)) {
+        if n > 0 && !done {
+            let g = p.layout_no_wrap(format!("+{n}"), mono(11.0), ON_SKY);
+            let br = Rect::from_min_size(pos2(title.right() + 8.0, title.center().y - g.size().y / 2.0 - 2.0), g.size() + vec2(10.0, 4.0));
+            p.rect_filled(br, R_CONTROL, with_alpha(SKY, 0.9));
+            p.galley(br.min + vec2(5.0, 2.0), g, ON_SKY);
+        }
+    }
     let big = text(&p, pos2(x - 2.0, r.top() + 44.0), Align2::LEFT_TOP, &pity_label(ps), mono(46.0), c(STAR));
-    text(&p, pos2(big.right() + 6.0, big.bottom() - 8.0), Align2::LEFT_BOTTOM, &format!("/ {}", ps.pool.hard_pity), mono(15.0), c(FAINT));
+    let of = text(&p, pos2(big.right() + 6.0, big.bottom() - 8.0), Align2::LEFT_BOTTOM, &format!("/ {}", ps.pool.hard_pity), mono(15.0), c(FAINT));
+    // A sua média neste banner, ao lado: dá para ver se o pity de agora já passou dela.
+    if let (Some(avg), false) = (ps.avg5, done) {
+        let past = ps.pity5 as f64 > avg;
+        let label = format!("média {avg:.0}");
+        let col = if past { rarity_color(5) } else { MUTED };
+        let mr = text(&p, pos2(of.right() + 10.0, of.bottom()), Align2::LEFT_BOTTOM, &label, FontId::proportional(11.0), c(col));
+        if past {
+            text(&p, pos2(mr.left(), mr.top() - 1.0), Align2::LEFT_BOTTOM, "passou da", FontId::proportional(10.0), c(with_alpha(rarity_color(5), 0.7)));
+        }
+    }
     if let Some((label, col, tinted)) = pool_chip(ps) {
         chip_at(&p, pos2(x, big.bottom() + 6.0), &label, c(col), tinted);
     }

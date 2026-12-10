@@ -921,6 +921,18 @@ pub struct ImportRecord {
     pub pools_with_records: i64,
 }
 
+/// Tiros novos de cada banner na importação mais recente (os tiros e a importação gravam o
+/// mesmo `imported_at`).
+pub fn new_in_last_import(conn: &Connection, profile_id: i64) -> Result<BTreeMap<u32, u32>> {
+    let mut st = conn.prepare(
+        "SELECT pool_type, COUNT(*) FROM convene_pull WHERE profile_id = ?1
+           AND imported_at = (SELECT MAX(imported_at) FROM convene_import WHERE profile_id = ?1)
+         GROUP BY pool_type",
+    )?;
+    let rows = st.query_map([profile_id], |r| Ok((r.get::<_, u32>(0)?, r.get::<_, u32>(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// A importação mais recente da conta.
 pub fn last_import(conn: &Connection, profile_id: i64) -> Result<Option<ImportRecord>> {
     Ok(conn
@@ -1101,9 +1113,176 @@ pub fn pool_stats(pool: &Pool, pulls: &[Pull]) -> PoolStats {
     }
 }
 
+// --- Banners do calendário ---------------------------------------------------
+//
+// O jogo não publica a agenda de banners numa API aberta. A fonte é o `schedule.json` do
+// projeto tide-tracker-data, refeito todo dia a partir das páginas de Convene da Wuthering
+// Waves Wiki (CC BY-SA 3.0). Só entram as entradas `CONFIRMED`: as `LEAKED`/`PREDICTED` são
+// palpite da comunidade e ficam de fora. Os nomes vêm em inglês; o app casa pelo nome em
+// inglês da biblioteca.
+
+/// Endereço do calendário (JSON, ~300 KB).
+pub const SCHEDULE_URL: &str = "https://raw.githubusercontent.com/ethanxiang6/tide-tracker-data/main/schedule.json";
+/// Página da fonte, para o crédito na tela.
+pub const SCHEDULE_SOURCE: &str = "https://github.com/ethanxiang6/tide-tracker-data";
+/// Cópia local: o app abre com a última agenda baixada, sem esperar a rede.
+const SCHEDULE_FILE: &str = "banners.json";
+/// Baixa de novo quando a cópia tem mais que isto.
+const SCHEDULE_MAX_AGE: Duration = Duration::from_secs(6 * 3600);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BannerKind {
+    Resonator,
+    Weapon,
+}
+
+/// Um banner com data: o item em destaque (nome em inglês) e quando abre e fecha.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScheduledBanner {
+    pub kind: BannerKind,
+    /// Nome oficial do banner (em inglês).
+    pub title: String,
+    /// O 5★ em destaque, como a wiki escreve (inglês).
+    pub featured: String,
+    pub rarity: u8,
+    /// Unix (s). Datas da fonte em horário do servidor da Ásia (UTC+8).
+    pub start: i64,
+    pub end: Option<i64>,
+    pub version: String,
+    pub phase: u32,
+    pub rerun: bool,
+}
+
+/// A agenda e quando foi baixada.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Schedule {
+    pub fetched_at: u64,
+    /// `lastUpdated` da fonte.
+    pub source_updated: String,
+    pub banners: Vec<ScheduledBanner>,
+}
+
+impl Schedule {
+    /// Banners abertos em `now` (unix, s).
+    pub fn current(&self, now: i64) -> Vec<&ScheduledBanner> {
+        self.banners.iter().filter(|b| b.start <= now && b.end.is_some_and(|e| now < e)).collect()
+    }
+    /// O próximo grupo confirmado que ainda não abriu (todos com a mesma data de início).
+    pub fn upcoming(&self, now: i64) -> Vec<&ScheduledBanner> {
+        let Some(first) = self.banners.iter().filter(|b| b.start > now).map(|b| b.start).min() else { return vec![] };
+        self.banners.iter().filter(|b| b.start == first).collect()
+    }
+}
+
+/// "2026-12-03T10:00:00+08:00" ou "2026-12-03" → unix (s). Sem fuso = UTC+8 (o da fonte).
+fn parse_when(s: &str) -> Option<i64> {
+    let num = |a: usize, b: usize| s.get(a..b).and_then(|v| v.parse::<i64>().ok());
+    let (y, m, d) = (num(0, 4)?, num(5, 7)?, num(8, 10)?);
+    let (hh, mm, ss) = if s.len() >= 19 { (num(11, 13)?, num(14, 16)?, num(17, 19)?) } else { (0, 0, 0) };
+    let off = match s.get(19..) {
+        Some(z) if z.starts_with('Z') => 0,
+        Some(z) if z.len() >= 6 && (z.starts_with('+') || z.starts_with('-')) => {
+            let sign = if z.starts_with('-') { -1 } else { 1 };
+            sign * (z.get(1..3)?.parse::<i64>().ok()? * 3600 + z.get(4..6)?.parse::<i64>().ok()? * 60)
+        }
+        _ => 8 * 3600,
+    };
+    // Dias desde 1970-01-01 (algoritmo de Howard Hinnant).
+    let (y2, m2) = if m <= 2 { (y - 1, m + 9) } else { (y, m - 3) };
+    let era = y2.div_euclid(400);
+    let yoe = y2 - era * 400;
+    let doy = (153 * m2 + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146097 + doe - 719468;
+    Some(days * 86400 + hh * 3600 + mm * 60 + ss - off)
+}
+
+/// Lê o `schedule.json` da fonte (só as entradas confirmadas, em ordem de início).
+pub fn parse_schedule(body: &[u8], fetched_at: u64) -> Result<Schedule> {
+    let v: serde_json::Value = serde_json::from_slice(body).context("calendário de banners em formato inesperado")?;
+    let list = v["banners"].as_array().context("calendário de banners sem a lista \"banners\"")?;
+    let mut banners: Vec<ScheduledBanner> = list
+        .iter()
+        .filter(|b| b["status"].as_str() == Some("CONFIRMED"))
+        .filter_map(|b| {
+            let kind = match b["type"].as_str()? {
+                "CHARACTER" => BannerKind::Resonator,
+                "WEAPON" => BannerKind::Weapon,
+                _ => return None,
+            };
+            Some(ScheduledBanner {
+                kind,
+                title: b["name"].as_str().unwrap_or_default().to_string(),
+                featured: b["featured"].as_str().filter(|f| !f.is_empty())?.to_string(),
+                rarity: b["rarity"].as_u64().unwrap_or(5) as u8,
+                start: parse_when(b["start"].as_str()?)?,
+                end: b["end"].as_str().and_then(parse_when),
+                version: b["version"].as_str().unwrap_or_default().to_string(),
+                phase: b["phase"].as_u64().unwrap_or(0) as u32,
+                rerun: b["isRerun"].as_bool().unwrap_or(false),
+            })
+        })
+        .collect();
+    ensure!(!banners.is_empty(), "calendário de banners sem entradas confirmadas");
+    banners.sort_by_key(|b| b.start);
+    Ok(Schedule { fetched_at, source_updated: v["lastUpdated"].as_str().unwrap_or_default().to_string(), banners })
+}
+
+/// A agenda guardada na pasta de dados (pode estar velha).
+pub fn cached_schedule(data_dir: &Path) -> Option<Schedule> {
+    let body = std::fs::read(data_dir.join(SCHEDULE_FILE)).ok()?;
+    serde_json::from_slice(&body).ok()
+}
+
+/// Agenda atualizada: a cópia local se for recente; senão baixa, guarda e devolve. Se a rede
+/// falhar, devolve a cópia velha (quando houver) em vez de erro.
+pub fn refresh_schedule(data_dir: &Path, force: bool) -> Result<Schedule> {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let cached = cached_schedule(data_dir);
+    if let Some(c) = &cached {
+        if !force && now.saturating_sub(c.fetched_at) < SCHEDULE_MAX_AGE.as_secs() {
+            return Ok(c.clone());
+        }
+    }
+    let fetched = (|| -> Result<Schedule> {
+        let resp = http_client()?.get(SCHEDULE_URL).send().context("baixar o calendário de banners")?;
+        ensure!(resp.status().is_success(), "calendário de banners: HTTP {}", resp.status().as_u16());
+        let body = read_limited(resp, 8 << 20)?;
+        parse_schedule(&body, now)
+    })();
+    match (fetched, cached) {
+        (Ok(s), _) => {
+            std::fs::create_dir_all(data_dir).ok();
+            std::fs::write(data_dir.join(SCHEDULE_FILE), serde_json::to_vec(&s)?).context("guardar o calendário de banners")?;
+            Ok(s)
+        }
+        (Err(_), Some(c)) => Ok(c),
+        (Err(e), None) => Err(e),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn calendario_so_confirmados_e_horario_do_servidor() {
+        let body = br#"{"lastUpdated":"2026-12-03T06:59:34Z","banners":[
+            {"type":"CHARACTER","name":"Voices on Azure Feathers","featured":"Yangyang: Xuanling","rarity":5,"start":"2026-12-03T10:00:00+08:00","end":"2026-12-21T03:59:00+08:00","version":"3.8","phase":2,"isRerun":true,"status":"CONFIRMED"},
+            {"type":"WEAPON","name":"Absolute Pulsation: Frostburn","featured":"Frostburn","rarity":5,"start":"2026-12-03T10:00:00+08:00","end":"2026-12-21T03:59:00+08:00","version":"3.8","phase":2,"isRerun":true,"status":"CONFIRMED"},
+            {"type":"CHARACTER","name":"","featured":"Anna","rarity":5,"start":"2026-12-22","end":null,"version":"4.0","phase":1,"isRerun":false,"status":"PREDICTED"}
+        ]}"#;
+        let s = parse_schedule(body, 0).unwrap();
+        assert_eq!(s.banners.len(), 2);
+        // 2026-12-03 10:00 em UTC+8 = 02:00 UTC.
+        assert_eq!(s.banners[0].start, parse_when("2026-12-03T02:00:00Z").unwrap());
+        assert_eq!(parse_when("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(parse_when("1970-01-02"), Some(86400 - 8 * 3600));
+        let now = parse_when("2026-12-09T12:00:00Z").unwrap();
+        assert_eq!(s.current(now).len(), 2);
+        assert!(s.upcoming(now).is_empty());
+        assert_eq!(s.current(parse_when("2026-12-22T00:00:00Z").unwrap()).len(), 0);
+    }
 
     const URL: &str = "https://aki-gm-resources-oversea.aki-game.net/aki/gacha/index.html#/record?svr_id=abc123&player_id=712345612&lang=pt&gacha_id=100001&gacha_type=1&svr_area=global&record_id=tok%2Ben&resources_id=res9";
 
