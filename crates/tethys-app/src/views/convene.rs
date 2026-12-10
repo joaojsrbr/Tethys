@@ -1829,6 +1829,8 @@ fn segs_view(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Accoun
         .iter()
         .filter(|g| s.f_pool.is_none_or(|t| g.pool_type == t))
         .filter(|g| q.is_empty() || g.slots.iter().any(|sl| slot_matches(cx.store, sl, q)))
+        // No painel ao lado, o trecho em andamento já está no card do banner.
+        .filter(|g| !compact || g.five.is_some())
         .collect();
     if !compact {
         let pulls: usize = segs.iter().map(|g| g.slots.len()).sum();
@@ -1838,8 +1840,11 @@ fn segs_view(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Accoun
         nothing_found(ui);
         return;
     }
+    // O painel mostra só as 5★ mais recentes; o resto fica a um clique, na aba.
+    const SIDE_MAX: usize = 8;
+    let more = if compact { segs.len().saturating_sub(SIDE_MAX) } else { 0 };
     let mut last = String::new();
-    for g in segs {
+    for g in segs.iter().take(if compact { SIDE_MAX } else { usize::MAX }) {
         let r = seg_row(ui, cx, s, acc, g, compact);
         if !compact {
             mark_month(s, &mut last, g.last_time(), r.top() - origin);
@@ -1848,6 +1853,12 @@ fn segs_view(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Accoun
             }
         }
         ui.add_space(6.0);
+    }
+    if more > 0 {
+        let label = format!("Ver as outras {more} 5★ no Histórico →");
+        if ui.add_sized([ui.available_width(), 32.0], egui::Button::new(RichText::new(label).size(FS_LABEL).color(MUTED)).corner_radius(R_CONTROL)).clicked() {
+            s.go(Sec::History);
+        }
     }
 }
 
@@ -2280,7 +2291,7 @@ fn side_history(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Acc
             }
         });
     });
-    ui.label(RichText::new("Trechos de pity, do mais recente. Clique num trecho para ver os tiros.").size(11.0).color(FAINT));
+    ui.label(RichText::new("As últimas 5★ e quantos tiros cada uma custou. Clique para ver os tiros.").size(11.0).color(FAINT));
     ui.add_space(S2);
     // Na mesma rolagem da página (sem uma segunda barra de rolagem ao lado).
     segs_view(ui, cx, s, acc, "", 0.0, true);
