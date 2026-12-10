@@ -4343,6 +4343,8 @@ fn hud(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, area: 
     let r = ui
         .scope_builder(egui::UiBuilder::new().max_rect(left), |ui| {
             let mut split = 0.0;
+            // Fio acima das camadas abertas (y e abertura), de ponta a ponta como o de cima.
+            let mut split2: Option<(f32, f32)> = None;
             let fr = glass()
                 .inner_margin(egui::Margin { left: 14, right: 12, top: 10, bottom: 10 })
                 .show(ui, |ui| {
@@ -4470,20 +4472,28 @@ fn hud(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, area: 
                     // Camadas: dois grupos, rótulo à esquerda e as cápsulas ao lado.
                     if lk > 0.001 {
                         let top = lay.max_rect().top();
-                        lay.painter().hline(lay.max_rect().x_range(), top - 6.0, Stroke::new(1.0, with_alpha(LINE, 0.8)));
-                        lay.add_space(2.0);
-                        let label_w = 74.0;
-                        for (title, sub, ls, with_n) in [
+                        split2 = Some((top - 6.0, lk));
+                        lay.spacing_mut().item_spacing = vec2(6.0, 4.0);
+                        for (gi, (title, note, ls, with_n)) in [
                             ("CÉU", None, &Layer::ALL[..SKY_LAYERS], false),
-                            ("EM FOCO", st.sel.is_none().then_some("escolha uma estrela"), &Layer::ALL[SKY_LAYERS..], true),
-                        ] {
+                            ("RELAÇÕES DA ESTRELA EM FOCO", st.sel.is_none().then_some("escolha uma estrela no céu"), &Layer::ALL[SKY_LAYERS..], true),
+                        ]
+                        .into_iter()
+                        .enumerate()
+                        {
+                            if gi > 0 {
+                                lay.add_space(S1);
+                            }
+                            // Título do grupo; o aviso vai na mesma linha, mais apagado.
+                            lay.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 8.0;
+                                ui.label(RichText::new(title).size(FS_LABEL - 1.0).color(FAINT).extra_letter_spacing(1.0));
+                                if let Some(n) = note {
+                                    ui.label(RichText::new(n).size(FS_LABEL - 1.0).color(with_alpha(FAINT, 0.6)));
+                                }
+                            });
                             lay.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
-                                let (lr, _) = ui.allocate_exact_size(vec2(label_w, 30.0), Sense::hover());
-                                ui.painter().text(pos2(lr.left(), lr.center().y - if sub.is_some() { 6.0 } else { 0.0 }), Align2::LEFT_CENTER, title, FontId::new(FS_LABEL - 2.0, theme::strong()), FAINT);
-                                if let Some(s) = sub {
-                                    ui.painter().text(pos2(lr.left(), lr.center().y + 7.0), Align2::LEFT_CENTER, s, FontId::proportional(FS_LABEL - 3.0), with_alpha(FAINT, 0.75));
-                                }
                                 ui.horizontal_wrapped(|ui| {
                                     for l in ls {
                                         let ok = st.available(*l);
@@ -4508,6 +4518,9 @@ fn hud(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, area: 
             // Fio entre as duas linhas, de ponta a ponta do vidro.
             if hk > 0.01 {
                 ui.painter().hline((fr.left() + 1.0)..=(fr.right() - 1.0), split, Stroke::new(1.0, with_alpha(LINE, 0.8 * hk)));
+            }
+            if let Some((y, k)) = split2 {
+                ui.painter().hline((fr.left() + 1.0)..=(fr.right() - 1.0), y, Stroke::new(1.0, with_alpha(LINE, 0.8 * hk * k)));
             }
             fr
         })
