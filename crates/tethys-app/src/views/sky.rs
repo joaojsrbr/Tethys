@@ -4399,15 +4399,15 @@ fn hud(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, area: 
                         // Três cápsulas que quebram em duas linhas: o que o céu desenha e os
                         // filtros em cima; as relações da estrela em foco embaixo (contagem só
                         // nelas: é o número da estrela em foco).
-                        // Uma linha por camada: chave, cor, nome e o que ela desenha (ou por que
-                        // está indisponível); nas relações, quantas a estrela em foco tem.
-                        let rows = |ui: &mut egui::Ui, st: &mut SkyState, ls: &[Layer], with_n: bool| {
+                        let chips = |ui: &mut egui::Ui, st: &mut SkyState, ls: &[Layer], with_n: bool| {
                             for l in ls {
                                 let ok = st.available(*l);
                                 let on = st.on(*l);
                                 let n = if with_n { counts[*l as usize] } else { 0 };
-                                let why = (!ok).then_some(if st.mode == Mode::Elements { "Indisponível em Elementos" } else { "Indisponível na Linha do tempo" });
-                                if layer_row(ui, *l, on, n, why).clicked() && ok {
+                                let resp = ui.add_enabled_ui(ok, |ui| layer_chip(ui, *l, on, n)).inner;
+                                let why = if st.mode == Mode::Elements { "em Elementos (os grupos são os aglomerados de elemento)" } else { "na Linha do tempo (a posição das estrelas é a data)" };
+                                let resp = resp.on_disabled_hover_text(format!("{}: indisponível {why}.", l.label()));
+                                if ok && resp.clicked() {
                                     st.layers[*l as usize] = !st.layers[*l as usize];
                                 }
                             }
@@ -4442,19 +4442,17 @@ fn hud(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, area: 
                         ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                         let b = layers_button(ui, st);
                         let b = super::action_tip(b, "O que o céu desenha e as relações da estrela em foco", None);
-                        egui::Popup::menu(&b).width(340.0).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
-                            ui.set_width(340.0);
-                            ui.spacing_mut().item_spacing = vec2(6.0, 2.0);
+                        egui::Popup::menu(&b).width(330.0).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+                            ui.set_width(330.0);
+                            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                             head(ui, st, "CÉU", &Layer::ALL[..SKY_LAYERS]);
-                            rows(ui, st, &Layer::ALL[..SKY_LAYERS], false);
+                            ui.horizontal_wrapped(|ui| chips(ui, st, &Layer::ALL[..SKY_LAYERS], false));
                             ui.add_space(S2);
                             head(ui, st, "RELAÇÕES DA ESTRELA EM FOCO", &Layer::ALL[SKY_LAYERS..]);
+                            ui.horizontal_wrapped(|ui| chips(ui, st, &Layer::ALL[SKY_LAYERS..], true));
                             if st.sel.is_none() {
                                 ui.label(RichText::new("Aparecem quando uma estrela está em foco.").size(FS_LABEL - 1.0).color(with_alpha(FAINT, 0.8)));
-                                ui.add_space(2.0);
                             }
-                            rows(ui, st, &Layer::ALL[SKY_LAYERS..], true);
-                            ui.add_space(S1);
                             ui.separator();
                             let dflt = SkyState::default().layers;
                             let is_dflt = st.layers == dflt;
@@ -4836,38 +4834,36 @@ fn layers_button(ui: &mut egui::Ui, st: &SkyState) -> egui::Response {
     resp
 }
 
-/// Linha do menu Camadas: chave liga/desliga, cor, nome e uma linha do que a camada desenha (ou
-/// por que está indisponível); à direita, quantas relações a estrela em foco tem nela.
-fn layer_row(ui: &mut egui::Ui, l: Layer, on: bool, n: usize, why: Option<&str>) -> egui::Response {
-    let ok = why.is_none();
-    let w = ui.available_width();
-    let (r, resp) = ui.allocate_exact_size(vec2(w, 40.0), if ok { Sense::click() } else { Sense::hover() });
-    let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered() && ok, crate::motion::QUICK);
-    let k = ui.ctx().animate_bool_with_time(resp.id.with("on"), on && ok, crate::motion::QUICK);
+/// Cápsula de camada: desligada = só o texto (fundo no hover); ligada = fundo tingido e borda
+/// fina na cor da camada. A frase curta do que ela desenha vai no topo do hover.
+fn layer_chip(ui: &mut egui::Ui, l: Layer, on: bool, n: usize) -> egui::Response {
     let c = l.color();
-    let dim = if ok { 1.0 } else { 0.45 };
+    let font = FontId::proportional(FS_LABEL);
+    let tw = ui.painter().layout_no_wrap(l.label().to_owned(), font.clone(), TEXT).size().x;
+    let ng = (n > 0).then(|| ui.painter().layout_no_wrap(n.to_string(), FontId::monospace(FS_LABEL - 2.0), TEXT));
+    let nw = ng.as_ref().map_or(0.0, |g| g.size().x + 8.0 + 5.0);
+    let (slot, resp) = ui.allocate_exact_size(vec2(20.0 + tw + nw + 8.0, 30.0), Sense::click());
+    let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
+    let k = ui.ctx().animate_bool_with_time(resp.id.with("on"), on, crate::motion::QUICK);
     let p = ui.painter();
-    p.rect_filled(r, 8.0, with_alpha(STAR, 0.045 * hov));
-    // Chave: trilho que ganha a cor da camada e a bolinha que desliza.
-    let sw = Rect::from_min_size(pos2(r.left() + 8.0, r.center().y - 8.0), vec2(28.0, 16.0));
-    p.rect(sw, 8.0, mix(with_alpha(STAR, 0.08), with_alpha(c, 0.55), k), Stroke::new(1.0, with_alpha(mix(LINE_STRONG, c, k), dim)), egui::StrokeKind::Inside);
-    let kx = egui::lerp((sw.left() + 8.0)..=(sw.right() - 8.0), k);
-    p.circle_filled(pos2(kx, sw.center().y), 5.5, with_alpha(mix(MUTED, STAR, k), dim));
-    let x = sw.right() + 12.0;
-    let right = if n > 0 { 34.0 } else { 8.0 };
-    super::text_elided(p, pos2(x, r.top() + 5.0), l.label(), FontId::new(FS_CONTROL, theme::strong()), with_alpha(mix(MUTED, STAR, k.max(hov * 0.5)), dim), r.right() - right - x);
-    super::text_elided(p, pos2(x, r.top() + 22.0), why.unwrap_or(l.short()), FontId::proportional(FS_LABEL - 1.0), with_alpha(FAINT, dim), r.right() - right - x);
-    if n > 0 {
-        let g = p.layout_no_wrap(n.to_string(), FontId::monospace(FS_LABEL - 1.0), TEXT);
-        let br = Rect::from_min_size(pos2(r.right() - 8.0 - g.size().x - 10.0, r.center().y - 9.0), vec2(g.size().x + 10.0, 18.0));
-        p.rect_filled(br, 9.0, mix(with_alpha(STAR, 0.06), with_alpha(c, 0.18), k));
-        p.galley(pos2(br.left() + 5.0, br.center().y - g.size().y / 2.0), g, mix(FAINT, TEXT, k));
+    let r = slot.shrink2(vec2(0.0, 3.0));
+    p.rect(r, 12.0, mix(with_alpha(STAR, 0.05 * hov), with_alpha(c, 0.11 + 0.04 * hov), k), Stroke::new(1.0, with_alpha(c, 0.30 * k)), egui::StrokeKind::Inside);
+    let dot = pos2(r.left() + 11.0, r.center().y);
+    p.circle_filled(dot, 3.0, mix(with_alpha(FAINT, 0.55), c, k));
+    if k < 1.0 {
+        p.circle_stroke(dot, 3.0, Stroke::new(1.0, with_alpha(FAINT, 0.6 * (1.0 - k))));
     }
-    if resp.hovered() && ok {
+    p.text(pos2(dot.x + 9.0, r.center().y), Align2::LEFT_CENTER, l.label(), font, mix(MUTED, STAR, k.max(hov * 0.6)));
+    if let Some(g) = ng {
+        let br = Rect::from_min_size(pos2(r.right() - 4.0 - g.size().x - 8.0, r.center().y - 7.5), vec2(g.size().x + 8.0, 15.0));
+        p.rect_filled(br, 7.5, mix(with_alpha(STAR, 0.06), with_alpha(c, 0.14), k));
+        p.galley(pos2(br.left() + 4.0, br.center().y - g.size().y / 2.0), g, mix(FAINT, TEXT, k));
+    }
+    if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     let sub = if n > 0 { format!("{} {n} relações da estrela em foco nesta camada.", l.hint()) } else { l.hint().to_owned() };
-    super::rich_tip(resp, Some(if on { "Camada ligada" } else { "Camada desligada" }), l.label(), &sub, ok.then_some("Clique para ligar ou desligar."))
+    super::rich_tip(resp, Some(l.short()), l.label(), &sub, Some(if on { "Ligada · clique para desligar." } else { "Desligada · clique para ligar." }))
 }
 
 /// Bandeja de elementos: um ícone por elemento; apagado fica fosco, aceso ganha um ponto na cor.
