@@ -3377,7 +3377,7 @@ dependencies = [
 
 [[package]]
 name = "tethys-app"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "eframe",
@@ -3392,7 +3392,7 @@ dependencies = [
 
 [[package]]
 name = "tethys-cli"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "clap",
@@ -3403,7 +3403,7 @@ dependencies = [
 
 [[package]]
 name = "tethys-sync"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "image",

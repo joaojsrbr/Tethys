@@ -6,6 +6,8 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ## [Não lançado]
 
+## [0.1.3 · 2026-12-10] — Ícone novo, minijogos do céu e conta.db
+
 ### Adicionado
 - **Ícone novo: o Pilar do Tethys** (torre de luz com três colares e órbitas, branca sobre fundo transparente).
   - Aparece na janela, na barra de tarefas, na marca da barra lateral, na saudação e nos estados vazios.
