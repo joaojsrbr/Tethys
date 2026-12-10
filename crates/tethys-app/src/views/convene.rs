@@ -630,6 +630,60 @@ fn chip_at(p: &Painter, pos: Pos2, label: &str, color: Color32, tinted: bool) ->
     r
 }
 
+/// O mesmo brilho de [`radial`], mas desenhado só dentro do card arredondado (`card`, cantos
+/// `radius`): uma grade que segue a curva dos cantos, então o brilho nunca vaza para fora da
+/// borda nem deixa o canto quadrado.
+fn glow_in(p: &Painter, card: Rect, radius: f32, c: Pos2, r: f32, color: Color32, a: f32) {
+    if a <= 0.0 || r <= 0.0 {
+        return;
+    }
+    let rect = card.shrink(1.0);
+    let rr = radius.min(rect.width() / 2.0).min(rect.height() / 2.0);
+    // Mesma queda do `radial`: centro, meio bem mais fraco e borda transparente.
+    let fall = |d: f32| {
+        let k = d / r;
+        let pts = [(0.0, 1.0), (0.42, 0.42), (0.72, 0.12), (1.0, 0.0)];
+        for w in pts.windows(2) {
+            let ((k0, v0), (k1, v1)) = (w[0], w[1]);
+            if k <= k1 {
+                return v0 + (v1 - v0) * ((k - k0) / (k1 - k0)).clamp(0.0, 1.0);
+            }
+        }
+        0.0
+    };
+    let mut xs: Vec<f32> = (0..=6).map(|i| rect.left() + rr * i as f32 / 6.0).collect();
+    xs.extend((1..32).map(|i| rect.left() + rr + (rect.width() - 2.0 * rr) * i as f32 / 32.0));
+    xs.extend((0..=6).rev().map(|i| rect.right() - rr * i as f32 / 6.0));
+    let inset = |x: f32| {
+        let d = if x < rect.left() + rr {
+            rect.left() + rr - x
+        } else if x > rect.right() - rr {
+            x - (rect.right() - rr)
+        } else {
+            return 0.0;
+        };
+        rr - (rr * rr - d.min(rr) * d.min(rr)).max(0.0).sqrt()
+    };
+    const ROWS: usize = 20;
+    let mut mesh = egui::Mesh::default();
+    for &x in &xs {
+        let (top, bot) = (rect.top() + inset(x), rect.bottom() - inset(x));
+        for j in 0..=ROWS {
+            let y = top + (bot - top) * j as f32 / ROWS as f32;
+            mesh.colored_vertex(pos2(x, y), with_alpha(color, a * fall(pos2(x, y).distance(c))));
+        }
+    }
+    let n = ROWS as u32 + 1;
+    for col in 0..(xs.len() as u32 - 1) {
+        for j in 0..ROWS as u32 {
+            let (i0, i1) = (col * n + j, (col + 1) * n + j);
+            mesh.add_triangle(i0, i1, i0 + 1);
+            mesh.add_triangle(i1, i1 + 1, i0 + 1);
+        }
+    }
+    p.add(mesh);
+}
+
 /// Brilho radial suave: malha em leque com o alfa caindo do centro até zero na borda (sem os
 /// degraus de círculos empilhados).
 fn radial(p: &Painter, c: Pos2, r: f32, color: Color32, a: f32) {
@@ -1339,14 +1393,15 @@ fn banner_tile(ui: &mut egui::Ui, cx: &mut Ctx, s: &ConveneState, acc: &Account,
     // pelo próprio ícone, sobre o brilho do elemento.
     if let Some(a) = &art {
         if weapon {
-            radial(&p, pos2(r.right() - r.height() * 0.6, r.center().y), r.height() * 1.3, tint, glow(a) * 1.2);
+            glow_in(&p, r, R_PANEL as f32, pos2(r.right() - r.height() * 0.6, r.center().y), r.height() * 1.3, tint, glow(a) * 1.2);
             if let Some(uri) = &a.face {
-                let sz = r.height() - 12.0;
+                // Folga em cima e embaixo: o ícone não encosta na borda do card.
+                let sz = r.height() - 24.0;
                 let wr = Rect::from_center_size(pos2(r.right() - S3 - sz / 2.0, r.center().y), Vec2::splat(sz));
                 assets::paint(&p, uri, wr.translate(vec2(-3.0 * hov, 0.0)), Fit::Contain, vec2(0.5, 0.5), 0.0, with_alpha(Color32::WHITE, 0.85 + 0.15 * hov));
             }
         } else {
-            radial(&p, pos2(r.center().x, r.top() + r.height() * 0.35), r.width() * 0.9, tint, glow(a) * 1.3);
+            glow_in(&p, r, R_PANEL as f32, pos2(r.center().x, r.top() + r.height() * 0.35), r.width() * 0.9, tint, glow(a) * 1.3);
             if let Some(uri) = &a.card {
                 art_mesh(&p, uri, r.shrink(1.0), vec2(0.5, 0.12 - 0.02 * hov), with_alpha(Color32::WHITE, 0.95), R_PANEL as f32 - 1.0, 0.0, 0.0);
             }
@@ -1560,7 +1615,7 @@ fn collection_section(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc
                 let pic = Rect::from_min_size(r.min + vec2(8.0, 8.0), vec2(r.width() - 16.0, r.width() - 16.0));
                 let tint = if n > 0 { Color32::WHITE } else { with_alpha(Color32::WHITE, 0.22 + 0.2 * hov) };
                 if n > 0 {
-                    radial(&p, pic.center(), pic.width() * 0.8, art.tint, 0.16);
+                    glow_in(&p, r, R_PANEL as f32, pic.center(), pic.width() * 0.8, art.tint, 0.16);
                 }
                 if let Some(uri) = &art.face {
                     if art.weapon {
@@ -1655,7 +1710,7 @@ fn pool_card(ui: &egui::Ui, cx: &Ctx, acc: &Account, ps: &PoolStats, r: Rect, re
     p.rect_filled(r, R_PANEL, PANEL);
     let last = ps.fives.first().map(|f| item_art(cx.store, &f.pull.resource_type, &f.pull.resource_id, &f.pull.name, true));
     if let Some(a) = &last {
-        radial(&p, pos2(r.right() - r.width() * 0.18, r.center().y), r.height() * 1.1, a.tint, glow(a) * fade);
+        glow_in(&p, r, R_PANEL as f32, pos2(r.right() - r.width() * 0.18, r.center().y), r.height() * 1.1, a.tint, glow(a) * fade);
         if a.weapon {
             if let Some(uri) = &a.face {
                 let s = (r.height() - 2.0 * S4).min(130.0);
@@ -1669,7 +1724,7 @@ fn pool_card(ui: &egui::Ui, cx: &Ctx, acc: &Account, ps: &PoolStats, r: Rect, re
         // Sem 5★ ainda: um lugar marcado em vez de meio card vazio.
         let c = pos2(r.right() - r.width() * 0.22, r.center().y + 10.0);
         let rad = (r.height() * 0.24).min(46.0);
-        radial(&p, c, rad * 2.4, STAR, 0.035);
+        glow_in(&p, r, R_PANEL as f32, c, rad * 2.4, STAR, 0.035);
         let n = 36;
         for i in 0..n {
             if i % 2 == 0 {
@@ -1860,7 +1915,7 @@ fn five_card(ui: &egui::Ui, cx: &Ctx, f: &Five, r: Rect, resp: &Response, latest
     let pull = &f.star.pull;
     let art = item_art(cx.store, &pull.resource_type, &pull.resource_id, &pull.name, true);
     p.rect_filled(r, R_PANEL, PANEL);
-    radial(&p, pos2(r.center().x, r.top() + r.height() * 0.38), r.width().max(220.0) * 0.75, art.tint, glow(&art));
+    glow_in(&p, r, R_PANEL as f32, pos2(r.center().x, r.top() + r.height() * 0.38), r.width().max(220.0) * 0.75, art.tint, glow(&art));
     if art.weapon {
         if let Some(uri) = &art.face {
             let s = (r.width() * 0.72).min(r.height() * 0.5);
@@ -1999,7 +2054,7 @@ fn luck_card(ui: &egui::Ui, cx: &Ctx, label: &str, f: Option<&Five>, r: Rect, re
     };
     let pull = &f.star.pull;
     let art = item_art(cx.store, &pull.resource_type, &pull.resource_id, &pull.name, true);
-    radial(&p, pos2(r.right() - r.width() * 0.2, r.center().y), r.height() * 1.1, art.tint, glow(&art));
+    glow_in(&p, r, R_PANEL as f32, pos2(r.right() - r.width() * 0.2, r.center().y), r.height() * 1.1, art.tint, glow(&art));
     if art.weapon {
         if let Some(uri) = &art.face {
             let s = (r.height() - 2.0 * S4).min(150.0);
@@ -2490,7 +2545,7 @@ fn seg_row(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Account,
     // Fundo: a arte da 5★ surge pela direita do cabeçalho, sobre um brilho na cor do elemento.
     if let Some(a) = &art {
         let zone = Rect::from_min_max(pos2(hr.right() - hr.width().min(520.0) * 0.55, hr.top() + 1.0), hr.max - vec2(1.0, 1.0));
-        radial(&p, pos2(zone.right() - zone.width() * 0.3, zone.center().y), zone.height() * 1.6, a.tint, 0.10 + 0.06 * hov);
+        glow_in(&p, hr, R_PANEL as f32, pos2(zone.right() - zone.width() * 0.3, zone.center().y), zone.height() * 1.6, a.tint, 0.10 + 0.06 * hov);
         let (uri, focus) = match (&a.card, &a.face) {
             (Some(c), _) if !a.weapon => (Some(c), vec2(0.5, 0.18)),
             (_, f) => (f.as_ref(), vec2(0.5, 0.5)),
