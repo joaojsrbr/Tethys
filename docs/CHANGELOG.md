@@ -15,7 +15,11 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
   - **Favoritos e planos de farm** ficam guardados no navegador junto com o `conta.db`.
   - **Diferenças do desktop:** sem os logs do jogo e sem a pasta `raw/`.
 
+- **Plano de farm: quanto você já tem de cada material.** O clique no material abre "Já tenho [ 10 ] de 46" (campo já focado, com − e +, "Tenho tudo" e "Zerar"). O card mostra quanto falta, quanto já tem e uma barra fina; chegando ao total, conta como pronto. Guardado no `conta.db`.
+
 ### Mudado
+- **Web sem controles de janela:** sem minimizar/maximizar/fechar, sem bordas de redimensionar e sem moldura (a janela é a aba do navegador).
+- **Plano de farm:** nome e resumo do card cortam com reticências antes dos botões em telas estreitas.
 - **Pasta do app portátil:** a versão release grava em `data/` ao lado do `.exe`, e o `app.ron` vai junto.
   - Quem já tem biblioteca em `%LOCALAPPDATA%\TETHYS` continua nela.
   - O `app.ron` antigo (`%APPDATA%\TETHYS\data`) é copiado na primeira abertura.

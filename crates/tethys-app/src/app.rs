@@ -1039,7 +1039,7 @@ impl TethysApp {
                 if drag.drag_started() {
                     ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
                 }
-                if drag.double_clicked() {
+                if drag.double_clicked() && !cfg!(target_arch = "wasm32") {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
                 }
                 ui.horizontal_centered(|ui| {
@@ -1113,16 +1113,21 @@ impl TethysApp {
                             ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, glyph, egui::FontId::proportional(13.0), theme::mix(MUTED, STAR, hov));
                             resp.clicked()
                         };
-                        if wbtn(ui, "✕", true) {
-                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        // Na web a janela é a aba do navegador: sem botões de janela.
+                        if cfg!(target_arch = "wasm32") {
+                            ui.add_space(S4);
+                        } else {
+                            if wbtn(ui, "✕", true) {
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                            }
+                            if wbtn(ui, if maximized { "❐" } else { "☐" }, false) {
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+                            }
+                            if wbtn(ui, "—", false) {
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                            }
+                            ui.add_space(S3);
                         }
-                        if wbtn(ui, if maximized { "❐" } else { "☐" }, false) {
-                            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
-                        }
-                        if wbtn(ui, "—", false) {
-                            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
-                        }
-                        ui.add_space(S3);
                         // Busca global
                         let (r, resp) = ui.allocate_exact_size(Vec2::new(330.0, 30.0), Sense::click());
                         let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.12);
@@ -1181,6 +1186,10 @@ impl TethysApp {
     /// a borda colorida do sistema) e um contorno fino do tema por cima de tudo, acompanhando o
     /// raio dos cantos. Maximizada, a janela vai de ponta a ponta, sem contorno.
     fn window_edge(&mut self, ctx: &egui::Context) {
+        // Na web a página ocupa a aba toda: sem moldura de janela.
+        if cfg!(target_arch = "wasm32") {
+            return;
+        }
         if !self.native_edge {
             self.native_edge = round_window_corners();
         }
@@ -1194,7 +1203,7 @@ impl TethysApp {
 
     /// Bordas de redimensionar da janela sem moldura.
     fn resize_edges(&self, ctx: &egui::Context) {
-        if ctx.input(|i| i.viewport().maximized.unwrap_or(false)) {
+        if cfg!(target_arch = "wasm32") || ctx.input(|i| i.viewport().maximized.unwrap_or(false)) {
             return;
         }
         use egui::{CursorIcon as C, ResizeDirection as D};

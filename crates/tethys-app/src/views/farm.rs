@@ -590,13 +590,16 @@ pub fn show_plan(ui: &mut egui::Ui, cx: &mut Ctx) {
             crate::user::init(ui.ctx(), &cx.store.data_dir);
             let mut done: std::collections::BTreeSet<u32> = crate::user::get_or_migrate(ui.ctx(), "farm_done", egui::Id::unique("farm_done")).unwrap_or_default();
             let done_before = done.clone();
+            // Quanto já tem de cada material, quando não é tudo (ex.: 10 de 46).
+            let mut have: Have = crate::user::get(ui.ctx(), "farm_have").unwrap_or_default();
+            let have_before = have.clone();
             let w = ui.available_width();
             let lw = if w >= 980.0 { (w * 0.36).floor() } else { w };
             let mut remove: Option<u32> = None;
             // Um card aberto por vez: editar aqui mesmo, sem ir até a página do Resonator.
             let open_id = egui::Id::unique("farm_plan_open");
             let now = ui.input(|i| i.time);
-            let left = |ui: &mut egui::Ui, cx: &mut Ctx, remove: &mut Option<u32>, done: &std::collections::BTreeSet<u32>| {
+            let left = |ui: &mut egui::Ui, cx: &mut Ctx, remove: &mut Option<u32>, done: &std::collections::BTreeSet<u32>, have: &Have| {
                 let mut open: Option<u32> = ui.ctx().data(|d| d.get_temp(open_id)).flatten();
                 ui.label(theme::label(format!("No plano · {}", rows.len())));
                 ui.add_space(S2);
@@ -613,10 +616,14 @@ pub fn show_plan(ui: &mut egui::Ui, cx: &mut Ctx) {
                                 paint_round_image(ui.ctx(), ui.painter(), &cx.store.asset_uri(i), ar, Color32::WHITE);
                             }
                             ui.painter().circle_stroke(ar.center(), 20.0, Stroke::new(1.0, tint));
-                            ui.vertical(|ui| {
+                            // Nome e resumo cortam com reticências antes dos botões (tela estreita),
+                            // com o texto inteiro no hover.
+                            let text_w = (ui.available_width() - 196.0).max(60.0);
+                            ui.allocate_ui_with_layout(vec2(text_w, 40.0), Layout::top_down(Align::Min), |ui| {
+                                ui.set_width(text_w);
                                 ui.spacing_mut().item_spacing.y = 2.0;
-                                ui.label(theme::title(loc(&r.name), FS_CONTROL + 1.0));
-                                ui.label(RichText::new(summary).color(MUTED).size(FS_LABEL));
+                                ui.add(egui::Label::new(theme::title(loc(&r.name), FS_CONTROL + 1.0)).truncate());
+                                ui.add(egui::Label::new(RichText::new(summary).color(MUTED).size(FS_LABEL)).truncate());
                             });
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 if super::action_tip(ui.button("Tirar"), "Tira do plano (os ajustes ficam guardados)", None).clicked() {
@@ -634,7 +641,7 @@ pub fn show_plan(ui: &mut egui::Ui, cx: &mut Ctx) {
                         });
                         if !editing {
                             ui.add_space(S2);
-                            mats_strip(ui, cx.store, total, done, tint);
+                            mats_strip(ui, cx.store, total, done, have, tint);
                         }
                         if editing {
                             ui.add_space(S3);
@@ -652,7 +659,7 @@ pub fn show_plan(ui: &mut egui::Ui, cx: &mut Ctx) {
                 }
                 ui.ctx().data_mut(|d| d.insert_temp(open_id, open));
             };
-            let right = |ui: &mut egui::Ui, store: &crate::app::Store, done: &mut std::collections::BTreeSet<u32>| {
+            let right = |ui: &mut egui::Ui, store: &crate::app::Store, done: &mut std::collections::BTreeSet<u32>, have: &mut Have| {
                 let mut all = sum_costs(rows.iter().flat_map(|row| row.2.iter()));
                 sort_items(&mut all);
                 let gold = all.iter().find(|i| i.id == GOLD).map_or(0, |g| g.count as u64);
@@ -667,21 +674,20 @@ pub fn show_plan(ui: &mut egui::Ui, cx: &mut Ctx) {
                 let group_of = |id: u32| uses.get(&id).map_or(Group::Exp, Group::of);
                 let exp: u64 = rows.iter().map(|row| row.5).sum();
                 let potions_n: u64 = mats.iter().filter(|i| group_of(i.id) == Group::Exp).map(|i| i.count as u64).sum();
-                let ready = mats.iter().filter(|i| done.contains(&i.id)).count();
+                let ready = mats.iter().filter(|i| is_ready(done, have, i)).count();
 
                 ui.label(theme::label("Total do plano"));
                 ui.add_space(S2);
                 summary_strip(ui, store, gold, exp, potions_n, (ready, mats.len()), rows.len());
                 ui.add_space(S3);
 
-                let mut toggle: Option<u32> = None;
                 let mut clear = false;
                 theme::panel_frame().show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(format!("{} materiais", mats.len())).family(theme::strong()).size(FS_CONTROL).color(STAR));
-                        ui.label(RichText::new("clique no que já tem para marcar como pronto").size(FS_LABEL).color(FAINT));
-                        if ready > 0 {
+                        ui.label(RichText::new("clique num material para dizer quanto já tem").size(FS_LABEL).color(FAINT));
+                        if ready > 0 || !have.is_empty() {
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 if link(ui, "Desmarcar todos") {
                                     clear = true;
@@ -695,16 +701,17 @@ pub fn show_plan(ui: &mut egui::Ui, cx: &mut Ctx) {
                             continue;
                         }
                         // O que falta primeiro; os prontos descem para o fim do grupo.
-                        items.sort_by_key(|i| done.contains(&i.id));
+                        items.sort_by_key(|i| is_ready(done, have, i));
                         ui.add_space(S3);
-                        group_head(ui, g.title(), items.len(), items.iter().filter(|i| done.contains(&i.id)).count());
+                        group_head(ui, g.title(), items.len(), items.iter().filter(|i| is_ready(done, have, i)).count());
                         ui.add_space(S2);
                         let cw = fill_width(ui.available_width(), 250.0, S2);
                         ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing = vec2(S2, S1);
                             for it in items {
-                                let is_done = done.contains(&it.id);
-                                let resp = total_tile(ui, store, it, cw, is_done);
+                                let got = got_of(done, have, it);
+                                let is_done = got >= it.count;
+                                let resp = total_tile(ui, store, it, cw, got);
                                 let name = item_name(store, it.id);
                                 let resp = resp.on_hover_ui(|ui| {
                                     super::tip_title(ui, &name, Some(if is_done { "Material · pronto" } else { "Material" }));
@@ -723,24 +730,18 @@ pub fn show_plan(ui: &mut egui::Ui, cx: &mut Ctx) {
                                         }
                                     }
                                     ui.add_space(S1);
-                                    ui.label(RichText::new(if is_done { "Clique para voltar a faltar." } else { "Clique se já tem tudo isso." }).size(FS_LABEL).color(FAINT));
+                                    ui.label(RichText::new("Clique para dizer quanto já tem.").size(FS_LABEL).color(FAINT));
                                 });
-                                if resp.clicked() {
-                                    toggle = Some(it.id);
-                                }
+                                have_popup(&resp, it, done, have);
                             }
                         });
                     }
                     ui.add_space(S3);
                     ui.label(RichText::new(exp_note(!potions.is_empty())).color(FAINT).size(FS_LABEL));
                 });
-                if let Some(id) = toggle {
-                    if !done.remove(&id) {
-                        done.insert(id);
-                    }
-                }
                 if clear {
                     done.clear();
+                    have.clear();
                 }
             };
             if lw < w {
@@ -748,21 +749,24 @@ pub fn show_plan(ui: &mut egui::Ui, cx: &mut Ctx) {
                     ui.spacing_mut().item_spacing.x = S4;
                     ui.allocate_ui_with_layout(vec2(lw, 0.0), Layout::top_down(Align::Min), |ui| {
                         ui.set_width(lw);
-                        left(ui, cx, &mut remove, &done);
+                        left(ui, cx, &mut remove, &done, &have);
                     });
                     let rw = ui.available_width();
                     ui.allocate_ui_with_layout(vec2(rw, 0.0), Layout::top_down(Align::Min), |ui| {
                         ui.set_width(rw);
-                        right(ui, cx.store, &mut done);
+                        right(ui, cx.store, &mut done, &mut have);
                     });
                 });
             } else {
-                left(ui, cx, &mut remove, &done);
+                left(ui, cx, &mut remove, &done, &have);
                 ui.add_space(S4);
-                right(ui, cx.store, &mut done);
+                right(ui, cx.store, &mut done, &mut have);
             }
             if done != done_before {
                 crate::user::set(ui.ctx(), "farm_done", &done);
+            }
+            if have != have_before {
+                crate::user::set(ui.ctx(), "farm_have", &have);
             }
             if let Some(id) = remove {
                 if let Some(p) = cx.farm.get_mut(&id) {
@@ -802,8 +806,93 @@ fn paint_mat(ui: &egui::Ui, store: &crate::app::Store, it: &ItemCost, r: Rect, d
     }
 }
 
-/// Uma célula do total: ícone, nome e quantidade. O clique marca como pronto.
-fn total_tile(ui: &mut egui::Ui, store: &crate::app::Store, it: &ItemCost, w: f32, done: bool) -> egui::Response {
+/// Quanto já tem de cada material (id → quantidade), quando não é tudo. "Tudo" fica em `farm_done`.
+type Have = BTreeMap<u32, u32>;
+
+/// Quanto já tem deste material, até o que o plano pede.
+fn got_of(done: &std::collections::BTreeSet<u32>, have: &Have, it: &ItemCost) -> u32 {
+    if done.contains(&it.id) {
+        it.count
+    } else {
+        have.get(&it.id).copied().unwrap_or(0).min(it.count)
+    }
+}
+
+fn is_ready(done: &std::collections::BTreeSet<u32>, have: &Have, it: &ItemCost) -> bool {
+    got_of(done, have, it) >= it.count
+}
+
+/// Popover do material (abre no clique): quanto já tem, com "Tenho tudo" e "Zerar".
+fn have_popup(resp: &egui::Response, it: &ItemCost, done: &mut std::collections::BTreeSet<u32>, have: &mut Have) {
+    // Fechado: esquece o texto do campo (na próxima abertura ele volta focado e selecionado).
+    if !egui::Popup::is_id_open(&resp.ctx, egui::Popup::default_response_id(resp)) {
+        resp.ctx.data_mut(|d| d.remove::<String>(egui::Id::unique(("farm_have_buf", it.id))));
+    }
+    egui::Popup::menu(resp).width(220.0).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+        ui.set_width(220.0);
+        ui.spacing_mut().item_spacing.y = S2;
+        ui.label(RichText::new("Já tenho").size(FS_LABEL).color(MUTED));
+        let mut n = got_of(done, have, it);
+        let before = n;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            if ui.add_enabled(n > 0, egui::Button::new("−").min_size(vec2(26.0, 26.0))).clicked() {
+                n -= 1;
+            }
+            // Campo de número: abre focado e com o texto selecionado (é só digitar e Enter).
+            let buf_id = egui::Id::unique(("farm_have_buf", it.id));
+            let first = ui.ctx().data(|d| d.get_temp::<String>(buf_id)).is_none();
+            let mut text = ui.ctx().data(|d| d.get_temp::<String>(buf_id)).unwrap_or_else(|| n.to_string());
+            let edit_id = egui::Id::unique(("farm_have_edit", it.id));
+            let r = ui.add(egui::TextEdit::singleline(&mut text).id(edit_id).desired_width(64.0).align(Align2::CENTER_CENTER).font(FontId::monospace(FS_CONTROL)));
+            if first {
+                r.request_focus();
+                if let Some(mut st) = egui::TextEdit::load_state(ui.ctx(), edit_id) {
+                    let all = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(text.chars().count()));
+                    st.cursor.set_char_range(Some(all));
+                    st.store(ui.ctx(), edit_id);
+                }
+            }
+            if r.changed() {
+                let digits: String = text.chars().filter(char::is_ascii_digit).collect();
+                n = digits.parse::<u64>().map_or(0, |v| v.min(it.count as u64) as u32);
+            }
+            if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                ui.close();
+            }
+            if ui.add_enabled(n < it.count, egui::Button::new("+").min_size(vec2(26.0, 26.0))).clicked() {
+                n += 1;
+            }
+            ui.label(RichText::new(format!("de {}", fmt_thousands(it.count as u64))).monospace().color(FAINT));
+            // O texto digitado vale enquanto o campo está em uso; os botões reescrevem o número.
+            let shown = if r.changed() || r.has_focus() && n == before { text } else { n.to_string() };
+            ui.ctx().data_mut(|d| d.insert_temp(buf_id, shown));
+        });
+        ui.horizontal(|ui| {
+            if ui.button("Tenho tudo").clicked() {
+                n = it.count;
+                ui.close();
+            }
+            if ui.add_enabled(n > 0, egui::Button::new("Zerar")).clicked() {
+                n = 0;
+            }
+        });
+        if n != before {
+            // Tudo vira "pronto" (continua pronto se o plano crescer); o resto guarda o número.
+            have.remove(&it.id);
+            done.remove(&it.id);
+            if n >= it.count {
+                done.insert(it.id);
+            } else if n > 0 {
+                have.insert(it.id, n);
+            }
+        }
+    });
+}
+
+/// Uma célula do total: ícone, nome, quanto falta e quanto já tem. O clique abre [`have_popup`].
+fn total_tile(ui: &mut egui::Ui, store: &crate::app::Store, it: &ItemCost, w: f32, got: u32) -> egui::Response {
+    let done = got >= it.count;
     let (cell, resp) = ui.allocate_exact_size(vec2(w, 58.0), Sense::click());
     let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.12);
     if hov > 0.0 {
@@ -815,11 +904,23 @@ fn total_tile(ui: &mut egui::Ui, store: &crate::app::Store, it: &ItemCost, w: f3
     let tx = ir.right() + S3;
     let name = item_name(store, it.id);
     let nr = text_elided(&p, pos2(tx, cell.center().y - 17.0), &name, FontId::proportional(FS_LABEL + 1.0), if done { FAINT } else { TEXT }, cell.right() - tx - 6.0);
+    let line_y = cell.center().y + 10.0;
     if done {
         p.hline(nr.x_range(), nr.center().y + 1.0, Stroke::new(1.0, with_alpha(FAINT, 0.8)));
-        p.text(pos2(tx, cell.center().y + 10.0), Align2::LEFT_CENTER, format!("× {} · pronto", fmt_thousands(it.count as u64)), FontId::monospace(FS_LABEL), FAINT);
+        p.text(pos2(tx, line_y), Align2::LEFT_CENTER, format!("× {} · pronto", fmt_thousands(it.count as u64)), FontId::monospace(FS_LABEL), FAINT);
     } else {
-        p.text(pos2(tx, cell.center().y + 10.0), Align2::LEFT_CENTER, format!("× {}", fmt_thousands(it.count as u64)), FontId::monospace(FS_LABEL + 1.0), rarity_color(it.rarity.max(1)));
+        // O número grande é o que ainda falta; ao lado, de quanto e quanto já tem.
+        let left = it.count - got;
+        let r = p.text(pos2(tx, line_y), Align2::LEFT_CENTER, format!("× {}", fmt_thousands(left as u64)), FontId::monospace(FS_LABEL + 1.0), rarity_color(it.rarity.max(1)));
+        if got > 0 {
+            let room = cell.right() - r.right() - S2 - 6.0;
+            text_elided(&p, pos2(r.right() + S2, line_y - 6.0), &format!("de {} · tenho {}", fmt_thousands(it.count as u64), fmt_thousands(got as u64)), FontId::proportional(FS_LABEL), FAINT, room);
+            // Barra fina do progresso, sob o texto.
+            let bar = Rect::from_min_max(pos2(tx, cell.bottom() - 7.0), pos2(cell.right() - 10.0, cell.bottom() - 5.0));
+            p.rect_filled(bar, 1.0, CONTROL);
+            let fill = Rect::from_min_size(bar.min, vec2(bar.width() * got as f32 / it.count as f32, bar.height()));
+            p.rect_filled(fill, 1.0, with_alpha(rarity_color(it.rarity.max(1)), 0.8));
+        }
     }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
@@ -914,13 +1015,13 @@ fn summary_strip(ui: &mut egui::Ui, store: &crate::app::Store, gold: u64, exp: u
 }
 
 /// Os materiais de um Resonator numa fileira de ícones pequenos, com quantos já estão prontos.
-fn mats_strip(ui: &mut egui::Ui, store: &crate::app::Store, total: &[ItemCost], done: &std::collections::BTreeSet<u32>, tint: Color32) {
+fn mats_strip(ui: &mut egui::Ui, store: &crate::app::Store, total: &[ItemCost], done: &std::collections::BTreeSet<u32>, have: &Have, tint: Color32) {
     let mats: Vec<&ItemCost> = total.iter().filter(|i| i.id != GOLD).collect();
     if mats.is_empty() {
         ui.label(RichText::new("Nada a farmar neste intervalo.").size(FS_LABEL).color(FAINT));
         return;
     }
-    let ready = mats.iter().filter(|i| done.contains(&i.id)).count();
+    let ready = mats.iter().filter(|i| is_ready(done, have, i)).count();
     let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover());
     let p = ui.painter_at(row);
     let label = format!("{ready} de {} prontos", mats.len());
@@ -931,7 +1032,7 @@ fn mats_strip(ui: &mut egui::Ui, store: &crate::app::Store, total: &[ItemCost], 
     let shown = if mats.len() > fit { fit.saturating_sub(1) } else { mats.len() };
     let mut x = row.left();
     for it in mats.iter().take(shown) {
-        paint_mat(ui, store, it, Rect::from_min_size(pos2(x, row.center().y - sz / 2.0), Vec2::splat(sz)), done.contains(&it.id), 0.0);
+        paint_mat(ui, store, it, Rect::from_min_size(pos2(x, row.center().y - sz / 2.0), Vec2::splat(sz)), is_ready(done, have, it), 0.0);
         x += sz + gap;
     }
     if shown < mats.len() {
