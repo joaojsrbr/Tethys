@@ -9,7 +9,7 @@ use tethys_sync::{SyncEvent, SyncOptions};
 #[derive(Parser)]
 #[command(version)]
 struct Args {
-    /// Pasta do app. Padrão: %LOCALAPPDATA%\TETHYS (ou TETHYS_DATA_DIR).
+    /// Pasta do app. Padrão: pasta "data" ao lado do executável (ou TETHYS_DATA_DIR).
     #[arg(long)]
     data_dir: Option<PathBuf>,
     /// Idiomas, o primeiro é o principal.
@@ -43,7 +43,8 @@ fn main() -> Result<()> {
     eprintln!("Pasta do app: {}", opts.data_dir.display());
     let summary = tethys_sync::sync(&opts, &|e| match e {
         SyncEvent::Stage(s) => eprintln!("» {s:?}"),
-        SyncEvent::Assets { done, total, .. } if done == total || done % 25 == 0 => eprintln!("  assets {done}/{total}"),
+        SyncEvent::Fetching { source, files } if files == 1 || files.is_multiple_of(25) => eprintln!("  {source}: {files} documentos"),
+        SyncEvent::Assets { done, total, .. } if done == total || done.is_multiple_of(25) => eprintln!("  assets {done}/{total}"),
         _ => {}
     })?;
     eprintln!(

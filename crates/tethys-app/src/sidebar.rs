@@ -645,6 +645,7 @@ fn sync_footer(ui: &mut egui::Ui, k: f32, store: &Store, st: &SyncStatus, action
         let detail = match st.stage {
             Some(tethys_sync::Stage::Assets) if st.total > 0 => format!("Assets {}/{}", st.done, st.total),
             Some(tethys_sync::Stage::Writing) => "Gravando…".into(),
+            _ if st.fetched_files > 0 => format!("{} ({})", st.source.as_deref().unwrap_or("Fontes"), st.fetched_files),
             _ => "Consultando fontes…".into(),
         };
         ("Sincronizando", detail, SKY)
@@ -1266,7 +1267,13 @@ fn sync_chip(ui: &mut egui::Ui, rect: Rect, store: &Store, st: &SyncStatus, acts
         let sweep = if st.total > 0 { std::f32::consts::TAU * st.done as f32 / st.total as f32 } else { 1.6 };
         let start = if st.total > 0 { -std::f32::consts::FRAC_PI_2 } else { t * 5.0 };
         p.add(arc(c, 6.0, start, sweep, Stroke::new(1.5, SKY)));
-        ("Sincronizando", if st.total > 0 { format!("{}/{}", st.done, st.total) } else { "…".to_string() }, SKY)
+        let label = match st.stage {
+            Some(tethys_sync::Stage::Assets) if st.total > 0 => format!("{}/{}", st.done, st.total),
+            Some(tethys_sync::Stage::Writing) => "grav.".to_string(),
+            _ if st.fetched_files > 0 => format!("{} arq.", st.fetched_files),
+            _ => "…".to_string(),
+        };
+        ("Sincronizando", label, SKY)
     } else if st.last_error.is_some() {
         p.circle_stroke(c, 6.0, Stroke::new(1.5, LAMENT));
         p.text(c, Align2::CENTER_CENTER, "!", FontId::new(FS_LABEL - 2.0, theme::strong()), LAMENT);

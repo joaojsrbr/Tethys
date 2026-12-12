@@ -91,11 +91,82 @@ pub fn import_legacy(data_dir: &Path) -> Result<bool> {
     Ok(true)
 }
 
-/// Pasta padrão do app no Windows: `%LOCALAPPDATA%\TETHYS`. Fora do Windows: `./data/app`.
+/// Pasta padrão do app:
+/// 1. `TETHYS_DATA_DIR`, quando definida;
+/// 2. `<workspace>/data/app`, quando executado de dentro de `target/` do repositório Cargo;
+/// 3. `<pasta do exe>/data`, na versão portátil/release (se a pasta aceitar escrita);
+/// 4. `%LOCALAPPDATA%\TETHYS` (ou `./data/app`), se a pasta do executável for somente-leitura.
 pub fn default_data_dir() -> PathBuf {
-    std::env::var_os("TETHYS_DATA_DIR")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("LOCALAPPDATA").map(|p| PathBuf::from(p).join("TETHYS")))
+    let exe = std::env::current_exe().ok();
+    resolve_default_data_dir(
+        std::env::var_os("TETHYS_DATA_DIR").filter(|v| !v.is_empty()).map(PathBuf::from),
+        exe.as_deref(),
+        std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()).map(PathBuf::from),
+        dir_is_writable,
+    )
+}
+
+fn cargo_workspace_root(exe_path: &Path) -> Option<PathBuf> {
+    for anc in exe_path.ancestors() {
+        if anc.file_name().is_some_and(|n| n == "target") {
+            if let Some(root) = anc.parent().filter(|p| p.join("Cargo.toml").is_file()) {
+                return Some(root.to_path_buf());
+            }
+        }
+    }
+    None
+}
+
+fn dir_is_writable(dir: &Path) -> bool {
+    let probe_dir = if dir.is_dir() {
+        dir
+    } else {
+        match dir.parent() {
+            Some(p) if p.is_dir() => p,
+            _ => return false,
+        }
+    };
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let probe = probe_dir.join(format!(".tethys-write-probe-{}-{stamp}", std::process::id()));
+    match fs::OpenOptions::new().write(true).create_new(true).open(&probe) {
+        Ok(file) => {
+            drop(file);
+            let _ = fs::remove_file(&probe);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+pub fn resolve_default_data_dir(
+    env_dir: Option<PathBuf>,
+    exe_path: Option<&Path>,
+    local_app_data: Option<PathBuf>,
+    is_writable: impl Fn(&Path) -> bool,
+) -> PathBuf {
+    if let Some(dir) = env_dir {
+        return dir;
+    }
+    if let Some(exe) = exe_path {
+        if let Some(root) = cargo_workspace_root(exe) {
+            return root.join("data").join("app");
+        }
+        if let Some(exe_dir) = exe.parent().filter(|p| !p.as_os_str().is_empty()) {
+            let portable = exe_dir.join("data");
+            // Quem já tem biblioteca na pasta antiga (`%LOCALAPPDATA%\TETHYS`) continua nela:
+            // atualizar para uma versão portátil não pode "perder" os dados.
+            if let Some(old) = local_app_data.as_ref().map(|p| p.join("TETHYS")) {
+                if old.join(db::DB_FILE).is_file() && !portable.join(db::DB_FILE).is_file() {
+                    return old;
+                }
+            }
+            if is_writable(&portable) {
+                return portable;
+            }
+        }
+    }
+    local_app_data
+        .map(|p| p.join("TETHYS"))
         .unwrap_or_else(|| PathBuf::from("data/app"))
 }
 
@@ -515,4 +586,93 @@ fn sha256_hex(bytes: &[u8]) -> String {
 
 fn now_unix() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::source::Batch;
+
+    #[test]
+    fn default_data_dir_cria_pasta_data_ao_lado_do_exe_na_release() {
+        let exe = Path::new(r"D:\projetos\TETHYS\dist\0.1.2\tethys-0.1.2-windows-x64\tethys.exe");
+        let got = resolve_default_data_dir(None, Some(exe), Some(PathBuf::from(r"C:\Users\u\AppData\Local")), |_| true);
+        assert_eq!(got, PathBuf::from(r"D:\projetos\TETHYS\dist\0.1.2\tethys-0.1.2-windows-x64\data"));
+    }
+
+    #[test]
+    fn default_data_dir_cai_para_localappdata_se_pasta_do_exe_somente_leitura() {
+        let exe = Path::new(r"C:\Program Files\TETHYS\tethys.exe");
+        let got = resolve_default_data_dir(None, Some(exe), Some(PathBuf::from(r"C:\Users\u\AppData\Local")), |_| false);
+        assert_eq!(got, PathBuf::from(r"C:\Users\u\AppData\Local\TETHYS"));
+    }
+
+    #[test]
+    fn default_data_dir_usa_data_app_quando_roda_de_target_do_cargo() {
+        let root = std::env::temp_dir().join(format!("tethys-dir-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let exe_dir = root.join("target").join("debug");
+        fs::create_dir_all(&exe_dir).unwrap();
+        fs::write(root.join("Cargo.toml"), "[workspace]\n").unwrap();
+        let exe = exe_dir.join("tethys.exe");
+
+        let got = resolve_default_data_dir(None, Some(&exe), Some(PathBuf::from(r"C:\Users\u\AppData\Local")), |_| true);
+        let _ = fs::remove_dir_all(&root);
+        assert_eq!(got, root.join("data").join("app"));
+    }
+
+    #[test]
+    fn default_data_dir_mantem_biblioteca_existente_no_localappdata() {
+        let root = std::env::temp_dir().join(format!("tethys-dir-old-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let local = root.join("Local");
+        fs::create_dir_all(local.join("TETHYS")).unwrap();
+        fs::write(local.join("TETHYS").join(db::DB_FILE), b"").unwrap();
+        let exe = root.join("portatil").join("tethys.exe");
+        let got = resolve_default_data_dir(None, Some(&exe), Some(local.clone()), |_| true);
+        let _ = fs::remove_dir_all(&root);
+        assert_eq!(got, local.join("TETHYS"));
+    }
+
+    #[test]
+    fn default_data_dir_respeita_tethys_data_dir() {
+        let exe = Path::new(r"D:\tethys\tethys.exe");
+        let got = resolve_default_data_dir(Some(PathBuf::from(r"E:\custom-data")), Some(exe), None, |_| true);
+        assert_eq!(got, PathBuf::from(r"E:\custom-data"));
+    }
+
+    struct FakeSource;
+    impl Source for FakeSource {
+        fn info(&self, _langs: &[String]) -> SourceInfo {
+            SourceInfo { id: "fake".into(), name: "Fake Source".into(), base_url: "https://example.invalid".into(), endpoints: vec![] }
+        }
+        fn fetch(&self, _http: &dyn Http, _langs: &[String], raw_sink: source::RawSink) -> Result<Batch> {
+            raw_sink("raw/fake/a.json", b"{}")?;
+            raw_sink("raw/fake/b.json", b"{}")?;
+            Ok(Batch::default())
+        }
+    }
+
+    #[test]
+    fn sync_emite_progresso_de_fontes_durante_fetching() {
+        let dir = std::env::temp_dir().join(format!("tethys-sync-fetch-ev-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let opts = SyncOptions {
+            data_dir: dir.clone(),
+            langs: vec!["pt".into()],
+            force_assets: false,
+            concurrency: 1,
+            sources: SourceSet { nanoka: false, kuro_guides: false },
+        };
+        let events: Mutex<Vec<(String, usize)>> = Mutex::new(vec![]);
+        let sources: Vec<Box<dyn Source>> = vec![Box::new(FakeSource)];
+        sync_with(&opts, &sources, &|ev| {
+            if let SyncEvent::Fetching { source, files } = ev {
+                events.lock().unwrap().push((source, files));
+            }
+        })
+        .unwrap();
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(*events.lock().unwrap(), vec![("Fake Source".to_string(), 1), ("Fake Source".to_string(), 2)]);
+    }
 }

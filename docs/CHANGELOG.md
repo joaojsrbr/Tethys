@@ -14,6 +14,11 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
   - **Diferenças do desktop:** sem os logs do jogo, sem as equipes dos guias da Kuro (o servidor deles bloqueia pedidos de outros sites) e sem a pasta `raw/`.
 
 ### Mudado
+- **Pasta do app portátil:** a versão release grava em `data/` ao lado do `.exe`, e o `app.ron` vai junto.
+  - Quem já tem biblioteca em `%LOCALAPPDATA%\TETHYS` continua nela.
+  - O `app.ron` antigo (`%APPDATA%\TETHYS\data`) é copiado na primeira abertura.
+  - Com a pasta do `.exe` somente-leitura, volta para `%LOCALAPPDATA%\TETHYS`.
+- **Progresso do sync na consulta às fontes:** barra lateral e Fontes de dados mostram a fonte e quantos documentos chegaram.
 - **`tethys-sync` também compila para o navegador.**
   - A rede fica atrás do trait `Http`: `reqwest` no desktop, `fetch` no Worker.
   - O sync foi dividido em fases (`collect` → `plan_assets`/`Downloads` → `finish`).

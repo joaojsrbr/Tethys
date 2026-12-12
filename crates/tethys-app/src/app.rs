@@ -431,6 +431,7 @@ const STORAGE_KEY: &str = "tethys";
 
 pub struct TethysApp {
     store: Store,
+    data_dir_from_env: bool,
     sync: SyncController,
     view: View,
     back: Vec<View>,
@@ -701,7 +702,10 @@ impl TethysApp {
         theme::apply(&cc.egui_ctx);
         let p: Persisted = cc.storage.and_then(|s| eframe::get_value(s, STORAGE_KEY)).unwrap_or_default();
         // TETHYS_DATA_DIR (dev/testes) vence a pasta salva nas preferências.
-        let data_dir = std::env::var_os("TETHYS_DATA_DIR").map(PathBuf::from).or(p.data_dir).unwrap_or_else(tethys_sync::default_data_dir);
+        let env_dir = std::env::var_os("TETHYS_DATA_DIR").filter(|v| !v.is_empty()).map(PathBuf::from);
+        let data_dir_from_env = env_dir.is_some();
+        let data_dir = env_dir.or(p.data_dir).unwrap_or_else(tethys_sync::default_data_dir);
+        let _ = std::fs::create_dir_all(&data_dir);
         let store = Store::load(data_dir);
         crate::assets::install(&cc.egui_ctx, &store.data_dir);
         let initial_view = match start_view_from_args().or(p.view).unwrap_or(View::Home) {
@@ -712,6 +716,7 @@ impl TethysApp {
         let app = Self {
             sources: SourcesState::new(&store.data_dir),
             store,
+            data_dir_from_env,
             sync: SyncController::default(),
             view: initial_view,
             back: vec![],
@@ -815,10 +820,15 @@ impl TethysApp {
                 }
                 Action::Sync { force_assets } => self.sync.start(self.store.data_dir.clone(), force_assets, self.sync_sources, ctx.clone()),
                 Action::SetDataDir(dir) => {
+                    let _ = std::fs::create_dir_all(&dir);
+                    self.data_dir_from_env = false;
                     self.store = Store::load(dir);
                     self.sources = SourcesState::new(&self.store.data_dir);
                     // URIs são o conteúdo (sha256): texturas iguais seguem válidas na pasta nova.
                     crate::assets::refresh(ctx, &self.store.data_dir);
+                    if self.store.library.is_none() {
+                        self.sync.start(self.store.data_dir.clone(), false, self.sync_sources, ctx.clone());
+                    }
                 }
                 Action::OpenFolder(dir) => {
                     let _ = std::fs::create_dir_all(&dir);
@@ -1793,8 +1803,9 @@ impl eframe::App for TethysApp {
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        let default_dir = tethys_sync::default_data_dir();
         let p = Persisted {
-            data_dir: Some(self.store.data_dir.clone()),
+            data_dir: persisted_data_dir_to_save(&self.store.data_dir, &default_dir, self.data_dir_from_env),
             view: Some(self.view.clone()),
             sidebar_collapsed: persisted_sidebar_collapsed(self.sidebar_collapsed, self.sidebar_before_sky),
             sidebar_width: Some(self.sidebar_width),
@@ -1916,4 +1927,27 @@ fn work_area_at(_x: f32, _y: f32) -> Option<[i32; 4]> {
 
 fn persisted_sidebar_collapsed(collapsed: bool, before_sky: Option<bool>) -> bool {
     before_sky.unwrap_or(collapsed)
+}
+
+fn persisted_data_dir_to_save(current: &std::path::Path, default_dir: &std::path::Path, from_env: bool) -> Option<PathBuf> {
+    if from_env || current == default_dir {
+        None
+    } else {
+        Some(current.to_path_buf())
+    }
+}
+
+#[cfg(test)]
+mod data_dir_tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn nao_persiste_pasta_padrao_nem_override_de_ambiente() {
+        let def = Path::new(r"D:\tethys-0.1.2-windows-x64\data");
+        assert_eq!(persisted_data_dir_to_save(def, def, false), None);
+        assert_eq!(persisted_data_dir_to_save(Path::new(r"D:\projetos\TETHYS\data\app"), def, true), None);
+        let custom = Path::new(r"E:\minha-biblioteca-tethys");
+        assert_eq!(persisted_data_dir_to_save(custom, def, false), Some(custom.to_path_buf()));
+    }
 }

@@ -32,6 +32,16 @@ fn main() -> eframe::Result {
         println!("ícone gravado em {}", dir.display());
         return Ok(());
     }
+    let base_data_dir = tethys_sync::default_data_dir();
+    let _ = std::fs::create_dir_all(&base_data_dir);
+    // O app.ron morava na pasta padrão do eframe (`%APPDATA%\TETHYS\data`). Primeira abertura com a
+    // pasta nova: traz a cópia antiga, para preferências, favoritos e planos não sumirem.
+    let app_ron = base_data_dir.join("app.ron");
+    if !app_ron.exists() {
+        if let Some(old) = eframe::storage_dir("TETHYS").map(|d| d.join("app.ron")).filter(|p| p.is_file()) {
+            let _ = std::fs::copy(old, &app_ron);
+        }
+    }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("TETHYS — Arquivo da Black Shores")
@@ -41,6 +51,7 @@ fn main() -> eframe::Result {
             // Barra de título própria (integrada ao app); bordas de redimensionar feitas no app.
             .with_decorations(false),
         persist_window: true,
+        persistence_path: Some(app_ron),
         ..Default::default()
     };
     eframe::run_native("TETHYS", options, Box::new(|cc| Ok(Box::new(app::TethysApp::new(cc)))))

@@ -60,9 +60,31 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SourcesState) {
                 ui.add_space(S2);
                 let s = cx.sync;
                 if s.running {
-                    let frac = if s.total > 0 { s.done as f32 / s.total as f32 } else { 0.0 };
-                    ui.add(egui::ProgressBar::new(frac).desired_height(4.0).fill(SKY));
-                    ui.label(RichText::new(format!("{} de {} assets · {} baixados · {} reaproveitados · {} falhas", s.done, s.total, s.downloaded, s.reused, s.failed)).monospace().color(MUTED));
+                    ui.ctx().request_repaint();
+                    match s.stage {
+                        Some(tethys_sync::Stage::Assets) if s.total > 0 => {
+                            let frac = s.done as f32 / s.total as f32;
+                            ui.add(egui::ProgressBar::new(frac).desired_height(4.0).fill(SKY));
+                            ui.label(RichText::new(format!("{} de {} assets · {} baixados · {} reaproveitados · {} falhas", s.done, s.total, s.downloaded, s.reused, s.failed)).monospace().color(MUTED));
+                        }
+                        Some(tethys_sync::Stage::Writing) => {
+                            ui.horizontal(|ui| {
+                                ui.add(egui::Spinner::new().size(14.0).color(STAR));
+                                ui.label(RichText::new("Gravando biblioteca em tethys.db…").monospace().color(MUTED));
+                            });
+                        }
+                        _ => {
+                            let msg = if s.fetched_files > 0 {
+                                format!("Consultando {} · {} documentos recebidos…", s.source.as_deref().unwrap_or("fontes"), s.fetched_files)
+                            } else {
+                                "Conectando às fontes de dados…".to_string()
+                            };
+                            ui.horizontal(|ui| {
+                                ui.add(egui::Spinner::new().size(14.0).color(STAR));
+                                ui.label(RichText::new(msg).monospace().color(MUTED));
+                            });
+                        }
+                    }
                 } else if let Some(err) = &s.last_error {
                     ui.label(RichText::new(format!("A última sincronização falhou: {err}")).color(LAMENT));
                 }

@@ -30,7 +30,7 @@ const CARGO = require('./cargo').findCargo() || 'cargo';
 
 // Dados: por padrão a pasta do repositório (data/app), como nos testes; TETHYS_DATA_DIR vence.
 const env = { ...process.env };
-if (!env.TETHYS_DATA_DIR && fs.existsSync(path.join(ROOT, 'data', 'app'))) {
+if (!env.TETHYS_DATA_DIR) {
   env.TETHYS_DATA_DIR = path.join(ROOT, 'data', 'app');
 }
 

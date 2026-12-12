@@ -26,12 +26,11 @@ scripts/         atalhos Node: dev (recompila ao salvar), cargo, release
 
 ## Princípio: nada estático
 
-O app **não embute dado nem imagem do jogo**. Tudo vem do motor de sincronização, que grava na **pasta do app** (`%LOCALAPPDATA%\TETHYS` por padrão):
+O app **não embute dado nem imagem do jogo**. Tudo vem do motor de sincronização, que grava na **pasta do app** (`data/` ao lado do executável na versão portátil/release, ou `%LOCALAPPDATA%\TETHYS` se instalada numa pasta somente-leitura):
 
 ```
-library.json    dados normalizados (Resonators, elementos, tipos de arma…)
-manifest.json   cada asset guardado (url, bytes, sha256) + resumo do último sync
-assets/…        ícones e retratos, baixados uma vez e reaproveitados
+tethys.db       banco SQLite local (dados normalizados, fichas e assets deduplicados por sha256)
+app.ron         preferências da interface, favoritos e planos de farm desta instalação
 raw/…           respostas brutas das fontes (proveniência)
 ```
 
