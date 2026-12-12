@@ -82,18 +82,32 @@ mod web {
         e.as_string().or_else(|| e.dyn_ref::<js_sys::Error>().map(|e| String::from(e.message()))).unwrap_or_else(|| format!("{e:?}"))
     }
 
+    /// O servidor dos guias da Kuro não aceita pedidos de outro site. O build da página publica
+    /// uma cópia (`guides/`, feita por `scripts/web-guides.js`) e os pedidos vão para ela.
+    fn mirror(url: &str) -> Option<String> {
+        let path = url.strip_prefix(tethys_sync::kuro_guides::BASE_URL)?;
+        if path == "/role/avatar/list" {
+            return Some("./guides/roles.json".into());
+        }
+        let id: u32 = path.strip_prefix("/introduction/list?roleGbId=")?.parse().ok()?;
+        Some(format!("./guides/intro-{id}.json"))
+    }
+
     async fn fetch(req: &Req) -> std::result::Result<Vec<u8>, String> {
         let init = RequestInit::new();
         init.set_method(req.method);
         let headers = web_sys::Headers::new().map_err(js)?;
+        let mirrored = mirror(&req.url);
         for (k, v) in &req.headers {
-            headers.set(k, v).map_err(js)?;
+            if mirrored.is_none() {
+                headers.set(k, v).map_err(js)?;
+            }
         }
         init.set_headers(&headers);
         if let Some(b) = &req.body {
             init.set_body(&js_sys::Uint8Array::from(b.as_slice()));
         }
-        let resp: Response = JsFuture::from(scope().fetch_with_str_and_init(&req.url, &init)).await.map_err(js)?.unchecked_into();
+        let resp: Response = JsFuture::from(scope().fetch_with_str_and_init(mirrored.as_deref().unwrap_or(&req.url), &init)).await.map_err(js)?.unchecked_into();
         if !resp.ok() {
             return Err(format!("HTTP {}", resp.status()));
         }

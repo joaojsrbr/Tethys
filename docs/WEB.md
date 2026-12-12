@@ -24,6 +24,11 @@ página (tethys.wasm)                         Web Worker (tethys-worker.wasm)
   1. O `CacheHttp` responde o que já tem e anota o que falta.
   2. O que faltou é baixado em paralelo (12 por vez).
   3. A coleta roda de novo, até não faltar nada (umas 4 rodadas).
+- **Guias da Kuro:** o servidor deles não aceita pedidos de outro site.
+  - O `web.yml` roda `scripts/web-guides.js` depois do build e publica uma cópia em `guides/`. A cópia tem só ids, curtidas, titulares, reservas e autor, sem o texto dos guias (~300 KB).
+  - No Worker, os pedidos ao servidor dos guias vão para essa cópia (`mirror`).
+  - Ela é refeita a cada push e toda segunda-feira (agendamento do workflow).
+  - Sem a cópia (ex.: `trunk serve` sem rodar o script), o sync segue sem equipes, e o buraco negro do Céu só guarda as estrelas jogadas nele.
 - **Imagens:** sem threads, a decodificação roda na própria página, até ~8 ms por quadro (`assets::pump`).
 
 ## O que muda em relação ao desktop
@@ -33,7 +38,7 @@ página (tethys.wasm)                         Web Worker (tethys-worker.wasm)
 | Pasta do app | `%LOCALAPPDATA%\TETHYS` (ou a escolhida) | armazenamento do navegador |
 | Respostas brutas (`raw/`) | guardadas | não guardadas |
 | Convocações | URL colada, log do jogo ou arquivo de log | só a URL colada (o navegador não lê os logs do jogo) |
-| Equipes recomendadas (guias da Kuro) | sim | não: o servidor dos guias não aceita pedidos de outro site; o sync segue sem elas, e no Céu o buraco negro só guarda as estrelas jogadas nele (sem guias não há como saber quem "não tem laço") |
+| Equipes recomendadas (guias da Kuro) | direto do servidor | de uma cópia publicada com a página (veja abaixo) |
 | Cópias do `conta.db` antes de importar (`backups/`) | sim | não |
 
 ## Rodar localmente
@@ -50,6 +55,8 @@ trunk serve --release
 ```
 
 Isso abre em `http://127.0.0.1:8080`. Para só gerar os arquivos: `trunk build --release --dist ../../target/web --public-url ./`.
+
+Para ter as equipes localmente, depois do build (na raiz do repositório): `node scripts/web-guides.js target/web/guides`. O `trunk build` apaga a pasta, então rode de novo a cada build.
 
 ## Publicar
 

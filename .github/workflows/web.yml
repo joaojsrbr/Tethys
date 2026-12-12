@@ -3,6 +3,8 @@
 # A cada push no main (ou manual): compila o app para WebAssembly com o Trunk (app + Web Worker do
 # sync) e publica em https://<dono>.github.io/<repo>/. Os dados não vão junto: cada navegador
 # sincroniza direto das fontes e guarda a biblioteca no próprio armazenamento (veja docs/WEB.md).
+# A exceção são os guias da Kuro, copiados no build (o servidor deles bloqueia o navegador).
+# Um agendamento semanal republica a página para a cópia não envelhecer.
 #
 # Uma vez só, no GitHub: Settings → Pages → Source: "GitHub Actions".
 name: web
@@ -10,6 +12,8 @@ name: web
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: "17 6 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -48,6 +52,13 @@ jobs:
           CC_wasm32_unknown_unknown: clang
           AR_wasm32_unknown_unknown: llvm-ar
         run: trunk build --release --dist ../../target/web --public-url ./
+
+      # Cópia enxuta dos guias da Kuro (o servidor deles bloqueia o navegador). Falha não para o deploy.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Guias da Kuro
+        run: node scripts/web-guides.js target/web/guides
 
       - uses: actions/upload-pages-artifact@v3
         with:

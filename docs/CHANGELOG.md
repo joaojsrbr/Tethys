@@ -11,7 +11,9 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
   - **Sync no navegador:** a rede das fontes roda num Web Worker, e a página baixa as imagens e grava a biblioteca.
   - **Dados:** a biblioteca e as preferências ficam no armazenamento privado do navegador e voltam ao abrir a página.
   - **Convocações:** importação pela URL do histórico.
-  - **Diferenças do desktop:** sem os logs do jogo, sem as equipes dos guias da Kuro (o servidor deles bloqueia pedidos de outros sites) e sem a pasta `raw/`.
+  - **Equipes dos guias da Kuro:** vêm de uma cópia enxuta publicada com a página, porque o servidor deles bloqueia pedidos de outros sites. A cópia é refeita a cada push e toda semana.
+  - **Favoritos e planos de farm** ficam guardados no navegador junto com o `conta.db`.
+  - **Diferenças do desktop:** sem os logs do jogo e sem a pasta `raw/`.
 
 ### Mudado
 - **Pasta do app portátil:** a versão release grava em `data/` ao lado do `.exe`, e o `app.ron` vai junto.
