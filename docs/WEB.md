@@ -33,7 +33,7 @@ página (tethys.wasm)                         Web Worker (tethys-worker.wasm)
 | Pasta do app | `%LOCALAPPDATA%\TETHYS` (ou a escolhida) | armazenamento do navegador |
 | Respostas brutas (`raw/`) | guardadas | não guardadas |
 | Convocações | URL colada, log do jogo ou arquivo de log | só a URL colada (o navegador não lê os logs do jogo) |
-| Equipes recomendadas (guias da Kuro) | sim | não: o servidor dos guias não aceita pedidos de outro site; o sync segue sem elas |
+| Equipes recomendadas (guias da Kuro) | sim | não: o servidor dos guias não aceita pedidos de outro site; o sync segue sem elas, e no Céu o buraco negro só guarda as estrelas jogadas nele (sem guias não há como saber quem "não tem laço") |
 | Cópias do `conta.db` antes de importar (`backups/`) | sim | não |
 
 ## Rodar localmente

@@ -2423,7 +2423,9 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     // Quem não tem laço nenhum nos guias (ninguém leva para o time) e quem você jogou nele orbitam
     // o disco de acreção, num canto do arranjo longe das estrelas. Entrar é uma espiral; o
     // resgate (clique) devolve a estrela ao lugar dela pelo caminho inverso.
-    let forgotten = |id: u32| graph.neighbors(id).is_empty() && !st.rescued.contains(&id);
+    // Sem nenhum laço no grafo (guias não sincronizados, como na web, onde o servidor deles bloqueia
+    // o navegador) não há como saber quem ficou de fora: ninguém é esquecido.
+    let forgotten = |id: u32| !graph.edges.is_empty() && graph.neighbors(id).is_empty() && !st.rescued.contains(&id);
     let in_hole: Vec<usize> = if w_bh > 0.01 { stars.iter().enumerate().filter(|(_, s)| st.swallowed.contains(&s.r.id) || forgotten(s.r.id)).map(|(i, _)| i).collect() } else { vec![] };
     let hole_u = {
         // Canto mais vazio do arranjo atual (o de destino, para não pular no meio do voo).

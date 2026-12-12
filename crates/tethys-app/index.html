@@ -21,5 +21,17 @@
   <body>
     <canvas id="tethys"></canvas>
     <div id="loading">Abrindo o TETHYS…</div>
+    <script>
+      // Se o app não chegar a abrir (ex.: cópia antiga da página depois de uma versão nova),
+      // avisa em vez de ficar parado em "Abrindo".
+      (function () {
+        function fail() {
+          var el = document.getElementById("loading");
+          if (el) el.textContent = "Não foi possível abrir o TETHYS. Recarregue a página (Ctrl+Shift+R).";
+        }
+        window.addEventListener("error", function (e) { if (/wasm|fetch/i.test(String(e.message))) fail(); });
+        window.addEventListener("unhandledrejection", fail);
+      })();
+    </script>
   </body>
 </html>
