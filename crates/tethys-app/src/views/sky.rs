@@ -3926,26 +3926,29 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         if !st.hints_pin {
             ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64((10.05 - (t_now - st.hints_t0)).max(0.05)));
         }
-        let mut h = vec![
-            ("roda", "zoom"),
-            ("arraste", "mover"),
-            ("0", "enquadrar"),
-            ("1–3", "arranjos"),
-            ("/", "busca"),
-            ("T", "passeio"),
-            ("L", "camadas"),
-            ("H", "recolher barra"),
-            ("I", "painel"),
-            ("M", "recolher painel"),
-            ("◆", "pontos de ligação"),
-        ];
-        if w_bh > 0.5 {
-            h.push(("B", "lente"));
-        }
-        if st.hints_pin {
+        // Na entrada, só o essencial (quatro gestos); a lista inteira fica no "?".
+        if !st.hints_pin {
+            vec![("roda", "zoom"), ("arraste", "mover"), ("0", "enquadrar"), ("/", "busca"), ("?", "mais atalhos")]
+        } else {
+            let mut h = vec![
+                ("roda", "zoom"),
+                ("arraste", "mover"),
+                ("0", "enquadrar"),
+                ("1–3", "arranjos"),
+                ("/", "busca"),
+                ("T", "passeio"),
+                ("L", "camadas"),
+                ("H", "recolher barra"),
+                ("I", "painel"),
+                ("M", "recolher painel"),
+                ("◆", "pontos de ligação"),
+            ];
+            if w_bh > 0.5 {
+                h.push(("B", "lente"));
+            }
             h.push(("?", "esconder"));
+            h
         }
-        h
     };
     let y = rect.bottom() - 20.0;
     // Começa depois do que flutua no canto de baixo à esquerda (Observatório, botão Menu).
@@ -4539,9 +4542,11 @@ fn hud(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, area: 
             glass().inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     let (ir, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
-                    ui.painter().text(ir.center(), Align2::CENTER_CENTER, "⌕", FontId::proportional(16.0), MUTED);
+                    // Não é a busca do app (barra de título, Ctrl+K): esta leva a câmera até a
+                    // estrela. Ícone e texto próprios para as duas não parecerem a mesma coisa.
+                    ui.painter().text(ir.center(), Align2::CENTER_CENTER, "✦", FontId::proportional(13.0), MUTED);
                     let before = st.query.clone();
-                    let search = ui.add(egui::TextEdit::singleline(&mut st.query).id(egui::Id::unique("sky_search")).hint_text("Buscar estrela, região, 5★  ( / )").frame(egui::Frame::NONE).desired_width(168.0));
+                    let search = ui.add(egui::TextEdit::singleline(&mut st.query).id(egui::Id::unique("sky_search")).hint_text("Achar no céu: estrela, região, 5★  ( / )").frame(egui::Frame::NONE).desired_width(168.0));
                     if st.game.is_none() && ui.input(|i| i.key_pressed(egui::Key::Slash)) && ui.memory(|m| m.focused().is_none()) {
                         search.request_focus();
                     }

@@ -155,7 +155,11 @@ pub fn paint_ex(painter: &Painter, uri: &str, rect: Rect, fit: Fit, focus: Vec2,
         Some(b) => rect.size() / b.size().max(Vec2::splat(0.01)),
         None => rect.size(),
     };
-    let Some(tex) = texture(ctx, uri, want, fit) else { return false };
+    let Some(tex) = texture(ctx, uri, want, fit) else {
+        skeleton(painter, uri, rect, want, fit, radius);
+        return false;
+    };
+    let tint = tint.gamma_multiply(fade_in(ctx, uri));
     let img = vec2(tex.size.x.max(1.0), tex.size.y.max(1.0));
     let (dst, uv) = match fit {
         Fit::Contain | Fit::Trim => {
@@ -176,6 +180,62 @@ pub fn paint_ex(painter: &Painter, uri: &str, rect: Rect, fit: Fit, focus: Vec2,
     let cr = CornerRadius::same(radius.min(dst.width().min(dst.height()) / 2.0).clamp(0.0, 255.0).round() as u8);
     painter.add(egui::epaint::RectShape::filled(dst, cr, tint).with_texture(tex.id, uv));
     true
+}
+
+/// Entrada da imagem que chegou depois de a tela já estar aberta (s).
+const FADE_IN: f64 = 0.22;
+/// Menor lado (pt) a partir do qual o espaço da imagem pulsa enquanto ela carrega (ícones não).
+const SKELETON_MIN: f32 = 40.0;
+
+/// Opacidade (0–1) da imagem `uri`: quem já estava pronta na primeira pintura entra inteira; quem
+/// chegou depois de esperar sobe em ~0,2 s, sem estalo (some o salto do vazio para a arte).
+fn fade_in(ctx: &Context, uri: &str) -> f32 {
+    let Some(s) = shared(ctx) else { return 1.0 };
+    let key = base(uri);
+    if !s.waited.lock().unwrap().remove(key) {
+        let shown = s.shown.lock().unwrap().get(key).copied();
+        return match shown {
+            None => 1.0,
+            Some(t0) => ramp(ctx, &s, key, t0),
+        };
+    }
+    if crate::theme::reduced(ctx) {
+        return 1.0;
+    }
+    let now = ctx.input(|i| i.time);
+    s.shown.lock().unwrap().insert(key.to_owned(), now);
+    ramp(ctx, &s, key, now)
+}
+
+fn ramp(ctx: &Context, s: &Shared, key: &str, t0: f64) -> f32 {
+    let k = ((ctx.input(|i| i.time) - t0) / FADE_IN) as f32;
+    if k >= 1.0 {
+        s.shown.lock().unwrap().remove(key);
+        return 1.0;
+    }
+    ctx.request_repaint();
+    // easeOutCubic: começa rápido (a arte aparece já) e assenta devagar.
+    1.0 - (1.0 - k.max(0.0)).powi(3)
+}
+
+/// Enquanto a imagem carrega: o espaço dela pulsa de leve (o card não fica oco nem "quebrado").
+/// Imagem que não existe no banco não pulsa: quem chamou mostra o estado "sem imagem".
+fn skeleton(painter: &Painter, uri: &str, rect: Rect, want: Vec2, fit: Fit, radius: f32) {
+    let ctx = painter.ctx();
+    let Some(s) = shared(ctx) else { return };
+    let pending = matches!(ctx.try_load_texture(&sized(ctx, uri, want, fit), TextureOptions::LINEAR, SizeHint::default()), Ok(TexturePoll::Pending { .. }));
+    if !pending {
+        return;
+    }
+    s.waited.lock().unwrap().insert(base(uri).to_owned());
+    if rect.width().min(rect.height()) < SKELETON_MIN {
+        return;
+    }
+    let t = ctx.input(|i| i.time);
+    let a = if crate::theme::reduced(ctx) { 0.045 } else { 0.03 + 0.03 * (0.5 + 0.5 * (t * std::f64::consts::TAU / 1.6).sin() as f32) };
+    let cr = CornerRadius::same(radius.min(rect.width().min(rect.height()) / 2.0).clamp(0.0, 255.0).round() as u8);
+    painter.rect_filled(rect, cr, Color32::from_white_alpha((a * 255.0) as u8));
+    ctx.request_repaint_after(std::time::Duration::from_millis(50));
 }
 
 // ---------------------------------------------------------------------------
@@ -208,6 +268,10 @@ struct Shared {
     bounds: Mutex<HashMap<String, Rect>>,
     /// Ambientes (paleta + miniaturas desfocadas) por sha256.
     amb: Mutex<HashMap<String, AmbEntry>>,
+    /// Imagens (URI sem faixa) pedidas e ainda não prontas: ao chegar, entram em fade.
+    waited: Mutex<std::collections::HashSet<String>>,
+    /// Imagens entrando em fade → instante em que apareceram.
+    shown: Mutex<HashMap<String, f64>>,
 }
 
 // ---------------------------------------------------------------------------
@@ -446,6 +510,8 @@ pub fn install(ctx: &Context, data_dir: &Path) {
         last_gc: Mutex::new(0.0),
         bounds: Mutex::default(),
         amb: Mutex::default(),
+        waited: Mutex::default(),
+        shown: Mutex::default(),
     });
     // No navegador não há threads: a fila é processada a cada quadro (`gc` → `pump`).
     #[cfg(not(target_arch = "wasm32"))]

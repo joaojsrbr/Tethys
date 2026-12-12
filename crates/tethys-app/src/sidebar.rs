@@ -260,7 +260,9 @@ pub fn show(
         let over = ui.rect_contains_pointer(ui.max_rect().expand2(vec2(S2, S3)));
         let calm = ctx.animate_bool_with_time(Id::unique("sidebar_focus_hover"), over, 0.2);
         let focus = dock.map(|d| d.p).or(open.as_ref().map(|o| o.p)).unwrap_or(0.0) * (1.0 - calm);
-        let dim = 1.0 - 0.6 * focus;
+        // Só um passo atrás (25%): com 60% a barra parecia desativada, como atrás de um modal,
+        // mesmo continuando clicável.
+        let dim = 1.0 - 0.25 * focus;
         let more_id = Id::unique("sidebar_more");
         // A pílula "Mais" ganha uma faixa própria sob o menu (antes ficava por cima do último
         // item, tapando o nome). A faixa só existe quando sobra menu para rolar.
@@ -845,7 +847,9 @@ const SKY_MAP_H: f32 = 136.0;
 /// Rótulo "Observatório" no alto do card.
 const SKY_HEAD_H: f32 = 24.0;
 /// Foco, camadas e margens do card (tudo menos o mapa).
-const SKY_BASE_H: f32 = 8.0 + 6.0 + 36.0 + 30.0 + 5.0 * 24.0 + 8.0;
+const SKY_BASE_H: f32 = 8.0 + 6.0 + 36.0 + 30.0 + (CHIP_ROWS as f32 - 1.0) * 28.0 + 5.0 * 24.0 + 8.0;
+/// Linhas de chips de camada no Observatório (nomes inteiros, sem reticências).
+const CHIP_ROWS: usize = 2;
 /// Largura do Observatório flutuante.
 const OBS_W: f32 = 264.0;
 /// Botão "Menu" acima do Observatório.
@@ -1203,12 +1207,38 @@ fn sky_card(ui: &mut egui::Ui, store: &Store, c: &views::sky::SkyCard, outer: Re
             p.text(pos2(fr.left() + 8.0, fr.center().y), Align2::LEFT_CENTER, "nenhuma estrela em foco", FontId::proportional(FS_LABEL), FAINT);
         }
     }
-    // O que o céu desenha (Sinergia, Constelações, Céu vivo): uma linha de chips pequenos.
+    // O que o céu desenha (Sinergia, Constelações, Céu vivo…): chips com o nome inteiro, em até
+    // duas linhas (numa só eles viravam "Si…", "C…"). Cada linha estica até a borda.
     let row = Rect::from_min_size(pos2(card.left() + 8.0, fr.bottom() + 4.0), vec2(card.width() - 16.0, 24.0));
-    let nk = views::sky::SKY_LAYERS as f32;
-    let cw = (row.width() - 4.0 * (nk - 1.0)) / nk;
-    for (i, l) in views::sky::Layer::ALL[..views::sky::SKY_LAYERS].iter().enumerate() {
-        let rr = Rect::from_min_size(pos2(row.left() + i as f32 * (cw + 4.0), row.top()), vec2(cw, 24.0));
+    let layers = &views::sky::Layer::ALL[..views::sky::SKY_LAYERS];
+    let chip_font = FontId::proportional(FS_LABEL - 1.0);
+    let need: Vec<f32> = layers.iter().map(|l| ui.painter().layout_no_wrap(l.label().to_owned(), chip_font.clone(), FAINT).size().x + 28.0).collect();
+    let mut lines: Vec<Vec<usize>> = vec![vec![]];
+    let mut used = 0.0;
+    for (i, n) in need.iter().enumerate() {
+        let n_lines = lines.len();
+        let cur = lines.last_mut().expect("uma linha");
+        if !cur.is_empty() && used + 4.0 + n > row.width() && n_lines < CHIP_ROWS {
+            lines.push(vec![i]);
+            used = *n;
+        } else {
+            used += if cur.is_empty() { *n } else { 4.0 + n };
+            cur.push(i);
+        }
+    }
+    let mut chip_rects = vec![Rect::NOTHING; layers.len()];
+    for (li, line) in lines.iter().enumerate() {
+        let sum: f32 = line.iter().map(|&i| need[i]).sum();
+        let k = (row.width() - 4.0 * (line.len() as f32 - 1.0)) / sum.max(1.0);
+        let mut x = row.left();
+        for &i in line {
+            chip_rects[i] = Rect::from_min_size(pos2(x, row.top() + li as f32 * 28.0), vec2(need[i] * k, 24.0));
+            x += need[i] * k + 4.0;
+        }
+    }
+    let row = Rect::from_min_max(row.min, pos2(row.right(), row.top() + 24.0 + (CHIP_ROWS as f32 - 1.0) * 28.0));
+    for (i, l) in layers.iter().enumerate() {
+        let rr = chip_rects[i];
         let resp = ui.interact(rr, Id::unique(("sky_card_layer", i)), Sense::click());
         let hov = ctx.animate_bool_with_time(resp.id, resp.hovered(), motion::QUICK);
         let on = ctx.animate_bool_with_time(resp.id.with("on"), c.layers[i], motion::QUICK);

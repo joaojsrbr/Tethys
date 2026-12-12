@@ -23,6 +23,11 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 - **Plano de farm: quanto você já tem de cada material.** O clique no material abre "Já tenho [ 10 ] de 46" (campo já focado, com − e +, "Tenho tudo" e "Zerar"). O card mostra quanto falta, quanto já tem e uma barra fina; chegando ao total, conta como pronto. Guardado no `conta.db`.
 
 ### Mudado
+- **Imagens sem estalo:** enquanto carregam, o espaço delas pulsa de leve (sem card oco). Quando chegam, entram em fade de ~0,2 s em vez de aparecer de uma vez. Imagem que já estava pronta entra direto; com "Reduzir movimento", também sem fade.
+- **Plano de farm:** duas colunas só com 4 planos ou mais, ou com um aberto para editar. Com menos, os cards ficam lado a lado em cima e os materiais usam a largura toda.
+- **Página do Resonator:** em Materiais, Ascensão e Habilidades terminam na mesma linha. O prato especial sem imagem no banco não mostra mais um disco vazio.
+- **Barra lateral:** com o "Aberto agora" em foco, o resto da barra esmaece só 25% (com 60% parecia desativada).
+- **Céu:** os chips de camada do Observatório mostram o nome inteiro (duas linhas, antes "Si…", "C…"). Na entrada, a dica de rodapé mostra 4 atalhos e "? mais atalhos" (antes eram 12). A busca do céu virou "Achar no céu", com ícone próprio, para não parecer a busca do app.
 - **Web sem controles de janela:** sem minimizar/maximizar/fechar, sem bordas de redimensionar e sem moldura (a janela é a aba do navegador).
 - **Plano de farm:** nome e resumo do card cortam com reticências antes dos botões em telas estreitas.
 - **Pasta do app portátil:** a versão release grava em `data/` ao lado do `.exe`, e o `app.ron` vai junto.
@@ -38,6 +43,9 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
   - O sync foi dividido em fases (`collect` → `plan_assets`/`Downloads` → `finish`).
   - A importação de convocações separa a rede (`fetch_history`) da gravação (`save_fetched`).
   - No desktop, o comportamento é o mesmo.
+
+### Corrigido
+- **Paleta (Ctrl+K):** o grupo Comandos podia mostrar uma linha sem nome. O resultado tirado de um grupo deixava um vazio que o grupo seguinte pegava.
 
 ## [0.1.3 · 2026-12-10] — Ícone novo, minijogos do céu e conta.db
 

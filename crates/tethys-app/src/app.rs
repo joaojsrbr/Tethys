@@ -1439,12 +1439,14 @@ impl TethysApp {
                     order.push(h.kind);
                 }
             }
+            // Por índice: o resultado tirado não pode deixar um vazio que outro grupo pegue.
+            let mut slots: Vec<Option<Entry>> = hits.into_iter().map(Some).collect();
             let mut grouped = vec![];
             for k in order {
                 let mut taken = 0;
-                for h in hits.iter_mut().filter(|h| h.kind == k) {
-                    if taken < 5 {
-                        grouped.push(std::mem::replace(h, entry(Kind::Command, "", String::new(), Action::OpenPalette)));
+                for slot in slots.iter_mut() {
+                    if taken < 5 && slot.as_ref().is_some_and(|h| h.kind == k) {
+                        grouped.extend(slot.take());
                         taken += 1;
                     }
                 }

@@ -1661,16 +1661,18 @@ fn profile(ui: &mut egui::Ui, store: &Store, page: &mut PageState, d: &Resonator
             ui.set_width(ui.available_width());
             ui.set_min_height(min_h);
             let top = ui.cursor().top();
-            // O prato é o protagonista: ícone grande num disco com brilho, nome embaixo.
-            let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 112.0), Sense::hover());
-            let c = r.center();
-            theme::glow(ui.painter(), c, Vec2::splat(110.0), with_alpha(SIGNAL, 0.10));
-            ui.painter().circle_filled(c, 52.0, SHELL);
-            ui.painter().circle_stroke(c, 52.0, Stroke::new(1.0, LINE_STRONG));
-            if let Some(i) = &dish.icon {
-                super::paint_object(ui, &store.asset_uri(i), Rect::from_center_size(c, Vec2::splat(84.0)), Color32::WHITE);
+            // O prato é o protagonista: ícone grande num disco com brilho, nome embaixo. Sem
+            // imagem no banco, nada de disco oco: o nome abre o painel.
+            let art = dish.icon.as_ref().map(|i| store.asset_uri(i)).filter(|u| u != crate::assets::MISSING);
+            if let Some(uri) = &art {
+                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 112.0), Sense::hover());
+                let c = r.center();
+                theme::glow(ui.painter(), c, Vec2::splat(110.0), with_alpha(SIGNAL, 0.10));
+                ui.painter().circle_filled(c, 52.0, SHELL);
+                ui.painter().circle_stroke(c, 52.0, Stroke::new(1.0, LINE_STRONG));
+                super::paint_object(ui, uri, Rect::from_center_size(c, Vec2::splat(84.0)), Color32::WHITE);
+                ui.add_space(S2);
             }
-            ui.add_space(S2);
             ui.vertical_centered(|ui| {
                 ui.label(RichText::new("PRATO ESPECIAL").size(FS_LABEL - 1.0).color(FAINT).extra_letter_spacing(1.0));
                 ui.label(theme::title(&dish.name, FS_PANEL_TITLE));
@@ -3211,12 +3213,20 @@ fn materials(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, page: &mut PageStat
         let (r, _) = ui.allocate_exact_size(vec2(64.0, 46.0), Sense::hover());
         ui.painter().text(r.left_center(), Align2::LEFT_CENTER, text, FontId::monospace(FS_LABEL), SKY);
     };
+    // Lado a lado, os dois painéis terminam na mesma linha (a altura do mais alto, medida no
+    // quadro anterior), como em "Visão geral".
+    let wide = ui.available_width() >= 820.0;
+    let hid = ui.make_persistent_id(("materials_h", d.id));
+    let min_h = if wide { ui.ctx().data(|m| m.get_temp::<f32>(hid)).unwrap_or(0.0) } else { 0.0 };
+    let (mut h1, mut h2) = (0.0f32, 0.0f32);
     two_cols(
         ui,
         0.5,
         |ui| {
             theme::panel_frame().show(ui, |ui| {
                 ui.set_width(ui.available_width());
+                ui.set_min_height(min_h);
+                let top = ui.cursor().top();
                 ui.label(theme::label("Ascensão"));
                 ui.add_space(S2);
                 if d.ascension.is_empty() {
@@ -3230,11 +3240,14 @@ fn materials(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, page: &mut PageStat
                         }
                     });
                 }
+                h1 = ui.cursor().top() - top;
             });
         },
         |ui| {
             theme::panel_frame().show(ui, |ui| {
                 ui.set_width(ui.available_width());
+                ui.set_min_height(min_h);
+                let top = ui.cursor().top();
                 ui.horizontal(|ui| {
                     ui.label(theme::label("Habilidades"));
                     ui.label(RichText::new("custo por habilidade").color(FAINT).size(FS_LABEL));
@@ -3251,9 +3264,15 @@ fn materials(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, page: &mut PageStat
                         }
                     });
                 }
+                h2 = ui.cursor().top() - top;
             });
         },
     );
+    let max_h = h1.max(h2);
+    if wide && (max_h - min_h).abs() > 0.5 {
+        ui.ctx().data_mut(|m| m.insert_temp(hid, max_h));
+        ui.ctx().request_repaint();
+    }
     // Os totais saíram daqui: a Mesa de farm soma só o que falta, no intervalo escolhido.
 }
 

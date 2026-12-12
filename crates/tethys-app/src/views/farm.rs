@@ -594,69 +594,83 @@ pub fn show_plan(ui: &mut egui::Ui, cx: &mut Ctx) {
             let mut have: Have = crate::user::get(ui.ctx(), "farm_have").unwrap_or_default();
             let have_before = have.clone();
             let w = ui.available_width();
-            let lw = if w >= 980.0 { (w * 0.36).floor() } else { w };
             let mut remove: Option<u32> = None;
             // Um card aberto por vez: editar aqui mesmo, sem ir até a página do Resonator.
             let open_id = egui::Id::unique("farm_plan_open");
+            let editing_any = ui.ctx().data(|d| d.get_temp::<Option<u32>>(open_id)).flatten().is_some();
+            // Duas colunas só quando a da esquerda tem o que mostrar (vários planos ou um aberto
+            // para editar). Com poucos planos, os cards ficam lado a lado em cima e os materiais
+            // usam a largura toda: sem coluna quase vazia ao lado de outra cheia.
+            let two_cols = w >= 980.0 && (rows.len() >= 4 || editing_any);
+            let lw = if two_cols { (w * 0.36).floor() } else { w };
+            // Largura de cada card quando ficam lado a lado (sem as duas colunas).
+            let card_w = if two_cols { lw } else { fill_width(w, 420.0, S3) };
             let now = ui.input(|i| i.time);
             let left = |ui: &mut egui::Ui, cx: &mut Ctx, remove: &mut Option<u32>, done: &std::collections::BTreeSet<u32>, have: &Have| {
                 let mut open: Option<u32> = ui.ctx().data(|d| d.get_temp(open_id)).flatten();
                 ui.label(theme::label(format!("No plano · {}", rows.len())));
                 ui.add_space(S2);
-                for (r, d, total, summary, _, _) in &rows {
-                    let tint = element_color(&element_key(&lib, r));
-                    let editing = open == Some(r.id);
-                    let frame = if editing { theme::panel_frame().stroke(Stroke::new(1.0, with_alpha(tint, 0.6))) } else { theme::panel_frame() };
-                    frame.show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            let (ar, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
-                            ui.painter().circle_filled(ar.center(), 20.0, CONTROL);
-                            if let Some(i) = &r.icon {
-                                paint_round_image(ui.ctx(), ui.painter(), &cx.store.asset_uri(i), ar, Color32::WHITE);
-                            }
-                            ui.painter().circle_stroke(ar.center(), 20.0, Stroke::new(1.0, tint));
-                            // Nome e resumo cortam com reticências antes dos botões (tela estreita),
-                            // com o texto inteiro no hover.
-                            let text_w = (ui.available_width() - 196.0).max(60.0);
-                            ui.allocate_ui_with_layout(vec2(text_w, 40.0), Layout::top_down(Align::Min), |ui| {
-                                ui.set_width(text_w);
-                                ui.spacing_mut().item_spacing.y = 2.0;
-                                ui.add(egui::Label::new(theme::title(loc(&r.name), FS_CONTROL + 1.0)).truncate());
-                                ui.add(egui::Label::new(RichText::new(summary).color(MUTED).size(FS_LABEL)).truncate());
-                            });
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if super::action_tip(ui.button("Tirar"), "Tira do plano (os ajustes ficam guardados)", None).clicked() {
-                                    *remove = Some(r.id);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(S3, S2);
+                    for (r, d, total, summary, _, _) in &rows {
+                        // O card aberto para editar ocupa a linha inteira (a mesa precisa de espaço).
+                        let cw = if open == Some(r.id) && !two_cols { w } else { card_w };
+                        ui.allocate_ui_with_layout(vec2(cw, 0.0), Layout::top_down(Align::Min), |ui| {
+                            ui.set_width(cw);
+                            let tint = element_color(&element_key(&lib, r));
+                            let editing = open == Some(r.id);
+                            let frame = if editing { theme::panel_frame().stroke(Stroke::new(1.0, with_alpha(tint, 0.6))) } else { theme::panel_frame() };
+                            frame.show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.horizontal(|ui| {
+                                    let (ar, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
+                                    ui.painter().circle_filled(ar.center(), 20.0, CONTROL);
+                                    if let Some(i) = &r.icon {
+                                        paint_round_image(ui.ctx(), ui.painter(), &cx.store.asset_uri(i), ar, Color32::WHITE);
+                                    }
+                                    ui.painter().circle_stroke(ar.center(), 20.0, Stroke::new(1.0, tint));
+                                    // Nome e resumo cortam com reticências antes dos botões (tela
+                                    // estreita), com o texto inteiro no hover.
+                                    let text_w = (ui.available_width() - 196.0).max(60.0);
+                                    ui.allocate_ui_with_layout(vec2(text_w, 40.0), Layout::top_down(Align::Min), |ui| {
+                                        ui.set_width(text_w);
+                                        ui.spacing_mut().item_spacing.y = 2.0;
+                                        ui.add(egui::Label::new(theme::title(loc(&r.name), FS_CONTROL + 1.0)).truncate());
+                                        ui.add(egui::Label::new(RichText::new(summary).color(MUTED).size(FS_LABEL)).truncate());
+                                    });
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        if super::action_tip(ui.button("Tirar"), "Tira do plano (os ajustes ficam guardados)", None).clicked() {
+                                            *remove = Some(r.id);
+                                        }
+                                        if super::action_tip(ui.button("Abrir"), "Ir para a página do Resonator", None).clicked() {
+                                            cx.actions.push(Action::Go(View::Resonator(r.id)));
+                                        }
+                                        let label = if editing { RichText::new("Fechar").color(STAR) } else { RichText::new("Editar") };
+                                        let fill = if editing { with_alpha(tint, 0.28) } else { CONTROL };
+                                        if ui.add(egui::Button::new(label).fill(fill)).clicked() {
+                                            open = if editing { None } else { Some(r.id) };
+                                        }
+                                    });
+                                });
+                                if !editing {
+                                    ui.add_space(S2);
+                                    mats_strip(ui, cx.store, total, done, have, tint);
                                 }
-                                if super::action_tip(ui.button("Abrir"), "Ir para a página do Resonator", None).clicked() {
-                                    cx.actions.push(Action::Go(View::Resonator(r.id)));
-                                }
-                                let label = if editing { RichText::new("Fechar").color(STAR) } else { RichText::new("Editar") };
-                                let fill = if editing { with_alpha(tint, 0.28) } else { CONTROL };
-                                if ui.add(egui::Button::new(label).fill(fill)).clicked() {
-                                    open = if editing { None } else { Some(r.id) };
+                                if editing {
+                                    ui.add_space(S3);
+                                    let line = ui.available_rect_before_wrap();
+                                    ui.painter().hline(line.x_range(), line.top(), Stroke::new(1.0, LINE));
+                                    ui.add_space(S3);
+                                    let key = egui::Id::unique(("farm_plan_mesa", r.id));
+                                    let mut st: MesaUi = ui.ctx().data(|m| m.get_temp(key)).unwrap_or_default();
+                                    st.in_plan = true;
+                                    mesa(ui, cx, &lib, r.id, d, &mut st, tint, now);
+                                    ui.ctx().data_mut(|m| m.insert_temp(key, st));
                                 }
                             });
                         });
-                        if !editing {
-                            ui.add_space(S2);
-                            mats_strip(ui, cx.store, total, done, have, tint);
-                        }
-                        if editing {
-                            ui.add_space(S3);
-                            let line = ui.available_rect_before_wrap();
-                            ui.painter().hline(line.x_range(), line.top(), Stroke::new(1.0, LINE));
-                            ui.add_space(S3);
-                            let key = egui::Id::unique(("farm_plan_mesa", r.id));
-                            let mut st: MesaUi = ui.ctx().data(|m| m.get_temp(key)).unwrap_or_default();
-                            st.in_plan = true;
-                            mesa(ui, cx, &lib, r.id, d, &mut st, tint, now);
-                            ui.ctx().data_mut(|m| m.insert_temp(key, st));
-                        }
-                    });
-                    ui.add_space(S2);
-                }
+                    }
+                });
                 ui.ctx().data_mut(|d| d.insert_temp(open_id, open));
             };
             let right = |ui: &mut egui::Ui, store: &crate::app::Store, done: &mut std::collections::BTreeSet<u32>, have: &mut Have| {
