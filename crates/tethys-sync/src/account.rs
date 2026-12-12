@@ -135,6 +135,74 @@ pub fn backup(data_dir: &Path) -> Result<PathBuf> {
     Ok(dest)
 }
 
+/// O que veio numa conta restaurada ([`restore_from`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Restored {
+    /// Preferências e marcações (`user_kv`).
+    pub prefs: i64,
+    /// Tiros do histórico de convocações.
+    pub pulls: i64,
+}
+
+/// Cópia consistente da conta num arquivo só (para levar a outro computador ou navegador).
+pub fn export_to(data_dir: &Path, dest: &Path) -> Result<()> {
+    let conn = open(data_dir)?;
+    if dest.exists() {
+        std::fs::remove_file(dest).with_context(|| format!("substituir {}", dest.display()))?;
+    }
+    conn.execute("VACUUM INTO ?1", [dest.to_string_lossy()]).context("copiar conta.db")?;
+    Ok(())
+}
+
+/// Troca a conta desta pasta pela do arquivo `src` (um `conta.db` exportado antes). Tudo numa
+/// transação: ou entra inteira, ou nada muda. Arquivo de versão mais antiga também serve (copia
+/// as colunas que existem nos dois). Quem chama guarda uma cópia da conta atual antes.
+pub fn restore_from(data_dir: &Path, src: &Path) -> Result<Restored> {
+    let conn = open(data_dir)?;
+    conn.execute("ATTACH DATABASE ?1 AS src", [src.to_string_lossy()]).context("abrir o arquivo escolhido")?;
+    let r = (|| -> Result<Restored> {
+        // Arquivo que não é SQLite falha já aqui.
+        let ok = has_table(&conn, "src", "user_kv").map_err(|_| anyhow::anyhow!("o arquivo escolhido não é uma conta do TETHYS"))?;
+        if !ok && !has_table(&conn, "src", "convene_profile")? {
+            anyhow::bail!("o arquivo escolhido não é uma conta do TETHYS (sem preferências nem convocações)");
+        }
+        let tables: Vec<&str> = CONVENE_TABLES.iter().copied().chain(["user_kv"]).collect();
+        conn.execute_batch("BEGIN")?;
+        let copy = (|| -> Result<()> {
+            for t in tables.iter().rev() {
+                conn.execute(&format!("DELETE FROM main.{t}"), [])?;
+            }
+            for t in &tables {
+                if !has_table(&conn, "src", t)? {
+                    continue;
+                }
+                let theirs = columns(&conn, "src", t)?;
+                let cols: Vec<String> = columns(&conn, "main", t)?.into_iter().filter(|c| theirs.contains(c)).map(|c| format!("\"{c}\"")).collect();
+                let cols = cols.join(", ");
+                conn.execute(&format!("INSERT INTO main.{t} ({cols}) SELECT {cols} FROM src.{t}"), [])?;
+            }
+            Ok(())
+        })();
+        match copy {
+            Ok(()) => conn.execute_batch("COMMIT")?,
+            Err(e) => {
+                let _ = conn.execute_batch("ROLLBACK");
+                return Err(e.context("trazer a conta do arquivo"));
+            }
+        }
+        Ok(Restored { prefs: count(&conn, "main", "user_kv")?, pulls: count(&conn, "main", "convene_pull")? })
+    })();
+    let _ = conn.execute_batch("DETACH DATABASE src");
+    checkpoint(&conn);
+    r
+}
+
+fn columns(conn: &Connection, schema: &str, table: &str) -> Result<Vec<String>> {
+    let mut st = conn.prepare(&format!("PRAGMA {schema}.table_info({table})"))?;
+    let rows = st.query_map([], |r| r.get::<_, String>(1))?;
+    Ok(rows.collect::<std::result::Result<_, _>>()?)
+}
+
 /// Junta o WAL ao arquivo principal (o `-wal` volta a zero). Só funciona sem leitores abertos;
 /// se houver, não faz nada.
 pub fn checkpoint(conn: &Connection) {
@@ -181,5 +249,41 @@ mod tests {
         let b = backup(&dir).unwrap();
         assert!(b.is_file());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn exporta_e_restaura_a_conta_em_outra_pasta() {
+        let a = tmp_dir("exp_a");
+        let b = tmp_dir("exp_b");
+        let conn = open(&a).unwrap();
+        conn.execute_batch(
+            "INSERT INTO convene_profile VALUES (1, 'p', 's', 'r', 'pt', 1, 2);
+             INSERT INTO convene_pull VALUES (1, 1, 1, '1', 'r', 'a', 5, 1, '2025-01-01 10:00:00', 0, 1, 'f1');",
+        )
+        .unwrap();
+        kv_set(&conn, "favorites", &[1u32, 2]).unwrap();
+        drop(conn);
+        let file = std::env::temp_dir().join(format!("tethys_conta_export_{}.db", std::process::id()));
+        export_to(&a, &file).unwrap();
+        // A pasta de destino já tinha outra coisa: é trocada inteira.
+        let other = open(&b).unwrap();
+        kv_set(&other, "farm_done", &[9u32]).unwrap();
+        drop(other);
+        let r = restore_from(&b, &file).unwrap();
+        assert_eq!(r, Restored { prefs: 1, pulls: 1 });
+        let conn = open(&b).unwrap();
+        assert_eq!(kv_get::<Vec<u32>>(&conn, "favorites").unwrap(), Some(vec![1, 2]));
+        assert_eq!(kv_get::<Vec<u32>>(&conn, "farm_done").unwrap(), None);
+        drop(conn);
+        // Um arquivo qualquer não apaga nada.
+        let junk = std::env::temp_dir().join(format!("tethys_conta_junk_{}.db", std::process::id()));
+        std::fs::write(&junk, b"isto nao e sqlite").unwrap();
+        assert!(restore_from(&b, &junk).is_err());
+        assert_eq!(kv_get::<Vec<u32>>(&open(&b).unwrap(), "favorites").unwrap(), Some(vec![1, 2]));
+        for p in [&file, &junk] {
+            let _ = std::fs::remove_file(p);
+        }
+        let _ = std::fs::remove_dir_all(&a);
+        let _ = std::fs::remove_dir_all(&b);
     }
 }

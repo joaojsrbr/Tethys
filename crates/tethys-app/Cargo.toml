@@ -24,6 +24,10 @@ rusqlite.workspace = true
 # Relógio que funciona também no navegador (no desktop é o do `std`).
 web-time = "1"
 
+# Desktop: janelas "Salvar como" e "Abrir" do sistema (exportar/importar a conta).
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rfd = "0.15"
+
 # Versão web (WebAssembly): página, Web Worker do sync e armazenamento do navegador.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"

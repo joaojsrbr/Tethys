@@ -1,10 +1,13 @@
 # Versão web do TETHYS no GitHub Pages.
 #
-# A cada push no main (ou manual): compila o app para WebAssembly com o Trunk (app + Web Worker do
-# sync) e publica em https://<dono>.github.io/<repo>/. Os dados não vão junto: cada navegador
-# sincroniza direto das fontes e guarda a biblioteca no próprio armazenamento (veja docs/WEB.md).
-# A exceção são os guias da Kuro, copiados no build (o servidor deles bloqueia o navegador).
-# Um agendamento semanal republica a página para a cópia não envelhecer.
+# A cada push no main (ou manual): confere o código para WebAssembly (clippy), compila o app com o
+# Trunk (app + Web Worker do sync) e publica em https://<dono>.github.io/<repo>/.
+# Junto vão:
+# - uma biblioteca pronta (library/tethys.db.gz, o mesmo sync do desktop rodado aqui): a primeira
+#   abertura num navegador baixa só esse arquivo em vez de esperar o sync inteiro;
+# - a cópia dos guias da Kuro (o servidor deles bloqueia o navegador).
+# Depois, cada navegador sincroniza direto das fontes (veja docs/WEB.md). Um agendamento semanal
+# republica a página para as cópias não envelhecerem.
 #
 # Uma vez só, no GitHub: Settings → Pages → Source: "GitHub Actions".
 name: web
@@ -34,12 +37,20 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
+          components: clippy
 
       - uses: Swatinem/rust-cache@v2
 
       # O SQLite é compilado para WebAssembly com o clang (e arquivado com o llvm-ar).
       - name: clang e llvm
         run: sudo apt-get update && sudo apt-get install -y clang llvm
+
+      # O build.yml confere o desktop; aqui, o código que só existe na web (avisos viram erro).
+      - name: Clippy (web)
+        env:
+          CC_wasm32_unknown_unknown: clang
+          AR_wasm32_unknown_unknown: llvm-ar
+        run: cargo clippy --target wasm32-unknown-unknown -p tethys-app -p tethys-worker -- -D warnings
 
       - name: Trunk
         run: |
@@ -59,6 +70,18 @@ jobs:
           node-version: 22
       - name: Guias da Kuro
         run: node scripts/web-guides.js target/web/guides
+
+      # Biblioteca pronta: o sync do desktop (CLI) numa pasta temporária, compactado (VACUUM, sem
+      # WAL) e comprimido. Falha não para o deploy: sem ela, a página sincroniza como antes.
+      - name: Biblioteca pronta
+        continue-on-error: true
+        run: |
+          cargo build --release -p tethys-cli
+          ./target/release/tethys-sync --data-dir "$RUNNER_TEMP/lib"
+          python3 -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('PRAGMA journal_mode=DELETE'); c.execute('VACUUM'); c.close()" "$RUNNER_TEMP/lib/tethys.db"
+          mkdir -p target/web/library
+          gzip -6 -c "$RUNNER_TEMP/lib/tethys.db" > target/web/library/tethys.db.gz
+          ls -la target/web/library
 
       - uses: actions/upload-pages-artifact@v3
         with:

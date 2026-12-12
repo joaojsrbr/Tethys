@@ -23,7 +23,9 @@ extern "C" {
     #[wasm_bindgen(catch)]
     async fn fetch_bytes(url: &str) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(catch)]
-    async fn pick_file_tail(max: f64) -> Result<JsValue, JsValue>;
+    async fn pick_file_tail(max: f64, accept: &str) -> Result<JsValue, JsValue>;
+    fn download_bytes(name: &str, bytes: &[u8]);
+    async fn fetch_library(url: &str) -> JsValue;
     fn page_ready();
     fn page_error(msg: &str);
 }
@@ -44,13 +46,24 @@ pub async fn fetch(url: &str) -> anyhow::Result<Vec<u8>> {
 }
 
 /// Seletor de arquivo do navegador: (nome, últimos `max` bytes), ou `None` se cancelar.
-pub async fn pick_file(max: u64) -> anyhow::Result<Option<(String, Vec<u8>)>> {
-    let v = pick_file_tail(max as f64).await.map_err(js_err)?;
+/// `accept` filtra os tipos (ex.: `".log,text/plain"`).
+pub async fn pick_file(max: u64, accept: &str) -> anyhow::Result<Option<(String, Vec<u8>)>> {
+    let v = pick_file_tail(max as f64, accept).await.map_err(js_err)?;
     if v.is_null() || v.is_undefined() {
         return Ok(None);
     }
     let pair = js_sys::Array::from(&v);
     Ok(Some((pair.get(0).as_string().unwrap_or_default(), js_sys::Uint8Array::new(&pair.get(1)).to_vec())))
+}
+
+/// Baixa `bytes` como o arquivo `name` (pasta de downloads do navegador).
+pub fn download(name: &str, bytes: &[u8]) {
+    download_bytes(name, bytes);
+}
+
+/// Guarda `bytes` no armazenamento do navegador com o nome `name` (sem `/`).
+pub async fn save_copy(name: &str, bytes: &[u8]) -> anyhow::Result<()> {
+    opfs_save(name, bytes).await.map(|_| ()).map_err(js_err)
 }
 
 /// Traz de volta para a memória os bancos guardados.
@@ -65,7 +78,28 @@ async fn restore() {
             web_sys_log(&format!("TETHYS: não deu para abrir {path}: {e:#}"));
         }
     }
+    // Primeira abertura (ou dados do site limpos): a biblioteca pronta da página no lugar do sync
+    // inteiro. Sem ela, o app abre vazio e sincroniza como antes.
+    let lib = tethys_sync::db::db_path(&tethys_sync::default_data_dir()).to_string_lossy().to_string();
+    if !tethys_sync::web::contains(&lib) {
+        let v = fetch_library(LIBRARY_URL).await;
+        if v.is_null() || v.is_undefined() {
+            return;
+        }
+        let bytes = js_sys::Uint8Array::new(&v).to_vec();
+        match tethys_sync::web::import(&lib, &bytes) {
+            Ok(()) => {
+                if let Err(e) = opfs_save(&opfs_name(&lib), &bytes).await {
+                    web_sys_log(&format!("TETHYS: não deu para guardar a biblioteca: {:#}", js_err(e)));
+                }
+            }
+            Err(e) => web_sys_log(&format!("TETHYS: biblioteca pronta inválida: {e:#}")),
+        }
+    }
 }
+
+/// Biblioteca pronta publicada junto com a página (veja `web.yml`).
+const LIBRARY_URL: &str = "./library/tethys.db.gz";
 
 fn web_sys_log(msg: &str) {
     web_sys::console::warn_1(&JsValue::from_str(msg));

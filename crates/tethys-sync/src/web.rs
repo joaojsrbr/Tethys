@@ -32,6 +32,13 @@ pub fn import(name: &str, bytes: &[u8]) -> Result<()> {
     u.import_db(name, bytes).map_err(|e| anyhow!("importar {name}: {e}"))
 }
 
+/// Tira o banco `name` da memória (se estiver lá).
+pub fn remove(name: &str) {
+    if let Ok(u) = util() {
+        let _ = u.remove(name);
+    }
+}
+
 /// Imagem inteira do banco `name`, para guardar fora da memória.
 pub fn export(name: &str) -> Result<Vec<u8>> {
     util()?.export_db(name).map_err(|e| anyhow!("exportar {name}: {e}"))

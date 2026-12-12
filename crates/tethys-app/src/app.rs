@@ -784,6 +784,18 @@ impl TethysApp {
         std::mem::replace(&mut self.view, next)
     }
 
+    /// Conta trocada por uma importada: relê favoritos, planos e o que as telas guardaram dela.
+    fn reload_account(&mut self, ctx: &egui::Context) {
+        crate::user::forget(ctx);
+        crate::user::init(ctx, &self.store.data_dir);
+        self.favorites = crate::user::get(ctx, KEY_FAVORITES).unwrap_or_default();
+        self.farm = crate::user::get(ctx, KEY_FARM).unwrap_or_default();
+        self.saved_favorites = self.favorites.clone();
+        self.saved_farm = self.farm.clone();
+        self.convene = Default::default();
+        self.sky_view = Default::default();
+    }
+
     fn go(&mut self, v: View) {
         // Clicar no Resonator aberto (ex.: o item dele em Recentes) volta ao topo da página.
         if v == self.view && matches!(v, View::Resonator(_)) {
@@ -1707,6 +1719,9 @@ impl eframe::App for TethysApp {
             // Store novo = caches por id vazios. As imagens não piscam: só as que mudaram têm URI nova.
             self.store = Store::load(self.store.data_dir.clone());
             crate::assets::refresh(&ctx, &self.store.data_dir);
+        }
+        if self.sources.account.poll() {
+            self.reload_account(&ctx);
         }
         let st = self.sync.status();
         if !self.palette.open {

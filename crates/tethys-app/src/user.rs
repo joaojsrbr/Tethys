@@ -61,6 +61,11 @@ pub fn init(ctx: &egui::Context, dir: &Path) {
     ctx.data_mut(|d| d.insert_temp(id(), Kv { dir: dir.to_path_buf(), map: Arc::new(Mutex::new(map)), tx }));
 }
 
+/// Esquece o que foi lido da conta (depois de importar outra): o próximo [`init`] lê de novo.
+pub fn forget(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.remove::<Kv>(id()));
+}
+
 fn kv(ctx: &egui::Context) -> Option<Kv> {
     ctx.data(|d| d.get_temp::<Kv>(id()))
 }

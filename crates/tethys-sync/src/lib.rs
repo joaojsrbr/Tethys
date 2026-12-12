@@ -316,13 +316,19 @@ pub fn rebuild_offline(opts: &SyncOptions, sources: &[Box<dyn Source>], started:
     on_event(SyncEvent::Stage(Stage::Assets));
     let mut conn = db::open(dir)?;
     let plan = plan_assets(&conn, &collected.wanted, false)?;
-    // Algumas imagens a fonte nunca entrega (404 em todo sync): essas ficam como falha, igual ao
-    // último sync. Faltando muitas, as imagens não ficaram no banco: melhor baixar.
+    // Algumas imagens a fonte nunca entrega (404 em todo sync): as que o último sync viu faltar na
+    // fonte continuam assim; o resto vira falha. Faltando muitas, as imagens não ficaram no banco:
+    // melhor baixar.
     let tolerated = (collected.wanted.len() / 100).max(5);
     anyhow::ensure!(plan.download.len() <= tolerated, "faltam {} imagens no banco", plan.download.len());
+    let known_missing: BTreeSet<String> = db::load_manifest(&conn).ok().and_then(|m| m.last_sync).map(|s| s.assets_missing.into_iter().collect()).unwrap_or_default();
     let mut downloads = Downloads::reusing(plan.reuse);
     for req in &plan.download {
-        downloads.add(req, Err(anyhow::anyhow!("sem cópia no banco")));
+        if known_missing.contains(&req.url) {
+            downloads.add_missing(req);
+        } else {
+            downloads.add(req, Err(anyhow::anyhow!("sem cópia no banco")));
+        }
     }
     on_event(downloads.event(collected.wanted.len()));
     finish(&mut conn, &opts.langs, collected, downloads, started, on_event)
@@ -479,8 +485,16 @@ pub struct Downloads {
     /// Conteúdo novo, deduplicado pelo sha256 (a fonte repete a mesma imagem em caminhos diferentes).
     new_blobs: HashMap<String, db::NewAsset>,
     failed: Vec<String>,
+    /// URLs que a própria fonte não tem (404): não é falha nossa, nem de rede.
+    missing: Vec<String>,
     downloaded: usize,
     reused: usize,
+}
+
+/// Erro de "não existe" (HTTP 404), no texto do `ureq` (desktop) ou do `fetch` (web).
+fn is_not_found(e: &anyhow::Error) -> bool {
+    let s = format!("{e:#}");
+    s.contains("404 Not Found") || s.contains("HTTP 404")
 }
 
 impl Downloads {
@@ -496,13 +510,19 @@ impl Downloads {
                 self.new_blobs.entry(entry.sha256.clone()).or_insert(db::NewAsset { path: req.path.clone(), entry, bytes });
                 self.downloaded += 1;
             }
+            Err(e) if is_not_found(&e) => self.missing.push(req.url.clone()),
             Err(e) => self.failed.push(format!("{}: {e:#}", req.url)),
         }
     }
 
+    /// Imagem que a fonte não tem (sabido de antes, sem pedir de novo).
+    pub fn add_missing(&mut self, req: &AssetRequest) {
+        self.missing.push(req.url.clone());
+    }
+
     pub fn event(&self, total: usize) -> SyncEvent {
         SyncEvent::Assets {
-            done: self.reused + self.downloaded + self.failed.len(),
+            done: self.reused + self.downloaded + self.failed.len() + self.missing.len(),
             total,
             downloaded: self.downloaded,
             reused: self.reused,
@@ -523,7 +543,7 @@ pub fn finish(
     let Collected { library: mut lib, mut details, details_failed, mut weapon_details, mut echo_details, wanted } = collected;
     let total = wanted.len();
     let old_library = db::load_library(conn)?;
-    let Downloads { entries, new_blobs, failed, downloaded, reused } = downloads;
+    let Downloads { entries, new_blobs, failed, missing, downloaded, reused } = downloads;
     let new_blobs: Vec<db::NewAsset> = new_blobs.into_values().collect();
 
     // Referência a asset que falhou vira None: a UI mostra o estado "sem imagem", nunca um placeholder inventado.
@@ -578,6 +598,7 @@ pub fn finish(
         assets_downloaded: downloaded,
         assets_reused: reused,
         assets_failed: failed,
+        assets_missing: missing,
         details: details.len(),
         details_failed,
         weapons: lib.weapons.len(),
@@ -697,6 +718,19 @@ mod tests {
         let exe = Path::new(r"D:\tethys\tethys.exe");
         let got = resolve_default_data_dir(Some(PathBuf::from(r"E:\custom-data")), Some(exe), None, |_| true);
         assert_eq!(got, PathBuf::from(r"E:\custom-data"));
+    }
+
+    #[test]
+    fn imagem_que_a_fonte_nao_tem_nao_conta_como_falha() {
+        let req = |n: &str| AssetRequest { url: format!("https://h/{n}.webp"), path: format!("assets/{n}.webp") };
+        let mut d = Downloads::default();
+        d.add(&req("a"), Err(anyhow::anyhow!("HTTP status client error (404 Not Found) for url (https://h/a.webp)")));
+        d.add(&req("b"), Err(anyhow::anyhow!("HTTP 404")));
+        d.add(&req("c"), Err(anyhow::anyhow!("tempo esgotado")));
+        d.add(&req("d"), Ok(b"x".to_vec()));
+        assert_eq!(d.missing, vec!["https://h/a.webp", "https://h/b.webp"]);
+        assert_eq!(d.failed.len(), 1);
+        assert!(matches!(d.event(4), SyncEvent::Assets { done: 4, failed: 1, downloaded: 1, .. }));
     }
 
     /// Fonte que de fato pede algo pela rede (para gravar e depois reconstruir sem rede).

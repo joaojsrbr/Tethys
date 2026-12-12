@@ -209,7 +209,7 @@ pub fn import_convene_from_log(
     done: impl FnOnce(anyhow::Result<ImportSummary>) + 'static,
 ) {
     wasm_bindgen_futures::spawn_local(async move {
-        let picked = match crate::web::pick_file(convene::MAX_LOG_TAIL).await {
+        let picked = match crate::web::pick_file(convene::MAX_LOG_TAIL, ".log,text/plain").await {
             Ok(Some(p)) => p,
             Ok(None) => return done(Err(anyhow::anyhow!("nenhum arquivo escolhido"))),
             Err(e) => return done(Err(e)),

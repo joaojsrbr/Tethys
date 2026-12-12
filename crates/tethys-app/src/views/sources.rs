@@ -10,12 +10,62 @@ pub struct SourcesState {
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     dir_edit: String,
     force_assets: bool,
+    /// Exportar/importar a conta.
+    pub account: crate::account_io::AccountIo,
 }
 
 impl SourcesState {
     pub fn new(dir: &Path) -> Self {
-        Self { dir_edit: dir.display().to_string(), force_assets: false }
+        Self { dir_edit: dir.display().to_string(), force_assets: false, account: Default::default() }
     }
+}
+
+/// Painel "Sua conta": exportar num arquivo e importar de volta (outro computador ou navegador).
+fn account_panel(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SourcesState) {
+    use crate::account_io::Outcome;
+    theme::panel_frame().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.label(theme::title("Sua conta", FS_PANEL_TITLE));
+        ui.add_space(S2);
+        ui.label(
+            RichText::new("Favoritos, planos de farm, o que você já tem e o histórico de convocações. Exporte para guardar uma cópia ou levar a outro computador ou navegador.")
+                .color(MUTED),
+        );
+        ui.add_space(S3);
+        ui.horizontal(|ui| {
+            let io = &mut st.account;
+            if ui.add_enabled(!io.busy, egui::Button::new("Exportar conta…")).clicked() {
+                io.export(Path::new(&cx.store.data_dir));
+            }
+            if ui.add_enabled(!io.busy, egui::Button::new("Importar conta…")).clicked() {
+                io.import(Path::new(&cx.store.data_dir), ui.ctx());
+            }
+            if io.busy {
+                ui.add(egui::Spinner::new().size(14.0).color(STAR));
+            }
+        });
+        let backup_where = if cfg!(target_arch = "wasm32") { "neste navegador" } else { "em backups/" };
+        let line = match &st.account.last {
+            Some(Outcome::Exported(dest)) => Some((CALM, format!("Conta exportada em {dest}."))),
+            Some(Outcome::Imported(r)) => {
+                let prefs = if r.prefs == 1 { "1 preferência".to_string() } else { format!("{} preferências", r.prefs) };
+                let pulls = if r.pulls == 1 { "1 convocação".to_string() } else { format!("{} convocações", r.pulls) };
+                Some((CALM, format!("Conta importada: {prefs} e {pulls}. A anterior ficou guardada {backup_where}.")))
+            }
+            Some(Outcome::Failed(e)) => Some((LAMENT, format!("Não deu certo: {e}"))),
+            _ => None,
+        };
+        match line {
+            Some((color, text)) => {
+                ui.add_space(S2);
+                ui.label(RichText::new(text).color(color));
+            }
+            None => {
+                ui.add_space(S2);
+                ui.label(RichText::new("Importar troca a conta atual pela do arquivo; a atual fica guardada numa cópia antes.").color(FAINT).size(FS_LABEL));
+            }
+        }
+    });
 }
 
 pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SourcesState) {
@@ -31,7 +81,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SourcesState) {
                 ui.set_width(ui.available_width());
                 ui.label(theme::title("Dados neste navegador", FS_PANEL_TITLE));
                 ui.add_space(S2);
-                ui.label(RichText::new("A biblioteca e as suas preferências ficam guardadas só neste navegador e voltam quando você abre a página de novo. Limpar os dados do site apaga tudo, e basta sincronizar outra vez.").color(MUTED));
+                ui.label(RichText::new("A biblioteca e as suas preferências ficam guardadas só neste navegador e voltam quando você abre a página de novo. Limpar os dados do site apaga tudo: a biblioteca volta com um sync, mas a sua conta só volta de um arquivo exportado (abaixo).").color(MUTED));
                 if let Some(err) = &cx.store.error {
                     ui.label(RichText::new(format!("Não foi possível ler a biblioteca guardada: {err}")).color(LAMENT));
                 }
@@ -58,6 +108,8 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SourcesState) {
                 }
                 ui.label(RichText::new("tethys.db (dados + imagens) · raw/").color(FAINT).size(FS_LABEL).monospace());
             });
+            ui.add_space(S3);
+            account_panel(ui, cx, st);
             ui.add_space(S3);
 
             // Sincronização
@@ -120,6 +172,17 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SourcesState) {
                             egui::CollapsingHeader::new(RichText::new(format!("{} assets falharam", sum.assets_failed.len())).color(LAMENT)).show(ui, |ui| {
                                 for f in &sum.assets_failed {
                                     ui.label(RichText::new(f).monospace().size(FS_LABEL));
+                                }
+                            });
+                        }
+                        // A fonte não tem essas imagens (404): não é erro do app nem da rede.
+                        if !sum.assets_missing.is_empty() {
+                            let n = sum.assets_missing.len();
+                            let head = if n == 1 { "1 imagem não existe na fonte".to_string() } else { format!("{n} imagens não existem na fonte") };
+                            egui::CollapsingHeader::new(RichText::new(head).color(MUTED).size(FS_LABEL)).id_salt("src_missing").show(ui, |ui| {
+                                ui.label(RichText::new("O servidor da fonte responde que elas não existem. Ficam sem imagem e são pedidas de novo a cada sincronização.").color(FAINT).size(FS_LABEL));
+                                for f in &sum.assets_missing {
+                                    ui.label(RichText::new(f.rsplit('/').next().unwrap_or(f)).monospace().color(MUTED).size(FS_LABEL)).on_hover_text(f);
                                 }
                             });
                         }

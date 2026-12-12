@@ -174,6 +174,10 @@ pub struct SyncSummary {
     pub assets_downloaded: usize,
     pub assets_reused: usize,
     pub assets_failed: Vec<String>,
+    /// Imagens que a própria fonte não tem (HTTP 404): pedidas de novo a cada sync, mas não são
+    /// falha (a referência fica sem imagem, como nas falhas).
+    #[serde(default)]
+    pub assets_missing: Vec<String>,
     #[serde(default)]
     pub details: usize,
     #[serde(default)]

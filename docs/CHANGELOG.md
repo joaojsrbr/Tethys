@@ -14,6 +14,11 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
   - **Equipes dos guias da Kuro:** vêm de uma cópia enxuta publicada com a página, porque o servidor deles bloqueia pedidos de outros sites. A cópia é refeita a cada push e toda semana.
   - **Favoritos e planos de farm** ficam guardados no navegador junto com o `conta.db`.
   - **Diferenças do desktop:** sem os logs do jogo e sem a pasta `raw/`.
+  - **Biblioteca pronta na primeira abertura:** o build publica um `tethys.db` comprimido (~63 MB, o mesmo sync do desktop). Quem abre a página pela primeira vez baixa só esse arquivo, com o progresso na tela de abertura, em vez de esperar o sync inteiro.
+  - **CI:** o `web.yml` passa o clippy no código da web (`wasm32`, avisos viram erro) antes de publicar.
+
+- **Exportar e importar a conta** (Fontes de dados → Sua conta), no desktop e na web. "Exportar conta…" salva favoritos, planos de farm, o que você já tem e o histórico de convocações num arquivo (`tethys-conta.db`). "Importar conta…" troca a conta atual pela do arquivo, numa transação só: arquivo inválido não apaga nada, e a conta anterior ganha uma cópia antes (no desktop em `backups/`, na web no navegador). Serve para levar a conta entre computadores e navegadores e para não perder nada ao limpar os dados do site.
+- **Imagens que a fonte não tem** (HTTP 404) não contam mais como falha do sync: aparecem à parte em Fontes de dados ("2 imagens não existem na fonte") e no CLI. Continuam sendo pedidas a cada sync, caso a fonte as publique.
 
 - **Plano de farm: quanto você já tem de cada material.** O clique no material abre "Já tenho [ 10 ] de 46" (campo já focado, com − e +, "Tenho tudo" e "Zerar"). O card mostra quanto falta, quanto já tem e uma barra fina; chegando ao total, conta como pronto. Guardado no `conta.db`.
 

@@ -48,11 +48,20 @@ fn main() -> Result<()> {
         _ => {}
     })?;
     eprintln!(
-        "OK em {} ms · {} Resonators · assets: {} baixados, {} reaproveitados, {} falharam · novos: {:?}",
-        summary.duration_ms, summary.resonators, summary.assets_downloaded, summary.assets_reused, summary.assets_failed.len(), summary.added
+        "OK em {} ms · {} Resonators · assets: {} baixados, {} reaproveitados, {} falharam, {} não existem na fonte · novos: {:?}",
+        summary.duration_ms,
+        summary.resonators,
+        summary.assets_downloaded,
+        summary.assets_reused,
+        summary.assets_failed.len(),
+        summary.assets_missing.len(),
+        summary.added
     );
     for f in &summary.assets_failed {
         eprintln!("  falhou: {f}");
+    }
+    for f in &summary.assets_missing {
+        eprintln!("  não existe na fonte: {f}");
     }
     Ok(())
 }

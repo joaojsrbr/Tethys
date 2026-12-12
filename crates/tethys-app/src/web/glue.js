@@ -35,13 +35,42 @@ export async function fetch_bytes(url) {
   return new Uint8Array(await r.arrayBuffer());
 }
 
+// Biblioteca pronta publicada com a página (`library/tethys.db.gz`, feita no build): baixa,
+// descomprime e devolve os bytes do tethys.db, mostrando o progresso na tela de abertura. null se
+// não houver (ex.: build local sem ela) ou se falhar: aí o app abre vazio e sincroniza como antes.
+export async function fetch_library(url) {
+  const el = document.getElementById('loading');
+  try {
+    const r = await fetch(url);
+    if (!r.ok || !r.body || typeof DecompressionStream === 'undefined') return null;
+    const total = Number(r.headers.get('content-length')) || 0;
+    const mb = (n) => (n / 1048576).toFixed(0).replace('.', ',');
+    let got = 0;
+    const count = new TransformStream({
+      transform(chunk, ctl) {
+        got += chunk.byteLength;
+        if (el) el.textContent = total ? `Baixando a biblioteca… ${mb(got)} de ${mb(total)} MB` : `Baixando a biblioteca… ${mb(got)} MB`;
+        ctl.enqueue(chunk);
+      },
+    });
+    const plain = r.body.pipeThrough(count).pipeThrough(new DecompressionStream('gzip'));
+    const bytes = new Uint8Array(await new Response(plain).arrayBuffer());
+    if (el) el.textContent = 'Abrindo a biblioteca…';
+    return bytes;
+  } catch (e) {
+    console.warn('TETHYS: biblioteca pronta indisponível', e);
+    if (el) el.textContent = 'Abrindo o TETHYS…';
+    return null;
+  }
+}
+
 // Abre o seletor de arquivo e devolve [nome, Uint8Array] com até `max` bytes do fim do arquivo
 // (logs são grandes e a URL mais recente fica no fim), ou null se a pessoa cancelar.
-export function pick_file_tail(max) {
+export function pick_file_tail(max, accept) {
   return new Promise((resolve, reject) => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = '.log,text/plain';
+    input.accept = accept;
     input.addEventListener('cancel', () => resolve(null));
     input.addEventListener('change', async () => {
       const f = input.files?.[0];
@@ -55,6 +84,18 @@ export function pick_file_tail(max) {
     });
     input.click();
   });
+}
+
+// Baixa `bytes` como um arquivo chamado `name` (a pasta de downloads do navegador).
+export function download_bytes(name, bytes) {
+  const url = URL.createObjectURL(new Blob([bytes.slice()], { type: 'application/octet-stream' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
 export function page_ready() {
