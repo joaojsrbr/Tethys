@@ -1,9 +1,10 @@
-//! Roda o motor `tethys-sync` em segundo plano e expõe o progresso para a UI.
+//! Roda o motor `tethys-sync` em segundo plano e expõe o progresso para a UI. No desktop, numa
+//! thread; no navegador, com a rede no Web Worker (`crate::web::worker`).
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tethys_sync::model::SyncSummary;
-use tethys_sync::{SourceSet, Stage, SyncEvent, SyncOptions};
+use tethys_sync::{SourceSet, Stage, SyncEvent};
 
 #[derive(Debug, Clone, Default)]
 pub struct SyncStatus {
@@ -26,6 +27,31 @@ pub struct SyncController {
     status: Arc<Mutex<SyncStatus>>,
 }
 
+/// Aplica um evento do motor ao progresso mostrado.
+pub fn apply(status: &Mutex<SyncStatus>, e: SyncEvent) {
+    let mut s = status.lock().unwrap();
+    match e {
+        SyncEvent::Stage(st) => s.stage = Some(st),
+        SyncEvent::Fetching { source, files } => {
+            s.source = Some(source);
+            s.fetched_files = files;
+        }
+        SyncEvent::Assets { done, total, downloaded, reused, failed } => (s.done, s.total, s.downloaded, s.reused, s.failed) = (done, total, downloaded, reused, failed),
+        SyncEvent::Finished(_) => {}
+    }
+}
+
+/// Fim do sync (com resumo ou erro).
+pub fn done(status: &Mutex<SyncStatus>, result: anyhow::Result<SyncSummary>) {
+    let mut s = status.lock().unwrap();
+    s.running = false;
+    s.stage = None;
+    match result {
+        Ok(sum) => s.finished = Some(sum),
+        Err(e) => s.last_error = Some(format!("{e:#}")),
+    }
+}
+
 impl SyncController {
     pub fn status(&self) -> SyncStatus {
         self.status.lock().unwrap().clone()
@@ -43,38 +69,24 @@ impl SyncController {
             }
             *s = SyncStatus { running: true, ..Default::default() };
         }
-        let status = self.status.clone();
-        std::thread::Builder::new()
-            .name("tethys-sync".into())
-            .spawn(move || {
-                let opts = SyncOptions { data_dir, force_assets, sources, ..Default::default() };
-                let on_event = |e: SyncEvent| {
-                    let mut s = status.lock().unwrap();
-                    match e {
-                        SyncEvent::Stage(st) => s.stage = Some(st),
-                        SyncEvent::Fetching { source, files } => {
-                            s.source = Some(source);
-                            s.fetched_files = files;
-                        }
-                        SyncEvent::Assets { done, total, downloaded, reused, failed } => {
-                            (s.done, s.total, s.downloaded, s.reused, s.failed) = (done, total, downloaded, reused, failed)
-                        }
-                        SyncEvent::Finished(_) => {}
-                    }
-                    drop(s);
+        #[cfg(target_arch = "wasm32")]
+        crate::web::worker::start_sync(self.status.clone(), data_dir, force_assets, sources, ctx);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let status = self.status.clone();
+            std::thread::Builder::new()
+                .name("tethys-sync".into())
+                .spawn(move || {
+                    let opts = tethys_sync::SyncOptions { data_dir, force_assets, sources, ..Default::default() };
+                    let on_event = |e: SyncEvent| {
+                        apply(&status, e);
+                        ctx.request_repaint();
+                    };
+                    let result = tethys_sync::sync(&opts, &on_event);
+                    done(&status, result);
                     ctx.request_repaint();
-                };
-                let result = tethys_sync::sync(&opts, &on_event);
-                let mut s = status.lock().unwrap();
-                s.running = false;
-                s.stage = None;
-                match result {
-                    Ok(sum) => s.finished = Some(sum),
-                    Err(e) => s.last_error = Some(format!("{e:#}")),
-                }
-                drop(s);
-                ctx.request_repaint();
-            })
-            .expect("thread de sync");
+                })
+                .expect("thread de sync");
+        }
     }
 }

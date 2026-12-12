@@ -10,7 +10,16 @@ mod sync_ctl;
 mod theme;
 mod user;
 mod views;
+#[cfg(target_arch = "wasm32")]
+mod web;
 
+/// Navegador: restaura os bancos guardados e abre o app no `<canvas>` da página.
+#[cfg(target_arch = "wasm32")]
+fn main() {
+    web::start();
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result {
     // `--export-icon <pasta>`: grava o ícone (.ico + PNGs) e sai, sem abrir janela.
     let args: Vec<String> = std::env::args().collect();

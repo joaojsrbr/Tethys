@@ -18,6 +18,7 @@ pub fn rgba(size: u32) -> Vec<u8> {
 }
 
 /// Ícone da janela e da barra de tarefas.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub fn window_icon() -> egui::IconData {
     let size = 256;
     egui::IconData { rgba: rgba(size), width: size, height: size }
@@ -45,6 +46,7 @@ pub fn paint(ui: &egui::Ui, rect: egui::Rect, tint: egui::Color32) {
 }
 
 /// Grava `tethys.ico` (entradas PNG de 16 a 256 px) e `tethys-<n>.png` em `dir`.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub fn export(dir: &std::path::Path) -> anyhow::Result<()> {
     use image::ImageEncoder;
     std::fs::create_dir_all(dir)?;

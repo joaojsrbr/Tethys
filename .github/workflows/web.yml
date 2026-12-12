@@ -1,0 +1,64 @@
+# Versão web do TETHYS no GitHub Pages.
+#
+# A cada push no main (ou manual): compila o app para WebAssembly com o Trunk (app + Web Worker do
+# sync) e publica em https://<dono>.github.io/<repo>/. Os dados não vão junto: cada navegador
+# sincroniza direto das fontes e guarda a biblioteca no próprio armazenamento (veja docs/WEB.md).
+#
+# Uma vez só, no GitHub: Settings → Pages → Source: "GitHub Actions".
+name: web
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+
+      # O SQLite é compilado para WebAssembly com o clang (e arquivado com o llvm-ar).
+      - name: clang e llvm
+        run: sudo apt-get update && sudo apt-get install -y clang llvm
+
+      - name: Trunk
+        run: |
+          curl -sSfL https://github.com/trunk-rs/trunk/releases/download/v0.22.2/trunk-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C /usr/local/bin
+          trunk --version
+
+      - name: Build web
+        working-directory: crates/tethys-app
+        env:
+          CC_wasm32_unknown_unknown: clang
+          AR_wasm32_unknown_unknown: llvm-ar
+        run: trunk build --release --dist ../../target/web --public-url ./
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: target/web
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

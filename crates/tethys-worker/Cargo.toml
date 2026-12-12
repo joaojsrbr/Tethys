@@ -1,0 +1,21 @@
+[package]
+name = "tethys-worker"
+description = "TETHYS na web: Web Worker que faz a rede do sync e da importação de convocações."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "tethys-worker"
+path = "src/main.rs"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+anyhow.workspace = true
+serde_json.workspace = true
+tethys-sync.workspace = true
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+js-sys = "0.3"
+web-sys = { version = "0.3", features = ["DedicatedWorkerGlobalScope", "WorkerGlobalScope", "MessageEvent", "Headers", "RequestInit", "Response"] }

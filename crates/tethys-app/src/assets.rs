@@ -28,6 +28,7 @@ const BUCKETS: [u32; 20] = [16, 20, 24, 32, 40, 48, 64, 80, 96, 128, 160, 192, 2
 /// uma arte grande ocupa ~16 MB, então 24 MB cobrem a página aberta. O resto relê do SQLite
 /// (rápido) quando precisa de outro tamanho.
 const ORIGINALS_BUDGET: usize = 24 * 1024 * 1024;
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 const WORKERS: usize = 4;
 
 pub fn uri(a: &AssetRef) -> String {
@@ -243,6 +244,8 @@ pub fn ambience(ctx: &Context, uri: &str) -> Option<Ambience> {
             drop(amb);
             s.queue.lock().unwrap().push_back(format!("{AMB_JOB}{sha}"));
             s.wake.notify_one();
+            #[cfg(target_arch = "wasm32")]
+            s.ctx.request_repaint();
             None
         }
     }
@@ -395,6 +398,8 @@ const IDLE_EVICT: f64 = 30.0;
 /// Chamar uma vez por quadro. A cada poucos segundos, libera as texturas ociosas.
 pub fn gc(ctx: &Context) {
     let Some(s) = shared(ctx) else { return };
+    #[cfg(target_arch = "wasm32")]
+    pump(&s);
     let now = ctx.input(|i| i.time);
     {
         let mut last = s.last_gc.lock().unwrap();
@@ -442,6 +447,8 @@ pub fn install(ctx: &Context, data_dir: &Path) {
         bounds: Mutex::default(),
         amb: Mutex::default(),
     });
+    // No navegador não há threads: a fila é processada a cada quadro (`gc` → `pump`).
+    #[cfg(not(target_arch = "wasm32"))]
     for i in 0..WORKERS {
         let s = s.clone();
         std::thread::Builder::new().name(format!("tethys-img-{i}")).spawn(move || worker(&s)).expect("thread de imagens");
@@ -462,6 +469,7 @@ pub fn refresh(ctx: &Context, data_dir: &Path) {
     s.cache.lock().unwrap().retain(|_, e| !matches!(e, Entry::Failed(_)));
 }
 
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 fn worker(s: &Shared) {
     let mut conn: Option<(u64, rusqlite::Connection)> = None;
     loop {
@@ -474,35 +482,61 @@ fn worker(s: &Shared) {
                 q = s.wake.wait(q).unwrap();
             }
         };
-        if let Some(sha) = uri.strip_prefix(AMB_JOB) {
-            let e = match compute_ambience(s, &mut conn, sha) {
-                Ok(x) => AmbEntry::Ready(x),
-                Err(_) => AmbEntry::Failed,
-            };
-            s.amb.lock().unwrap().insert(sha.to_owned(), e);
-            s.ctx.request_repaint();
-            continue;
+        process(s, &mut conn, uri);
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+thread_local! {
+    static WEB_CONN: std::cell::RefCell<Option<(u64, rusqlite::Connection)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Navegador (sem threads): decodifica na própria página, até ~8 ms por quadro.
+#[cfg(target_arch = "wasm32")]
+fn pump(s: &Shared) {
+    let t0 = js_sys::Date::now();
+    WEB_CONN.with(|c| {
+        let mut conn = c.borrow_mut();
+        while js_sys::Date::now() - t0 < 8.0 {
+            let Some(uri) = s.queue.lock().unwrap().pop_front() else { break };
+            process(s, &mut conn, uri);
         }
-        let result = decode(s, &mut conn, &uri);
-        let mut cache = s.cache.lock().unwrap();
-        // Esquecida enquanto decodificava: descarta.
-        if !matches!(cache.get(&uri), Some(Entry::Pending)) {
-            continue;
-        }
-        match result {
-            Ok(img) => {
-                if let Some(p) = parse(&uri) {
-                    s.ready.lock().unwrap().entry(p.sha.to_owned()).or_default().insert(p.px.unwrap_or(u32::MAX));
-                }
-                cache.insert(uri, Entry::Ready(img));
-            }
-            Err(e) => {
-                cache.insert(uri, Entry::Failed(e));
-            }
-        }
-        drop(cache);
+    });
+    if !s.queue.lock().unwrap().is_empty() {
         s.ctx.request_repaint();
     }
+}
+
+/// Um pedido da fila: decodifica (ou calcula o ambiente) e publica o resultado.
+fn process(s: &Shared, conn: &mut Option<(u64, rusqlite::Connection)>, uri: String) {
+    if let Some(sha) = uri.strip_prefix(AMB_JOB) {
+        let e = match compute_ambience(s, conn, sha) {
+            Ok(x) => AmbEntry::Ready(x),
+            Err(_) => AmbEntry::Failed,
+        };
+        s.amb.lock().unwrap().insert(sha.to_owned(), e);
+        s.ctx.request_repaint();
+        return;
+    }
+    let result = decode(s, conn, &uri);
+    let mut cache = s.cache.lock().unwrap();
+    // Esquecida enquanto decodificava: descarta.
+    if !matches!(cache.get(&uri), Some(Entry::Pending)) {
+        return;
+    }
+    match result {
+        Ok(img) => {
+            if let Some(p) = parse(&uri) {
+                s.ready.lock().unwrap().entry(p.sha.to_owned()).or_default().insert(p.px.unwrap_or(u32::MAX));
+            }
+            cache.insert(uri, Entry::Ready(img));
+        }
+        Err(e) => {
+            cache.insert(uri, Entry::Failed(e));
+        }
+    }
+    drop(cache);
+    s.ctx.request_repaint();
 }
 
 fn decode(s: &Shared, conn: &mut Option<(u64, rusqlite::Connection)>, uri: &str) -> Result<Arc<ColorImage>, String> {
@@ -586,6 +620,8 @@ impl ImageLoader for AssetLoader {
                 drop(cache);
                 self.0.queue.lock().unwrap().push_back(uri.to_owned());
                 self.0.wake.notify_one();
+                #[cfg(target_arch = "wasm32")]
+                self.0.ctx.request_repaint();
                 Ok(ImagePoll::Pending { size: original_size(uri) })
             }
         }

@@ -39,6 +39,12 @@
   - **Cimática de ressonância**: figura de Chladni por página, parada depois de assentar.
 - `Store::usage()` (em `app.rs`): índice reverso preguiçoso material → Resonators/armas que o usam (ascensão, habilidades, nós de atributo). Alimenta "Quem mais usa".
 - `views/sky.rs`: **Céu do Tethys**, o Início de fato. Arranjos, camadas, constelações (`sky_groups`), Sentinela, órbitas com singularidade central, buraco negro e convocação da ficha. Ver [SKY.md](SKY.md).
+- **Versão web** ([WEB.md](WEB.md)):
+  - `tethys-sync/http.rs`: o trait `Http` e o paralelismo que vira sequência no navegador.
+  - `tethys-sync/web.rs`: os bancos no `memvfs`.
+  - `tethys-sync/web_proto.rs`: as mensagens trocadas com o Worker.
+  - `crates/tethys-worker`: o Web Worker que faz a rede.
+  - `tethys-app/src/web/`: o início no `<canvas>`, a cópia dos bancos no OPFS e a conversa com o Worker.
 - `icon.rs`: ícone do app a partir de `assets/icon/tethys.png`, usado na janela e barra de tarefas, na marca dentro do app e no `--export-icon` (`.ico` + PNGs). O `build.rs` grava o `tethys.ico` no `.exe`.
 - `Ctx.entered` (em `app.rs`): instante da última navegação. As animações de entrada comparam com ele, então minimizar e restaurar não as repete.
 - `views/home.rs`: painel antigo do Início (fora do roteamento). Leituras do arquivo, vistos recentemente, composição por elemento/arma e novidades do último sync.

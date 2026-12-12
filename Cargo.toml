@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/tethys-sync", "crates/tethys-cli", "crates/tethys-app"]
+members = ["crates/tethys-sync", "crates/tethys-cli", "crates/tethys-app", "crates/tethys-worker"]
 
 [workspace.package]
 version = "0.1.3"

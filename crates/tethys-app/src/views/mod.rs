@@ -15,7 +15,7 @@ use crate::app::{Section, Store};
 use crate::assets::{self, Fit};
 use crate::theme::{self, *};
 use egui::{Color32, CornerRadius, Rect, Response, RichText, Sense, Stroke, Vec2};
-use std::time::{SystemTime, UNIX_EPOCH};
+use web_time::{SystemTime, UNIX_EPOCH};
 use tethys_sync::model::{Element, Library, Localized, Resonator, WeaponType};
 
 /// Idioma de exibição: PT-BR, com EN como segundo.

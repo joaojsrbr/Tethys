@@ -6,6 +6,12 @@
       "runtimeExecutable": "node",
       "runtimeArgs": ["prototype/tools/serve.js", "5510"],
       "port": 5510
+    },
+    {
+      "name": "web",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "5520", "--bind", "127.0.0.1", "-d", "target/web"],
+      "port": 5520
     }
   ]
 }

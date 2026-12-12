@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>TETHYS — Arquivo da Black Shores</title>
+    <link data-trunk rel="icon" href="assets/icon/tethys-64.png" />
+    <!-- O app (egui em WebAssembly) e o Web Worker que faz a rede do sync. -->
+    <link data-trunk rel="rust" href="Cargo.toml" data-bin="tethys" />
+    <link data-trunk rel="rust" href="../tethys-worker/Cargo.toml" data-bin="tethys-worker" data-type="worker" data-loader-shim />
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #03060f; }
+      canvas { display: block; width: 100%; height: 100%; outline: none; }
+      #loading {
+        position: fixed; inset: 0; display: grid; place-items: center;
+        color: #9aa7bd; font: 14px/1.5 system-ui, sans-serif; letter-spacing: 0.02em;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="tethys"></canvas>
+    <div id="loading">Abrindo o TETHYS…</div>
+  </body>
+</html>

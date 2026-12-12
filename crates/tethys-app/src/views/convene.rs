@@ -51,6 +51,7 @@ struct ImportStatus {
 enum ImportFrom {
     Game,
     Url(String),
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     Log(PathBuf),
 }
 
@@ -76,37 +77,50 @@ impl Controller {
             *s = ImportStatus { running: true, step: "Começando…".into(), ..Default::default() };
         }
         let st = self.0.clone();
+        let on_event = {
+            let (st, ctx) = (st.clone(), ctx.clone());
+            move |e: ConveneEvent| {
+                let mut s = st.lock().unwrap();
+                s.step = match e {
+                    ConveneEvent::SearchingLogs => "Procurando o log do jogo…".into(),
+                    ConveneEvent::FoundLog(p) => format!("Lendo {}…", p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
+                    ConveneEvent::Catalog => "Lista oficial de banners…".into(),
+                    ConveneEvent::Pool { done, total, name, .. } => {
+                        (s.done, s.total) = (done, total);
+                        format!("Banner {done} de {total} · {name}")
+                    }
+                    ConveneEvent::Saving => "Gravando no conta.db…".into(),
+                };
+                drop(s);
+                ctx.request_repaint();
+            }
+        };
+        let finish = move |r: anyhow::Result<ImportSummary>| {
+            let mut s = st.lock().unwrap();
+            s.running = false;
+            match r {
+                Ok(sum) => s.finished = Some(sum),
+                Err(e) => s.error = Some(format!("{e:#}")),
+            }
+            drop(s);
+            ctx.request_repaint();
+        };
+        // Navegador: sem acesso aos logs do jogo, só pela URL colada.
+        #[cfg(target_arch = "wasm32")]
+        match from {
+            ImportFrom::Url(u) => crate::web::worker::import_convene(data_dir, u, on_event, finish),
+            _ => finish(Err(anyhow::anyhow!("na versão web, cole a URL do histórico (o navegador não lê os logs do jogo)"))),
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         std::thread::Builder::new()
             .name("tethys-convene".into())
             .spawn(move || {
-                let on_event = |e: ConveneEvent| {
-                    let mut s = st.lock().unwrap();
-                    s.step = match e {
-                        ConveneEvent::SearchingLogs => "Procurando o log do jogo…".into(),
-                        ConveneEvent::FoundLog(p) => format!("Lendo {}…", p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
-                        ConveneEvent::Catalog => "Lista oficial de banners…".into(),
-                        ConveneEvent::Pool { done, total, name, .. } => {
-                            (s.done, s.total) = (done, total);
-                            format!("Banner {done} de {total} · {name}")
-                        }
-                        ConveneEvent::Saving => "Gravando no tethys.db…".into(),
-                    };
-                    drop(s);
-                    ctx.request_repaint();
-                };
                 let r = match from {
                     ImportFrom::Game => convene::import_from_game(&data_dir, &on_event),
                     ImportFrom::Url(u) => convene::import_url(&data_dir, &u, "url", &on_event),
                     ImportFrom::Log(p) => convene::import_log(&data_dir, &p, &on_event),
                 };
-                let mut s = st.lock().unwrap();
-                s.running = false;
-                match r {
-                    Ok(sum) => s.finished = Some(sum),
-                    Err(e) => s.error = Some(format!("{e:#}")),
-                }
-                drop(s);
-                ctx.request_repaint();
+                finish(r);
             })
             .expect("thread de importação do Convene");
     }
@@ -146,8 +160,7 @@ impl Banners {
             s.error = None;
         }
         let (st, dir, ctx) = (self.0.clone(), dir.to_path_buf(), ctx.clone());
-        let _ = std::thread::Builder::new().name("tethys-banners".into()).spawn(move || {
-            let r = convene::refresh_schedule(&dir, force);
+        let done = move |r: anyhow::Result<Schedule>| {
             let mut s = st.lock().unwrap();
             s.running = false;
             match r {
@@ -156,12 +169,19 @@ impl Banners {
             }
             drop(s);
             ctx.request_repaint();
-        });
+        };
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = dir;
+            crate::web::worker::refresh_banners(done);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = std::thread::Builder::new().name("tethys-banners".into()).spawn(move || done(convene::refresh_schedule(&dir, force)));
     }
 }
 
 fn now_unix() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+    web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
 // ---------------------------------------------------------------------------

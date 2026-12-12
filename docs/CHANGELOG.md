@@ -6,6 +6,20 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ## [Não lançado]
 
+### Adicionado
+- **Versão web** (GitHub Pages, publicada a cada push no main pelo `web.yml`). É o mesmo app, compilado para WebAssembly. Ver [WEB.md](WEB.md).
+  - **Sync no navegador:** a rede das fontes roda num Web Worker, e a página baixa as imagens e grava a biblioteca.
+  - **Dados:** a biblioteca e as preferências ficam no armazenamento privado do navegador e voltam ao abrir a página.
+  - **Convocações:** importação pela URL do histórico.
+  - **Diferenças do desktop:** sem os logs do jogo, sem as equipes dos guias da Kuro (o servidor deles bloqueia pedidos de outros sites) e sem a pasta `raw/`.
+
+### Mudado
+- **`tethys-sync` também compila para o navegador.**
+  - A rede fica atrás do trait `Http`: `reqwest` no desktop, `fetch` no Worker.
+  - O sync foi dividido em fases (`collect` → `plan_assets`/`Downloads` → `finish`).
+  - A importação de convocações separa a rede (`fetch_history`) da gravação (`save_fetched`).
+  - No desktop, o comportamento é o mesmo.
+
 ## [0.1.3 · 2026-12-10] — Ícone novo, minijogos do céu e conta.db
 
 ### Adicionado

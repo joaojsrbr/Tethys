@@ -24,6 +24,7 @@ pub mod source;
 pub mod text;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
+pub mod web_proto;
 
 use anyhow::{Context, Result};
 use http::Http;
@@ -502,7 +503,8 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
 fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>> {
     match fs::read(path) {
         Ok(b) => Ok(Some(serde_json::from_slice(&b).with_context(|| format!("ler {}", path.display()))?)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        // No navegador não há sistema de arquivos (`Unsupported`): é o mesmo que não existir.
+        Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::Unsupported) => Ok(None),
         Err(e) => Err(e.into()),
     }
 }

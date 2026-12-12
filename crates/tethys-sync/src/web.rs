@@ -20,6 +20,11 @@ pub fn contains(name: &str) -> bool {
     util().and_then(|u| u.contains(name).map_err(|e| anyhow!("{e:?}"))).unwrap_or(false)
 }
 
+/// Nomes de todos os bancos na memória.
+pub fn names() -> Vec<String> {
+    util().and_then(|u| u.names().map_err(|e| anyhow!("{e:?}"))).unwrap_or_default()
+}
+
 /// Põe na memória a imagem de um banco guardada antes (substitui a que houver).
 pub fn import(name: &str, bytes: &[u8]) -> Result<()> {
     let u = util()?;

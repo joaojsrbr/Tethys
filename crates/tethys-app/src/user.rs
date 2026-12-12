@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex};
 struct Kv {
     dir: PathBuf,
     map: Arc<Mutex<HashMap<String, String>>>,
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     tx: Sender<(String, String)>,
 }
 
@@ -35,6 +36,10 @@ pub fn init(ctx: &egui::Context, dir: &Path) {
     let map: HashMap<String, String> = tethys_sync::account::open(dir).and_then(|c| tethys_sync::account::kv_all(&c)).map(|v| v.into_iter().collect()).unwrap_or_default();
     let (tx, rx) = channel::<(String, String)>();
     let wdir = dir.to_path_buf();
+    // Navegador: sem threads; `set` grava na hora (`write_now`).
+    #[cfg(target_arch = "wasm32")]
+    drop((rx, wdir));
+    #[cfg(not(target_arch = "wasm32"))]
     std::thread::Builder::new()
         .name("tethys-user-kv".into())
         .spawn(move || {
@@ -75,7 +80,30 @@ pub fn set<T: Serialize>(ctx: &egui::Context, key: &str, value: &T) {
         }
         m.insert(key.to_string(), s.clone());
     }
+    #[cfg(target_arch = "wasm32")]
+    write_now(&kv.dir, key, &s);
+    #[cfg(not(target_arch = "wasm32"))]
     let _ = kv.tx.send((key.to_string(), s));
+}
+
+#[cfg(target_arch = "wasm32")]
+thread_local! {
+    static CONN: std::cell::RefCell<Option<(PathBuf, rusqlite::Connection)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Navegador: grava já no `conta.db` (em memória) e agenda a cópia no armazenamento do navegador.
+#[cfg(target_arch = "wasm32")]
+fn write_now(dir: &Path, key: &str, value: &str) {
+    CONN.with(|c| {
+        let mut c = c.borrow_mut();
+        if c.as_ref().is_none_or(|(d, _)| d != dir) {
+            *c = tethys_sync::account::open(dir).ok().map(|conn| (dir.to_path_buf(), conn));
+        }
+        if let Some((_, conn)) = c.as_ref() {
+            let _ = conn.execute("INSERT OR REPLACE INTO user_kv (key, value) VALUES (?1, ?2)", rusqlite::params![key, value]);
+        }
+    });
+    crate::web::persist(&tethys_sync::account::account_path(dir));
 }
 
 /// Como [`get`], mas na primeira vez traz o valor que ficava na memória da interface (`old`) e o

@@ -21,6 +21,16 @@ eframe = { version = "0.38", default-features = false, features = ["persistence"
 # Imagens: carregador próprio (`src/assets.rs`) lendo do tethys.db; `image` decodifica e reduz.
 image.workspace = true
 rusqlite.workspace = true
+# Relógio que funciona também no navegador (no desktop é o do `std`).
+web-time = "1"
+
+# Versão web (WebAssembly): página, Web Worker do sync e armazenamento do navegador.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = ["Window", "Document", "Element", "HtmlCanvasElement", "Worker", "MessageEvent", "console"] }
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 
 [build-dependencies]
 # Ícone e versão dentro do .exe (recurso do Windows, via rc.exe do SDK).
