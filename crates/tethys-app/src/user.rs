@@ -1,5 +1,5 @@
-//! Preferências e marcações suas (céu, farm "Pronto", planejador da convocação, recordes dos
-//! minijogos), guardadas no `conta.db` (`user_kv`) junto com o histórico de convocações, e não
+//! Preferências e marcações suas (favoritos, planos de farm, céu, farm "Pronto", planejador da
+//! convocação, recordes dos minijogos), guardadas no `conta.db` (`user_kv`) junto com o histórico de convocações, e não
 //! na memória da interface (que um reset da biblioteca gráfica ou um `app.ron` corrompido
 //! apagariam).
 //!
@@ -84,6 +84,27 @@ pub fn set<T: Serialize>(ctx: &egui::Context, key: &str, value: &T) {
     write_now(&kv.dir, key, &s);
     #[cfg(not(target_arch = "wasm32"))]
     let _ = kv.tx.send((key.to_string(), s));
+}
+
+/// Grava já, sem a fila (para o fechamento do app, quando a thread de escrita pode não ter tempo).
+/// O valor em memória deve ter passado por [`set`] antes.
+pub fn set_now<T: Serialize>(dir: &Path, key: &str, value: &T) {
+    let Ok(s) = serde_json::to_string(value) else { return };
+    #[cfg(target_arch = "wasm32")]
+    write_now(dir, key, &s);
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Ok(conn) = tethys_sync::account::open(dir) {
+        let _ = conn.execute("INSERT OR REPLACE INTO user_kv (key, value) VALUES (?1, ?2)", rusqlite::params![key, s]);
+    }
+}
+
+/// Lê `key`; sem valor guardado, grava `fallback` (o que vinha de outro lugar) e o devolve.
+pub fn get_or_seed<T: Serialize + DeserializeOwned>(ctx: &egui::Context, key: &str, fallback: T) -> T {
+    if let Some(v) = get::<T>(ctx, key) {
+        return v;
+    }
+    set(ctx, key, &fallback);
+    fallback
 }
 
 #[cfg(target_arch = "wasm32")]

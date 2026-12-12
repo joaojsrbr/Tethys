@@ -477,11 +477,18 @@ pub struct TethysApp {
     /// Fundo escolhido em Configurações e o motor que o desenha.
     bg: crate::backdrop::BgSettings,
     bg_engine: crate::backdrop::Engine,
-    /// Planos da Mesa de farm (salvos).
+    /// Planos da Mesa de farm (salvos no conta.db).
     farm: views::farm::Plans,
+    /// Últimos favoritos e planos gravados no conta.db (para gravar só quando mudam).
+    saved_favorites: BTreeSet<u32>,
+    saved_farm: views::farm::Plans,
     /// Fontes complementares ligadas (Configurações → Fontes de dados).
     sync_sources: tethys_sync::SourceSet,
 }
+
+/// Chaves no `user_kv` do conta.db.
+const KEY_FAVORITES: &str = "favorites";
+const KEY_FARM: &str = "farm_plans";
 
 /// Escala automática pela largura da janela: telas grandes ganham densidade (texto, ícones e cards
 /// maiores) em vez de só sobrar espaço. Degraus de 5% para não refazer o atlas de fontes a cada pixel.
@@ -710,6 +717,11 @@ impl TethysApp {
         let _ = std::fs::create_dir_all(&data_dir);
         let store = Store::load(data_dir);
         crate::assets::install(&cc.egui_ctx, &store.data_dir);
+        // Favoritos e planos de farm moram no conta.db; os que ainda estavam no app.ron entram lá
+        // na primeira abertura.
+        crate::user::init(&cc.egui_ctx, &store.data_dir);
+        let favorites = crate::user::get_or_seed(&cc.egui_ctx, KEY_FAVORITES, p.favorites.clone());
+        let farm = crate::user::get_or_seed(&cc.egui_ctx, KEY_FARM, p.farm.clone());
         let initial_view = match start_view_from_args().or(p.view).unwrap_or(View::Home) {
             View::Sky => View::Home,
             v => v,
@@ -731,7 +743,8 @@ impl TethysApp {
             sidebar_dragging: false,
             closed_groups: p.closed_groups,
             recent: p.recent,
-            favorites: p.favorites,
+            saved_favorites: favorites.clone(),
+            favorites,
             catalog: p.catalog,
             weapons: p.weapons,
             echoes: p.echoes,
@@ -748,7 +761,8 @@ impl TethysApp {
             reduce_motion: p.reduce_motion,
             bg: p.background.clone(),
             bg_engine: Default::default(),
-            farm: p.farm.clone(),
+            saved_farm: farm.clone(),
+            farm,
             sync_sources: p.sync_sources,
             autoscroll: AutoScroll::default(),
             ui_scale: p.ui_scale.unwrap_or(DEFAULT_SCALE).clamp(SCALE_STEPS[0], SCALE_STEPS[SCALE_STEPS.len() - 1]),
@@ -828,6 +842,12 @@ impl TethysApp {
                     self.sources = SourcesState::new(&self.store.data_dir);
                     // URIs são o conteúdo (sha256): texturas iguais seguem válidas na pasta nova.
                     crate::assets::refresh(ctx, &self.store.data_dir);
+                    // Favoritos e planos são da conta desta pasta; pasta sem eles herda os atuais.
+                    crate::user::init(ctx, &self.store.data_dir);
+                    self.favorites = crate::user::get_or_seed(ctx, KEY_FAVORITES, std::mem::take(&mut self.favorites));
+                    self.farm = crate::user::get_or_seed(ctx, KEY_FARM, std::mem::take(&mut self.farm));
+                    self.saved_favorites = self.favorites.clone();
+                    self.saved_farm = self.farm.clone();
                     if self.store.library.is_none() {
                         self.sync.start(self.store.data_dir.clone(), false, self.sync_sources, ctx.clone());
                     }
@@ -1806,9 +1826,21 @@ impl eframe::App for TethysApp {
         self.resize_edges(&ctx);
         self.window_edge(&ctx);
         self.apply_actions(&ctx);
+        // Favoritos e planos mudaram neste quadro: vão para o conta.db (a fila junta mudanças seguidas).
+        if self.favorites != self.saved_favorites {
+            crate::user::set(&ctx, KEY_FAVORITES, &self.favorites);
+            self.saved_favorites = self.favorites.clone();
+        }
+        if self.farm != self.saved_farm {
+            crate::user::set(&ctx, KEY_FARM, &self.farm);
+            self.saved_farm = self.farm.clone();
+        }
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        // Também chamado ao fechar: grava direto, sem esperar a fila de escrita.
+        crate::user::set_now(&self.store.data_dir, KEY_FAVORITES, &self.favorites);
+        crate::user::set_now(&self.store.data_dir, KEY_FARM, &self.farm);
         let default_dir = tethys_sync::default_data_dir();
         let p = Persisted {
             data_dir: persisted_data_dir_to_save(&self.store.data_dir, &default_dir, self.data_dir_from_env),
@@ -1817,6 +1849,8 @@ impl eframe::App for TethysApp {
             sidebar_width: Some(self.sidebar_width),
             closed_groups: self.closed_groups.clone(),
             recent: self.recent.clone(),
+            // Favoritos e planos de farm valem os do conta.db; aqui fica só uma cópia de reserva
+            // (lida quando o conta.db ainda não tem a chave).
             favorites: self.favorites.clone(),
             catalog: self.catalog.clone(),
             weapons: self.weapons.clone(),

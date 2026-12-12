@@ -30,7 +30,8 @@ O app **não embute dado nem imagem do jogo**. Tudo vem do motor de sincronizaç
 
 ```
 tethys.db       banco SQLite local (dados normalizados, fichas e assets deduplicados por sha256)
-app.ron         preferências da interface, favoritos e planos de farm desta instalação
+conta.db        seus dados: convocações, favoritos, planos de farm, preferências e recordes
+app.ron         estado da interface (tela, filtros, tamanho), com cópia de reserva dos favoritos e planos
 raw/…           respostas brutas das fontes (proveniência)
 ```
 
