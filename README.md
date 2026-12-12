@@ -32,7 +32,7 @@ O app **não embute dado nem imagem do jogo**. Tudo vem do motor de sincronizaç
 tethys.db       banco SQLite local (dados normalizados, fichas e assets deduplicados por sha256)
 conta.db        seus dados: convocações, favoritos, planos de farm, preferências e recordes
 app.ron         estado da interface (tela, filtros, tamanho), com cópia de reserva dos favoritos e planos
-raw/…           respostas brutas das fontes (proveniência)
+raw/…           respostas brutas das fontes, comprimidas (.gz), e o índice para reconstruir sem rede
 ```
 
 Na sincronização seguinte, um asset que já está na pasta e bate com o manifesto **não é baixado de novo**. As novidades entre sincronizações (Resonators adicionados ou removidos) ficam registradas no manifesto.

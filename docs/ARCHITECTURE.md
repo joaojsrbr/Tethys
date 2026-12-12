@@ -19,6 +19,10 @@
 - `encore.rs`, detalhes: Normaliza PT e EN, junta variantes, gera caminhos de asset seguros (sem `..`, só `[A-Za-z0-9/_.-]`).
 - `lib.rs`: `sync()` busca as fontes, guarda o bruto em `raw/`, baixa os assets em paralelo (3 tentativas), **reaproveita** o que já está no banco com o mesmo URL, grava tudo no `tethys.db` numa transação só e calcula as novidades. `import_legacy` converte uma pasta no formato antigo (`library.json`, `details/`, `assets/`…) para o banco uma vez, sem rede; os arquivos antigos não são apagados.
 - `db.rs`: esquema do `tethys.db` (`PRAGMA user_version`). Uma tabela por entidade com o **id do jogo como chave** (`resonator`, `weapon`, `item`, `echo`, `sonata`, `monster`, `element`, `weapon_type`, e as fichas `resonator_detail`, `weapon_detail`, `echo_detail`; registro em JSON). Imagens **deduplicadas pelo conteúdo**: `asset` (caminho → url, sha256) aponta para `blob` (sha256 → bytes, largura, altura); blob sem caminho é apagado. `sync_run` guarda o resumo de cada sync. Modo WAL: a UI lê enquanto o sync grava.
+- `raw.rs`: a `raw/`.
+  - **Gravação:** cada resposta vai comprimida (gzip), só a última de cada caminho. O arquivo antigo sem compressão é apagado.
+  - **Índice:** durante o sync, `Recorder` anota que pedido trouxe cada conteúdo. Com o que a `raw_sink` gravou, sai o `raw/index.json` (pedido → arquivo).
+  - **Reconstrução sem rede:** quando o esquema do `tethys.db` muda, `migrate` refaz só as tabelas da biblioteca e mantém `asset`/`blob`. O próximo sync vê o banco sem biblioteca, com imagens e com índice, e chama `rebuild_offline`: refaz tudo com `Replay` (as respostas guardadas) e as imagens do banco, sem internet. Se faltar algo, segue o sync normal.
 - `db.rs`, manutenção: depois de cada sync, `compact()` junta o WAL ao arquivo (`wal_checkpoint(TRUNCATE)`) e roda `VACUUM` se mais de 15% do arquivo ficou vazio (imagens que saíram). Ao abrir para leitura, o WAL da sessão anterior também é juntado.
 - `account.rs`: **`conta.db`, o banco da conta**. Guarda só o que é seu e não volta de fonte nenhuma: o histórico de convocações (`convene_*`) e as suas preferências (`user_kv`, chave → JSON). O `tethys.db` virou só cache (dá para apagar e sincronizar de novo).
   - Na primeira abertura, o histórico de instalações antigas é copiado do `tethys.db`. Só depois de conferir as contagens ele é apagado de lá.
@@ -68,9 +72,9 @@
 tethys.db      cache da biblioteca (listas, fichas, imagens); recriável por sync
 conta.db       seu: histórico de convocações + preferências (user_kv)
 backups/       cópias do conta.db (as 10 últimas, uma antes de cada importação)
-raw/           respostas brutas das fontes (proveniência); o app não lê
+raw/           respostas brutas das fontes (.gz, só a última de cada) + index.json (pedido → arquivo)
 banners.json   calendário de banners em cache
-app.ron        estado da janela e do egui + Persisted (favoritos, recentes, planos)
+app.ron        estado da janela e do egui + Persisted (recentes, filtros; cópia de reserva dos favoritos e planos)
 ```
 
 ## Decisões

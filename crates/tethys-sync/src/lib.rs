@@ -20,6 +20,7 @@ pub mod http;
 pub mod kuro_guides;
 pub mod model;
 pub mod nanoka;
+pub mod raw;
 pub mod source;
 pub mod text;
 #[cfg(target_arch = "wasm32")]
@@ -247,9 +248,25 @@ pub fn sync_with(opts: &SyncOptions, sources: &[Box<dyn Source>], on_event: &(dy
     let started = Instant::now();
     let dir = &opts.data_dir;
     http::ensure_dir(dir)?;
-    let http = http::native::Reqwest::new()?;
-    let raw_sink = |rel: &str, bytes: &[u8]| write_atomic(&dir.join(rel), bytes);
+    // Biblioteca apagada por mudança de esquema (imagens mantidas): refaz da `raw/`, sem rede.
+    if !opts.force_assets && needs_rebuild(dir)? {
+        match rebuild_offline(opts, sources, started, on_event) {
+            Ok(s) => return Ok(s),
+            Err(e) => eprintln!("TETHYS: reconstrução sem rede não deu ({e:#}); sincronizando pela internet"),
+        }
+    }
+    let net = http::native::Reqwest::new()?;
+    // Respostas guardadas comprimidas, e o índice pedido → arquivo para reconstruir sem rede.
+    let http = raw::Recorder::new(&net);
+    let written = raw::Written::default();
+    let raw_sink = |rel: &str, bytes: &[u8]| {
+        written.note(rel, bytes);
+        raw::write(dir, rel, bytes)
+    };
     let collected = collect(&opts.langs, sources, &http, &raw_sink, on_event)?;
+    if let Err(e) = raw::save_index(dir, &http.index(&written.into_inner())) {
+        eprintln!("TETHYS: índice da raw/ não gravado: {e:#}");
+    }
 
     // 2. Assets: reaproveita o que já está no banco (mesmo URL e blob presente)
     on_event(SyncEvent::Stage(Stage::Assets));
@@ -270,6 +287,45 @@ pub fn sync_with(opts: &SyncOptions, sources: &[Box<dyn Source>], on_event: &(dy
         on_event(ev);
     });
     finish(&mut conn, &opts.langs, collected, downloads.into_inner().unwrap(), started, on_event)
+}
+
+/// O banco está sem biblioteca mas ainda tem as imagens de antes (o esquema mudou e só as
+/// tabelas da biblioteca foram refeitas), e a `raw/` tem o índice do último sync.
+#[cfg(not(target_arch = "wasm32"))]
+fn needs_rebuild(dir: &Path) -> Result<bool> {
+    if !dir.join(raw::INDEX).is_file() || !db::db_path(dir).is_file() {
+        return Ok(false);
+    }
+    let conn = db::open(dir)?;
+    let kept: i64 = conn.query_row("SELECT count(*) FROM asset", [], |r| r.get(0))?;
+    Ok(kept > 0 && db::load_library(&conn)?.is_none())
+}
+
+/// Refaz a biblioteca com as respostas guardadas na `raw/` e as imagens que ficaram no banco,
+/// sem rede. Falha (sem gravar nada) se a fonte principal não tiver cópia ou faltar imagem.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn rebuild_offline(opts: &SyncOptions, sources: &[Box<dyn Source>], started: Instant, on_event: &(dyn Fn(SyncEvent) + Sync)) -> Result<SyncSummary> {
+    let dir = &opts.data_dir;
+    let replay = raw::Replay::load(dir)?.context("sem raw/index.json")?;
+    // Falhas parciais aqui são as mesmas do último sync (só ele está guardado).
+    let mut collected = collect(&opts.langs, sources, &replay, &|_, _| Ok(()), on_event)?;
+    // Os dados são do último sync de verdade (quando o índice foi gravado), não de agora.
+    if let Some(t) = std::fs::metadata(dir.join(raw::INDEX)).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()) {
+        collected.library.meta.synced_at_unix = t.as_secs();
+    }
+    on_event(SyncEvent::Stage(Stage::Assets));
+    let mut conn = db::open(dir)?;
+    let plan = plan_assets(&conn, &collected.wanted, false)?;
+    // Algumas imagens a fonte nunca entrega (404 em todo sync): essas ficam como falha, igual ao
+    // último sync. Faltando muitas, as imagens não ficaram no banco: melhor baixar.
+    let tolerated = (collected.wanted.len() / 100).max(5);
+    anyhow::ensure!(plan.download.len() <= tolerated, "faltam {} imagens no banco", plan.download.len());
+    let mut downloads = Downloads::reusing(plan.reuse);
+    for req in &plan.download {
+        downloads.add(req, Err(anyhow::anyhow!("sem cópia no banco")));
+    }
+    on_event(downloads.event(collected.wanted.len()));
+    finish(&mut conn, &opts.langs, collected, downloads, started, on_event)
 }
 
 /// Fase 1 do sync: o que as fontes trouxeram, já juntado, e os assets que a biblioteca usa.
@@ -641,6 +697,80 @@ mod tests {
         let exe = Path::new(r"D:\tethys\tethys.exe");
         let got = resolve_default_data_dir(Some(PathBuf::from(r"E:\custom-data")), Some(exe), None, |_| true);
         assert_eq!(got, PathBuf::from(r"E:\custom-data"));
+    }
+
+    /// Fonte que de fato pede algo pela rede (para gravar e depois reconstruir sem rede).
+    struct AskingSource;
+    impl Source for AskingSource {
+        fn info(&self, _langs: &[String]) -> SourceInfo {
+            SourceInfo { id: "asking".into(), name: "Asking".into(), base_url: "https://h".into(), endpoints: vec![] }
+        }
+        fn fetch(&self, http: &dyn Http, _langs: &[String], raw_sink: source::RawSink) -> Result<Batch> {
+            let body = http.get("https://h/lista", &[("x-language", "en")])?;
+            raw_sink("raw/asking/lista.json", &body)?;
+            Ok(Batch::default())
+        }
+    }
+
+    struct Net;
+    impl Http for Net {
+        fn get(&self, _url: &str, _h: &[(&str, &str)]) -> Result<Vec<u8>> {
+            Ok(b"{\"ok\":true}".to_vec())
+        }
+        fn post_json(&self, _url: &str, _b: &[u8]) -> Result<Vec<u8>> {
+            unreachable!()
+        }
+    }
+
+    #[test]
+    fn reconstroi_sem_rede_a_partir_da_raw() {
+        let dir = std::env::temp_dir().join(format!("tethys-rebuild-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let sources: Vec<Box<dyn Source>> = vec![Box::new(AskingSource)];
+        let langs = vec!["pt".to_string()];
+        // "Sync" com rede: grava a resposta e o índice.
+        let rec = raw::Recorder::new(&Net);
+        let written = raw::Written::default();
+        let sink = |rel: &str, b: &[u8]| {
+            written.note(rel, b);
+            raw::write(&dir, rel, b)
+        };
+        collect(&langs, &sources, &rec, &sink, &|_| {}).unwrap();
+        raw::save_index(&dir, &rec.index(&written.into_inner())).unwrap();
+
+        let opts = SyncOptions { data_dir: dir.clone(), langs, force_assets: false, concurrency: 1, sources: SourceSet { nanoka: false, kuro_guides: false } };
+        let s = rebuild_offline(&opts, &sources, Instant::now(), &|_| {}).unwrap();
+        assert!(db::load_library(&db::open(&dir).unwrap()).unwrap().is_some());
+        assert_eq!(s.assets_downloaded, 0);
+
+        // Sem o arquivo guardado, a fonte principal falha e nada é reconstruído.
+        fs::remove_file(dir.join("raw/asking/lista.json.gz")).unwrap();
+        assert!(rebuild_offline(&opts, &sources, Instant::now(), &|_| {}).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn mudanca_de_esquema_mantem_imagens_e_pede_reconstrucao() {
+        let dir = std::env::temp_dir().join(format!("tethys-schema-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        {
+            let conn = db::open(&dir).unwrap();
+            conn.execute_batch(
+                "INSERT INTO blob VALUES ('abc', x'00', 1, 1); INSERT INTO asset VALUES ('a.png', 'https://h/a.png', 'abc', 1);
+                 INSERT INTO meta VALUES ('library_meta', '{}'); PRAGMA user_version = 0;",
+            )
+            .unwrap();
+        }
+        fs::create_dir_all(dir.join("raw")).unwrap();
+        fs::write(dir.join(raw::INDEX), b"{}").unwrap();
+        // Reabrir com esquema antigo refaz a biblioteca (some) e deixa as imagens.
+        assert!(needs_rebuild(&dir).unwrap());
+        let conn = db::open(&dir).unwrap();
+        let n: i64 = conn.query_row("SELECT count(*) FROM asset JOIN blob USING (sha256)", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 1);
+        drop(conn);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     struct FakeSource;

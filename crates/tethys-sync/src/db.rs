@@ -64,11 +64,14 @@ fn migrate(conn: &Connection) -> Result<()> {
     if v == SCHEMA_VERSION {
         return Ok(());
     }
-    // Esquema anterior (ou nenhum): recria. Os dados vêm de novo no próximo sync / import.
-    // Só as tabelas da biblioteca: as `convene_*` (histórico da conta, que a API não devolve de
-    // novo) ficam fora daqui e nunca podem entrar nesta lista. Veja `convene.rs`.
+    // Esquema anterior (ou nenhum): recria as tabelas da biblioteca. O próximo sync refaz os
+    // dados a partir da `raw/`, sem rede (`rebuild_offline`), ou baixa de novo.
+    // `blob` e `asset` (imagens por conteúdo) ficam: é o que deixa a reconstrução sem rede. Se um
+    // dia o formato delas mudar, entram na lista de baixo nessa versão.
+    // As `convene_*` (histórico da conta, que a API não devolve de novo) nunca podem entrar
+    // nesta lista. Veja `convene.rs`.
     let mut sql = String::from("BEGIN;\n");
-    for t in LIST_TABLES.iter().chain(&DETAIL_TABLES).chain(&["meta", "asset", "blob", "sync_run"]) {
+    for t in LIST_TABLES.iter().chain(&DETAIL_TABLES).chain(&["meta", "sync_run"]) {
         sql += &format!("DROP TABLE IF EXISTS {t};\n");
     }
     sql += "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);\n";
@@ -78,9 +81,9 @@ fn migrate(conn: &Connection) -> Result<()> {
     for t in DETAIL_TABLES {
         sql += &format!("CREATE TABLE {t} (id INTEGER PRIMARY KEY, data TEXT NOT NULL);\n");
     }
-    sql += "CREATE TABLE blob (sha256 TEXT PRIMARY KEY, data BLOB NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL);\n";
-    sql += "CREATE TABLE asset (path TEXT PRIMARY KEY, url TEXT NOT NULL, sha256 TEXT NOT NULL REFERENCES blob(sha256), bytes INTEGER NOT NULL);\n";
-    sql += "CREATE INDEX asset_sha ON asset(sha256);\n";
+    sql += "CREATE TABLE IF NOT EXISTS blob (sha256 TEXT PRIMARY KEY, data BLOB NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL);\n";
+    sql += "CREATE TABLE IF NOT EXISTS asset (path TEXT PRIMARY KEY, url TEXT NOT NULL, sha256 TEXT NOT NULL REFERENCES blob(sha256), bytes INTEGER NOT NULL);\n";
+    sql += "CREATE INDEX IF NOT EXISTS asset_sha ON asset(sha256);\n";
     sql += "CREATE TABLE sync_run (id INTEGER PRIMARY KEY AUTOINCREMENT, synced_at_unix INTEGER NOT NULL, summary TEXT NOT NULL);\n";
     sql += &format!("PRAGMA user_version = {SCHEMA_VERSION};\nCOMMIT;");
     conn.execute_batch(&sql).context("criar esquema do tethys.db")?;

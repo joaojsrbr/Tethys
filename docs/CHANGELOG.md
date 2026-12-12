@@ -20,6 +20,9 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
   - Quem já tem biblioteca em `%LOCALAPPDATA%\TETHYS` continua nela.
   - O `app.ron` antigo (`%APPDATA%\TETHYS\data`) é copiado na primeira abertura.
   - Com a pasta do `.exe` somente-leitura, volta para `%LOCALAPPDATA%\TETHYS`.
+- **`raw/` comprimida:** as respostas brutas são guardadas em gzip. O primeiro sync troca as antigas.
+- **Mudar o formato do banco não exige mais internet:** as imagens ficam no `tethys.db`, e a biblioteca é refeita a partir da `raw/` (com o índice `raw/index.json`). Se faltar algo, o sync baixa normalmente.
+- **Favoritos e planos de farm no `conta.db`**, com cópia de reserva no `app.ron`.
 - **Progresso do sync na consulta às fontes:** barra lateral e Fontes de dados mostram a fonte e quantos documentos chegaram.
 - **`tethys-sync` também compila para o navegador.**
   - A rede fica atrás do trait `Http`: `reqwest` no desktop, `fetch` no Worker.

@@ -436,8 +436,7 @@ pub fn enrich_detail_from_raw(detail: &mut ResonatorDetail, data_dir: &std::path
         return;
     }
     let lang = if detail.lang.is_empty() { "pt" } else { &detail.lang };
-    let raw_path = data_dir.join(format!("raw/encore/character/{}.{lang}.json", detail.id));
-    let Ok(bytes) = std::fs::read(raw_path) else { return };
+    let Some(bytes) = crate::raw::read(data_dir, &format!("raw/encore/character/{}.{lang}.json", detail.id)) else { return };
     let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) else { return };
     let Some(words) = v["Words"].as_array() else { return };
     fn str_opt(x: &serde_json::Value) -> Option<&str> {
