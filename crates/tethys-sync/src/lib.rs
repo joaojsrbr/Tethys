@@ -117,6 +117,8 @@ fn cargo_workspace_root(exe_path: &Path) -> Option<PathBuf> {
     None
 }
 
+// No navegador `File` é um tipo vazio (sem `Drop`); no desktop o `drop` fecha antes de apagar.
+#[cfg_attr(target_arch = "wasm32", allow(clippy::drop_non_drop, dropping_references))]
 fn dir_is_writable(dir: &Path) -> bool {
     let probe_dir = if dir.is_dir() {
         dir

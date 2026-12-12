@@ -2,9 +2,12 @@
 
 use super::*;
 use crate::app::{Action, Ctx};
+#[cfg_attr(target_arch = "wasm32", allow(unused_imports))]
 use std::path::{Path, PathBuf};
 
 pub struct SourcesState {
+    /// Pasta digitada (só no desktop; na web não há pasta).
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     dir_edit: String,
     force_assets: bool,
 }
@@ -22,7 +25,20 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SourcesState) {
             ui.label(RichText::new("Tudo o que o TETHYS mostra vem daqui: o motor busca nas fontes, guarda dados e assets na pasta do app e reaproveita o que já foi baixado.").color(MUTED));
             ui.add_space(S4);
 
+            // Na web não há pasta: os bancos ficam no armazenamento do navegador.
+            #[cfg(target_arch = "wasm32")]
+            theme::panel_frame().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(theme::title("Dados neste navegador", FS_PANEL_TITLE));
+                ui.add_space(S2);
+                ui.label(RichText::new("A biblioteca e as suas preferências ficam guardadas só neste navegador e voltam quando você abre a página de novo. Limpar os dados do site apaga tudo, e basta sincronizar outra vez.").color(MUTED));
+                if let Some(err) = &cx.store.error {
+                    ui.label(RichText::new(format!("Não foi possível ler a biblioteca guardada: {err}")).color(LAMENT));
+                }
+                ui.label(RichText::new("tethys.db (dados + imagens) · conta.db").color(FAINT).size(FS_LABEL).monospace());
+            });
             // Pasta do app
+            #[cfg(not(target_arch = "wasm32"))]
             theme::panel_frame().show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(theme::title("Pasta do app", FS_PANEL_TITLE));

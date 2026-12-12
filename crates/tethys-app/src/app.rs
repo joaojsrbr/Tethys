@@ -125,6 +125,8 @@ pub enum Action {
     Forward,
     ToggleFavorite(u32),
     Sync { force_assets: bool },
+    /// Trocar a pasta do app (só no desktop).
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     SetDataDir(PathBuf),
     OpenFolder(PathBuf),
     ToggleSidebar,
@@ -1265,6 +1267,10 @@ impl TethysApp {
                 Action::ToggleReduceMotion,
             ),
         ];
+        // Na web não há pasta para abrir.
+        if cfg!(target_arch = "wasm32") {
+            entries.retain(|e| !matches!(e.action, Action::OpenFolder(_)));
+        }
         let en = |l: &tethys_sync::model::Localized| l.get("en").filter(|e| e.as_str() != views::loc(l)).cloned();
         if let Some(lib) = &self.store.library {
             for r in &lib.resonators {

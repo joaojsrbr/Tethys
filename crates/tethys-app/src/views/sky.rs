@@ -1779,7 +1779,8 @@ fn show_empty_sky(ui: &mut egui::Ui, cx: &mut Ctx, now: f64) {
             } else if let Some(err) = cx.sync.last_error.as_deref().or(cx.store.error.as_deref()) {
                 ui.label(theme::title("Não foi possível sincronizar", FS_PANEL_TITLE));
                 ui.label(RichText::new(err).color(LAMENT).size(FS_CONTROL));
-                ui.label(RichText::new("Verifique a conexão de rede ou altere a pasta em Fontes de dados.").color(MUTED).size(FS_LABEL));
+                let hint = if cfg!(target_arch = "wasm32") { "Verifique a conexão de rede e tente de novo." } else { "Verifique a conexão de rede ou altere a pasta em Fontes de dados." };
+                ui.label(RichText::new(hint).color(MUTED).size(FS_LABEL));
             } else {
                 ui.label(theme::title("Céu vazio", FS_PANEL_TITLE));
                 ui.label(RichText::new("Baixe os dados e assets das fontes para preencher o arquivo local.").color(MUTED));
@@ -1789,7 +1790,8 @@ fn show_empty_sky(ui: &mut egui::Ui, cx: &mut Ctx, now: f64) {
             let rule = ui.available_rect_before_wrap();
             ui.painter().hline(rule.x_range(), rule.top(), Stroke::new(1.0, LINE));
             ui.add_space(S1);
-            ui.label(RichText::new(format!("Pasta: {}", cx.store.data_dir.display())).monospace().size(FS_LABEL).color(FAINT));
+            let place = if cfg!(target_arch = "wasm32") { "Guardado neste navegador".to_string() } else { format!("Pasta: {}", cx.store.data_dir.display()) };
+            ui.label(RichText::new(place).monospace().size(FS_LABEL).color(FAINT));
 
             ui.add_space(S1);
             ui.horizontal(|ui| {
@@ -1802,7 +1804,7 @@ fn show_empty_sky(ui: &mut egui::Ui, cx: &mut Ctx, now: f64) {
                 if ui.button("Fontes de dados").clicked() {
                     cx.actions.push(Action::Go(View::Sources));
                 }
-                if ui.button("Abrir pasta").clicked() {
+                if !cfg!(target_arch = "wasm32") && ui.button("Abrir pasta").clicked() {
                     cx.actions.push(Action::OpenFolder(cx.store.data_dir.clone()));
                 }
             });
