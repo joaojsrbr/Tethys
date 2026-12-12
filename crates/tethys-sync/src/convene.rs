@@ -35,7 +35,7 @@ use std::time::Duration;
 use web_time::{SystemTime, UNIX_EPOCH};
 
 /// Só o fim do log é lido: a URL mais recente está lá, e o log pode ter centenas de MB.
-const MAX_LOG_TAIL: u64 = 16 << 20;
+pub const MAX_LOG_TAIL: u64 = 16 << 20;
 const MAX_RESPONSE: u64 = 16 << 20;
 const MAX_CATALOG: u64 = 1 << 20;
 /// Banners consultados ao mesmo tempo.
@@ -228,13 +228,20 @@ fn read_tail(path: &Path) -> Result<Vec<u8>> {
 /// A URL do histórico num arquivo de log (`Client.log` embaralhado ou `debug.log` em texto).
 pub fn url_from_log(path: &Path) -> Result<String> {
     let raw = read_tail(path)?;
-    let is_client = path.file_name().is_some_and(|n| n.eq_ignore_ascii_case("Client.log"));
-    if is_client {
-        if let Some(u) = last_history_url(&decode_client_log(&raw)) {
-            return Ok(u);
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    url_from_log_bytes(&name, &raw).ok_or_else(|| anyhow!("a URL do histórico não está em {}", path.display()))
+}
+
+/// Como [`url_from_log`], com o conteúdo já lido (o fim do arquivo) e o nome dele. Na web vem
+/// do seletor de arquivo do navegador.
+pub fn url_from_log_bytes(name: &str, raw: &[u8]) -> Option<String> {
+    let raw = &raw[raw.len().saturating_sub(MAX_LOG_TAIL as usize)..];
+    if name.eq_ignore_ascii_case("Client.log") {
+        if let Some(u) = last_history_url(&decode_client_log(raw)) {
+            return Some(u);
         }
     }
-    last_history_url(&raw).ok_or_else(|| anyhow!("a URL do histórico não está em {}", path.display()))
+    last_history_url(raw)
 }
 
 const LOG_TAILS: [&str; 2] =
@@ -1307,6 +1314,15 @@ mod tests {
     fn xor_do_client_log() {
         let plain = b"[2025.03.12] LogTemp: abrindo https://x/ \x00\xff tudo";
         assert_eq!(decode_client_log(&encode(plain)), plain);
+    }
+
+    #[test]
+    fn url_do_log_ja_lido_client_e_debug() {
+        let plain = format!("[log] abrindo {URL} fim\n");
+        // Client.log embaralhado (nome sem diferenciar maiúsculas) e debug.log em texto.
+        assert_eq!(url_from_log_bytes("client.LOG", &encode(plain.as_bytes())).as_deref(), Some(URL));
+        assert_eq!(url_from_log_bytes("debug.log", plain.as_bytes()).as_deref(), Some(URL));
+        assert_eq!(url_from_log_bytes("debug.log", b"nada aqui"), None);
     }
 
     #[test]

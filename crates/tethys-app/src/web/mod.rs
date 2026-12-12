@@ -22,6 +22,8 @@ extern "C" {
     async fn opfs_save(name: &str, bytes: &[u8]) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(catch)]
     async fn fetch_bytes(url: &str) -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(catch)]
+    async fn pick_file_tail(max: f64) -> Result<JsValue, JsValue>;
     fn page_ready();
     fn page_error(msg: &str);
 }
@@ -39,6 +41,16 @@ fn js_err(e: JsValue) -> anyhow::Error {
 pub async fn fetch(url: &str) -> anyhow::Result<Vec<u8>> {
     let v = fetch_bytes(url).await.map_err(js_err)?;
     Ok(js_sys::Uint8Array::new(&v).to_vec())
+}
+
+/// Seletor de arquivo do navegador: (nome, últimos `max` bytes), ou `None` se cancelar.
+pub async fn pick_file(max: u64) -> anyhow::Result<Option<(String, Vec<u8>)>> {
+    let v = pick_file_tail(max as f64).await.map_err(js_err)?;
+    if v.is_null() || v.is_undefined() {
+        return Ok(None);
+    }
+    let pair = js_sys::Array::from(&v);
+    Ok(Some((pair.get(0).as_string().unwrap_or_default(), js_sys::Uint8Array::new(&pair.get(1)).to_vec())))
 }
 
 /// Traz de volta para a memória os bancos guardados.

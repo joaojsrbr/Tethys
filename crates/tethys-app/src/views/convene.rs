@@ -34,6 +34,11 @@ const fn hex(rgb: u32) -> Color32 {
 /// Cinza dos tiros 3★ na trilha.
 const CELL3: Color32 = Color32::from_rgb(0x3A, 0x3A, 0x42);
 
+/// Versão web: o log é escolhido no seletor do navegador e os dados ficam no navegador.
+const WEB: bool = cfg!(target_arch = "wasm32");
+/// Onde o histórico fica guardado, para os textos da tela.
+const WHERE: &str = if WEB { "neste navegador" } else { "neste computador" };
+
 // ---------------------------------------------------------------------------
 // Importação em segundo plano
 // ---------------------------------------------------------------------------
@@ -105,11 +110,11 @@ impl Controller {
             drop(s);
             ctx.request_repaint();
         };
-        // Navegador: sem acesso aos logs do jogo, só pela URL colada.
+        // Navegador: não procura os logs sozinho; a pessoa escolhe o arquivo ou cola a URL.
         #[cfg(target_arch = "wasm32")]
         match from {
             ImportFrom::Url(u) => crate::web::worker::import_convene(data_dir, u, on_event, finish),
-            _ => finish(Err(anyhow::anyhow!("na versão web, cole a URL do histórico (o navegador não lê os logs do jogo)"))),
+            ImportFrom::Game | ImportFrom::Log(_) => crate::web::worker::import_convene_from_log(data_dir, on_event, finish),
         }
         #[cfg(not(target_arch = "wasm32"))]
         std::thread::Builder::new()
@@ -566,7 +571,7 @@ impl ConveneState {
         } else if !text.is_empty() && Path::new(&text).is_file() {
             ImportFrom::Log(PathBuf::from(text))
         } else {
-            self.paste_error = Some("Cole a URL do histórico (https://…) ou o caminho do Client.log.".into());
+            self.paste_error = Some(if WEB { "Cole a URL do histórico (https://…)." } else { "Cole a URL do histórico (https://…) ou o caminho do Client.log." }.into());
             return;
         };
         // O token não fica na memória da tela depois de usado.
@@ -3538,7 +3543,7 @@ fn rail_cards(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, st: &Import
     }
     menu_rule(ui, None);
     ui.label(
-        RichText::new("🔒  Fica só neste computador, no tethys.db. Cada importação soma ao que já está guardado; o token da URL é usado e descartado.")
+        RichText::new(format!("🔒  Fica só {WHERE}, no conta.db. Cada importação soma ao que já está guardado; o token da URL é usado e descartado."))
             .size(11.0)
             .color(FAINT),
     );
@@ -3582,23 +3587,27 @@ fn callout(ui: &mut egui::Ui, icon: &str, msg: &str, col: Color32) {
 /// Botões de importar, campo de colar, progresso e erro.
 fn import_controls(ui: &mut egui::Ui, s: &mut ConveneState, st: &ImportStatus, dir: &Path) {
     let w = ui.available_width();
-    let main = ui.add_enabled(
-        !st.running,
-        egui::Button::new(RichText::new("⟳  Atualizar do jogo").strong().color(ON_SKY)).fill(STAR).min_size(vec2(w, 34.0)).corner_radius(R_CONTROL),
-    );
+    // Na web o navegador não procura o log sozinho: a pessoa escolhe o arquivo.
+    let label = if WEB { "⟳  Escolher o log do jogo" } else { "⟳  Atualizar do jogo" };
+    let main = ui.add_enabled(!st.running, egui::Button::new(RichText::new(label).strong().color(ON_SKY)).fill(STAR).min_size(vec2(w, 34.0)).corner_radius(R_CONTROL));
     if main.clicked() {
         s.ctl.start(dir.to_path_buf(), ImportFrom::Game, ui.ctx().clone());
     }
-    action_tip(main, "Lê a URL do histórico no log do jogo. Abra Convocar → Histórico no jogo antes.", None);
-    ui.label(RichText::new("No jogo, abra Convocar → Histórico e espere a lista carregar.").size(11.0).color(FAINT));
-    menu_rule(ui, Some("ou cole a URL ou o caminho do log"));
+    if WEB {
+        action_tip(main, "Lê a URL do histórico no Client.log escolhido (só o fim do arquivo é lido, aqui no navegador). Abra Convocar → Histórico no jogo antes.", None);
+        ui.label(RichText::new(r"O log fica em <pasta do jogo>\Client\Saved\Logs\Client.log").size(11.0).color(FAINT));
+    } else {
+        action_tip(main, "Lê a URL do histórico no log do jogo. Abra Convocar → Histórico no jogo antes.", None);
+        ui.label(RichText::new("No jogo, abra Convocar → Histórico e espere a lista carregar.").size(11.0).color(FAINT));
+    }
+    menu_rule(ui, Some(if WEB { "ou cole a URL do histórico" } else { "ou cole a URL ou o caminho do log" }));
     // Campo e botão na mesma linha, sempre à mão (sem um clique a mais para abrir).
     ui.horizontal(|ui| {
         let bw = 84.0;
         let r = ui.add(
             egui::TextEdit::singleline(&mut s.paste)
                 .password(true)
-                .hint_text("https://… ou …\\Client.log")
+                .hint_text(if WEB { "https://…" } else { "https://… ou …\\Client.log" })
                 .desired_width(w - bw - ui.spacing().item_spacing.x)
                 .margin(egui::Margin::symmetric(S2 as i8, 7)),
         );
@@ -3638,7 +3647,7 @@ fn empty(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, st: &ImportStatu
     ui.scope_builder(egui::UiBuilder::new().max_rect(card), |ui| {
         ui.label(theme::title("Convene e pity", FS_PAGE));
         ui.add_space(S1);
-        ui.label(RichText::new("Seu pity em cada banner e o histórico de convocações, guardado neste computador.").color(MUTED));
+        ui.label(RichText::new(format!("Seu pity em cada banner e o histórico de convocações, guardado {WHERE}.")).color(MUTED));
         ui.add_space(S4);
         theme::panel_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -3650,7 +3659,8 @@ fn empty(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, st: &ImportStatu
                     .color(MUTED),
             );
             ui.add_space(S3);
-            for (n, step) in ["Abra o jogo.", "Vá em Convocar → Histórico e espere a lista carregar.", "Volte aqui e clique em Atualizar do jogo."].iter().enumerate() {
+            let last = if WEB { "Volte aqui, clique em Escolher o log do jogo e escolha o Client.log." } else { "Volte aqui e clique em Atualizar do jogo." };
+            for (n, step) in ["Abra o jogo.", "Vá em Convocar → Histórico e espere a lista carregar.", last].iter().enumerate() {
                 ui.horizontal(|ui| {
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::hover());
                     ui.painter().circle_stroke(r.center(), 10.0, Stroke::new(1.0, LINE_STRONG));
@@ -3666,7 +3676,7 @@ fn empty(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, st: &ImportStatu
                 ui.label(RichText::new(e).size(FS_LABEL).color(LAMENT));
             }
             ui.add_space(S3);
-            ui.label(RichText::new("Fica só neste computador, no tethys.db. O token da URL é usado na importação e descartado.").size(11.0).color(FAINT));
+            ui.label(RichText::new(format!("Fica só {WHERE}, no conta.db. O token da URL é usado na importação e descartado.")).size(11.0).color(FAINT));
         });
     });
 }

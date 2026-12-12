@@ -200,6 +200,31 @@ pub fn import_convene(
     }
 }
 
+/// Importa pelo log do jogo que a pessoa escolher no seletor do navegador (`Client.log` ou
+/// `debug.log`): a URL do histórico sai do fim do arquivo, como no desktop, e segue o caminho
+/// da URL colada.
+pub fn import_convene_from_log(
+    data_dir: PathBuf,
+    on_step: impl Fn(ConveneEvent) + Sync + 'static,
+    done: impl FnOnce(anyhow::Result<ImportSummary>) + 'static,
+) {
+    wasm_bindgen_futures::spawn_local(async move {
+        let picked = match crate::web::pick_file(convene::MAX_LOG_TAIL).await {
+            Ok(Some(p)) => p,
+            Ok(None) => return done(Err(anyhow::anyhow!("nenhum arquivo escolhido"))),
+            Err(e) => return done(Err(e)),
+        };
+        let (name, bytes) = picked;
+        on_step(ConveneEvent::FoundLog(PathBuf::from(&name)));
+        match convene::url_from_log_bytes(&name, &bytes) {
+            Some(url) => import_convene(data_dir, url, on_step, done),
+            None => done(Err(anyhow::anyhow!(
+                "a URL do histórico não está em {name}: abra o histórico de Convocar no jogo e escolha o arquivo de novo"
+            ))),
+        }
+    });
+}
+
 /// Calendário de banners (o arquivo público aceita pedido do navegador).
 pub fn refresh_banners(done: impl FnOnce(anyhow::Result<Schedule>) + 'static) {
     wasm_bindgen_futures::spawn_local(async move {

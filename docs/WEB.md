@@ -37,7 +37,7 @@ página (tethys.wasm)                         Web Worker (tethys-worker.wasm)
 |---|---|---|
 | Pasta do app | `%LOCALAPPDATA%\TETHYS` (ou a escolhida) | armazenamento do navegador |
 | Respostas brutas (`raw/`) | guardadas | não guardadas |
-| Convocações | URL colada, log do jogo ou arquivo de log | só a URL colada (o navegador não lê os logs do jogo) |
+| Convocações | acha o log do jogo sozinho, ou URL colada, ou caminho do log | a pessoa escolhe o `Client.log` no seletor do navegador (só o fim do arquivo é lido, na página), ou cola a URL |
 | Equipes recomendadas (guias da Kuro) | direto do servidor | de uma cópia publicada com a página (veja abaixo) |
 | Cópias do `conta.db` antes de importar (`backups/`) | sim | não |
 

@@ -10,7 +10,7 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 - **Versão web** (GitHub Pages, publicada a cada push no main pelo `web.yml`). É o mesmo app, compilado para WebAssembly. Ver [WEB.md](WEB.md).
   - **Sync no navegador:** a rede das fontes roda num Web Worker, e a página baixa as imagens e grava a biblioteca.
   - **Dados:** a biblioteca e as preferências ficam no armazenamento privado do navegador e voltam ao abrir a página.
-  - **Convocações:** importação pela URL do histórico.
+  - **Convocações:** "Escolher o log do jogo" abre o seletor do navegador e tira a URL do `Client.log`, como no desktop; também aceita a URL colada.
   - **Equipes dos guias da Kuro:** vêm de uma cópia enxuta publicada com a página, porque o servidor deles bloqueia pedidos de outros sites. A cópia é refeita a cada push e toda semana.
   - **Favoritos e planos de farm** ficam guardados no navegador junto com o `conta.db`.
   - **Diferenças do desktop:** sem os logs do jogo e sem a pasta `raw/`.

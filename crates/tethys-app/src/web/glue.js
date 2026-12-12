@@ -35,6 +35,28 @@ export async function fetch_bytes(url) {
   return new Uint8Array(await r.arrayBuffer());
 }
 
+// Abre o seletor de arquivo e devolve [nome, Uint8Array] com até `max` bytes do fim do arquivo
+// (logs são grandes e a URL mais recente fica no fim), ou null se a pessoa cancelar.
+export function pick_file_tail(max) {
+  return new Promise((resolve, reject) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.log,text/plain';
+    input.addEventListener('cancel', () => resolve(null));
+    input.addEventListener('change', async () => {
+      const f = input.files?.[0];
+      if (!f) return resolve(null);
+      try {
+        const part = f.slice(Math.max(0, f.size - max));
+        resolve([f.name, new Uint8Array(await part.arrayBuffer())]);
+      } catch (e) {
+        reject(e);
+      }
+    });
+    input.click();
+  });
+}
+
 export function page_ready() {
   document.getElementById('loading')?.remove();
 }
