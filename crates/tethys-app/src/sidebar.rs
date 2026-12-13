@@ -437,7 +437,6 @@ pub fn show(
 
     actions.append(&mut dock_acts);
     let now = ctx.input(|i| i.time);
-    element_line(ui, store, view, out.response.rect, now);
     peek(&ctx, store, hover_res, out.response.rect.right(), now);
 
     // --- alça de redimensionar ---
@@ -693,30 +692,6 @@ fn sync_footer(ui: &mut egui::Ui, k: f32, store: &Store, st: &SyncStatus, action
     if resp.clicked() && !st.running {
         actions.push(Action::Sync { force_assets: false });
     }
-}
-
-
-/// Na página de um Resonator, a cor do elemento "escorre" pela borda direita da barra:
-/// a linha cresce de cima para baixo em 600 ms e recomeça quando o Resonator muda.
-fn element_line(ui: &egui::Ui, store: &Store, view: &View, rect: Rect, now: f64) {
-    let View::Resonator(id) = view else {
-        return;
-    };
-    let Some(tint) = store.library.as_ref().and_then(|l| l.resonator(*id).map(|r| element_color(&views::element_key(l, r)))) else {
-        return;
-    };
-    let key = Id::unique("sidebar_el_line");
-    let (seen, t0) = ui.ctx().data(|d| d.get_temp::<(u32, f64)>(key)).unwrap_or((0, now));
-    let t0 = if seen == *id { t0 } else { now };
-    ui.ctx().data_mut(|d| d.insert_temp(key, (*id, t0)));
-    let k = if theme::reduced(ui.ctx()) { 1.0 } else { ((now - t0) / 0.6).clamp(0.0, 1.0) as f32 };
-    let e = 1.0 - (1.0 - k).powi(3);
-    if k < 1.0 {
-        ui.ctx().request_repaint();
-    }
-    let x = rect.right() - 0.5;
-    let p = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Middle, Id::unique("sidebar_el_line_layer")));
-    p.line_segment([pos2(x, rect.top()), pos2(x, rect.top() + rect.height() * e)], Stroke::new(1.0, tint));
 }
 
 /// Prévia de um Resonator de Favoritos/Recentes: abre à direita da barra depois de 300 ms de hover,

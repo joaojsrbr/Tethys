@@ -93,15 +93,18 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SourcesState) {
                 ui.set_width(ui.available_width());
                 ui.label(theme::title("Pasta do app", FS_PANEL_TITLE));
                 ui.add_space(S2);
-                ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut st.dir_edit).desired_width(ui.available_width() - 220.0).font(egui::TextStyle::Monospace));
+                // Da direita para a esquerda: os botões primeiro e o campo fica com o que sobra.
+                // (Com uma folga fixa, os botões passavam da largura e a página inteira vazava
+                // da janela.)
+                ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 0.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Abrir no Explorer").clicked() {
+                        cx.actions.push(Action::OpenFolder(cx.store.data_dir.clone()));
+                    }
                     let changed = *st.dir_edit.trim() != cx.store.data_dir;
                     if ui.add_enabled(changed && !cx.sync.running, egui::Button::new("Usar esta pasta")).clicked() {
                         cx.actions.push(Action::SetDataDir(PathBuf::from(st.dir_edit.trim())));
                     }
-                    if ui.button("Abrir no Explorer").clicked() {
-                        cx.actions.push(Action::OpenFolder(cx.store.data_dir.clone()));
-                    }
+                    ui.add(egui::TextEdit::singleline(&mut st.dir_edit).desired_width(ui.available_width().max(120.0)).font(egui::TextStyle::Monospace));
                 });
                 if let Some(err) = &cx.store.error {
                     ui.label(RichText::new(format!("Não foi possível ler a biblioteca desta pasta: {err}")).color(LAMENT));

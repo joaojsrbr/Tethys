@@ -4,6 +4,12 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ---
 
+## [Não lançado]
+
+### Corrigido
+- **Fontes de dados:** a página vazava da janela pela direita. Os botões da linha "Pasta do app" passavam da folga fixa do campo, e a área de rolagem guardava a largura maior. Agora o campo fica com o que sobra depois dos botões.
+- **Ficha de Resonator:** saiu o filete na cor do elemento que escorria pela borda da barra lateral. Ele parecia um corte no hero (dourado na Lily).
+
 ## [0.1.4 · 2026-12-13] — Convocações em espiral, passagem Céu ↔ Resonators, região e o que eu tenho
 
 ### Adicionado
