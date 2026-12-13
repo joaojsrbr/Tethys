@@ -270,6 +270,9 @@ fn grid(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, items: &[&Resonator], st
                     continue;
                 }
                 let (rect, a) = grid.item(r.id as u64, rect);
+                // Vindo do Céu, o card acende quando a estrela dele pousa (e fica registrado para
+                // a volta).
+                let a = a * super::sky::handoff::card(ui.ctx(), r.id, rect, element_color(&super::element_key(lib, r)));
                 let (hov, grow, rect) = crate::motion::card(ui, &resp, rect);
                 let selected = st.selected == Some(r.id);
                 crate::motion::with_opacity(ui, a, |ui| resonator_card(ui, cx.store, lib, r, rect, hov, grow, selected, cx.favorites.contains(&r.id)));

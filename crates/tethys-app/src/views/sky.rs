@@ -29,6 +29,7 @@ use std::sync::Arc;
 
 mod astrolabe;
 pub mod cinema;
+pub mod handoff;
 mod feats;
 mod galaxy;
 mod games;
@@ -2656,8 +2657,10 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     let since = (t_now - st.enter_t) as f32;
     let (sw_o, sw_c) = st.sel.and_then(idx_of).map(|i| (screen[i], stars[i].color)).unwrap_or((c0, SYN));
     let reach = [rect.left_top(), rect.right_top(), rect.left_bottom(), rect.right_bottom()].iter().map(|q| q.distance(sw_o)).fold(0.0, f32::max) + 90.0;
-    let sweep_r = if reduced { f32::MAX } else { ease_out(since / 1.4) * reach };
-    if !reduced && since < 1.7 {
+    // Vindo da grade de Resonators, quem acende as estrelas são os cards voltando (`handoff`).
+    let handing = handoff::to_sky(ui.ctx());
+    let sweep_r = if reduced || handing { f32::MAX } else { ease_out(since / 1.4) * reach };
+    if !reduced && !handing && since < 1.7 {
         let a = (1.0 - since / 1.7).clamp(0.0, 1.0);
         // Estalo na origem.
         let burst = (1.0 - since / 0.6).clamp(0.0, 1.0);
@@ -4037,6 +4040,8 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     let gpu = crate::gpu::ready();
     let glow_slot = p.add(egui::Shape::Noop);
     let mut glows: Vec<crate::gpu::Glow> = gx_glows;
+    // Onde cada estrela visível ficou neste quadro (para a passagem até a grade de Resonators).
+    let mut handoff_rec: Vec<(u32, Pos2, Color32, f32)> = vec![];
     for i in idx {
         let s = &stars[i];
         let (pos, f) = shown[i];
@@ -4074,6 +4079,8 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
             continue;
         }
         alpha *= e * feats::star_alpha(&st.feats, &fd, t_now, s.tl.x, s.r.id, fog_k, bang_tl);
+        handoff_rec.push((s.r.id, pos, s.color, alpha));
+        alpha *= handoff::star(ui.ctx(), s.r.id, pos, s.color);
         if alpha <= 0.002 {
             continue;
         }
@@ -4132,6 +4139,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         }
     }
 
+    handoff::record_stars(ui.ctx(), handoff_rec);
     if gpu {
         p.set(glow_slot, crate::gpu::glows(rect, glows));
     }

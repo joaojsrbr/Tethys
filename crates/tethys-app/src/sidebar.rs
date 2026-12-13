@@ -149,10 +149,14 @@ pub fn show(
     let mut dock_acts: Vec<Action> = vec![];
 
     let bar_bg = theme::hex_color("#0C0C0E").unwrap_or(SHELL);
+    // Saindo do Céu: a barra fixa já ocupa a largura dela, mas aparece deslizando da borda
+    // esquerda (fundo e conteúdo juntos, com uma crista de luz na frente).
+    let enter = if overlay { 1.0 } else { ctx.data(|d| d.get_temp::<f32>(Id::unique(ENTER_K))).unwrap_or(1.0) };
+    let entering = enter < 0.999;
     let panel = egui::Panel::left("sidebar")
         .resizable(false)
         .exact_size(w * grow_w)
-        .frame(egui::Frame::new().fill(if overlay { Color32::TRANSPARENT } else { bar_bg }).stroke(Stroke::new(1.0, if overlay { Color32::TRANSPARENT } else { LINE })).inner_margin(egui::Margin { left: S2 as i8, right: S2 as i8, top: 6, bottom: S3 as i8 }));
+        .frame(egui::Frame::new().fill(if overlay || entering { Color32::TRANSPARENT } else { bar_bg }).stroke(Stroke::new(1.0, if overlay || entering { Color32::TRANSPARENT } else { LINE })).inner_margin(egui::Margin { left: S2 as i8, right: S2 as i8, top: 6, bottom: S3 as i8 }));
     let out = panel.show(ui, |ui| {
         if overlay {
             // Fundo e conteúdo sobem juntos da borda de baixo.
@@ -169,6 +173,15 @@ pub fn show(
             if rise <= 0.0 || grow_w < 0.999 {
                 return;
             }
+        } else if entering {
+            let full = ui.max_rect().expand2(vec2(S2, S3)).expand2(vec2(0.0, 6.0));
+            let dx = full.width() * (1.0 - enter);
+            ui.painter().rect_filled(full.translate(vec2(-dx, 0.0)).intersect(full), 0.0, bar_bg);
+            let edge = full.right() - dx;
+            ui.painter().vline(edge - 0.5, full.y_range(), Stroke::new(1.0, mix(LINE, with_alpha(views::sky::SYN, 0.7), 1.0 - enter)));
+            // O conteúdo aparece junto com o fundo, atrás da crista.
+            ui.set_clip_rect(ui.clip_rect().intersect(Rect::from_min_max(full.min, pos2(edge, full.bottom()))));
+            ui.multiply_opacity(enter);
         }
         {
             let r = ui.max_rect().expand2(vec2(S2, S3));
@@ -1010,6 +1023,8 @@ fn return_click(ctx: &egui::Context) {
 /// camadas como um índice que liga e desliga cada uma.
 /// Abertura do menu do Céu neste quadro (0–1), publicada pelo shell.
 pub const MENU_K: &str = "sky_menu_kv";
+/// Entrada da barra fixa ao sair do Céu (0–1), publicada pelo shell.
+pub const ENTER_K: &str = "sidebar_enter_k";
 /// Onde o Observatório pousa na barra (card e mini-mapa), publicado por `obs_dock`.
 const OBS_DOCK: &str = "sky_obs_dock";
 const OBS_DOCK_CARD: f32 = 92.0;

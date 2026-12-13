@@ -471,6 +471,8 @@ pub struct TethysApp {
     view_t0: f64,
     /// Direção da entrada: +1 vem de baixo, −1 de cima, 0 só fade (página de detalhe).
     view_dir: f32,
+    /// Quando a barra lateral fixa começou a entrar (saindo do Céu).
+    side_t0: f64,
     reduce_motion: bool,
     autoscroll: AutoScroll,
     /// Escala escolhida pelo usuário (Ctrl + / Ctrl − / Ctrl 0), multiplicada pela automática.
@@ -766,6 +768,7 @@ impl TethysApp {
             shown_view: None,
             view_t0: 0.0,
             view_dir: 0.0,
+            side_t0: -10.0,
             reduce_motion: p.reduce_motion,
             bg: p.background.clone(),
             bg_engine: Default::default(),
@@ -1780,6 +1783,13 @@ impl eframe::App for TethysApp {
         // abre por cima dele (`sky_overlay`).
         let on_sky = is_sky(&self.view);
         let menu_k = if on_sky { self.sky_menu_k(&ctx) } else { 0.0 };
+        // Saindo do Céu, a barra lateral fixa entra deslizando da borda (a largura já é a dela
+        // desde o 1º quadro: a grade não reflui no meio do voo das estrelas).
+        if !on_sky && self.shown_view.as_ref().is_some_and(is_sky) && self.shown_view.as_ref() != Some(&self.view) {
+            self.side_t0 = ctx.input(|i| i.time);
+        }
+        let side_k = if self.reduce_motion { 1.0 } else { crate::motion::ease_out(crate::motion::progress(&ctx, self.side_t0, 0.42)) };
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique(crate::sidebar::ENTER_K), side_k));
         if on_sky {
             ctx.data_mut(|d| d.remove::<egui::Rect>(egui::Id::unique(crate::views::resonator::DOCK_SLOT)));
             if menu_k > 0.0 {
@@ -1821,9 +1831,16 @@ impl eframe::App for TethysApp {
         let now = ctx.input(|i| i.time);
         if self.shown_view.as_ref() != Some(&self.view) {
             self.view_dir = match &self.shown_view {
-                Some(old) if !is_detail(&self.view) && !matches!(self.view, View::Sky) && !matches!(old, View::Sky) => (nav_order(&self.view) - nav_order(old)).signum(),
+                Some(old) if !is_detail(&self.view) && !is_sky(&self.view) && !is_sky(old) => (nav_order(&self.view) - nav_order(old)).signum(),
                 _ => 0.0,
             };
+            // Céu ↔ Resonators: as estrelas viram os cards, e os cards voltam a ser estrelas.
+            use views::sky::handoff::{start, Dir};
+            match &self.shown_view {
+                Some(old) if is_sky(old) && self.view == View::Catalog => start(&ctx, Dir::ToGrid, self.reduce_motion),
+                Some(View::Catalog) if is_sky(&self.view) => start(&ctx, Dir::ToSky, self.reduce_motion),
+                _ => {}
+            }
             self.shown_view = Some(self.view.clone());
             self.view_t0 = now;
         }
@@ -1872,6 +1889,7 @@ impl eframe::App for TethysApp {
             views::sky::link::leave();
             ctx.data_mut(|d| d.remove::<egui::Rect>(egui::Id::unique(crate::sidebar::OBS_RECT)));
         }
+        views::sky::handoff::paint(&ctx);
         self.palette(&ctx);
         self.scale_toast(&ctx);
         self.resize_edges(&ctx);
