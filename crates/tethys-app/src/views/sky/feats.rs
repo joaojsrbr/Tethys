@@ -909,8 +909,14 @@ pub(super) fn panels(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     items.push(("◐  Modo cinema", "O céu sem controles: a câmera passeia pelas constelações (tecla C; liga sozinho depois de 2 min parado)", false));
     items.push(("↗  Copiar link", "Copia o endereço da versão web com este céu: arranjo, estrela em foco e camadas", false));
     let font = FontId::proportional(FS_LABEL);
-    let ws: Vec<f32> = items.iter().map(|(l, _, _)| ui.painter().layout_no_wrap((*l).to_owned(), font.clone(), TEXT).size().x + 24.0).collect();
-    let total: f32 = ws.iter().sum::<f32>() + 6.0 * (items.len() as f32 - 1.0) + 12.0;
+    // Não cabe com os nomes: a barra vira só ícones (o nome vai para o tooltip). Nunca corta.
+    let measure = |s: &str| ui.painter().layout_no_wrap(s.to_owned(), font.clone(), TEXT).size().x;
+    let full: Vec<f32> = items.iter().map(|(l, _, _)| measure(l) + 24.0).collect();
+    let span = |ws: &[f32]| ws.iter().sum::<f32>() + 6.0 * (ws.len() as f32 - 1.0) + 12.0;
+    let compact = span(&full) > area.width() - 160.0;
+    let glyph = |l: &str| l.split("  ").next().unwrap_or(l).to_owned();
+    let ws: Vec<f32> = if compact { items.iter().map(|(l, _, _)| (measure(&glyph(l)) + 22.0).max(34.0)).collect() } else { full };
+    let total: f32 = span(&ws);
     let bar = Rect::from_center_size(pos2(area.center().x, area.bottom() - 34.0), vec2(total, 38.0));
     blocked.push(bar);
     let p = ui.painter();
@@ -924,11 +930,13 @@ pub(super) fn panels(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
         let onk = ui.ctx().animate_bool_with_time(resp.id.with("on"), *on, crate::motion::SETTLE);
         let p = ui.painter();
         p.rect_filled(r, 15.0, mix(with_alpha(STAR, 0.05 * hov), with_alpha(SYN, 0.22), onk));
-        p.text(r.center(), Align2::CENTER_CENTER, *label, font.clone(), mix(mix(MUTED, TEXT, hov), STAR, onk));
+        let shown = if compact { glyph(label) } else { (*label).to_owned() };
+        p.text(r.center(), Align2::CENTER_CENTER, shown, font.clone(), mix(mix(MUTED, TEXT, hov), STAR, onk));
         if resp.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
-        if action_tip(resp, tip, None).clicked() {
+        let tip_text = if compact { format!("{}: {tip}", label.split("  ").nth(1).unwrap_or(label)) } else { (*tip).to_owned() };
+        if action_tip(resp, &tip_text, None).clicked() {
             match k {
                 _ if label.contains("Reviver") => st.feats.replay = if st.feats.replay.is_some() { None } else { Some(t) },
                 _ if label.contains("Big Bang") => st.feats.bang = if st.feats.bang.is_some() { None } else { Some(t) },
