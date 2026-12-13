@@ -81,7 +81,7 @@ struct Cached {
     data: Arc<Data>,
 }
 
-fn civil_days(y: i64, m: i64, d: i64) -> i64 {
+pub(super) fn civil_days(y: i64, m: i64, d: i64) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = y.div_euclid(400);
     let yoe = y - era * 400;
@@ -92,7 +92,7 @@ fn civil_days(y: i64, m: i64, d: i64) -> i64 {
 }
 
 /// `AAAA-MM-DD hh:mm:ss` → segundos (UTC).
-fn parse_at(s: &str) -> Option<i64> {
+pub(super) fn parse_at(s: &str) -> Option<i64> {
     let (date, time) = s.split_once(' ').unwrap_or((s, "00:00:00"));
     let mut d = date.split('-').map(|x| x.parse::<i64>().ok());
     let (y, m, dd) = (d.next()??, d.next()??, d.next()??);

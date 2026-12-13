@@ -16,14 +16,14 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
     - Estrelas distantes respiram com raios em cruz.
   - **Movimento reduzido:** desliga a inércia e congela a aurora.
 - **Recursos do Céu dentro do próprio mapa.** Nada de tela por cima: tudo acontece nas estrelas de verdade, que mantêm retrato, seleção, busca, zoom e arrasto. Ver a regra anti-slop em [DESIGN_QUALITY.md](DESIGN_QUALITY.md#6-sem-ai-slop).
-- **Arranjo Convocações** (`views/sky/galaxy.rs`; 4º arranjo, tecla 4). As estrelas voam até uma galáxia espiral.
-  - **Com histórico importado:**
-    - Um braço por banner, e o raio é o tempo, do primeiro tiro (centro) ao mais recente (borda), igual para todos os braços.
-    - Cada Resonator fica no ponto em que você o tirou pela primeira vez, e quem falta fica num halo apagado.
-    - Os outros tiros são poeira e bruma, só nos trechos com tiros.
-    - 5★ dourada, 4★ violeta. O 50/50 perdido ganha uma companheira binária girando em volta da estrela.
-  - **Sem histórico:** a galáxia dos lançamentos, com um braço por elemento, na ordem da fonte.
-  - A teia de sinergia sai nesse arranjo (cruzaria os braços).
+- **Arranjo Convocações** (`views/sky/galaxy.rs`; 4º arranjo, tecla 4). A sua história de tiros é um sulco em espiral, como um disco de vinil, e as estrelas voam até ele.
+  - **Sulco:** o centro é o 1º tiro e o fim do sulco é o último. A distância ao longo dele é a data, com uma marca por mês.
+  - **Tiros:** cada um é um grão na cor do banner (5★ ouro, 4★ violeta). Os tiros de um dia se espalham em volta do ponto do dia, então as sessões grandes viram nós longos e as semanas paradas viram vãos.
+  - **Resonators:** cada um fica onde você o tirou pela primeira vez. O 50/50 perdido ganha uma companheira binária, e quem você nunca tirou fica espalhado e apagado ao fundo.
+  - **Legenda:** embaixo, com os números, as datas e os banners com a cor de cada um.
+  - **Entrada:** ao entrar, o sulco se desenha do centro para fora.
+  - **Sem histórico:** o sulco dos lançamentos, na ordem da fonte, sem grãos (nenhum tiro inventado).
+  - A teia de sinergia sai nesse arranjo.
 - **Astrolábio de times** (`views/sky/astrolabe.rs`; tecla A ou trilho, com uma estrela em foco que tenha parceiros nos guias). A câmera voa até a estrela, e os 10 parceiros que mais aparecem com ela saem do lugar e voam até um anel em volta dela, com retrato.
   - **Escolher o trio:** os dois escolhidos descem para o anel de dentro e formam um triângulo de luz. Clicar noutro parceiro troca o mais antigo.
   - **Medidor:** um arco mostra a afinidade (pares dos guias) em relação ao melhor trio. Perto dele, trava em ouro com um pulso.

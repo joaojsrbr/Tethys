@@ -113,7 +113,13 @@ ignora o que já existe. O projeto não aceita. Os casos abaixo foram recusados.
 **Visual**
 - **Densidade visual proporcional ao dado.** Faixa, brilho ou nuvem só onde há dado, e na
   medida dele. *Caso:* braços da galáxia como fitas cheias de ponta a ponta, até em banner com
-  10 tiros. Agora são bruma só nos trechos com tiros.
+  10 tiros.
+- **A metáfora segue o formato do dado.** Se o dado é concentrado (um banner com 594 tiros,
+  outro com 10), seis "braços" viram manchas soltas. A história de tiros é uma linha do tempo,
+  então virou um sulco único em espiral, com a data ao longo dele. *Caso:* galáxia com um braço
+  por banner, recusada duas vezes.
+- **Anel de pontos não é fundo.** Itens "de fora" num anel regular parecem um relógio. O fundo
+  é espalhado de verdade e apagado.
 - **Sem enfeite genérico de ficção científica.** Graduação, anel, varredura e brilho só quando
   codificam algo: tempo, afinidade, quantidade. Degradê colorido em espiral ou "holograma" que
   não mede nada é slop.
