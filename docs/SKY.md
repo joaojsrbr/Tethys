@@ -112,7 +112,7 @@ Cada um fica num arquivo em `views/sky/`. Tudo sai de dados reais: guias, roster
 
 | Recurso | Arquivo · atalho | O que faz |
 |---|---|---|
-| Arranjo Convocações | `galaxy.rs` · 4 | Sulco em espiral (vinil): centro = 1º tiro, ao longo = data (marca por mês). Tiros são grãos na cor do banner, e um dia se espalha em volta do seu ponto. Cada Resonator fica onde foi tirado pela primeira vez, com binária no 50/50 perdido; quem falta fica apagado ao fundo. Sem histórico: o sulco dos lançamentos, sem grãos |
+| Arranjo Convocações | `galaxy.rs` · 4 | Sulco em espiral (vinil, mesmo comprimento por dia): centro = 1º tiro, ao longo = data (marca por mês). O volume de tiros é a onda do sulco, em névoa na GPU na cor dos banners, e cada 5★ fora das estrelas é uma faísca. Mouse no sulco: cartão do dia; no banner da legenda: só a onda dele. Cada Resonator fica onde foi tirado pela primeira vez, com binária no 50/50 perdido; quem falta fica apagado ao fundo. Sem histórico: o sulco dos lançamentos, sem grãos |
 | Astrolábio | `astrolabe.rs` · A | Os parceiros da estrela em foco voam até um anel em volta dela. Os dois escolhidos descem ao anel de dentro (trio em luz), e o arco mede a afinidade contra o melhor trio. "Salvar em Equipes" cria o time; ao fechar, as estrelas voltam |
 | Gravidade de sinergia | `gravity.rs` | No arranjo Céu, as ligações viram molas. Arrastar uma estrela puxa a constelação, e ao soltar tudo balança e assenta. Novatos caem do alto. Parado, nada roda |
 | Céu dividido | `split.rs` · Esc fecha | Lâmina arrastável com a lente "O que eu tenho" ou "Favoritos". Quem falta recua sob um véu; os rótulos andam presos à alça |

@@ -1401,6 +1401,10 @@ impl SkyState {
         self.mode = m;
         self.mode_t0 = t;
         self.mode_snap = self.last_u.clone();
+        // Convocações é um objeto só (o disco): a câmera o enquadra ao entrar.
+        if m == Mode::Galaxy {
+            self.fit();
+        }
     }
 }
 
@@ -2573,7 +2577,12 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     // Enquadrar: as estrelas visíveis ocupam a área livre (com folga para os nomes embaixo e o
     // giro das órbitas), em vez do zoom fixo que deixava o céu miúdo no meio da tela.
     if std::mem::take(&mut st.fit_req) {
-        let pts: Vec<Pos2> = stars.iter().zip(&units).filter(|(s, _)| !st.hidden.contains(&s.r.element_id) && (st.rarity == 0 || s.r.rarity == st.rarity)).map(|(_, u)| world_of(*u)).collect();
+        // Em Convocações o quadro é o disco com a legenda (quem falta fica ao fundo, fora dele).
+        let pts: Vec<Pos2> = if st.mode == Mode::Galaxy {
+            gxl.frame(aspect).into_iter().map(world_of).collect()
+        } else {
+            stars.iter().zip(&units).filter(|(s, _)| !st.hidden.contains(&s.r.element_id) && (st.rarity == 0 || s.r.rarity == st.rarity)).map(|(_, u)| world_of(*u)).collect()
+        };
         if pts.len() >= 2 {
             let b = Rect::from_points(&pts);
             let z = (plot.width() * 0.80 / b.width().max(1.0)).min(plot.height() * 0.74 / b.height().max(1.0)).clamp(0.5, 3.0);
@@ -2686,9 +2695,9 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     // Pesos dos passes de órbita (calculados aqui: o bloco das órbitas escreve em `st`).
     let k_orb = if reduced { 0.0 } else { layer_k(Layer::Orbits) };
     let (w_orb_sky, w_orb_el) = (k_orb * to_w(Mode::Synergy), k_orb * to_w(Mode::Elements));
-    // Convocações: braços, poeira dos tiros e o halo, no mesmo mapa (anda com zoom e arrasto).
+    // Convocações: o sulco com a onda dos tiros e a legenda, no mesmo mapa (anda com zoom e arrasto).
     let w_gx = mode_w(Mode::Galaxy);
-    galaxy::under(&p, &gxl, w_gx, aspect, &|u| to_screen(world_of(u)), zoom, (!reduced).then_some(now));
+    let gx_glows = galaxy::under(&p, &gxl, w_gx, aspect, &|u| to_screen(world_of(u)), zoom, (!reduced).then_some(now));
 
     // --- Buraco negro ---
     // Quem não tem laço nenhum nos guias (ninguém leva para o time) e quem você jogou nele orbitam
@@ -4027,7 +4036,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     // chamada atrás dos núcleos; sem GPU, o halo em malha de antes.
     let gpu = crate::gpu::ready();
     let glow_slot = p.add(egui::Shape::Noop);
-    let mut glows: Vec<crate::gpu::Glow> = vec![];
+    let mut glows: Vec<crate::gpu::Glow> = gx_glows;
     for i in idx {
         let s = &stars[i];
         let (pos, f) = shown[i];
@@ -4044,9 +4053,9 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         } else if (explicit || !route.is_empty()) && !on {
             alpha = 0.38;
         }
-        // Convocações: quem você nunca tirou fica no halo, apagado.
+        // Convocações: quem você nunca tirou fica ao fundo, apagado.
         if w_gx > 0.0 && !gxl.pulled(s.r.id) {
-            alpha *= 1.0 - 0.72 * w_gx;
+            alpha *= 1.0 - 0.86 * w_gx;
         }
         // Astrolábio aberto: quem não está no instrumento recua.
         if astro_w > 0.0 && !in_astro(s.r.id) {

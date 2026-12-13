@@ -7,7 +7,8 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Adicionado
-- **Medidor de desempenho (F3)** (`perf.rs`): mostra quadros/s, ms de CPU por quadro (com gráfico e a linha de 16,7 ms), texturas na GPU e a memória. No desktop é a memória privada do processo; na web, a memória do WebAssembly. Funciona igual no Windows e no navegador.
+- **Medidor de desempenho (F3)** (`perf.rs`): mostra quadros/s, ms de CPU por quadro (com gráfico e a linha de 16,7 ms), texturas na GPU e a memória. No desktop é a memória privada do processo; na web, a memória do WebAssembly. Funciona igual no Windows e no navegador. No desktop, a linha "do app" separa o heap do próprio app (alocador que conta os bytes vivos) do resto (driver de vídeo e sistema).
+- **Memória devolvida ao sistema** (`perf::trim_when_away`): com o app fora de foco ou minimizado por 2 s, ou 10 s sem mexer em foco, ele larga as cópias de imagem em CPU e devolve ao Windows as páginas que não usa (`EmptyWorkingSet`). Quase tudo é reserva do driver OpenGL, e os dados do app são só ~12 MB (biblioteca e fichas, medidos com `memoria_da_biblioteca`). A memória privada em uso caiu de ~154 MB para ~46 MB, com o céu aberto e animando. Ao voltar a mexer, só volta para a RAM o que a tela usar.
 - **Céu mais fluido e vivo:**
   - **Inércia no arrasto:** soltar o céu em movimento faz ele deslizar e frear; um clique segura. A rolagem, o enquadramento e a câmera seguindo uma estrela cancelam a inércia, assim como bater na borda.
   - **Céu vivo:**
@@ -17,12 +18,14 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
   - **Movimento reduzido:** desliga a inércia e congela a aurora.
 - **Recursos do Céu dentro do próprio mapa.** Nada de tela por cima: tudo acontece nas estrelas de verdade, que mantêm retrato, seleção, busca, zoom e arrasto. Ver a regra anti-slop em [DESIGN_QUALITY.md](DESIGN_QUALITY.md#6-sem-ai-slop).
 - **Arranjo Convocações** (`views/sky/galaxy.rs`; 4º arranjo, tecla 4). A sua história de tiros é um sulco em espiral, como um disco de vinil, e as estrelas voam até ele.
-  - **Sulco:** o centro é o 1º tiro e o fim do sulco é o último. A distância ao longo dele é a data, com uma marca por mês.
-  - **Tiros:** cada um é um grão na cor do banner (5★ ouro, 4★ violeta). Os tiros de um dia se espalham em volta do ponto do dia, então as sessões grandes viram nós longos e as semanas paradas viram vãos.
-  - **Resonators:** cada um fica onde você o tirou pela primeira vez. O 50/50 perdido ganha uma companheira binária, e quem você nunca tirou fica espalhado e apagado ao fundo.
-  - **Legenda:** embaixo, com os números, as datas e os banners com a cor de cada um.
-  - **Entrada:** ao entrar, o sulco se desenha do centro para fora.
-  - **Sem histórico:** o sulco dos lançamentos, na ordem da fonte, sem grãos (nenhum tiro inventado).
+  - **Sulco:** o centro é o 1º tiro e o fim do sulco é o último. A distância ao longo dele é a data, com uma marca por mês. Cada volta tem o mesmo comprimento por dia (raio² linear no tempo), então os primeiros dias não se apertam no centro.
+  - **Onda dos tiros:** o volume de tiros é a largura do sulco, que acende como névoa na GPU (larga e clara onde você tirou muito, um fio escuro onde parou), na mistura das cores dos banners daquele trecho.
+  - **5★:** cada um que não virou estrela (armas e cópias) é uma faísca dourada com raios em cruz, no ponto em que veio.
+  - **Resonators:** cada um fica onde você o tirou pela primeira vez. O 50/50 perdido ganha uma companheira binária, e quem você nunca tirou fica espalhado e bem apagado ao fundo, longe do disco e da legenda.
+  - **Interação:** com o mouse no sulco aparece o cartão do dia (data, tiros e os 5★ pelo nome). Com o mouse num banner da legenda, o sulco mostra só a onda dele.
+  - **Legenda:** embaixo, com o total, os 5★, as datas, uma barra com a parte de cada banner e os nomes.
+  - **Entrada:** ao entrar, a câmera enquadra o disco e o sulco se desenha do centro para fora.
+  - **Sem histórico:** o sulco dos lançamentos, na ordem da fonte, sem onda (nenhum tiro inventado).
   - A teia de sinergia sai nesse arranjo.
 - **Astrolábio de times** (`views/sky/astrolabe.rs`; tecla A ou trilho, com uma estrela em foco que tenha parceiros nos guias). A câmera voa até a estrela, e os 10 parceiros que mais aparecem com ela saem do lugar e voam até um anel em volta dela, com retrato.
   - **Escolher o trio:** os dois escolhidos descem para o anel de dentro e formam um triângulo de luz. Clicar noutro parceiro troca o mais antigo.

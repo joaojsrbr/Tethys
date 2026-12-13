@@ -490,6 +490,14 @@ pub fn gc(ctx: &Context) {
     }
 }
 
+/// Larga as cópias em CPU (originais decodificados e imagens prontas à espera de virar textura).
+/// As texturas seguem na GPU; um original volta do banco só se uma faixa nova for pedida.
+pub fn trim(ctx: &Context) {
+    let Some(s) = shared(ctx) else { return };
+    s.originals.lock().unwrap().clear();
+    s.cache.lock().unwrap().retain(|_, e| matches!(e, Entry::Pending));
+}
+
 struct AssetLoader(Arc<Shared>);
 
 fn shared(ctx: &Context) -> Option<Arc<Shared>> {

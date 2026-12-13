@@ -8,6 +8,53 @@ use crate::theme::{self, mix, with_alpha, FAINT, LINE, MUTED, PANEL, SIGNAL, STA
 use egui::{pos2, vec2, Align2, Color32, FontId, Id, Rect, Stroke};
 use std::collections::VecDeque;
 
+/// Alocador do desktop: o do sistema, contando os bytes vivos (dois atômicos por alocação). Separa
+/// o que é do app (heap do Rust) do resto da memória privada (driver de vídeo, sistema).
+#[cfg(not(target_arch = "wasm32"))]
+pub struct Counting;
+
+#[cfg(not(target_arch = "wasm32"))]
+static LIVE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+// SAFETY: repassa tudo ao alocador do sistema sem mexer nos ponteiros; só soma e subtrai tamanhos.
+#[cfg(not(target_arch = "wasm32"))]
+unsafe impl std::alloc::GlobalAlloc for Counting {
+    unsafe fn alloc(&self, l: std::alloc::Layout) -> *mut u8 {
+        let p = unsafe { std::alloc::System.alloc(l) };
+        if !p.is_null() {
+            LIVE.fetch_add(l.size(), std::sync::atomic::Ordering::Relaxed);
+        }
+        p
+    }
+    unsafe fn dealloc(&self, p: *mut u8, l: std::alloc::Layout) {
+        unsafe { std::alloc::System.dealloc(p, l) };
+        LIVE.fetch_sub(l.size(), std::sync::atomic::Ordering::Relaxed);
+    }
+    unsafe fn alloc_zeroed(&self, l: std::alloc::Layout) -> *mut u8 {
+        let p = unsafe { std::alloc::System.alloc_zeroed(l) };
+        if !p.is_null() {
+            LIVE.fetch_add(l.size(), std::sync::atomic::Ordering::Relaxed);
+        }
+        p
+    }
+    unsafe fn realloc(&self, p: *mut u8, l: std::alloc::Layout, new: usize) -> *mut u8 {
+        let q = unsafe { std::alloc::System.realloc(p, l, new) };
+        if !q.is_null() {
+            LIVE.fetch_add(new, std::sync::atomic::Ordering::Relaxed);
+            LIVE.fetch_sub(l.size(), std::sync::atomic::Ordering::Relaxed);
+        }
+        q
+    }
+}
+
+/// Bytes vivos no heap do app (desktop).
+pub fn heap_mb() -> Option<f32> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return Some(LIVE.load(std::sync::atomic::Ordering::Relaxed) as f32 / 1_048_576.0);
+    #[cfg(target_arch = "wasm32")]
+    None
+}
+
 /// Quantos quadros ficam no histórico (gráfico e máximos).
 const HISTORY: usize = 120;
 
@@ -23,6 +70,73 @@ struct Probe {
 fn id() -> Id {
     Id::unique("perf_probe")
 }
+
+/// Quanto tempo (s) fora de foco (ou minimizado) antes de devolver a memória ao sistema.
+const TRIM_AFTER: f64 = 2.0;
+/// Quanto tempo (s) sem mexer, com o app em foco, antes de fazer o mesmo.
+const IDLE_TRIM: f64 = 10.0;
+
+/// Fora de foco: larga as cópias de imagem em CPU e devolve ao Windows as páginas que o app não
+/// está usando (`EmptyWorkingSet`). É a maior parte do que o driver de vídeo reserva e só toca
+/// ao desenhar; ao voltar, só o que for usado volta para a RAM. Uma vez por saída de foco.
+pub fn trim_when_away(ctx: &egui::Context) {
+    #[derive(Clone, Copy, Default)]
+    struct Away {
+        since: Option<f64>,
+        done: bool,
+    }
+    let key = Id::unique("perf_trim");
+    let (focused, minimized, input) = ctx.input(|i| (i.viewport().focused.unwrap_or(true), i.viewport().minimized.unwrap_or(false), !i.events.is_empty() || i.pointer.is_moving()));
+    let now = ctx.input(|i| i.time);
+    let mut a: Away = ctx.data(|d| d.get_temp(key)).unwrap_or_default();
+    // Em foco, parado: o mesmo, depois de `IDLE_TRIM` sem mexer (a tela segue viva; só volta para a
+    // RAM o que ela usa de verdade).
+    let last_input = {
+        let k = Id::unique("perf_last_input");
+        let t = if input { now } else { ctx.data(|d| d.get_temp::<f64>(k)).unwrap_or(now) };
+        ctx.data_mut(|d| d.insert_temp(k, t));
+        t
+    };
+    if focused && !minimized && now - last_input < IDLE_TRIM {
+        a = Away::default();
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(IDLE_TRIM - (now - last_input) + 0.05));
+    } else if focused && !minimized {
+        if !a.done {
+            crate::assets::trim(ctx);
+            release_pages();
+            a.done = true;
+        }
+    } else {
+        let since = *a.since.get_or_insert(now);
+        if !a.done {
+            if now - since >= TRIM_AFTER {
+                crate::assets::trim(ctx);
+                release_pages();
+                a.done = true;
+            } else {
+                ctx.request_repaint_after(std::time::Duration::from_secs_f64(TRIM_AFTER - (now - since) + 0.05));
+            }
+        }
+    }
+    ctx.data_mut(|d| d.insert_temp(key, a));
+}
+
+#[cfg(windows)]
+fn release_pages() {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentProcess() -> isize;
+        fn K32EmptyWorkingSet(process: isize) -> i32;
+    }
+    // SAFETY: pseudo-handle do próprio processo; a chamada só tira páginas do conjunto de trabalho
+    // (elas voltam sozinhas, por falta de página, se forem usadas).
+    unsafe {
+        K32EmptyWorkingSet(GetCurrentProcess());
+    }
+}
+
+#[cfg(not(windows))]
+fn release_pages() {}
 
 /// Chamado uma vez por quadro, no começo. F3 liga e desliga.
 pub fn frame(ctx: &egui::Context, frame: &eframe::Frame) {
@@ -68,7 +182,7 @@ pub fn paint(ctx: &egui::Context) {
     let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Debug, id()));
     let screen = ctx.content_rect();
     let w = 248.0;
-    let r = Rect::from_min_size(pos2(screen.right() - w - 14.0, screen.bottom() - 132.0), vec2(w, 118.0));
+    let r = Rect::from_min_size(pos2(screen.right() - w - 14.0, screen.bottom() - 148.0), vec2(w, 134.0));
     painter.rect_filled(r, 10.0, with_alpha(PANEL, 0.94));
     painter.rect_stroke(r, 10.0, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
     let mono = |s: f32| FontId::monospace(s);
@@ -80,6 +194,7 @@ pub fn paint(ctx: &egui::Context) {
         ("CPU/quadro", format!("{avg:.1} ms · máx {max:.1}"), warn(avg, 6.0, 14.0)),
         ("texturas", format!("{tex_n} · {tex_mb:.0} MB"), warn(tex_mb, 160.0, 400.0)),
         (if cfg!(target_arch = "wasm32") { "memória wasm" } else { "memória privada" }, mem.map_or("—".into(), |m| format!("{m:.0} MB")), mem.map_or(MUTED, |m| warn(m, 350.0, 700.0))),
+        ("· do app", heap_mb().map_or("—".into(), |h| format!("{h:.0} MB · resto {:.0}", mem.map_or(0.0, |m| (m - h).max(0.0)))), MUTED),
     ];
     for (k, (label, value, col)) in rows.into_iter().enumerate() {
         let y = r.top() + 32.0 + k as f32 * 16.0;

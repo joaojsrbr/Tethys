@@ -17,6 +17,11 @@ mod views;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
+/// Conta a memória do app (o medidor F3 separa o heap do app do driver de vídeo).
+#[cfg(not(target_arch = "wasm32"))]
+#[global_allocator]
+static ALLOC: perf::Counting = perf::Counting;
+
 /// Navegador: restaura os bancos guardados e abre o app no `<canvas>` da página.
 #[cfg(target_arch = "wasm32")]
 fn main() {

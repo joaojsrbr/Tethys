@@ -1739,6 +1739,7 @@ impl eframe::App for TethysApp {
             ctx.set_zoom_factor(zoom);
         }
         crate::assets::gc(&ctx);
+        crate::perf::trim_when_away(&ctx);
         if self.sync.take_finished().is_some() {
             // Store novo = caches por id vazios. As imagens não piscam: só as que mudaram têm URI nova.
             self.store = Store::load(self.store.data_dir.clone());
@@ -2025,6 +2026,33 @@ fn persisted_data_dir_to_save(current: &std::path::Path, default_dir: &std::path
         None
     } else {
         Some(current.to_path_buf())
+    }
+}
+
+#[cfg(test)]
+mod memory_probe {
+    use super::*;
+
+    /// Medição (não é teste): quanto o heap do app ocupa com a biblioteca real aberta e as fichas
+    /// lidas. `cargo test -p tethys-app memoria_da_biblioteca -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn memoria_da_biblioteca() {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/app");
+        let mb = || crate::perf::heap_mb().unwrap_or(0.0);
+        let h0 = mb();
+        let store = Store::load(dir);
+        let h1 = mb();
+        let lib = store.library.clone().expect("biblioteca");
+        for r in &lib.resonators {
+            let _ = store.detail(r.id);
+        }
+        let h2 = mb();
+        for w in &lib.weapons {
+            let _ = store.weapon_detail(w.id);
+        }
+        let h3 = mb();
+        println!("início {h0:.1} MB · biblioteca aberta +{:.1} · fichas de Resonators +{:.1} · fichas de armas +{:.1} · total {h3:.1} MB", h1 - h0, h2 - h1, h3 - h2);
     }
 }
 
