@@ -15,6 +15,11 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
     - Um terço da poeira cintila.
     - Estrelas distantes respiram com raios em cruz.
   - **Movimento reduzido:** desliga a inércia e congela a aurora.
+- **Planetário 3D** (`views/sky/planetarium.rs`; tecla P ou botão "Planetário"). O arranjo de sinergia vira uma abóbada esférica vista de dentro, em perspectiva.
+  - **Câmera:** arrastar olha em volta com inércia, e a roda muda o campo de visão. Parada, a abóbada gira devagar.
+  - **Céu e horizonte:** montanhas procedurais, pontos cardeais e a cor do céu pela hora local (noite, madrugada, aurora, dia, crepúsculo), com 900 estrelas de fundo.
+  - **Constelações:** arcos que seguem a curva da esfera, com o nome na estrela-guia.
+  - **Clique numa estrela:** volta ao céu plano voando até ela.
 - **Céu dividido** (`views/sky/split.rs`; botão "Céu dividido"). Uma lâmina de luz arrastável corta o céu: à esquerda fica o céu inteiro, e à direita uma lente.
   - **Lentes:** "O que eu tenho" e "Favoritos". O rótulo troca entre elas e mostra a contagem.
   - **Na lente:** quem falta vira um buraco escuro com contorno tracejado, e quem você tem ganha um anel.

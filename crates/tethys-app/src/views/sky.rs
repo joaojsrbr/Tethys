@@ -35,6 +35,7 @@ mod games;
 mod gravity;
 pub mod link;
 mod meta;
+mod planetarium;
 mod spectrum;
 mod split;
 
@@ -1314,6 +1315,8 @@ pub struct SkyState {
     galaxy: Option<f64>,
     /// Céu dividido (lâmina e lente).
     split: Option<split::Split>,
+    /// Planetário (abóbada 3D) aberto.
+    planetarium: Option<planetarium::Planetarium>,
     ripple: Option<(u32, f64)>,
     /// Rota de sinergia (Shift+clique): de → até.
     route: Option<(u32, u32)>,
@@ -1438,6 +1441,7 @@ impl Default for SkyState {
             spectrum: None,
             galaxy: None,
             split: None,
+            planetarium: None,
             ripple: None,
             route: None,
             hidden: vec![],
@@ -2070,6 +2074,9 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
                 if i.key_pressed(egui::Key::C) && st.cinema.is_none() {
                     cinema::start(st, i.time, false);
                 }
+                if i.key_pressed(egui::Key::P) && st.planetarium.is_none() {
+                    st.planetarium = Some(planetarium::open(i.time));
+                }
                 if i.key_pressed(egui::Key::S) {
                     st.spectrum = if st.spectrum.is_some() { None } else { st.sel.map(|id| (id, i.time)) };
                 }
@@ -2104,7 +2111,9 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
         });
     }
     if st.game.is_none() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-        if st.galaxy.is_some() {
+        if st.planetarium.is_some() {
+            st.planetarium = None;
+        } else if st.galaxy.is_some() {
             st.galaxy = None;
         } else if st.astro.is_some() {
             st.astro = None;
@@ -2170,6 +2179,12 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
     // Cinema: nada de controles; só o céu, as barras e o título.
     if st.cinema.is_some() {
         cinema::overlay(ui, &lib, st, now);
+        return;
+    }
+    // Planetário: a abóbada 3D ocupa o céu inteiro por cima.
+    if let Some(mut pl) = st.planetarium {
+        let keep = planetarium::show(ui, &lib, st, &mut pl, area, now);
+        st.planetarium = keep.then_some(pl);
         return;
     }
     // Galáxia de convocações: ocupa o céu inteiro por cima.
@@ -4457,6 +4472,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
                 ("C", "cinema"),
                 ("A", "astrolábio"),
                 ("S", "espectro"),
+                ("P", "planetário"),
                 ("F3", "desempenho"),
                 ("◆", "pontos de ligação"),
             ];

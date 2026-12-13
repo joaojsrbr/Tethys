@@ -905,6 +905,7 @@ pub(super) fn panels(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     if super::galaxy::available(ui.ctx(), cx) {
         items.push(("✺  Sua galáxia", "O seu histórico de convocações como uma galáxia espiral: um braço por banner, 5★ em ouro, 50/50 perdido como binária", false));
     }
+    items.push(("◍  Planetário", "O céu numa abóbada 3D: olhe em volta arrastando, com horizonte e a cor da hora local (tecla P)", false));
     items.push(("◫  Céu dividido", "Uma lâmina arrastável divide o céu: à direita, a lente do que você tem (ou dos favoritos)", st.split.is_some()));
     items.push(("⟲  História do meta", "Volta no tempo pelos retratos do meta guardados a cada sync: quem ganhou e perdeu guias", st.meta.is_some()));
     items.push(("◐  Modo cinema", "O céu sem controles: a câmera passeia pelas constelações (tecla C; liga sozinho depois de 2 min parado)", false));
@@ -953,6 +954,7 @@ pub(super) fn panels(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
                     }
                 }
                 _ if label.contains("galáxia") => st.galaxy = Some(t),
+                _ if label.contains("Planetário") => st.planetarium = Some(super::planetarium::open(t)),
                 _ if label.contains("dividido") => st.split = if st.split.is_some() { None } else { Some(super::split::open(t)) },
                 _ if label.contains("meta") => st.meta = if st.meta.is_some() { None } else { Some(super::meta::MetaView { pos: f32::MAX, playing: false }) },
                 _ if label.contains("cinema") => super::cinema::start(st, t, false),
