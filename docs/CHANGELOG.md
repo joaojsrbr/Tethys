@@ -4,7 +4,7 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ---
 
-## [Não lançado]
+## [0.1.4 · 2026-12-13] — Convocações em espiral, passagem Céu ↔ Resonators, região e o que eu tenho
 
 ### Adicionado
 - **Resonators por região:** nova ordenação "Região" em seções pelas constelações do Céu (as maiores primeiro), cada uma com o emblema, o nome e quantos Resonators tem (e quantos são seus).
@@ -132,6 +132,7 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
   - No desktop, o comportamento é o mesmo.
 
 ### Corrigido
+- **CI:** as actions do GitHub foram para as versões em Node 24 (checkout v7, setup-node v7, upload-artifact v7, upload-pages-artifact v5, deploy-pages v5, action-gh-release v3). As versões antigas rodavam em Node 20, que foi descontinuado, e o deploy da página web falhava.
 - **Paleta (Ctrl+K):** o grupo Comandos podia mostrar uma linha sem nome. O resultado tirado de um grupo deixava um vazio que o grupo seguinte pegava.
 
 ## [0.1.3 · 2026-12-10] — Ícone novo, minijogos do céu e conta.db
