@@ -15,6 +15,10 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
     - Um terço da poeira cintila.
     - Estrelas distantes respiram com raios em cruz.
   - **Movimento reduzido:** desliga a inércia e congela a aurora.
+- **Sua galáxia de convocações** (`views/sky/galaxy.rs`; botão "Sua galáxia" quando há histórico importado). O histórico vira uma galáxia espiral num disco inclinado que gira devagar.
+  - **Braços:** um por banner, com os tiros em ordem do centro para fora.
+  - **Estrelas:** 3★ são poeira, 4★ são estrelas violeta e 5★ são supernovas douradas com raios (bloom na GPU). O 50/50 perdido vira uma binária com a padrão girando em volta.
+  - **Informação:** total de tiros, 5★ e desde quando. A legenda traz cada braço, e o hover mostra nome, banner e data.
 - **Espectroscopia da estrela** (`views/sky/spectrum.rs`; tecla S ou botão "Espectro" com uma estrela em foco). A luz da estrela passa por um prisma e abre num espectro com quatro regiões:
   - **Elemento.**
   - **Armas recomendadas:** mais largas quanto maior a raridade.

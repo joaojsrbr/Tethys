@@ -902,6 +902,9 @@ pub(super) fn panels(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
         items.push(("⧉  Espectro", "A luz da estrela em foco aberta num prisma: elemento, armas, parceiros e materiais; o que falta vira faixa escura (tecla S)", st.spectrum.is_some()));
         items.push(("✧  Astrolábio", "Monta um time com a estrela em foco girando anéis de parceiros (tecla A)", st.astro.is_some()));
     }
+    if super::galaxy::available(ui.ctx(), cx) {
+        items.push(("✺  Sua galáxia", "O seu histórico de convocações como uma galáxia espiral: um braço por banner, 5★ em ouro, 50/50 perdido como binária", false));
+    }
     items.push(("⟲  História do meta", "Volta no tempo pelos retratos do meta guardados a cada sync: quem ganhou e perdeu guias", st.meta.is_some()));
     items.push(("◐  Modo cinema", "O céu sem controles: a câmera passeia pelas constelações (tecla C; liga sozinho depois de 2 min parado)", false));
     items.push(("↗  Copiar link", "Copia o endereço da versão web com este céu: arranjo, estrela em foco e camadas", false));
@@ -940,6 +943,7 @@ pub(super) fn panels(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
                         }
                     }
                 }
+                _ if label.contains("galáxia") => st.galaxy = Some(t),
                 _ if label.contains("meta") => st.meta = if st.meta.is_some() { None } else { Some(super::meta::MetaView { pos: f32::MAX, playing: false }) },
                 _ if label.contains("cinema") => super::cinema::start(st, t, false),
                 _ if label.contains("link") => {

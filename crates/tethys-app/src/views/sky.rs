@@ -30,6 +30,7 @@ use std::sync::Arc;
 mod astrolabe;
 pub mod cinema;
 mod feats;
+mod galaxy;
 mod games;
 mod gravity;
 pub mod link;
@@ -1308,6 +1309,8 @@ pub struct SkyState {
     astro: Option<astrolabe::Astro>,
     /// Espectro da estrela em foco aberto.
     spectrum: Option<spectrum::Open>,
+    /// Galáxia de convocações aberta (início).
+    galaxy: Option<f64>,
     ripple: Option<(u32, f64)>,
     /// Rota de sinergia (Shift+clique): de → até.
     route: Option<(u32, u32)>,
@@ -1430,6 +1433,7 @@ impl Default for SkyState {
             meta: None,
             astro: None,
             spectrum: None,
+            galaxy: None,
             ripple: None,
             route: None,
             hidden: vec![],
@@ -2096,7 +2100,9 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
         });
     }
     if st.game.is_none() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-        if st.astro.is_some() {
+        if st.galaxy.is_some() {
+            st.galaxy = None;
+        } else if st.astro.is_some() {
             st.astro = None;
         } else if st.tour.is_some() {
             st.tour = None;
@@ -2160,6 +2166,13 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
     // Cinema: nada de controles; só o céu, as barras e o título.
     if st.cinema.is_some() {
         cinema::overlay(ui, &lib, st, now);
+        return;
+    }
+    // Galáxia de convocações: ocupa o céu inteiro por cima.
+    if let Some(t0) = st.galaxy {
+        if !galaxy::show(ui, cx, area, t0, now) {
+            st.galaxy = None;
+        }
         return;
     }
     let feat_rects = feats::panels(ui, cx, &lib, st, &fd, area);
