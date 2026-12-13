@@ -1020,6 +1020,21 @@ pub fn owned_characters(conn: &Connection) -> Result<std::collections::BTreeSet<
     Ok(out)
 }
 
+/// Cópias tiradas de cada item no histórico, por tipo (`character` / `weapon`) e id. Só o que a
+/// API devolveu: cópias de evento, missão ou loja não estão aqui.
+pub fn pulled_copies(conn: &Connection) -> Result<std::collections::BTreeMap<(String, u32), u32>> {
+    let mut st = conn.prepare("SELECT resource_type, resource_id, COUNT(*) FROM convene_pull GROUP BY resource_type, resource_id")?;
+    let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))?;
+    let mut out = std::collections::BTreeMap::new();
+    for row in rows {
+        let (kind, id, n) = row?;
+        if let Ok(id) = id.trim().parse::<u32>() {
+            *out.entry((kind, id)).or_insert(0) += n.max(0) as u32;
+        }
+    }
+    Ok(out)
+}
+
 // ---------------------------------------------------------------------------
 // Pity (calculado, nunca guardado)
 // ---------------------------------------------------------------------------

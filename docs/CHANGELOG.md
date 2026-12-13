@@ -7,6 +7,11 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Adicionado
+- **Resonators por região:** nova ordenação "Região" em seções pelas constelações do Céu (as maiores primeiro), cada uma com o emblema, o nome e quantos Resonators tem (e quantos são seus).
+- **O que eu tenho (Resonators):** com histórico de convocações ou marcações, quem você não tem fica apagado e acende no hover. O selo S0–S6 vem das cópias no histórico (S6 na cor da raridade), e o chip "O que eu tenho" filtra a grade.
+- **Banner no hover:** o banner de convocação do Resonator acende atrás da arte de corpo no hover do card. Só carrega no hover.
+- **Armas:** a arma de assinatura mostra o retrato do dono no canto da arte (cresce no hover). O selo R1–R5 vem do histórico, com o chip "Do meu histórico". Há também a ordenação "Tipo", em seções com o ícone do tipo.
+- O favorito no card de Resonator virou só a estrela (a palavra não cabia ao lado da raridade e da sequência).
 - **Passagem Céu ↔ Resonators** (`views/sky/handoff.rs`).
   - **Ida:** cada estrela sai do ponto em que estava no céu, voa em arco até o card do mesmo Resonator e se abre nele (um contorno de luz cresce do ponto até o card, e o card acende quando ela pousa), em cascata na ordem da grade. A noite do céu se desfaz por cima da tela nova, e as estrelas sem card à vista se apagam onde estão.
   - **Volta:** cada card se fecha num ponto de luz que voa de volta para a sua estrela, e a estrela acende quando ele pousa, no lugar da varredura de entrada.

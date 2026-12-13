@@ -308,6 +308,48 @@ fn figure_texture(ctx: &egui::Context, store: &Store, logo: &str) -> Option<egui
     Some(tid)
 }
 
+/// Constelação para as outras telas agruparem: nome, emblema (quando há) e membros (o guia
+/// primeiro).
+pub struct Constellation {
+    pub name: String,
+    pub logo: Option<String>,
+    pub members: Vec<u32>,
+}
+
+/// As constelações do Céu (regiões e casas), na ordem do Céu (maiores primeiro). Montadas uma vez
+/// por biblioteca e guardadas no contexto.
+pub fn constellations(ctx: &egui::Context, store: &Store, lib: &Arc<Library>) -> Arc<Vec<Constellation>> {
+    let key = Arc::as_ptr(lib) as usize;
+    let id = egui::Id::unique("sky_constellations");
+    if let Some((k, v)) = ctx.data(|d| d.get_temp::<(usize, Arc<Vec<Constellation>>)>(id)) {
+        if k == key {
+            return v;
+        }
+    }
+    let g = build_synergy(store, lib);
+    // O emblema sai direto da região (ou do que vem no app), sem depender da figura do Céu: na
+    // web os bytes do emblema não estão à mão para montar a figura, mas a textura carrega.
+    let logo_of = |kind: &str, name: &str| {
+        let key = name.to_lowercase();
+        let synced = lib.regions.iter().filter(|_| kind == "região").find(|r| r.name.values().any(|v| v.to_lowercase() == key)).and_then(|r| r.logo.clone());
+        synced.or_else(|| bundled(name).map(|_| format!("{BUNDLED_PREFIX}{name}")))
+    };
+    let v: Arc<Vec<Constellation>> = Arc::new(
+        g.groups
+            .iter()
+            .zip(&g.kinds)
+            .map(|((_, m, name), kind)| Constellation { name: name.clone(), logo: logo_of(kind, name), members: m.clone() })
+            .collect(),
+    );
+    ctx.data_mut(|d| d.insert_temp(id, (key, v.clone())));
+    v
+}
+
+/// Textura de um emblema de constelação (do sync ou embutido no app).
+pub fn emblem_texture(ctx: &egui::Context, store: &Store, logo: &str) -> Option<egui::TextureId> {
+    figure_texture(ctx, store, logo)
+}
+
 /// Folga extra (unidades do arranjo, antes de normalizar) entre a constelação do centro e as
 /// outras.
 const CENTER_GAP: f32 = 0.1;

@@ -13,6 +13,8 @@ pub enum Sort {
     Rarity,
     Name,
     Release,
+    /// Em seções por tipo de arma (o ícone do tipo no cabeçalho).
+    Kind,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -24,12 +26,26 @@ pub struct WeaponsState {
     pub sort: Sort,
     /// Densidade da grade (0 compacta, 1 padrão, 2 ampla).
     pub grid: u8,
+    /// Só as que saíram no histórico de convocações.
+    pub only_pulled: bool,
 }
 
 impl Default for WeaponsState {
     fn default() -> Self {
-        Self { query: String::new(), types: BTreeSet::new(), rarities: BTreeSet::new(), sort: Sort::Rarity, grid: 1 }
+        Self { query: String::new(), types: BTreeSet::new(), rarities: BTreeSet::new(), sort: Sort::Rarity, grid: 1, only_pulled: false }
     }
+}
+
+/// Dono da arma de assinatura: o Resonator 5★ que é o único a tê-la como 1ª recomendada (a
+/// mesma regra de `Store::signature_weapon`).
+fn signature_owner<'a>(store: &Store, lib: &'a Library, wp: &Weapon) -> Option<&'a tethys_sync::model::Resonator> {
+    if wp.rarity != 5 {
+        return None;
+    }
+    let usage = store.usage();
+    let u = usage.get(&wp.id)?;
+    let [id] = u.first_for.as_slice() else { return None };
+    lib.resonator(*id).filter(|r| r.rarity == 5)
 }
 
 /// Estado da página de uma arma (zera ao trocar de arma).
@@ -62,6 +78,12 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut WeaponsState) {
         });
         return;
     }
+    // Refinamento pelo histórico: só as armas que saíram em tiros guardados (as forjadas e as de
+    // evento não aparecem nele, então nada fica apagado por faltar).
+    let ro = crate::roster::get(ui.ctx(), cx.store, cx.entered);
+    if !ro.has_history {
+        st.only_pulled = false;
+    }
     let q = fold(&st.query);
     let mut items: Vec<&Weapon> = lib
         .weapons
@@ -69,15 +91,20 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut WeaponsState) {
         .filter(|w| q.is_empty() || w.name.values().any(|n| fold(n).contains(&q)))
         .filter(|w| st.types.is_empty() || st.types.contains(&w.weapon_type_id))
         .filter(|w| st.rarities.is_empty() || st.rarities.contains(&w.rarity))
+        .filter(|w| !st.only_pulled || ro.weapon_copies.contains_key(&w.id))
         .collect();
     match st.sort {
         Sort::Rarity => items.sort_by(|a, b| b.rarity.cmp(&a.rarity).then(b.source_order.cmp(&a.source_order))),
         Sort::Name => items.sort_by_key(|w| fold(loc(&w.name))),
         Sort::Release => items.sort_by_key(|w| std::cmp::Reverse(w.source_order)),
+        Sort::Kind => {
+            let kind = |w: &Weapon| lib.weapon_types.iter().position(|t| t.id == w.weapon_type_id).unwrap_or(usize::MAX);
+            items.sort_by(|a, b| kind(a).cmp(&kind(b)).then(b.rarity.cmp(&a.rarity)).then(b.source_order.cmp(&a.source_order)))
+        }
     }
 
     let mut hdr = ListHeader::begin(ui.ctx(), "weapons");
-    let active = st.types.len() + st.rarities.len();
+    let active = st.types.len() + st.rarities.len() + st.only_pulled as usize;
     egui::Panel::top("weapons-toolbar").frame(hdr.frame()).show(ui, |ui| {
         hdr.title_row(ui, "Armas", count_label(items.len(), lib.weapons.len()), active, |ui| {
             grid_toggle(ui, &mut st.grid);
@@ -87,11 +114,13 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut WeaponsState) {
                     Sort::Rarity => "Raridade",
                     Sort::Name => "Nome",
                     Sort::Release => "Mais recentes",
+                    Sort::Kind => "Tipo",
                 })
                 .show_ui(ui, |ui| {
                     ui.selectable_value(&mut st.sort, Sort::Rarity, "Raridade");
                     ui.selectable_value(&mut st.sort, Sort::Name, "Nome");
                     ui.selectable_value(&mut st.sort, Sort::Release, "Mais recentes");
+                    ui.selectable_value(&mut st.sort, Sort::Kind, "Tipo");
                 });
             ui.add_space(S1);
             ui.add(egui::TextEdit::singleline(&mut st.query).hint_text("⌕  Buscar arma (PT ou EN)").desired_width(260.0).margin(egui::Margin::symmetric(S2 as i8, 6)));
@@ -115,6 +144,14 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut WeaponsState) {
                     toggle(&mut st.rarities, r);
                 }
             }
+            if ro.has_history {
+                ui.add_space(S3);
+                let resp = chip(ui, cx.store, st.only_pulled, None, None, "Do meu histórico", Some(ro.weapon_copies.len()));
+                let resp = super::rich_tip(resp, None, "Do meu histórico", "Armas que saíram nos tiros guardados, com o refinamento pelas cópias. Forjadas e de evento não entram no histórico.", None);
+                if resp.clicked() {
+                    st.only_pulled = !st.only_pulled;
+                }
+            }
         });
         });
     });
@@ -133,26 +170,67 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut WeaponsState) {
             // Folga no topo: o anel de foco de teclado não pode ser cortado pela borda da rolagem.
             ui.add_space(6.0);
             let mut grid = crate::motion::Grid::begin(ui, "weapons", crate::motion::key_of(items.iter().map(|wp| wp.id as u64)));
-            ui.horizontal_wrapped(|ui| {
-                for wp in &items {
-                    let (rect, resp) = ui.allocate_exact_size(vec2(w, h), Sense::click());
-                    if !ui.is_rect_visible(rect) {
-                        continue;
+            // Por tipo: uma seção por tipo de arma, com o ícone dele; senão, uma só.
+            let sections: Vec<&[&Weapon]> = if st.sort == Sort::Kind { items.chunk_by(|a, b| a.weapon_type_id == b.weapon_type_id).collect() } else { vec![&items[..]] };
+            for (k, section) in sections.iter().enumerate() {
+                if st.sort == Sort::Kind {
+                    if k > 0 {
+                        ui.add_space(S2);
                     }
-                    let (rect, a) = grid.item(wp.id as u64, rect);
-                    let (hov, grow, rect) = crate::motion::card(ui, &resp, rect);
-                    crate::motion::with_opacity(ui, a, |ui| weapon_card(ui, cx.store, &lib, wp, rect, hov, grow));
-                    crate::motion::focus_ring(ui, &resp, rect, R_PANEL);
-                    if resp.hovered() {
-                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    let t = weapon(&lib, section[0].weapon_type_id);
+                    let mut sub = format!("{} arma{}", section.len(), if section.len() == 1 { "" } else { "s" });
+                    if ro.has_history {
+                        let mine = section.iter().filter(|w| ro.weapon_copies.contains_key(&w.id)).count();
+                        sub += &format!(" · {mine} no seu histórico");
                     }
-                    if resp.clicked() {
-                        // O ícone sai do card e pousa na arte do topo da página.
-                        crate::motion::launch(ui.ctx(), Rect::from_min_size(rect.min + Vec2::splat(5.0), Vec2::splat(rect.width() - 10.0)), R_CONTROL as f32);
-                        cx.actions.push(Action::Go(View::Weapon(wp.id)));
-                    }
+                    let store = &*cx.store;
+                    let icon = |ui: &egui::Ui, r: Rect| match t.and_then(|t| t.icon.as_deref()) {
+                        Some(i) => {
+                            super::paint_icon(ui, &store.asset_uri(i), r.shrink(6.0), with_alpha(STAR, 0.8));
+                            true
+                        }
+                        None => false,
+                    };
+                    super::catalog::section_header(ui, icon, t.map_or("—", |t| loc(&t.name)), &sub);
                 }
-            });
+                ui.horizontal_wrapped(|ui| {
+                    for wp in section.iter() {
+                        let (rect, resp) = ui.allocate_exact_size(vec2(w, h), Sense::click());
+                        if !ui.is_rect_visible(rect) {
+                            continue;
+                        }
+                        let (rect, a) = grid.item(wp.id as u64, rect);
+                        let (hov, grow, rect) = crate::motion::card(ui, &resp, rect);
+                        let owner = signature_owner(cx.store, &lib, wp);
+                        let refine = ro.refinement(wp.id);
+                        crate::motion::with_opacity(ui, a, |ui| {
+                            weapon_card(ui, cx.store, &lib, wp, rect, hov, grow);
+                            weapon_marks(ui, cx.store, &lib, wp, rect, hov, owner, refine);
+                        });
+                        crate::motion::focus_ring(ui, &resp, rect, R_PANEL);
+                        if resp.hovered() {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                        }
+                        if resp.clicked() {
+                            // O ícone sai do card e pousa na arte do topo da página.
+                            crate::motion::launch(ui.ctx(), Rect::from_min_size(rect.min + Vec2::splat(5.0), Vec2::splat(rect.width() - 10.0)), R_CONTROL as f32);
+                            cx.actions.push(Action::Go(View::Weapon(wp.id)));
+                        }
+                        // Hover: de quem é a assinatura e de onde vem o refinamento.
+                        let mut notes: Vec<String> = vec![];
+                        if let Some(o) = owner {
+                            notes.push(format!("Arma de assinatura de **{}**.", loc(&o.name)));
+                        }
+                        if let Some(rf) = refine {
+                            let n = ro.weapon_copies.get(&wp.id).copied().unwrap_or(0);
+                            notes.push(format!("R{rf} pelo histórico: {n} cópia{} nos tiros guardados.", if n == 1 { "" } else { "s" }));
+                        }
+                        if !notes.is_empty() {
+                            super::rich_tip(resp, None, loc(&wp.name), &notes.join("\n\n"), None);
+                        }
+                    }
+                });
+            }
             grid.end(ui.ctx());
             ui.add_space(S5);
         });
@@ -191,6 +269,28 @@ pub fn weapon_card(ui: &mut egui::Ui, store: &Store, lib: &Library, wp: &Weapon,
     tp.text(pos2(rect.left() + 8.0, ty + 19.0), Align2::LEFT_TOP, "★".repeat(wp.rarity as usize), FontId::proportional(10.0), top);
     if let Some(icon) = weapon(lib, wp.weapon_type_id).and_then(|t| t.icon.as_deref()) {
         super::paint_icon(ui, &store.asset_uri(icon), Rect::from_min_size(pos2(rect.right() - 24.0, ty + 16.0), Vec2::splat(16.0)), MUTED);
+    }
+}
+
+/// Marcas do catálogo sobre o card: o retrato de quem tem a arma como assinatura (no canto da
+/// arte, cresce no hover) e o refinamento pelo histórico.
+#[allow(clippy::too_many_arguments)]
+fn weapon_marks(ui: &egui::Ui, store: &Store, lib: &Library, wp: &Weapon, rect: Rect, hov: f32, owner: Option<&tethys_sync::model::Resonator>, refine: Option<u32>) {
+    let img = Rect::from_min_size(rect.min + Vec2::splat(5.0), Vec2::splat(rect.width() - 10.0));
+    if let Some(o) = owner {
+        let d = 28.0 + 10.0 * hov;
+        let c = img.right_bottom() - Vec2::splat(6.0 + d / 2.0);
+        let ring = element_color(&element_key(lib, o));
+        ui.painter().circle_filled(c, d / 2.0 + 2.0, SHELL);
+        avatar(ui, store, Rect::from_center_size(c, Vec2::splat(d)), o.icon.as_deref(), with_alpha(ring, 0.55 + 0.45 * hov));
+    }
+    if let Some(r) = refine {
+        let (top, _) = theme::rarity_gradient(wp.rarity);
+        let p = ui.painter();
+        let g = p.layout_no_wrap(format!("R{r}"), FontId::proportional(FS_LABEL), if r >= 5 { top } else { STAR });
+        let br = Rect::from_min_size(img.min + Vec2::splat(6.0), g.size() + vec2(12.0, 6.0));
+        p.rect(br, R_CONTROL, with_alpha(BASE, 0.78), Stroke::new(1.0, with_alpha(STAR, 0.10)), egui::StrokeKind::Inside);
+        p.galley(br.min + vec2(6.0, 3.0), g, STAR);
     }
 }
 

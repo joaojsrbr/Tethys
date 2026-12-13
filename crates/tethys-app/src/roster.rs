@@ -45,11 +45,26 @@ pub struct Roster {
     pub manual: BTreeMap<u32, bool>,
     /// O histórico não abriu (ex.: sem `conta.db`): a tela avisa em vez de dizer "nenhum".
     pub error: Option<String>,
+    /// Cópias tiradas no histórico: Resonators e armas, por id.
+    pub copies: BTreeMap<u32, u32>,
+    pub weapon_copies: BTreeMap<u32, u32>,
+    /// Há histórico de convocações (sem ele a grade não marca quem falta).
+    pub has_history: bool,
 }
 
 impl Roster {
     pub fn has(&self, id: u32) -> bool {
         self.owned.contains(&id)
+    }
+
+    /// Sequência pelo histórico (cópias − 1, até S6). `None` sem cópia tirada.
+    pub fn sequence(&self, id: u32) -> Option<u32> {
+        self.copies.get(&id).filter(|n| **n > 0).map(|n| (n - 1).min(6))
+    }
+
+    /// Refinamento pelo histórico (cópias, até R5). `None` sem cópia tirada.
+    pub fn refinement(&self, id: u32) -> Option<u32> {
+        self.weapon_copies.get(&id).filter(|n| **n > 0).map(|n| (*n).min(5))
     }
 
     /// Por que conta como tenho (ou `None` se não tem).
@@ -68,8 +83,18 @@ impl Roster {
         // Sem conta.db ainda: histórico vazio (não cria o arquivo só por abrir a tela).
         let has_account = tethys_sync::account::account_path(&store.data_dir).is_file() || cfg!(target_arch = "wasm32");
         if has_account {
-            match tethys_sync::account::open(&store.data_dir).and_then(|c| tethys_sync::convene::owned_characters(&c)) {
-                Ok(h) => r.history = h,
+            match tethys_sync::account::open(&store.data_dir).and_then(|c| Ok((tethys_sync::convene::owned_characters(&c)?, tethys_sync::convene::pulled_copies(&c)?))) {
+                Ok((h, copies)) => {
+                    r.has_history = !copies.is_empty();
+                    r.history = h;
+                    for ((kind, id), n) in copies {
+                        match kind.as_str() {
+                            "character" => r.copies.insert(id, n),
+                            "weapon" => r.weapon_copies.insert(id, n),
+                            _ => None,
+                        };
+                    }
+                }
                 Err(e) => r.error = Some(format!("{e:#}")),
             }
         }
