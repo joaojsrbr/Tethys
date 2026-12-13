@@ -1,10 +1,12 @@
 # Build automático do TETHYS no Windows.
 #
-# - push no main, pull request ou manual: clippy (-D warnings) + testes + build + zip, e o
-#   pacote fica como artefato da execução (aba Actions → a execução → Artifacts).
-# - tag vX.Y.Z: o mesmo e ainda publica um Release no GitHub com o zip, o SHA256SUMS e o
-#   latest.json (manifesto do auto-update, ver docs/BUILD.md). A tag precisa bater com a
-#   versão de [workspace.package] no Cargo.toml.
+# - push no main, pull request ou manual: clippy (-D warnings) + testes + build + portátil (zip)
+#   + instalador (Inno Setup), e os pacotes ficam como artefato da execução (aba Actions → a
+#   execução → Artifacts).
+# - tag vX.Y.Z: o mesmo e ainda publica um Release no GitHub com o portátil, o instalador, o
+#   SHA256SUMS e o latest.json (manifesto do auto-update, ver docs/BUILD.md). O texto do Release
+#   é a seção da versão no docs/CHANGELOG.md. A tag precisa bater com a versão de
+#   [workspace.package] no Cargo.toml.
 name: build
 
 on:
@@ -25,7 +27,10 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
+      # Histórico inteiro: as notas do Release acham a tag anterior para o link de comparação.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -44,7 +49,12 @@ jobs:
           v=$(grep -A5 '^\[workspace.package\]' Cargo.toml | sed -n 's/^version *= *"\(.*\)"/\1/p' | head -1)
           [ "v$v" = "${GITHUB_REF_NAME}" ] || { echo "tag ${GITHUB_REF_NAME} ≠ versão v$v do Cargo.toml"; exit 1; }
 
-      # Clippy, testes, build de release, zip, SHA256SUMS e latest.json em dist/.
+      # Inno Setup 6 para o instalador (o release.js acha o ISCC na pasta padrão).
+      - name: Inno Setup
+        run: choco install innosetup -y --no-progress
+
+      # Clippy, testes, build de release, portátil, instalador, SHA256SUMS, latest.json e as notas
+      # do Release em dist/.
       - name: Release
         run: node scripts/release.js
 
@@ -53,16 +63,20 @@ jobs:
           name: tethys-windows-x64
           path: |
             dist/*/*.zip
+            dist/*/*.exe
             dist/*/SHA256SUMS
             dist/*/latest.json
+            dist/*/RELEASE_NOTES.md
           if-no-files-found: error
 
       - name: Publicar Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v3
         with:
+          name: TETHYS ${{ github.ref_name }}
+          body_path: dist/RELEASE_NOTES.md
           files: |
             dist/*/*.zip
+            dist/*/*.exe
             dist/*/SHA256SUMS
             dist/*/latest.json
-          generate_release_notes: true

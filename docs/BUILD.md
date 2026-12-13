@@ -26,14 +26,29 @@ O TETHYS compila com o `cargo` puro. Os scripts em `scripts/` são atalhos em No
 
 ```
 dist/
-  latest.json                         aponta para a última versão gerada (url com a pasta da versão)
-  0.1.0/
-    tethys-0.1.0-windows-x64.zip      tethys.exe, tethys-sync.exe, tethys.ico, README.md, LICENSE*, VERSION
-    SHA256SUMS                        formato do sha256sum
-    latest.json                       manifesto desta versão (url relativa)
+  latest.json                                aponta para a última versão gerada (url com a pasta da versão)
+  RELEASE_NOTES.md                           notas da última versão gerada (o CI usa como texto do Release)
+  0.1.5/
+    tethys-0.1.5-windows-x64-portable.zip    tethys.exe, tethys-sync.exe, tethys.ico, README.md, LICENSE*, VERSION
+    tethys-0.1.5-windows-x64-setup.exe       instalador (Inno Setup 6)
+    SHA256SUMS                               formato do sha256sum, um arquivo por linha
+    latest.json                              manifesto desta versão (url relativa)
+    RELEASE_NOTES.md                         "Qual baixar" + a seção da versão no CHANGELOG + link de comparação
 ```
 
 \* O `LICENSE` só entra se existir na raiz.
+
+### Portátil e instalador
+
+- **Portátil** (`-portable.zip`): roda de qualquer pasta e guarda os dados em `data\` ao lado do exe.
+- **Instalador** (`-setup.exe`, `installer/tethys.iss`):
+  - instala só para o usuário, sem administrador, em `%LOCALAPPDATA%\Programs\Tethys`;
+  - cria o atalho no Iniciar (e na área de trabalho, se marcado);
+  - grava o marcador `tethys.installed` ao lado do exe, que faz o app guardar os dados em `%LOCALAPPDATA%\TETHYS`. Assim a desinstalação e as atualizações não tocam na biblioteca nem na conta.
+- O instalador precisa do **Inno Setup 6** (`ISCC.exe`: variável `ISCC`, a pasta padrão ou o PATH).
+  - Localmente, sem ele, o release sai só com o portátil.
+  - No CI ele é instalado com `choco install innosetup`, e a falta dele é erro.
+- O texto do Release no GitHub vem do `RELEASE_NOTES.md`. Para um release bem escrito, a versão precisa ter a sua seção `## [x.y.z · data]` no `docs/CHANGELOG.md` antes da tag.
 
 `dist/` é ignorado pelo git.
 
@@ -51,7 +66,8 @@ dist/
   "commit": "abc1234",
   "notes": "docs/CHANGELOG.md",
   "artifacts": [
-    { "target": "windows-x64", "file": "tethys-0.1.0-windows-x64.zip", "url": "tethys-0.1.0-windows-x64.zip", "size": 12345678, "sha256": "…" }
+    { "kind": "portable", "target": "windows-x64", "file": "tethys-0.1.5-windows-x64-portable.zip", "url": "tethys-0.1.5-windows-x64-portable.zip", "size": 12345678, "sha256": "…" },
+    { "kind": "installer", "target": "windows-x64", "file": "tethys-0.1.5-windows-x64-setup.exe", "url": "tethys-0.1.5-windows-x64-setup.exe", "size": 9876543, "sha256": "…" }
   ]
 }
 ```
@@ -60,12 +76,11 @@ dist/
 - **`url`** é relativa. Quem publicar (ex.: GitHub Releases ou um bucket) define a base sem recompilar o app.
 - **`target`** segue `<os>-<arch>` do Node (`windows-x64`). Uma plataforma nova é só mais uma entrada.
 - **`channel`** permite um canal beta sem mexer no estável.
+- **`kind`** diz a forma do pacote (`portable` ou `installer`). O app atualiza sempre para o pacote da mesma forma que ele é, e sabe qual é pelo marcador `tethys.installed`.
 
-### Próximos passos do auto-update (ainda não implementados)
+### Auto-update
 
-- Publicar `dist/` numa URL fixa (GitHub Releases: o asset `latest.json` do release mais recente).
-- No app: checar o manifesto ao abrir (no máximo 1×/dia, com opção em Configurações), baixar o zip para uma pasta temporária, validar o `sha256` e trocar os executáveis.
-- Assinar o executável e o manifesto, para não depender só do hash.
+Ainda não está implementado. O plano completo (verificar, baixar, trocar sem sair do app, rollback e assinatura) está em [AUTO_UPDATE_PLAN.md](AUTO_UPDATE_PLAN.md).
 
 ## Ícone
 

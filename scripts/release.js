@@ -7,10 +7,15 @@
 //   npm run release -- --channel beta  canal gravado no manifesto (padrão: stable)
 //
 // Saída em dist/<versão>/:
-//   tethys-<versão>-<plataforma>.zip   tethys(.exe) + tethys-sync(.exe) + tethys.ico + README + LICENSE + VERSION
-//   SHA256SUMS                         hash de cada artefato (formato do sha256sum)
-//   latest.json                        manifesto que o auto-update vai ler (ver docs/BUILD.md)
-// e dist/latest.json aponta sempre para a última versão gerada.
+//   tethys-<versão>-<plataforma>-portable.zip   tethys(.exe) + tethys-sync(.exe) + tethys.ico + README + LICENSE + VERSION
+//   tethys-<versão>-<plataforma>-setup.exe      instalador (Inno Setup; só no Windows e se o ISCC existir)
+//   SHA256SUMS                                  hash de cada artefato (formato do sha256sum)
+//   latest.json                                 manifesto que o auto-update vai ler (ver docs/BUILD.md)
+//   RELEASE_NOTES.md                            texto do Release, tirado da seção da versão no CHANGELOG
+// e dist/latest.json e dist/RELEASE_NOTES.md apontam sempre para a última versão gerada.
+//
+// O instalador precisa do Inno Setup 6 (ISCC.exe): variável ISCC, a pasta padrão ou o PATH. Sem
+// ele, o release sai só com o portátil (no CI, com a variável CI definida, falta dele é erro).
 //
 // Fonte única da versão: [workspace.package] version no Cargo.toml (o app lê com
 // env!("CARGO_PKG_VERSION")). Sem dependências: só Node + cargo.
@@ -125,18 +130,81 @@ for (const f of ['README.md', 'LICENSE']) {
 }
 fs.writeFileSync(path.join(stage, 'VERSION'), `${version}\n`);
 
-const name = `tethys-${version}-${target}.zip`;
-const archive = path.join(out, name);
-zip(stage, archive);
+// --- Portátil: o zip, roda de qualquer pasta e guarda os dados em <pasta>\data ---------------
+const artifacts = [];
+const add = (kind, file) => {
+  const p = path.join(out, file);
+  artifacts.push({ kind, target, file, url: file, size: fs.statSync(p).size, sha256: sha256(p) });
+};
+const portable = `tethys-${version}-${target}-portable.zip`;
+zip(stage, path.join(out, portable));
+add('portable', portable);
+
+// --- Instalador: o mesmo conteúdo + o marcador que manda os dados para %LOCALAPPDATA%\TETHYS ---
+function findIscc() {
+  const cands = [process.env.ISCC, path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Inno Setup 6', 'ISCC.exe'), path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Inno Setup 6', 'ISCC.exe')];
+  for (const c of cands) if (c && fs.existsSync(c)) return c;
+  const r = spawnSync(WIN ? 'where' : 'which', ['iscc'], { encoding: 'utf8' });
+  return r.status === 0 ? r.stdout.split(/\r?\n/)[0].trim() : null;
+}
+if (WIN) {
+  const iscc = findIscc();
+  if (iscc) {
+    fs.writeFileSync(path.join(stage, 'tethys.installed'), 'Instalado pelo setup: os dados ficam em %LOCALAPPDATA%\\TETHYS.\n');
+    const setup = `tethys-${version}-${target}-setup`;
+    run(iscc, ['/Q', `/DAppVersion=${version}`, `/DStage=${stage}`, `/DOutDir=${out}`, `/DOutName=${setup}`, path.join(ROOT, 'installer', 'tethys.iss')], 'instalador (Inno Setup)');
+    add('installer', `${setup}.exe`);
+  } else if (process.env.CI) {
+    die('Inno Setup (ISCC.exe) não encontrado: o CI precisa gerar o instalador');
+  } else {
+    log(c('33', 'Inno Setup não encontrado: saindo só com o portátil (defina ISCC ou instale o Inno Setup 6)'));
+  }
+}
 fs.rmSync(stage, { recursive: true, force: true });
 
-const hash = sha256(archive);
-const size = fs.statSync(archive).size;
-fs.writeFileSync(path.join(out, 'SHA256SUMS'), `${hash}  ${name}\n`);
+fs.writeFileSync(path.join(out, 'SHA256SUMS'), artifacts.map(a => `${a.sha256}  ${a.file}\n`).join(''));
+
+// --- Notas do Release: a seção desta versão no CHANGELOG, com o que baixar no topo ------------
+function changelogSection(v) {
+  const md = fs.readFileSync(path.join(ROOT, 'docs', 'CHANGELOG.md'), 'utf8');
+  const start = md.search(new RegExp(`^## \\[${v.replace(/\./g, '\\.')}[ ·\\]]`, 'm'));
+  if (start < 0) return null;
+  const rest = md.slice(start);
+  const next = rest.slice(3).search(/^## \[/m);
+  const sec = next < 0 ? rest : rest.slice(0, next + 3);
+  const [head, ...body] = sec.trimEnd().split('\n');
+  return { title: head.replace(/^## \[[^\]]*\]\s*(—\s*)?/, '').trim(), body: body.join('\n').trim() };
+}
+const prevTag = git(['describe', '--tags', '--abbrev=0', `v${version}^`]) || git(['describe', '--tags', '--abbrev=0']);
+const sec = changelogSection(version);
+const repo = 'https://github.com/joaojsrbr/Tethys';
+const setupFile = artifacts.find(a => a.kind === 'installer');
+const dl = [
+  '## Qual baixar',
+  '',
+  '| | Arquivo | Para quem |',
+  '|---|---|---|',
+  ...(setupFile ? [`| **Instalador** | \`${setupFile.file}\` | Instala no seu usuário (sem administrador), cria o atalho no Iniciar e guarda os dados em \`%LOCALAPPDATA%\\TETHYS\`. |`] : []),
+  `| **Portátil** | \`${portable}\` | Extraia em qualquer pasta e abra o \`tethys.exe\`. Os dados ficam em \`data\\\` ao lado dele: dá para levar num pendrive. |`,
+  '',
+  'Confira o download com o `SHA256SUMS`. O `latest.json` é o manifesto do auto-update.',
+];
+const notes = [
+  sec ? `# ${sec.title || `TETHYS ${version}`}` : `# TETHYS ${version}`,
+  '',
+  ...dl,
+  '',
+  sec ? sec.body : '_Esta versão ainda não tem seção no CHANGELOG._',
+  '',
+  ...(prevTag && prevTag !== `v${version}` ? [`**Comparação completa:** [${prevTag}...v${version}](${repo}/compare/${prevTag}...v${version})`] : []),
+  '',
+].join('\n');
+fs.writeFileSync(path.join(out, 'RELEASE_NOTES.md'), notes);
+fs.writeFileSync(path.join(ROOT, 'dist', 'RELEASE_NOTES.md'), notes);
 
 // Manifesto do auto-update. `url` fica relativo: quem publicar (ex.: GitHub Releases) troca a
-// base sem recompilar o app. O app compara `version` (semver) com a dele, baixa `url`, confere
-// `sha256` e só então troca o executável.
+// base sem recompilar o app. O app compara `version` (semver) com a dele, escolhe o artefato do
+// mesmo `kind` que ele é (portátil ou instalado), baixa `url`, confere `sha256` e só então troca.
 const manifest = {
   schema: 1,
   app: 'tethys',
@@ -145,10 +213,9 @@ const manifest = {
   published_at: new Date().toISOString(),
   commit: git(['rev-parse', '--short', 'HEAD']) || null,
   notes: 'docs/CHANGELOG.md',
-  artifacts: [{ target, file: name, url: name, size, sha256: hash }],
+  artifacts,
 };
 fs.writeFileSync(path.join(out, 'latest.json'), JSON.stringify(manifest, null, 2) + '\n');
-fs.writeFileSync(path.join(ROOT, 'dist', 'latest.json'), JSON.stringify({ ...manifest, artifacts: manifest.artifacts.map(a => ({ ...a, url: `${version}/${a.url}` })) }, null, 2) + '\n');
+fs.writeFileSync(path.join(ROOT, 'dist', 'latest.json'), JSON.stringify({ ...manifest, artifacts: artifacts.map(a => ({ ...a, url: `${version}/${a.url}` })) }, null, 2) + '\n');
 
-log(c('32', `pronto: dist/${version}/${name} (${(size / 1048576).toFixed(1)} MB)`));
-log(`sha256 ${hash}`);
+for (const a of artifacts) log(c('32', `pronto: dist/${version}/${a.file} (${(a.size / 1048576).toFixed(1)} MB)`));
