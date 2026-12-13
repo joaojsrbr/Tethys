@@ -1,11 +1,12 @@
 //! Configurações: fundo do app (com prévia ao vivo), efeitos por tela e movimento.
 
 use super::*;
-use crate::app::{Action, Ctx};
+use crate::app::{Action, Ctx, View};
 use crate::backdrop::{self, BgSettings, Mode, Tone};
+use crate::updater::Status;
 use egui::{pos2, vec2, Align2, FontId};
 
-pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, bg: &mut BgSettings, reduce_motion: bool, sources: &mut tethys_sync::SourceSet) {
+pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, bg: &mut BgSettings, reduce_motion: bool, sources: &mut tethys_sync::SourceSet, upd: &UpdateInfo) {
     // Fundos que saíram (Mar, Relógio) viram Cimática.
     if matches!(bg.mode, Mode::Sea | Mode::Clock) {
         bg.mode = Mode::Cymatics;
@@ -119,8 +120,78 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, bg: &mut BgSettings, reduce_motion:
             if toggle_row(ui, &mut rm, "Reduzir movimento", "Desliga animações do fundo, transições e rolagem suave. Os fundos ficam parados.") {
                 cx.actions.push(Action::ToggleReduceMotion);
             }
+
+            // --- atualizações ---
+            ui.add_space(S5);
+            let sub = if matches!(upd.status, Status::Off(_)) { "Novas versões saem no GitHub do TETHYS." } else { "Novas versões saem no GitHub do TETHYS. O app baixa em segundo plano e só troca quando você pedir." };
+            section(ui, "Atualizações", sub);
+            updates(ui, cx, upd);
         });
     });
+}
+
+/// O que Configurações precisa do updater (montado pelo app a cada quadro).
+pub struct UpdateInfo {
+    pub status: Status,
+    pub kind: &'static str,
+    pub auto: bool,
+    pub notice: Option<String>,
+    pub error: Option<String>,
+}
+
+fn updates(ui: &mut egui::Ui, cx: &mut Ctx, u: &UpdateInfo) {
+    let version = env!("CARGO_PKG_VERSION");
+    let sub = match &u.status {
+        Status::Off(why) => why.to_string(),
+        Status::Idle => "A primeira verificação roda alguns segundos depois de abrir.".into(),
+        Status::Checking => "Verificando…".into(),
+        Status::UpToDate(t) => format!("Esta é a versão mais recente · verificado {}", ago(*t)),
+        Status::Downloading(v, f) => format!("Baixando a {v} · {:.0}%. Dá para seguir usando o app.", f * 100.0),
+        Status::Ready(v) => format!("A {v} está baixada e conferida. Reinicie para usar: o app volta na mesma tela."),
+        Status::Failed(e) => format!("Não deu para verificar ({e}). Tenta de novo sozinho mais tarde."),
+    };
+    let title = format!("TETHYS {version} · {}", u.kind);
+    let off = matches!(u.status, Status::Off(_));
+    row(ui, &title, &sub, |ui| {
+        let btn = |text: &str, primary: bool| {
+            egui::Button::new(RichText::new(text).size(FS_LABEL).color(if primary { ON_SKY } else { STAR })).fill(if primary { STAR } else { CONTROL }).corner_radius(R_CONTROL).min_size(vec2(0.0, 28.0))
+        };
+        // Direita para a esquerda: a ação principal fica na ponta.
+        match &u.status {
+            Status::Ready(_) => {
+                if ui.add(btn("Reiniciar e atualizar", true)).clicked() {
+                    cx.actions.push(Action::ApplyUpdate);
+                }
+            }
+            Status::Checking => {
+                ui.add(egui::Spinner::new().size(16.0).color(SKY));
+            }
+            Status::Downloading(_, f) => {
+                ui.add(egui::ProgressBar::new(*f).desired_width(120.0).desired_height(6.0).fill(SKY));
+            }
+            Status::Off(_) => {}
+            _ => {
+                if ui.add(btn("Verificar agora", false)).clicked() {
+                    cx.actions.push(Action::CheckUpdate);
+                }
+            }
+        }
+        if ui.add(btn("Ver novidades", false)).clicked() {
+            cx.actions.push(Action::Go(View::News));
+        }
+    });
+    for (msg, color) in [(u.notice.as_deref(), SIGNAL), (u.error.as_deref(), LAMENT)] {
+        if let Some(m) = msg {
+            ui.label(RichText::new(m).color(color).size(FS_LABEL));
+            ui.add_space(S2);
+        }
+    }
+    if !off {
+        let mut auto = u.auto;
+        if toggle_row(ui, &mut auto, "Verificar automaticamente", "Ao abrir e a cada 6 horas com o app aberto. Ao fechar o app com uma versão pronta, ela é aplicada sem reabrir.") {
+            cx.actions.push(Action::SetUpdateAuto(auto));
+        }
+    }
 }
 
 /// Título de seção: mais forte que a descrição (hierarquia), descrição logo abaixo.

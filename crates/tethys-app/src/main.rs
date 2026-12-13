@@ -12,6 +12,7 @@ mod roster;
 mod sidebar;
 mod sync_ctl;
 mod theme;
+mod updater;
 mod user;
 mod views;
 #[cfg(target_arch = "wasm32")]
@@ -41,6 +42,8 @@ fn main() -> eframe::Result {
         println!("ícone gravado em {}", dir.display());
         return Ok(());
     }
+    // Portátil recém-atualizado: conta a abertura (e volta a versão antiga se a nova caiu).
+    updater::boot();
     let base_data_dir = tethys_sync::default_data_dir();
     let _ = std::fs::create_dir_all(&base_data_dir);
     // O app.ron morava na pasta padrão do eframe (`%APPDATA%\TETHYS\data`). Primeira abertura com a

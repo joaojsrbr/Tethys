@@ -73,6 +73,7 @@ pub fn show(
     dock: Option<Dock>,
     open: Option<OpenNow>,
     sync: &SyncStatus,
+    update: Option<crate::updater::Footer>,
     sky: Option<f32>,
     actions: &mut Vec<Action>,
 ) {
@@ -431,7 +432,11 @@ pub fn show(
         // --- rodapé: anel de sincronização ---
         ui.scope_builder(egui::UiBuilder::new().max_rect(footer_rect), |ui| {
             ui.multiply_opacity(dim);
-            sync_footer(ui, k, store, sync, actions);
+            // Atualização baixando ou pronta vem antes do status do sync (é o que pede ação).
+            match &update {
+                Some(u) => update_footer(ui, k, u, actions),
+                None => sync_footer(ui, k, store, sync, actions),
+            }
         });
     });
 
@@ -691,6 +696,54 @@ fn sync_footer(ui: &mut egui::Ui, k: f32, store: &Store, st: &SyncStatus, action
     };
     if resp.clicked() && !st.running {
         actions.push(Action::Sync { force_assets: false });
+    }
+}
+
+/// Rodapé com a atualização: o mesmo anel do sync, agora com o download (e a seta quando pronta).
+/// Pronta, o card inteiro é o botão de reiniciar; baixando, leva a Configurações → Atualizações.
+fn update_footer(ui: &mut egui::Ui, k: f32, u: &crate::updater::Footer, actions: &mut Vec<Action>) {
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
+    let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.14);
+    let ready = u.progress.is_none();
+    let p = ui.painter_at(rect.expand(2.0));
+    p.rect_filled(rect, R_PANEL, mix(PANEL, CONTROL, hov));
+    p.rect_stroke(rect, R_PANEL, Stroke::new(1.0, if ready { with_alpha(STAR, 0.35 + 0.3 * hov) } else { LINE }), egui::StrokeKind::Inside);
+    let c = pos2(egui::lerp(rect.center().x..=(rect.left() + S3 + 10.0), k), rect.center().y);
+    let r = 10.0;
+    let quarter = -std::f32::consts::FRAC_PI_2;
+    let (title, detail) = match u.progress {
+        Some(f) => {
+            p.circle_stroke(c, r, Stroke::new(2.0, LINE_STRONG));
+            p.add(arc(c, r, quarter, std::f32::consts::TAU * f.max(0.02), Stroke::new(2.0, SKY)));
+            (format!("Baixando a {}", u.version), format!("{:.0}% · siga usando o app", f * 100.0))
+        }
+        None => {
+            p.circle_filled(c, r + 1.0, with_alpha(STAR, 0.16 + 0.1 * hov));
+            p.circle_stroke(c, r, Stroke::new(2.0, STAR));
+            // Seta para cima desenhada (a fonte não garante o glifo).
+            let s = Stroke::new(1.6, STAR);
+            p.line_segment([c + vec2(0.0, 4.5), c + vec2(0.0, -4.5)], s);
+            p.line_segment([c + vec2(-3.5, -1.0), c + vec2(0.0, -4.5)], s);
+            p.line_segment([c + vec2(3.5, -1.0), c + vec2(0.0, -4.5)], s);
+            (format!("Versão {} pronta", u.version), "Clique para reiniciar".to_string())
+        }
+    };
+    if k > 0.05 {
+        let p = ui.painter_at(rect.shrink(2.0));
+        let la = la(ui.ctx());
+        p.text(pos2(c.x + r + S3, rect.center().y - 7.0), Align2::LEFT_CENTER, &title, FontId::proportional(FS_CONTROL), with_alpha(if ready { STAR } else { mix(TEXT, SKY, 0.3) }, la));
+        p.text(pos2(c.x + r + S3, rect.center().y + 9.0), Align2::LEFT_CENTER, &detail, FontId::proportional(FS_LABEL - 1.0), with_alpha(FAINT, la));
+    }
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    let resp = if ready {
+        views::rich_tip(resp, Some("Atualização"), &title, "Fecha e abre de novo na mesma tela, em cerca de um segundo. Sua conta é copiada antes.", None)
+    } else {
+        views::rich_tip(resp, Some("Atualização"), &title, "O download segue em segundo plano. Clique para ver em Configurações.", None)
+    };
+    if resp.clicked() {
+        actions.push(if ready { Action::ApplyUpdate } else { Action::Go(View::Settings) });
     }
 }
 

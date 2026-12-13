@@ -144,6 +144,11 @@ pub enum Action {
     NewTeam(u32, Vec<u32>),
     /// Escala da interface escolhida pelo usuário (1.0 = automática pura).
     SetScale(f32),
+    /// Atualização: verificar agora, aplicar a versão pronta (reinicia), ligar/desligar a
+    /// verificação automática.
+    CheckUpdate,
+    ApplyUpdate,
+    SetUpdateAuto(bool),
 }
 
 /// Dados da pasta do app (`tethys.db`), já carregados.
@@ -436,12 +441,18 @@ struct Persisted {
     sync_sources: tethys_sync::SourceSet,
     /// Última versão do app aberta (a tela Novidades abre sozinha quando ela muda).
     news_seen: Option<String>,
+    /// Verificação automática de versão nova desligada (padrão: ligada).
+    update_auto_off: bool,
 }
 
 const STORAGE_KEY: &str = "tethys";
 
 pub struct TethysApp {
     store: Store,
+    updater: crate::updater::Updater,
+    update_auto: bool,
+    /// Falha ao aplicar a atualização (mostrada em Configurações).
+    update_error: Option<String>,
     data_dir_from_env: bool,
     sync: SyncController,
     view: View,
@@ -747,7 +758,11 @@ impl TethysApp {
             v => v,
         };
         let (sidebar_collapsed, sidebar_before_sky) = (p.sidebar_collapsed, None);
+        let updater = crate::updater::Updater::start(&cc.egui_ctx, !p.update_auto_off, store.data_dir.clone());
         let app = Self {
+            updater,
+            update_auto: !p.update_auto_off,
+            update_error: None,
             sources: SourcesState::new(&store.data_dir),
             store,
             data_dir_from_env,
@@ -885,6 +900,7 @@ impl TethysApp {
                     self.farm = crate::user::get_or_seed(ctx, KEY_FARM, std::mem::take(&mut self.farm));
                     self.saved_favorites = self.favorites.clone();
                     self.saved_farm = self.farm.clone();
+                    self.updater.set_data_dir(self.store.data_dir.clone());
                     if self.store.library.is_none() {
                         self.sync.start(self.store.data_dir.clone(), false, self.sync_sources, ctx.clone());
                     }
@@ -922,6 +938,16 @@ impl TethysApp {
                 Action::SetScale(s) => {
                     self.ui_scale = s;
                     self.scale_t0 = ctx.input(|i| i.time);
+                }
+                Action::CheckUpdate => self.updater.check_now(),
+                Action::ApplyUpdate => {
+                    if let Err(e) = self.updater.apply(ctx) {
+                        self.update_error = Some(format!("{e:#}"));
+                    }
+                }
+                Action::SetUpdateAuto(on) => {
+                    self.update_auto = on;
+                    self.updater.set_auto(on);
                 }
             }
         }
@@ -1014,7 +1040,8 @@ impl TethysApp {
             _ => None,
         });
         let farm_n = self.farm.values().filter(|p| p.tracked).count();
-        crate::sidebar::show(ui, state, &self.store, &self.favorites, &self.recent, farm_n, &self.view, dock, open, st, sky, &mut self.actions);
+        let update = self.updater.status().footer();
+        crate::sidebar::show(ui, state, &self.store, &self.favorites, &self.recent, farm_n, &self.view, dock, open, st, update, sky, &mut self.actions);
     }
 
     /// Céu do Tethys: a barra lateral desliza por cima do mapa (a partir do botão "Menu" acima do
@@ -1741,6 +1768,7 @@ impl eframe::App for TethysApp {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         crate::perf::frame(&ctx, frame);
+        self.updater.tick(&ctx);
         ctx.data_mut(|d| d.insert_temp(egui::Id::unique(theme::REDUCE_MOTION), self.reduce_motion));
         crate::motion::track_input(&ctx);
         // Escala: automática pela largura da janela × a escolhida pelo usuário.
@@ -1889,7 +1917,10 @@ impl eframe::App for TethysApp {
                 View::Catalog => views::catalog::show(ui, &mut cx, &mut self.catalog),
                 View::Resonator(id) => views::resonator::show(ui, &mut cx, &mut self.page, id),
                 View::Sources => views::sources::show(ui, &mut cx, &mut self.sources),
-                View::Settings => views::settings::show(ui, &mut cx, &mut self.bg, self.reduce_motion, &mut self.sync_sources),
+                View::Settings => {
+                    let upd = views::settings::UpdateInfo { status: self.updater.status(), kind: self.updater.kind_label(), auto: self.update_auto, notice: self.updater.notice().map(str::to_owned), error: self.update_error.clone() };
+                    views::settings::show(ui, &mut cx, &mut self.bg, self.reduce_motion, &mut self.sync_sources, &upd)
+                }
                 View::Farm => views::farm::show_plan(ui, &mut cx),
                 View::News => views::news::show(ui, &mut cx, &mut self.news),
                 View::Section(Section::Convene) => views::convene::show(ui, &mut cx, &mut self.convene),
@@ -1947,8 +1978,13 @@ impl eframe::App for TethysApp {
             farm: self.farm.clone(),
             sync_sources: self.sync_sources,
             news_seen: Some(env!("CARGO_PKG_VERSION").to_string()),
+            update_auto_off: !self.update_auto,
         };
         eframe::set_value(storage, STORAGE_KEY, &p);
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.updater.on_exit();
     }
 
     fn clear_color(&self, _v: &egui::Visuals) -> [f32; 4] {

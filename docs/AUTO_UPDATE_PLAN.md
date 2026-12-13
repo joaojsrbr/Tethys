@@ -1,8 +1,24 @@
 # Plano: atualização automática do TETHYS (portátil e instalado)
 
-> Status: **plano** (nada implementado ainda). Base pronta: `scripts/release.js` já publica, a cada
-> tag `vX.Y.Z`, o portátil (`…-portable.zip`), o instalador (`…-setup.exe`), o `SHA256SUMS` e o
-> `latest.json` com um artefato por `kind`.
+> Status: **etapas 1–5 e 7 implementadas**; falta a 6 (assinatura ed25519). Código:
+> `crates/tethys-sync/src/update.rs` e `crates/tethys-app/src/updater.rs`.
+>
+> O que saiu diferente do plano:
+> - **Novidades:** é uma tela do app lida do `CHANGELOG.md` embutido (`views/news.rs`), aberta
+>   quando a versão muda (`news_seen` no `app.ron`). Isso dispensa o `--updated-from` e o
+>   `pending_update.json` do instalado.
+> - **Canal:** sem o seletor estável/beta. A URL `releases/latest` nunca aponta para um
+>   pré-lançamento, então um canal beta exigiria outro manifesto.
+> - **Extração do portátil:** com o `tar.exe` do Windows (o mesmo que gera o zip), sem o crate
+>   `zip`.
+> - **Rollback:** `.update\pending.json` conta as aberturas da versão nova. A segunda abertura sem
+>   chegar aos 10 s (ou a um fechamento limpo) volta os `.old`, grava `.update\skip` (a versão não
+>   é oferecida de novo) e um aviso que aparece em Configurações → Atualizações. Limite: se o exe
+>   novo cair antes do `main`, quem desfaz é a pessoa (os `.old` ficam na pasta).
+> - **Aplicar ao fechar, no instalado:** o setup recebe `/NORELAUNCH=1` e o `[Code]` do
+>   `tethys.iss` não reabre o app.
+> - **Builds de dev** (exe dentro de `target\`): o updater fica desligado. `TETHYS_UPDATER=check`
+>   liga só a verificação e o download, para testar; aplicar continua bloqueado.
 
 ## Objetivo
 

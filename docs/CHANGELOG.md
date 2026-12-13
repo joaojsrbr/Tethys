@@ -6,6 +6,23 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ## [Não lançado]
 
+### Adicionado
+- **Atualização automática** (Windows, portátil e instalado; `updater.rs`).
+  - **Verificação e download:** 10 s depois de abrir e a cada 6 h, o app consulta o `latest.json` do último release. Ele baixa o pacote do mesmo tipo em segundo plano (retoma um download interrompido) e confere o tamanho e o sha256.
+  - **Rodapé da barra lateral:** o anel do sync mostra "Baixando a 0.1.5 · 42%" e depois "Versão 0.1.5 pronta". Um clique reinicia e o app volta na mesma tela.
+  - **Portátil:** troca os próprios arquivos (os atuais viram `.old`) e reabre. Se a versão nova cair antes de 10 s, a abertura seguinte volta a anterior e não oferece mais aquela versão.
+  - **Instalado:** roda o setup novo em modo silencioso, e ele reabre o app.
+  - **Ao fechar:** com uma versão pronta, ela é aplicada sem reabrir.
+  - **Conta:** antes de trocar, o `conta.db` é copiado para `backups\`.
+- **Configurações → Atualizações:** mostra a versão e a forma (portátil ou instalado), o estado da verificação e os botões "Verificar agora", "Reiniciar e atualizar" e "Ver novidades", mais o interruptor da verificação automática.
+- **Novidades** (`views/news.rs`): tela com o que mudou em cada versão, lida deste changelog.
+  - **Leitura:** linha do tempo das versões à esquerda (o ponto cresce com o número de mudanças) e o texto em coluna de leitura, com contagem por seção (clique para pular). As setas ↑/↓ ou J/K trocam de versão.
+  - **Depois de atualizar:** abre sozinha, com as versões novas desde a última visita marcadas.
+- **Release:** sai em duas formas, o portátil (zip) e o instalador (Inno Setup, por usuário, sem administrador). As notas do release vêm deste changelog, com a tabela "Qual baixar" e o link de comparação.
+
+### Mudado
+- **Pasta de dados:** `%LOCALAPPDATA%\TETHYS` passa a se chamar `%LOCALAPPDATA%\Tethys`. A pasta antiga é renomeada na primeira abertura, com tudo dentro. Se estiver em uso, o app segue com ela e tenta de novo na próxima.
+
 ### Corrigido
 - **Fontes de dados:** a página vazava da janela pela direita. Os botões da linha "Pasta do app" passavam da folga fixa do campo, e a área de rolagem guardava a largura maior. Agora o campo fica com o que sobra depois dos botões.
 - **Ficha de Resonator:** saiu o filete na cor do elemento que escorria pela borda da barra lateral. Ele parecia um corte no hero (dourado na Lily).

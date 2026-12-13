@@ -44,7 +44,7 @@ dist/
 - **Instalador** (`-setup.exe`, `installer/tethys.iss`):
   - instala só para o usuário, sem administrador, em `%LOCALAPPDATA%\Programs\Tethys`;
   - cria o atalho no Iniciar (e na área de trabalho, se marcado);
-  - grava o marcador `tethys.installed` ao lado do exe, que faz o app guardar os dados em `%LOCALAPPDATA%\TETHYS`. Assim a desinstalação e as atualizações não tocam na biblioteca nem na conta.
+  - grava o marcador `tethys.installed` ao lado do exe, que faz o app guardar os dados em `%LOCALAPPDATA%\Tethys`. Assim a desinstalação e as atualizações não tocam na biblioteca nem na conta.
 - O instalador precisa do **Inno Setup 6** (`ISCC.exe`: variável `ISCC`, a pasta padrão ou o PATH).
   - Localmente, sem ele, o release sai só com o portátil.
   - No CI ele é instalado com `choco install innosetup`, e a falta dele é erro.

@@ -3,7 +3,7 @@
 ;
 ; Instala só para o usuário (sem pedir administrador) em %LOCALAPPDATA%\Programs\Tethys. Assim o
 ; próprio app consegue se atualizar sem elevar. Os dados NÃO ficam aqui: o marcador
-; `tethys.installed` (no Stage) faz o app usar %LOCALAPPDATA%\TETHYS, que sobrevive a
+; `tethys.installed` (no Stage) faz o app usar %LOCALAPPDATA%\Tethys, que sobrevive a
 ; atualizações e à desinstalação.
 
 #ifndef AppVersion
@@ -58,5 +58,12 @@ Name: "{autodesktop}\TETHYS"; Filename: "{app}\tethys.exe"; IconFilename: "{app}
 [Run]
 Filename: "{app}\tethys.exe"; Description: "{cm:LaunchProgram,TETHYS}"; Flags: nowait postinstall skipifsilent
 
-; Atualização silenciosa (o app chama com /VERYSILENT): reabre o TETHYS no fim.
-Filename: "{app}\tethys.exe"; Flags: nowait; Check: WizardSilent
+; Atualização silenciosa (o app chama com /VERYSILENT): reabre o TETHYS no fim. Quando o app
+; aplica a atualização ao ser fechado, passa /NORELAUNCH=1 e não reabre.
+Filename: "{app}\tethys.exe"; Flags: nowait; Check: Relaunch
+
+[Code]
+function Relaunch: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:NORELAUNCH|0}') = '0');
+end;

@@ -140,7 +140,7 @@ const portable = `tethys-${version}-${target}-portable.zip`;
 zip(stage, path.join(out, portable));
 add('portable', portable);
 
-// --- Instalador: o mesmo conteúdo + o marcador que manda os dados para %LOCALAPPDATA%\TETHYS ---
+// --- Instalador: o mesmo conteúdo + o marcador que manda os dados para %LOCALAPPDATA%\Tethys ---
 function findIscc() {
   const cands = [process.env.ISCC, path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Inno Setup 6', 'ISCC.exe'), path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Inno Setup 6', 'ISCC.exe')];
   for (const c of cands) if (c && fs.existsSync(c)) return c;
@@ -150,7 +150,7 @@ function findIscc() {
 if (WIN) {
   const iscc = findIscc();
   if (iscc) {
-    fs.writeFileSync(path.join(stage, 'tethys.installed'), 'Instalado pelo setup: os dados ficam em %LOCALAPPDATA%\\TETHYS.\n');
+    fs.writeFileSync(path.join(stage, 'tethys.installed'), 'Instalado pelo setup: os dados ficam em %LOCALAPPDATA%\\Tethys.\n');
     const setup = `tethys-${version}-${target}-setup`;
     run(iscc, ['/Q', `/DAppVersion=${version}`, `/DStage=${stage}`, `/DOutDir=${out}`, `/DOutName=${setup}`, path.join(ROOT, 'installer', 'tethys.iss')], 'instalador (Inno Setup)');
     add('installer', `${setup}.exe`);
@@ -184,7 +184,7 @@ const dl = [
   '',
   '| | Arquivo | Para quem |',
   '|---|---|---|',
-  ...(setupFile ? [`| **Instalador** | \`${setupFile.file}\` | Instala no seu usuário (sem administrador), cria o atalho no Iniciar e guarda os dados em \`%LOCALAPPDATA%\\TETHYS\`. |`] : []),
+  ...(setupFile ? [`| **Instalador** | \`${setupFile.file}\` | Instala no seu usuário (sem administrador), cria o atalho no Iniciar e guarda os dados em \`%LOCALAPPDATA%\\Tethys\`. |`] : []),
   `| **Portátil** | \`${portable}\` | Extraia em qualquer pasta e abra o \`tethys.exe\`. Os dados ficam em \`data\\\` ao lado dele: dá para levar num pendrive. |`,
   '',
   'Confira o download com o `SHA256SUMS`. O `latest.json` é o manifesto do auto-update.',

@@ -101,15 +101,39 @@ pub const INSTALL_MARKER: &str = "tethys.installed";
 /// 2. `<workspace>/data/app`, quando executado de dentro de `target/` do repositório Cargo;
 /// 3. `<pasta do exe>/data`, na versão portátil (se a pasta aceitar escrita e não houver o
 ///    `INSTALL_MARKER` do instalador);
-/// 4. `%LOCALAPPDATA%\TETHYS` (ou `./data/app`), se a pasta do executável for somente-leitura.
+/// 4. `%LOCALAPPDATA%\Tethys` (ou `./data/app`), se a pasta do executável for somente-leitura.
 pub fn default_data_dir() -> PathBuf {
     let exe = std::env::current_exe().ok();
-    resolve_default_data_dir(
-        std::env::var_os("TETHYS_DATA_DIR").filter(|v| !v.is_empty()).map(PathBuf::from),
-        exe.as_deref(),
-        std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()).map(PathBuf::from),
-        dir_is_writable,
-    )
+    let local = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()).map(PathBuf::from);
+    if let Some(l) = &local {
+        rename_legacy_app_dir(l);
+    }
+    resolve_default_data_dir(std::env::var_os("TETHYS_DATA_DIR").filter(|v| !v.is_empty()).map(PathBuf::from), exe.as_deref(), local, dir_is_writable)
+}
+
+/// Nome da pasta de dados em `%LOCALAPPDATA%` (até a 0.1.4 era `TETHYS`).
+pub const APP_DIR: &str = "Tethys";
+const LEGACY_APP_DIR: &str = "TETHYS";
+
+/// Renomeia `<local>\TETHYS` para `<local>\Tethys`. O Windows não diferencia maiúsculas, então
+/// a troca de caixa passa por um nome temporário. Falhou (pasta em uso)? Fica como está: o nome
+/// antigo continua achando a mesma pasta, e a próxima abertura tenta de novo.
+pub fn rename_legacy_app_dir(local: &Path) {
+    // `exists()` não diz a caixa do nome: só a listagem mostra o nome gravado no disco.
+    let Ok(rd) = fs::read_dir(local) else { return };
+    let legacy = rd.filter_map(|e| e.ok()).any(|e| e.file_name() == LEGACY_APP_DIR && e.path().is_dir());
+    if !legacy {
+        return;
+    }
+    let (old, new) = (local.join(LEGACY_APP_DIR), local.join(APP_DIR));
+    // Sistema que diferencia maiúsculas com as duas pastas: não mistura.
+    if fs::read_dir(local).is_ok_and(|rd| rd.filter_map(|e| e.ok()).any(|e| e.file_name() == APP_DIR)) {
+        return;
+    }
+    let tmp = local.join(format!("{APP_DIR}.tmp-{}", std::process::id()));
+    if fs::rename(&old, &tmp).is_ok() && fs::rename(&tmp, &new).is_err() {
+        let _ = fs::rename(&tmp, &old);
+    }
 }
 
 fn cargo_workspace_root(exe_path: &Path) -> Option<PathBuf> {
@@ -160,14 +184,14 @@ pub fn resolve_default_data_dir(
             return root.join("data").join("app");
         }
         // Versão instalada: o instalador deixa um marcador ao lado do exe, e os dados vão para
-        // `%LOCALAPPDATA%\TETHYS`. A pasta do programa é trocada a cada atualização e apagada
+        // `%LOCALAPPDATA%\Tethys`. A pasta do programa é trocada a cada atualização e apagada
         // na desinstalação, então não pode guardar a biblioteca nem a conta.
         let installed = exe.parent().is_some_and(|d| d.join(INSTALL_MARKER).is_file());
         if let Some(exe_dir) = exe.parent().filter(|p| !p.as_os_str().is_empty() && !installed) {
             let portable = exe_dir.join("data");
-            // Quem já tem biblioteca na pasta antiga (`%LOCALAPPDATA%\TETHYS`) continua nela:
+            // Quem já tem biblioteca na pasta antiga (`%LOCALAPPDATA%\Tethys`) continua nela:
             // atualizar para uma versão portátil não pode "perder" os dados.
-            if let Some(old) = local_app_data.as_ref().map(|p| p.join("TETHYS")) {
+            if let Some(old) = local_app_data.as_ref().map(|p| p.join(APP_DIR)) {
                 if old.join(db::DB_FILE).is_file() && !portable.join(db::DB_FILE).is_file() {
                     return old;
                 }
@@ -178,7 +202,7 @@ pub fn resolve_default_data_dir(
         }
     }
     local_app_data
-        .map(|p| p.join("TETHYS"))
+        .map(|p| p.join(APP_DIR))
         .unwrap_or_else(|| PathBuf::from("data/app"))
 }
 
@@ -692,7 +716,7 @@ mod tests {
     fn default_data_dir_cai_para_localappdata_se_pasta_do_exe_somente_leitura() {
         let exe = Path::new(r"C:\Program Files\TETHYS\tethys.exe");
         let got = resolve_default_data_dir(None, Some(exe), Some(PathBuf::from(r"C:\Users\u\AppData\Local")), |_| false);
-        assert_eq!(got, PathBuf::from(r"C:\Users\u\AppData\Local\TETHYS"));
+        assert_eq!(got, PathBuf::from(r"C:\Users\u\AppData\Local\Tethys"));
     }
 
     #[test]
@@ -714,25 +738,47 @@ mod tests {
         let root = std::env::temp_dir().join(format!("tethys-dir-old-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let local = root.join("Local");
-        fs::create_dir_all(local.join("TETHYS")).unwrap();
-        fs::write(local.join("TETHYS").join(db::DB_FILE), b"").unwrap();
+        fs::create_dir_all(local.join(APP_DIR)).unwrap();
+        fs::write(local.join(APP_DIR).join(db::DB_FILE), b"").unwrap();
         let exe = root.join("portatil").join("tethys.exe");
         let got = resolve_default_data_dir(None, Some(&exe), Some(local.clone()), |_| true);
         let _ = fs::remove_dir_all(&root);
-        assert_eq!(got, local.join("TETHYS"));
+        assert_eq!(got, local.join(APP_DIR));
     }
 
     #[test]
     fn versao_instalada_guarda_os_dados_fora_da_pasta_do_programa() {
         let root = std::env::temp_dir().join(format!("tethys-dir-inst-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
-        let prog = root.join("Programs").join("TETHYS");
+        let prog = root.join("Programs").join("Tethys");
         fs::create_dir_all(&prog).unwrap();
         fs::write(prog.join(INSTALL_MARKER), b"").unwrap();
         let local = root.join("Local");
         let got = resolve_default_data_dir(None, Some(&prog.join("tethys.exe")), Some(local.clone()), |_| true);
         let _ = fs::remove_dir_all(&root);
-        assert_eq!(got, local.join("TETHYS"));
+        assert_eq!(got, local.join(APP_DIR));
+    }
+
+    #[test]
+    fn pasta_antiga_em_maiusculas_vira_tethys_sem_perder_nada() {
+        let local = std::env::temp_dir().join(format!("tethys-dir-case-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&local);
+        let old = local.join(LEGACY_APP_DIR);
+        fs::create_dir_all(old.join("raw")).unwrap();
+        for (f, c) in [(db::DB_FILE, "lib"), ("conta.db", "conta"), ("raw/x.json", "{}")] {
+            fs::write(old.join(f), c).unwrap();
+        }
+        rename_legacy_app_dir(&local);
+        let names: Vec<_> = fs::read_dir(&local).unwrap().filter_map(|e| e.ok()).map(|e| e.file_name()).collect();
+        assert_eq!(names, vec![std::ffi::OsString::from(APP_DIR)]);
+        let new = local.join(APP_DIR);
+        assert_eq!(fs::read_to_string(new.join(db::DB_FILE)).unwrap(), "lib");
+        assert_eq!(fs::read_to_string(new.join("conta.db")).unwrap(), "conta");
+        assert_eq!(fs::read_to_string(new.join("raw/x.json")).unwrap(), "{}");
+        // Segunda abertura: nada a fazer.
+        rename_legacy_app_dir(&local);
+        assert!(new.join("conta.db").is_file());
+        let _ = fs::remove_dir_all(&local);
     }
 
     #[test]
