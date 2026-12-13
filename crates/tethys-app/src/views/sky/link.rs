@@ -22,6 +22,7 @@ fn mode_key(m: Mode) -> &'static str {
         Mode::Synergy => "ceu",
         Mode::Timeline => "linha",
         Mode::Elements => "elementos",
+        Mode::Galaxy => "convocacoes",
     }
 }
 
@@ -58,6 +59,7 @@ pub(super) fn parse(h: &str) -> Option<Wanted> {
                     "ceu" => Some(Mode::Synergy),
                     "linha" => Some(Mode::Timeline),
                     "elementos" => Some(Mode::Elements),
+                    "convocacoes" => Some(Mode::Galaxy),
                     _ => None,
                 }
             }

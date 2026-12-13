@@ -35,8 +35,6 @@ mod games;
 mod gravity;
 pub mod link;
 mod meta;
-mod planetarium;
-mod spectrum;
 mod split;
 
 /// Cor da sinergia (arranjo e ligações de "aparecem juntos").
@@ -205,15 +203,18 @@ enum Mode {
     Synergy,
     Timeline,
     Elements,
+    /// Sua galáxia de convocações: as estrelas vão para os braços dos banners (ver `galaxy.rs`).
+    Galaxy,
 }
 
 impl Mode {
-    const ALL: [Mode; 3] = [Mode::Synergy, Mode::Timeline, Mode::Elements];
+    const ALL: [Mode; 4] = [Mode::Synergy, Mode::Timeline, Mode::Elements, Mode::Galaxy];
     fn label(self) -> &'static str {
         match self {
             Mode::Synergy => "Céu",
             Mode::Timeline => "Linha do tempo",
             Mode::Elements => "Elementos",
+            Mode::Galaxy => "Convocações",
         }
     }
     fn hint(self) -> &'static str {
@@ -221,6 +222,7 @@ impl Mode {
             Mode::Synergy => "Cada facção do jogo ocupa uma região do céu (empacotamento de círculos), com quem anda junto nos guias mais perto. Ligue a camada Sinergia para ver a teia por trás.",
             Mode::Timeline => "Horizontal = ordem na fonte (aproxima o lançamento); vertical = elemento.",
             Mode::Elements => "Um aglomerado por elemento, em espiral do primeiro (centro) ao mais recente (borda).",
+            Mode::Galaxy => "Sua galáxia: um braço por banner, do primeiro tiro (centro) ao mais recente (borda). Cada estrela fica onde você a tirou; quem falta, no halo.",
         }
     }
 }
@@ -1309,14 +1311,8 @@ pub struct SkyState {
     meta: Option<meta::MetaView>,
     /// Astrolábio de times aberto.
     astro: Option<astrolabe::Astro>,
-    /// Espectro da estrela em foco aberto.
-    spectrum: Option<spectrum::Open>,
-    /// Galáxia de convocações aberta (início).
-    galaxy: Option<f64>,
     /// Céu dividido (lâmina e lente).
     split: Option<split::Split>,
-    /// Planetário (abóbada 3D) aberto.
-    planetarium: Option<planetarium::Planetarium>,
     ripple: Option<(u32, f64)>,
     /// Rota de sinergia (Shift+clique): de → até.
     route: Option<(u32, u32)>,
@@ -1438,10 +1434,7 @@ impl Default for SkyState {
             grav: gravity::Gravity::default(),
             meta: None,
             astro: None,
-            spectrum: None,
-            galaxy: None,
             split: None,
-            planetarium: None,
             ripple: None,
             route: None,
             hidden: vec![],
@@ -1505,6 +1498,8 @@ impl SkyState {
         match self.mode {
             // O cinturão contorna o céu inteiro; na faixa da Linha do tempo ele só atrapalharia.
             Mode::Timeline => !matches!(l, Layer::Orbits | Layer::BlackHole | Layer::Constellations | Layer::Belt),
+            // Na galáxia a posição é o tiro: a teia de sinergia cruzaria os braços inteiros.
+            Mode::Galaxy => !matches!(l, Layer::Orbits | Layer::BlackHole | Layer::Constellations | Layer::Belt | Layer::Synergy),
             Mode::Elements => l != Layer::Constellations,
             Mode::Synergy => true,
         }
@@ -1871,6 +1866,8 @@ struct Star<'a> {
     tl: Pos2,
     syn: Pos2,
     el: Pos2,
+    /// Arranjo Convocações (galáxia).
+    gx: Pos2,
     size: f32,
     color: Color32,
     /// Atraso próprio (voo entre arranjos).
@@ -2074,15 +2071,9 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
                 if i.key_pressed(egui::Key::C) && st.cinema.is_none() {
                     cinema::start(st, i.time, false);
                 }
-                if i.key_pressed(egui::Key::P) && st.planetarium.is_none() {
-                    st.planetarium = Some(planetarium::open(i.time));
-                }
-                if i.key_pressed(egui::Key::S) {
-                    st.spectrum = if st.spectrum.is_some() { None } else { st.sel.map(|id| (id, i.time)) };
-                }
                 if i.key_pressed(egui::Key::A) {
-                    match (st.astro.is_some(), st.sel) {
-                        (true, _) => st.astro = None,
+                    match (st.astro.as_ref().is_some_and(astrolabe::active), st.sel) {
+                        (true, _) => astrolabe::close(st, i.time),
                         (false, Some(id)) => {
                             astrolabe::open(st, id, i.time);
                         }
@@ -2102,7 +2093,7 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
                 if i.key_pressed(egui::Key::M) {
                     st.insp_min = !st.insp_min;
                 }
-                for (k, key) in [egui::Key::Num1, egui::Key::Num2, egui::Key::Num3].into_iter().enumerate() {
+                for (k, key) in [egui::Key::Num1, egui::Key::Num2, egui::Key::Num3, egui::Key::Num4].into_iter().enumerate() {
                     if i.key_pressed(key) {
                         st.switch_mode(Mode::ALL[k], i.time);
                     }
@@ -2111,12 +2102,8 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
         });
     }
     if st.game.is_none() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-        if st.planetarium.is_some() {
-            st.planetarium = None;
-        } else if st.galaxy.is_some() {
-            st.galaxy = None;
-        } else if st.astro.is_some() {
-            st.astro = None;
+        if st.astro.as_ref().is_some_and(astrolabe::active) {
+            astrolabe::close(st, now);
         } else if st.tour.is_some() {
             st.tour = None;
         } else if st.feats.picking.is_some() {
@@ -2181,35 +2168,15 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
         cinema::overlay(ui, &lib, st, now);
         return;
     }
-    // Planetário: a abóbada 3D ocupa o céu inteiro por cima.
-    if let Some(mut pl) = st.planetarium {
-        let keep = planetarium::show(ui, &lib, st, &mut pl, area, now);
-        st.planetarium = keep.then_some(pl);
-        return;
-    }
-    // Galáxia de convocações: ocupa o céu inteiro por cima.
-    if let Some(t0) = st.galaxy {
-        if !galaxy::show(ui, cx, area, t0, now) {
-            st.galaxy = None;
-        }
-        return;
-    }
-    let feat_rects = feats::panels(ui, cx, &lib, st, &fd, area);
+    let feat_rects = feats::panels(ui, cx, &lib, st, &fd, area, if pk * (1.0 - mn) > 0.0 { reserve } else { 0.0 });
     st.blocked.extend(feat_rects);
     let hist = meta::history(ui.ctx(), cx, &lib);
     let meta_rect = meta::panel(ui, st, &hist, area);
     st.blocked.extend(meta_rect);
     hud(ui, cx, &lib, st, area, &matches, ease_out(hk_raw));
     zoom_controls(ui, st, area, if pk * (1.0 - mn) > 0.0 { reserve } else { 0.0 });
-    if st.spectrum.is_some() && st.astro.is_none() {
-        let roster = crate::roster::get(ui.ctx(), cx.store, cx.entered);
-        let lift = if meta_rect.is_some() { 80.0 } else { 0.0 };
-        let r = spectrum::show(ui, cx, &lib, st, &roster, area, lift, now);
-        st.blocked.extend(r);
-    }
     if st.astro.is_some() {
-        let roster = crate::roster::get(ui.ctx(), cx.store, cx.entered);
-        let r = astrolabe::show(ui, cx, &lib, st, &roster, plot, now);
+        let r = astrolabe::controls(ui, cx, &lib, st, now);
         st.blocked.extend(r);
     }
     if pk > 0.001 {
@@ -2543,6 +2510,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     order.sort_by_key(|r| r.source_order);
     let n = order.len().max(2) as f32;
     let mut per_el: HashMap<u32, usize> = HashMap::new();
+    let gxl = galaxy::layout(ui.ctx(), cx, lib);
     let mut stars: Vec<Star> = vec![];
     for (k, r) in order.iter().enumerate() {
         let Some(ei) = els.iter().position(|e| e.id == r.element_id) else { continue };
@@ -2557,7 +2525,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         let a = *j as f32 * 2.399_963;
         let el = ce + vec2(a.cos() * rr / aspect, a.sin() * rr);
         *j += 1;
-        stars.push(Star { r, tl, syn, el, size: if r.rarity >= 5 { 3.6 } else { 2.4 }, color: element_color(&els[ei].key), delay: Rng::new(r.id as u64 + 3).next() * 0.3 });
+        stars.push(Star { r, tl, syn, el, gx: gxl.unit(r.id, aspect), size: if r.rarity >= 5 { 3.6 } else { 2.4 }, color: element_color(&els[ei].key), delay: Rng::new(r.id as u64 + 3).next() * 0.3 });
     }
     let idx_of = |id: u32| stars.iter().position(|s| s.r.id == id);
 
@@ -2567,6 +2535,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         Mode::Synergy => s.syn,
         Mode::Timeline => s.tl,
         Mode::Elements => s.el,
+        Mode::Galaxy => s.gx,
     };
     // Peso de cada arranjo para a decoração (faixas, rótulos, singularidade). Cada um anima
     // sozinho a partir do valor atual: trocar no meio do voo continua de onde estava.
@@ -2711,6 +2680,9 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     // Pesos dos passes de órbita (calculados aqui: o bloco das órbitas escreve em `st`).
     let k_orb = if reduced { 0.0 } else { layer_k(Layer::Orbits) };
     let (w_orb_sky, w_orb_el) = (k_orb * to_w(Mode::Synergy), k_orb * to_w(Mode::Elements));
+    // Convocações: braços, poeira dos tiros e o halo, no mesmo mapa (anda com zoom e arrasto).
+    let w_gx = mode_w(Mode::Galaxy);
+    galaxy::under(&p, &gxl, w_gx, aspect, &|u| to_screen(world_of(u)), zoom, (!reduced).then_some(now));
 
     // --- Buraco negro ---
     // Quem não tem laço nenhum nos guias (ninguém leva para o time) e quem você jogou nele orbitam
@@ -3638,10 +3610,37 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     } else {
         st.grav.clear();
     }
+    // --- Astrolábio: os parceiros voam do lugar até o anel em volta da estrela em foco ---
+    if st.astro.as_ref().is_some_and(|a| astrolabe::active(a) && st.sel != Some(a.main)) {
+        astrolabe::close(st, t_now);
+    }
+    if st.astro.as_ref().is_some_and(|a| astrolabe::done(a, t_now, reduced)) {
+        st.astro = None;
+    }
+    let astro_w = st.astro.as_ref().map_or(0.0, |a| astrolabe::weight(a, t_now, reduced));
+    let astro_c = st.astro.as_ref().and_then(|a| idx_of(a.main)).map(|mi| shown[mi].0);
+    if let (Some(a), Some(c)) = (st.astro.as_mut(), astro_c) {
+        a.center = Some(c);
+        for (id, q, kk) in astrolabe::targets(a, c, astro_w) {
+            if let Some(i) = idx_of(id) {
+                shown[i].0 = shown[i].0 + (q - shown[i].0) * kk;
+                shown[i].1 = shown[i].1.max(kk);
+            }
+        }
+        if let Some(mi) = idx_of(a.main) {
+            shown[mi].1 = shown[mi].1.max(astro_w);
+        }
+        astrolabe::under(&p, st, c, astro_w, t_now, reduced);
+        if astro_w > 0.0 && astro_w < 1.0 {
+            ui.ctx().request_repaint();
+        }
+    }
+    let astro_ids: Vec<u32> = if astro_w > 0.0 { stars.iter().map(|s| s.r.id).filter(|id| st.astro.as_ref().is_some_and(|a| astrolabe::part(a, *id))).collect() } else { vec![] };
+    let in_astro = |id: u32| astro_ids.contains(&id);
     {
         let scale = zoom.sqrt().clamp(0.8, 2.4);
         let grabbed = st.grav.grab;
-        let free: Vec<usize> = (0..stars.len()).filter(|i| visible(&stars[*i]) && !in_hole.contains(i) && st.drag_star != Some(stars[*i].r.id) && grabbed != Some(stars[*i].r.id)).collect();
+        let free: Vec<usize> = (0..stars.len()).filter(|i| visible(&stars[*i]) && !in_hole.contains(i) && st.drag_star != Some(stars[*i].r.id) && grabbed != Some(stars[*i].r.id) && !in_astro(stars[*i].r.id)).collect();
         let fs: Vec<f32> = shown.iter().map(|s| s.1).collect();
         let half = |i: usize| -> Vec2 {
             let f = fs[i];
@@ -4039,6 +4038,14 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         } else if (explicit || !route.is_empty()) && !on {
             alpha = 0.38;
         }
+        // Convocações: quem você nunca tirou fica no halo, apagado.
+        if w_gx > 0.0 && !gxl.pulled(s.r.id) {
+            alpha *= 1.0 - 0.72 * w_gx;
+        }
+        // Astrolábio aberto: quem não está no instrumento recua.
+        if astro_w > 0.0 && !in_astro(s.r.id) {
+            alpha *= 1.0 - 0.8 * astro_w;
+        }
         card_dots.push((units[i], s.color, on || (searching && matches.contains(&s.r.id))));
         if !rect.expand(40.0).contains(pos) {
             continue;
@@ -4113,6 +4120,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     if gpu {
         p.set(glow_slot, crate::gpu::glows(rect, glows));
     }
+    galaxy::over(&p, &gxl, w_gx, &scene);
 
     // --- Planetas: armas recomendadas orbitando a estrela em foco ---
     let mut planet_hit: Option<(Rect, u32)> = None;
@@ -4197,7 +4205,9 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     taken.extend(hole_label.map(|r| r.expand(4.0)));
     // Nomes das constelações em arco: nenhum rótulo de estrela por cima deles.
     taken.extend(arc_boxes.iter().copied());
-    let mut label = |pos: Pos2, rad: f32, text: &str, sub: &str, sub_c: Color32, strong: bool| {
+    // `must`: rótulo que não pode sumir (o ranking da sinergia). Sem lugar em cima, tenta embaixo,
+    // à direita e à esquerda; sem nenhum livre, fica em cima mesmo assim.
+    let mut label = |pos: Pos2, rad: f32, text: &str, sub: &str, sub_c: Color32, strong: bool, must: bool| {
         let font = FontId::new(FS_LABEL + if strong { 1.0 } else { 0.0 }, if strong { theme::strong() } else { egui::FontFamily::Proportional });
         let g = p.layout_no_wrap(text.to_owned(), font, STAR);
         // Apoio em tom neutro puxado para a cor da relação; a cor cheia fica num ponto à esquerda.
@@ -4205,12 +4215,29 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         let sg = (!sub.is_empty()).then(|| p.layout_no_wrap(sub.to_owned(), FontId::proportional(FS_LABEL - 1.0), sub_t));
         let dot = !strong && sub_c != FAINT;
         let w = g.size().x + sg.as_ref().map_or(0.0, |s| s.size().x + 6.0) + 12.0 + if dot { 10.0 } else { 0.0 };
-        let mut br = Rect::from_center_size(pos2(pos.x, pos.y - rad - 15.0), vec2(w, 20.0));
-        let dx = (rect.left() + 8.0 - br.left()).max(0.0) + (rect.right() - 8.0 - br.right()).min(0.0);
-        br = br.translate(vec2(dx, if br.top() < rect.top() + 6.0 { rad * 2.0 + 30.0 } else { 0.0 }));
-        if taken.iter().any(|t| t.expand(2.0).intersects(br)) && !strong {
-            return;
-        }
+        let fit = |br: Rect| {
+            let dx = (rect.left() + 8.0 - br.left()).max(0.0) + (rect.right() - 8.0 - br.right()).min(0.0);
+            let dy = (rect.top() + 6.0 - br.top()).max(0.0) + (rect.bottom() - 6.0 - br.bottom()).min(0.0);
+            br.translate(vec2(dx, dy))
+        };
+        let size = vec2(w, 20.0);
+        let spots = [
+            pos2(pos.x, pos.y - rad - 15.0),
+            pos2(pos.x, pos.y + rad + 15.0),
+            pos2(pos.x + rad + 8.0 + w / 2.0, pos.y),
+            pos2(pos.x - rad - 8.0 - w / 2.0, pos.y),
+        ];
+        let free = |br: &Rect| !taken.iter().any(|t| t.expand(2.0).intersects(*br));
+        let first = fit(Rect::from_center_size(spots[0], size));
+        let br = if strong {
+            first
+        } else {
+            match spots.iter().map(|c| fit(Rect::from_center_size(*c, size))).find(free) {
+                Some(b) => b,
+                None if must => first,
+                None => return,
+            }
+        };
         taken.push(br);
         p.rect(br, 10.0, with_alpha(theme::hex_color("#0B0D14").unwrap_or(BASE), 0.82), Stroke::new(1.0, if strong { with_alpha(STAR, 0.5) } else { with_alpha(LINE, 0.9) }), egui::StrokeKind::Inside);
         let mut x = br.left() + 6.0;
@@ -4227,20 +4254,20 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     let rad_of = |i: usize| egui::lerp(stars[i].size * scale..=15.0, shown[i].1);
     let mut done: Vec<usize> = vec![];
     if let Some(&(fi, _, _)) = lit.iter().rev().find(|(_, s, _)| s.is_empty()) {
-        label(shown[fi].0, rad_of(fi), loc(&stars[fi].r.name), why, FAINT, true);
+        label(shown[fi].0, rad_of(fi), loc(&stars[fi].r.name), why, FAINT, true, true);
         done.push(fi);
     }
     // Muitas ligações: o detalhe ("time · 9/9 guias") só nas 10 primeiras; as demais levam o nome
     // e o ponto de cor (o detalhe aparece no hover e no painel).
     for (n, (i, sub, c)) in lit.iter().filter(|(_, s, _)| !s.is_empty()).enumerate() {
         if !done.contains(i) {
-            label(shown[*i].0, rad_of(*i), loc(&stars[*i].r.name), if n < 10 { sub } else { "" }, *c, false);
+            label(shown[*i].0, rad_of(*i), loc(&stars[*i].r.name), if n < 10 { sub } else { "" }, *c, false, false);
             done.push(*i);
         }
     }
     for id in matches.iter().take(16) {
         if let Some(i) = idx_of(*id).filter(|i| !done.contains(i)) {
-            label(shown[i].0, rad_of(i), loc(&stars[i].r.name), "", FAINT, false);
+            label(shown[i].0, rad_of(i), loc(&stars[i].r.name), "", FAINT, false, false);
             done.push(i);
         }
     }
@@ -4250,14 +4277,14 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         hubs.sort_by_key(|h| *h.1);
         for (id, k) in hubs.into_iter().take(5) {
             if let Some(i) = idx_of(*id).filter(|i| !done.contains(i)) {
-                label(shown[i].0, rad_of(i), loc(&stars[i].r.name), &format!("◆ #{k}"), SYN, false);
+                label(shown[i].0, rad_of(i), loc(&stars[i].r.name), &format!("◆ #{k}"), SYN, false, true);
                 done.push(i);
             }
         }
     }
     for (i, (pos, f)) in shown.iter().enumerate() {
         if *f > 0.75 && !done.contains(&i) && rect.contains(*pos) && visible(&stars[i]) {
-            label(*pos, rad_of(i), loc(&stars[i].r.name), "", FAINT, false);
+            label(*pos, rad_of(i), loc(&stars[i].r.name), "", FAINT, false, false);
         }
     }
     // Estrelas novas (o último sync trouxe): brilho de nascimento ao entrar no céu e, até serem
@@ -4462,7 +4489,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
                 ("roda", "zoom"),
                 ("arraste", "mover"),
                 ("0", "enquadrar"),
-                ("1–3", "arranjos"),
+                ("1–4", "arranjos"),
                 ("/", "busca"),
                 ("T", "passeio"),
                 ("L", "camadas"),
@@ -4471,8 +4498,6 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
                 ("M", "recolher painel"),
                 ("C", "cinema"),
                 ("A", "astrolábio"),
-                ("S", "espectro"),
-                ("P", "planetário"),
                 ("F3", "desempenho"),
                 ("◆", "pontos de ligação"),
             ];
@@ -4818,6 +4843,8 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
                 }
                 st.hole_anim.insert(id, (t_now, false));
             }
+            // Astrolábio: clicar num parceiro do anel troca a escolha (não muda o foco).
+            (Some(i), _, _) if astrolabe::click(st, stars[i].r.id) => {}
             (Some(i), true, Some(from)) if from != stars[i].r.id => st.route = Some((from, stars[i].r.id)),
             (Some(i), _, _) => {
                 st.route = None;

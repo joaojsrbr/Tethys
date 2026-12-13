@@ -150,7 +150,7 @@ pub(super) fn draw(p: &egui::Painter, v: Option<&MetaView>, h: &[Shot], sc: &fea
     }
 }
 
-/// Régua (acima da barra de recursos). Devolve o retângulo ocupado.
+/// Régua (embaixo, no centro, acima das dicas do rodapé). Devolve o retângulo ocupado.
 pub(super) fn panel(ui: &mut egui::Ui, st: &mut SkyState, h: &[Shot], area: Rect) -> Option<Rect> {
     let v = st.meta.as_mut()?;
     let dt = ui.input(|i| i.stable_dt).min(0.1);

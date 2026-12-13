@@ -1,41 +1,39 @@
-//! Astrolábio de times: um instrumento de três anéis em volta da estrela escolhida. O centro é a
-//! principal; os dois anéis de fora são as duas vagas, com os parceiros que mais aparecem com
-//! ela nos guias. Girar um anel (arrastar, rolar ou clicar num nome) põe outro candidato sob o
-//! ponteiro do alto. Quando o trio tem afinidade perto da melhor possível, os anéis travam e
-//! acendem. "Salvar em Equipes" cria o time.
+//! Astrolábio de times, no próprio mapa. A estrela em foco vira o centro de um instrumento: os
+//! parceiros que mais aparecem com ela nos guias saem do lugar e voam até o anel de fora, com o
+//! retrato à mostra. Os dois escolhidos descem para o anel de dentro e formam o trio (linhas de
+//! luz). Clicar num parceiro do anel troca a escolha; quando o trio chega perto do melhor
+//! possível, o instrumento trava e acende em ouro. "Salvar em Equipes" cria o time.
 //!
 //! A afinidade é só o que os guias dizem: quantas vezes cada par aparece junto (principal com
 //! cada parceiro e os dois parceiros entre si). Não é dano nem pontuação inventada.
 
 use super::*;
 
-/// Candidatos por anel.
+/// Candidatos no anel.
 const CANDS: usize = 10;
-/// Raios dos anéis (centro, vaga 1, vaga 2).
-const R: [f32; 3] = [58.0, 132.0, 196.0];
-/// Trava quando a afinidade passa desta fração da melhor dupla possível.
+/// Raio do anel de dentro (os dois escolhidos) e do anel de fora (os candidatos), em pixels.
+const R_IN: f32 = 92.0;
+const R_OUT: f32 = 172.0;
+/// Trava quando a afinidade passa desta fração do melhor trio possível.
 const LOCK: f32 = 0.85;
-
-#[derive(Clone)]
-pub(super) struct Ring {
-    cands: Vec<u32>,
-    /// Candidato sob o ponteiro.
-    idx: usize,
-    /// Giro mostrado (rad) e giro arrastado em andamento.
-    ang: f32,
-    drag: Option<f32>,
-}
+/// Duração da abertura (o voo das estrelas) e do fechamento.
+const OPEN_S: f32 = 0.85;
+const CLOSE_S: f32 = 0.5;
 
 #[derive(Clone)]
 pub(super) struct Astro {
-    main: u32,
-    rings: [Ring; 2],
+    pub(super) main: u32,
+    cands: Vec<u32>,
+    /// Índices (em `cands`) dos dois escolhidos; o mais antigo sai quando chega outro.
+    picks: [usize; 2],
     opened: f64,
-    /// Quando travou (para o pulso).
+    closing: Option<f64>,
     locked_at: Option<f64>,
+    /// Onde a principal está na tela (atualizado pelo céu a cada quadro).
+    pub(super) center: Option<Pos2>,
 }
 
-/// Abre o astrolábio na estrela `main` (precisa de parceiros nos guias).
+/// Abre o astrolábio na estrela `main` (precisa de parceiros nos guias). A câmera voa até ela.
 pub(super) fn open(st: &mut SkyState, main: u32, now: f64) -> bool {
     let Some(graph) = st.graph.clone() else { return false };
     let cands: Vec<u32> = graph.neighbors(main).into_iter().map(|x| x.0).take(CANDS).collect();
@@ -43,11 +41,46 @@ pub(super) fn open(st: &mut SkyState, main: u32, now: f64) -> bool {
         return false;
     }
     let pair = pair_map(&graph);
-    // Começa no melhor trio (o instrumento já abre travado; girar mostra as alternativas).
+    // Começa no melhor trio (abre já travado; trocar mostra as alternativas).
     let (i, j) = best(&pair, main, &cands).1;
-    let ring = |idx: usize| Ring { cands: cands.clone(), idx, ang: 0.0, drag: None };
-    st.astro = Some(Astro { main, rings: [ring(i), ring(j)], opened: now, locked_at: None });
+    st.astro = Some(Astro { main, cands, picks: [i, j], opened: now, closing: None, locked_at: None, center: None });
+    st.fly = Some(main);
     true
+}
+
+/// Fecha com animação (as estrelas voltam ao lugar).
+pub(super) fn close(st: &mut SkyState, now: f64) {
+    if let Some(a) = st.astro.as_mut() {
+        if a.closing.is_none() {
+            a.closing = Some(now);
+        }
+    }
+}
+
+/// Peso do instrumento (0–1): sobe na abertura, desce no fechamento.
+pub(super) fn weight(a: &Astro, now: f64, reduced: bool) -> f32 {
+    if reduced {
+        return if a.closing.is_some() { 0.0 } else { 1.0 };
+    }
+    match a.closing {
+        Some(t0) => 1.0 - ease_out(((now - t0) as f32 / CLOSE_S).clamp(0.0, 1.0)),
+        None => ((now - a.opened) as f32 / OPEN_S).clamp(0.0, 1.0),
+    }
+}
+
+/// Aberto e não fechando.
+pub(super) fn active(a: &Astro) -> bool {
+    a.closing.is_none()
+}
+
+/// Acabou de fechar (pode sair do estado)?
+pub(super) fn done(a: &Astro, now: f64, reduced: bool) -> bool {
+    a.closing.is_some() && weight(a, now, reduced) <= 0.0
+}
+
+/// A estrela faz parte do instrumento (principal ou candidata)?
+pub(super) fn part(a: &Astro, id: u32) -> bool {
+    id == a.main || a.cands.contains(&id)
 }
 
 fn pair_map(g: &Synergy) -> HashMap<(u32, u32), u32> {
@@ -80,31 +113,63 @@ fn best(pair: &HashMap<(u32, u32), u32>, main: u32, c: &[u32]) -> (f32, (usize, 
     out
 }
 
-/// Ângulo de cada candidato no anel (o escolhido fica no alto, em −90°).
-fn slot_angle(k: usize, n: usize) -> f32 {
-    k as f32 / n as f32 * TAU
+/// Ângulo de cada candidato no anel de fora (os escolhidos descem para o de dentro, nos
+/// ângulos −150° e −30°: o trio é um triângulo com a principal embaixo).
+fn slot(a: &Astro, k: usize) -> (f32, f32) {
+    if k == a.picks[0] {
+        return (-150f32.to_radians(), R_IN);
+    }
+    if k == a.picks[1] {
+        return (-30f32.to_radians(), R_IN);
+    }
+    let rest: Vec<usize> = (0..a.cands.len()).filter(|i| !a.picks.contains(i)).collect();
+    let j = rest.iter().position(|i| *i == k).unwrap_or(0);
+    // O anel de fora cobre a volta toda, começando embaixo (o alto é do trio).
+    (FRAC_PI_2 + (j as f32 + 0.5) / rest.len().max(1) as f32 * TAU, R_OUT)
 }
 
-/// Desenha e opera o instrumento. Devolve o retângulo ocupado (o céu não reage embaixo).
-pub(super) fn show(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, roster: &crate::roster::Roster, plot: Rect, now: f64) -> Option<Rect> {
-    let graph = st.graph.clone()?;
+/// Para onde cada candidata voa (em tela), com o peso de voo de cada uma (atrasos em cascata).
+pub(super) fn targets(a: &Astro, center: Pos2, w: f32) -> Vec<(u32, Pos2, f32)> {
+    a.cands
+        .iter()
+        .enumerate()
+        .map(|(k, id)| {
+            let (ang, r) = slot(a, k);
+            let delay = k as f32 / a.cands.len() as f32 * 0.35;
+            let kk = smooth(((w - delay) / (1.0 - 0.35)).clamp(0.0, 1.0));
+            (*id, center + vec2(ang.cos(), ang.sin()) * r, kk)
+        })
+        .collect()
+}
+
+/// Clique numa estrela com o instrumento aberto. Devolve se o clique foi do instrumento.
+pub(super) fn click(st: &mut SkyState, id: u32) -> bool {
+    let Some(a) = st.astro.as_mut() else { return false };
+    if a.closing.is_some() {
+        return false;
+    }
+    if id == a.main {
+        return true;
+    }
+    let Some(k) = a.cands.iter().position(|c| *c == id) else { return false };
+    if !a.picks.contains(&k) {
+        a.picks = [a.picks[1], k];
+    }
+    true
+}
+
+/// Instrumento por baixo das estrelas: véu, anéis graduados, o trio em linhas de luz e o
+/// medidor de afinidade em arco.
+pub(super) fn under(p: &egui::Painter, st: &mut SkyState, center: Pos2, w: f32, now: f64, reduced: bool) {
+    let Some(graph) = st.graph.clone() else { return };
+    let Some(a) = st.astro.as_mut() else { return };
+    if w <= 0.002 {
+        return;
+    }
     let pair = pair_map(&graph);
-    let reduced = theme::reduced(ui.ctx());
-    let a = st.astro.as_mut()?;
-    let center = plot.center();
-    let area = Rect::from_center_size(center, Vec2::splat(R[2] * 2.0 + 150.0));
-    let open_k = if reduced { 1.0 } else { ease_out(((now - a.opened) as f32 / 0.5).clamp(0.0, 1.0)) };
-    let dt = ui.input(|i| i.stable_dt).min(0.05);
-    let p = ui.painter().clone();
-
-    // Fundo: o céu escurece em volta do instrumento.
-    radial(&p, center, Vec2::splat(R[2] + 190.0), with_alpha(Color32::BLACK, 0.78 * open_k));
-    p.circle_filled(center, (R[2] + 40.0) * open_k, with_alpha(theme::hex_color("#06080F").unwrap_or(BASE), 0.82 * open_k));
-
-    let main = a.main;
-    let (score_best, _) = best(&pair, main, &a.rings[0].cands);
-    let pick = |r: &Ring| r.cands[r.idx];
-    let score = affinity(&pair, main, pick(&a.rings[0]), pick(&a.rings[1]));
+    let (score_best, _) = best(&pair, a.main, &a.cands);
+    let (x, y) = (a.cands[a.picks[0]], a.cands[a.picks[1]]);
+    let score = affinity(&pair, a.main, x, y);
     let k_score = if score_best > 0.0 { score / score_best } else { 0.0 };
     let locked = k_score >= LOCK;
     match (locked, a.locked_at) {
@@ -112,195 +177,123 @@ pub(super) fn show(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyS
         (false, Some(_)) => a.locked_at = None,
         _ => {}
     }
-    let lock_k = ui.ctx().animate_bool_with_time(egui::Id::unique("sky_astro_lock"), locked, if reduced { 0.0 } else { 0.35 });
     let gold = SIGNAL;
-    let ptr = ui.input(|i| i.pointer.hover_pos());
-    let mut busy = open_k < 1.0;
-
-    // Anéis.
-    for (ri, ring) in a.rings.iter_mut().enumerate() {
-        let rr = R[ri + 1] * (0.6 + 0.4 * open_k);
-        let n = ring.cands.len();
-        // Giro alvo: o escolhido no alto; o mostrado persegue com mola (ou segue o arrasto).
-        let target = -FRAC_PI_2 - slot_angle(ring.idx, n);
-        let goal = ring.drag.unwrap_or(target);
-        let mut diff = (goal - ring.ang).rem_euclid(TAU);
-        if diff > PI {
-            diff -= TAU;
-        }
-        if reduced {
-            ring.ang = goal;
-        } else {
-            ring.ang += diff * (1.0 - (-dt * 12.0).exp());
-            busy |= diff.abs() > 0.002;
-        }
-        let ring_col = mix(LINE_STRONG, gold, 0.25 + 0.6 * lock_k);
-        p.circle_stroke(center, rr, Stroke::new(1.0 + lock_k, with_alpha(ring_col, 0.9 * open_k)));
-        p.circle_stroke(center, rr + 16.0, Stroke::new(0.6, with_alpha(ring_col, 0.35 * open_k)));
-        // Graduação: traços finos a cada 5°, maiores a cada 30°, girando com o anel.
-        for t in 0..72 {
-            let ang = ring.ang + t as f32 / 72.0 * TAU;
-            let long = t % 6 == 0;
-            let (r0, r1) = (rr + 2.0, rr + if long { 12.0 } else { 6.0 });
-            let d = vec2(ang.cos(), ang.sin());
-            p.line_segment([center + d * r0, center + d * r1], Stroke::new(if long { 1.0 } else { 0.6 }, with_alpha(ring_col, (if long { 0.7 } else { 0.35 }) * open_k)));
-        }
-        // Candidatos.
-        for (k, id) in ring.cands.iter().enumerate() {
-            let Some(res) = lib.resonator(*id) else { continue };
-            let ang = ring.ang + slot_angle(k, n);
-            let q = center + vec2(ang.cos(), ang.sin()) * rr;
-            let chosen = k == ring.idx;
-            let col = element_color(&element_key(lib, res));
-            let owned = roster.has(*id);
-            let pr = if chosen { 17.0 } else { 12.0 };
-            let hit = Rect::from_center_size(q, Vec2::splat(pr * 2.4));
-            let hov = ptr.is_some_and(|m| hit.contains(m)) && ring.drag.is_none();
-            if chosen {
-                radial(&p, q, Vec2::splat(pr * 3.2), with_alpha(mix(col, gold, lock_k), 0.35 * open_k));
-            }
-            p.circle_filled(q, pr, with_alpha(CONTROL, open_k));
-            if let Some(icon) = &res.icon {
-                let tint = if owned { Color32::WHITE } else { Color32::from_gray(150) };
-                super::super::paint_round_image(ui.ctx(), &p, &cx.store.asset_uri(icon), Rect::from_center_size(q, Vec2::splat(pr * 2.0)), with_alpha(tint, open_k * if chosen || hov { 1.0 } else { 0.7 }));
-            }
-            p.circle_stroke(q, pr, Stroke::new(if chosen { 1.8 } else { 1.0 }, with_alpha(if chosen { mix(col, gold, lock_k) } else { col }, (if chosen || hov { 0.95 } else { 0.5 }) * open_k)));
-            if chosen || hov {
-                let out = vec2(ang.cos(), ang.sin());
-                let lp = q + out * (pr + 14.0);
-                let al = if out.x.abs() < 0.3 { Align2::CENTER_CENTER } else if out.x > 0.0 { Align2::LEFT_CENTER } else { Align2::RIGHT_CENTER };
-                let name = format!("{}{}", loc(&res.name), if owned { "" } else { " · não tenho" });
-                p.text(lp, al, name, FontId::new(FS_LABEL, theme::strong()), with_alpha(if chosen { STAR } else { TEXT }, open_k));
-            }
-            if hov {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                if ui.input(|i| i.pointer.primary_clicked()) {
-                    ring.idx = k;
-                }
-            }
-        }
+    let lock_k = if locked { 1.0 } else { 0.0 } * w;
+    let e = ease_out(w);
+    // Véu: o resto do céu recua para o instrumento aparecer.
+    radial(p, center, Vec2::splat(R_OUT + 260.0), with_alpha(Color32::BLACK, 0.55 * e));
+    p.circle_filled(center, (R_OUT + 34.0) * (0.85 + 0.15 * e), with_alpha(theme::hex_color("#05070E").unwrap_or(BASE), 0.62 * e));
+    let ring_col = mix(LINE_STRONG, gold, 0.2 + 0.6 * lock_k);
+    // Anel de fora: graduação girando devagar (5° finos, 30° longos).
+    let rot = if reduced { 0.0 } else { (now * 0.05) as f32 };
+    let ro = R_OUT * (0.7 + 0.3 * e);
+    p.circle_stroke(center, ro, Stroke::new(1.0, with_alpha(ring_col, 0.7 * e)));
+    p.circle_stroke(center, ro + 24.0, Stroke::new(0.6, with_alpha(ring_col, 0.28 * e)));
+    for t in 0..72 {
+        let ang = rot + t as f32 / 72.0 * TAU;
+        let long = t % 6 == 0;
+        let d = vec2(ang.cos(), ang.sin());
+        p.line_segment([center + d * (ro + 24.0), center + d * (ro + if long { 12.0 } else { 18.0 })], Stroke::new(if long { 1.0 } else { 0.6 }, with_alpha(ring_col, (if long { 0.6 } else { 0.3 }) * e)));
     }
-
-    // Arrastar ou rolar sobre um anel gira ele.
-    let resp = ui.interact(area, egui::Id::unique("sky_astro"), Sense::click_and_drag());
-    let ring_at = |q: Pos2| {
-        let d = q.distance(center);
-        (0..2).find(|r| (d - R[r + 1]).abs() < 26.0)
+    // Anel de dentro e o medidor: o arco dourado enche até a afinidade do trio.
+    let ri = R_IN * (0.7 + 0.3 * e);
+    p.circle_stroke(center, ri, Stroke::new(1.0, with_alpha(ring_col, 0.55 * e)));
+    let shown_k = k_score.clamp(0.0, 1.0);
+    let arc_r = ri + 9.0;
+    let a0 = FRAC_PI_2 + 0.35;
+    let span = TAU - 0.7;
+    let n = 96;
+    let pts = |frac: f32| -> Vec<Pos2> { (0..=((n as f32 * frac) as usize).max(1)).map(|i| a0 + span * (i as f32 / n as f32).min(frac)).map(|ang| center + vec2(ang.cos(), ang.sin()) * arc_r).collect() };
+    p.add(egui::Shape::line(pts(1.0), Stroke::new(3.0, with_alpha(STAR, 0.06 * e))));
+    p.add(egui::Shape::line(pts(shown_k * e), Stroke::new(3.0, with_alpha(mix(SYN, gold, lock_k), 0.85 * e))));
+    // O trio: linhas de luz da principal aos dois escolhidos e entre eles.
+    let at = |k: usize| {
+        let (ang, r) = slot(a, k);
+        center + vec2(ang.cos(), ang.sin()) * r * (0.7 + 0.3 * e)
     };
-    if let Some(q) = ptr {
-        if let Some(ri) = ring_at(q) {
-            let dy = ui.input(|i| i.smooth_scroll_delta.y);
-            if dy.abs() > 8.0 && !ui.ctx().is_being_dragged(resp.id) {
-                let ring = &mut a.rings[ri];
-                let n = ring.cands.len();
-                ring.idx = if dy < 0.0 { (ring.idx + 1) % n } else { (ring.idx + n - 1) % n };
-            }
-        }
+    let (pa, pb) = (at(a.picks[0]), at(a.picks[1]));
+    let lc = with_alpha(mix(SYN, gold, lock_k), (0.3 + 0.5 * lock_k) * e);
+    for (u, v) in [(center, pa), (center, pb), (pa, pb)] {
+        p.line_segment([u, v], Stroke::new(5.0, with_alpha(lc, 0.12 * e)));
+        p.line_segment([u, v], Stroke::new(1.2 + lock_k, lc));
     }
-    if resp.drag_started() {
-        if let Some(ri) = ui.input(|i| i.pointer.press_origin()).and_then(ring_at) {
-            let ring = &mut a.rings[ri];
-            ring.drag = Some(ring.ang);
+    // Fios finos até os candidatos de fora (quem mais aparece junto, mais forte).
+    let maxw = a.cands.iter().map(|c| pw(&pair, a.main, *c)).max().unwrap_or(1).max(1) as f32;
+    for (k, c) in a.cands.iter().enumerate() {
+        if a.picks.contains(&k) {
+            continue;
         }
+        let q = at(k);
+        let s = pw(&pair, a.main, *c) as f32 / maxw;
+        p.line_segment([center + (q - center) * 0.62, q], Stroke::new(0.8, with_alpha(SYN, (0.08 + 0.25 * s) * e)));
     }
-    if resp.dragged() {
-        if let (Some(q), Some(ring)) = (ptr, a.rings.iter_mut().find(|r| r.drag.is_some())) {
-            let prev = q - resp.drag_delta() - center;
-            let cur = q - center;
-            let dang = cur.y.atan2(cur.x) - prev.y.atan2(prev.x);
-            let dang = if dang > PI { dang - TAU } else if dang < -PI { dang + TAU } else { dang };
-            ring.drag = ring.drag.map(|g| g + dang);
-            busy = true;
-        }
-    }
-    if resp.drag_stopped() {
-        for ring in a.rings.iter_mut() {
-            if let Some(g) = ring.drag.take() {
-                // Solta: o candidato mais perto do alto fica.
-                let n = ring.cands.len();
-                let k = ((-FRAC_PI_2 - g) / TAU * n as f32).round().rem_euclid(n as f32) as usize;
-                ring.idx = k % n;
-                ring.ang = g;
-            }
-        }
-    }
-
-    // Ponteiro no alto (agulha dourada) e o trio ligado por linhas de luz.
-    let tip = center + vec2(0.0, -(R[2] + 30.0) * (0.6 + 0.4 * open_k));
-    let tri = [tip, tip + vec2(-7.0, -11.0), tip + vec2(7.0, -11.0)];
-    p.add(egui::Shape::convex_polygon(tri.to_vec(), with_alpha(gold, open_k), Stroke::NONE));
-    let top = |ri: usize| center + vec2(0.0, -R[ri + 1] * (0.6 + 0.4 * open_k));
-    let tri_pts = [center + vec2(0.0, -R[0]), top(0), top(1)];
-    let line_col = with_alpha(mix(SYN, gold, lock_k), (0.35 + 0.5 * lock_k) * open_k);
-    p.line_segment([tri_pts[0], tri_pts[1]], Stroke::new(1.2 + lock_k, line_col));
-    p.line_segment([tri_pts[1], tri_pts[2]], Stroke::new(1.2 + lock_k, line_col));
     // Pulso ao travar.
     if let Some(t0) = a.locked_at {
-        let e = ((now - t0) as f32 / 0.9).clamp(0.0, 1.0);
-        if e < 1.0 && !reduced {
-            p.circle_stroke(center, R[2] * (0.5 + 0.7 * e), Stroke::new(2.0 * (1.0 - e), with_alpha(gold, 0.8 * (1.0 - e))));
-            busy = true;
+        let k = ((now - t0) as f32 / 0.9).clamp(0.0, 1.0);
+        if k < 1.0 && !reduced {
+            p.circle_stroke(center, R_IN + (R_OUT - R_IN + 40.0) * ease_out(k), Stroke::new(2.4 * (1.0 - k), with_alpha(gold, 0.8 * (1.0 - k))));
         }
     }
+}
 
-    // Centro: a principal.
-    if let Some(res) = lib.resonator(main) {
-        let col = element_color(&element_key(lib, res));
-        radial(&p, center, Vec2::splat(R[0] * 2.0), with_alpha(mix(col, gold, lock_k), 0.3 * open_k));
-        p.circle_filled(center, R[0] - 10.0, with_alpha(CONTROL, open_k));
-        if let Some(icon) = &res.icon {
-            super::super::paint_round_image(ui.ctx(), &p, &cx.store.asset_uri(icon), Rect::from_center_size(center, Vec2::splat((R[0] - 10.0) * 2.0)), with_alpha(Color32::WHITE, open_k));
-        }
-        p.circle_stroke(center, R[0] - 10.0, Stroke::new(2.0, with_alpha(mix(col, gold, lock_k), open_k)));
-        p.circle_stroke(center, R[0], Stroke::new(1.0, with_alpha(mix(LINE_STRONG, gold, lock_k), 0.8 * open_k)));
+/// Leitura e botões embaixo do instrumento. Devolve o retângulo ocupado.
+pub(super) fn controls(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, now: f64) -> Option<Rect> {
+    let graph = st.graph.clone()?;
+    let reduced = theme::reduced(ui.ctx());
+    let a = st.astro.as_ref()?;
+    let center = a.center?;
+    let w = ease_out(weight(a, now, reduced));
+    if w <= 0.01 {
+        return None;
     }
-
-    // Leitura embaixo: os três pares reais e o estado.
-    let (x, y) = (pick(&a.rings[0]), pick(&a.rings[1]));
+    let pair = pair_map(&graph);
+    let (score_best, _) = best(&pair, a.main, &a.cands);
+    let (main, x, y) = (a.main, a.cands[a.picks[0]], a.cands[a.picks[1]]);
+    let k_score = if score_best > 0.0 { affinity(&pair, main, x, y) / score_best } else { 0.0 };
+    let locked = k_score >= LOCK;
+    let gold = SIGNAL;
     let nm = |id: u32| lib.resonator(id).map(|r| loc(&r.name)).unwrap_or("—");
-    let info_y = center.y + R[2] + 44.0 * open_k;
-    let head = if x == y {
-        "Escolha dois parceiros diferentes".to_string()
-    } else if locked {
-        "Alinhado · um dos trios mais fortes nos guias".to_string()
-    } else {
-        format!("Afinidade {:.0}% da melhor", k_score * 100.0)
-    };
-    p.text(pos2(center.x, info_y), Align2::CENTER_CENTER, head, FontId::new(FS_BODY, theme::strong()), with_alpha(if locked { mix(gold, STAR, 0.4) } else { STAR }, open_k));
-    let pairs = format!("{} + {}: {}   ·   {} + {}: {}   ·   {} + {}: {}   (vezes juntos nos guias)", nm(main), nm(x), pw(&pair, main, x), nm(main), nm(y), pw(&pair, main, y), nm(x), nm(y), pw(&pair, x, y));
-    p.text(pos2(center.x, info_y + 20.0), Align2::CENTER_CENTER, pairs, FontId::proportional(FS_LABEL - 1.0), with_alpha(MUTED, open_k));
-
-    // Botões: salvar e fechar.
-    let mut close = false;
-    let by = info_y + 50.0;
-    for (j, (label, tip)) in [("Salvar em Equipes", "Cria o time em Equipes com estas três"), ("Fechar", "Fecha o astrolábio (Esc)")].into_iter().enumerate() {
+    let p = ui.painter().clone();
+    let top = center.y + R_OUT + 44.0 + 10.0 * (1.0 - w);
+    let head = if locked { "Alinhado · um dos trios mais fortes nos guias".to_string() } else { format!("Afinidade {:.0}% do melhor trio", k_score * 100.0) };
+    let hg = p.layout_no_wrap(head, FontId::new(FS_BODY, theme::strong()), STAR);
+    let pairs = format!("{} + {}: {}  ·  {} + {}: {}  ·  {} + {}: {}  (vezes juntos nos guias)", nm(main), nm(x), pw(&pair, main, x), nm(main), nm(y), pw(&pair, main, y), nm(x), nm(y), pw(&pair, x, y));
+    let pg = p.layout_no_wrap(pairs, FontId::proportional(FS_LABEL - 1.0), MUTED);
+    let hint = p.layout_no_wrap("Clique num parceiro do anel para trocar".to_owned(), FontId::proportional(FS_LABEL - 1.0), FAINT);
+    let cw = hg.size().x.max(pg.size().x).max(320.0) + 32.0;
+    let card = Rect::from_min_size(pos2(center.x - cw / 2.0, top), vec2(cw, 112.0));
+    p.rect(card, 14.0, with_alpha(theme::hex_color("#0B0D14").unwrap_or(BASE), 0.9 * w), Stroke::new(1.0, with_alpha(mix(LINE_STRONG, gold, if locked { 0.5 } else { 0.0 }), w)), egui::StrokeKind::Inside);
+    p.galley(pos2(center.x - hg.size().x / 2.0, card.top() + 12.0), hg, with_alpha(if locked { mix(gold, STAR, 0.4) } else { STAR }, w));
+    p.galley(pos2(center.x - pg.size().x / 2.0, card.top() + 36.0), pg, with_alpha(MUTED, w));
+    p.galley(pos2(center.x - hint.size().x / 2.0, card.top() + 54.0), hint, with_alpha(FAINT, w));
+    let mut close_now = false;
+    let by = card.top() + 90.0;
+    for (j, (label, tip)) in [("Salvar em Equipes", "Cria o time em Equipes com estas três"), ("Fechar", "As estrelas voltam ao lugar (Esc)")].into_iter().enumerate() {
         let g = p.layout_no_wrap(label.into(), FontId::proportional(FS_LABEL), Color32::PLACEHOLDER);
-        let w = g.size().x + 26.0;
-        let bx = if j == 0 { center.x - w - 4.0 } else { center.x + 4.0 };
-        let r = Rect::from_min_size(pos2(bx, by - 14.0), vec2(w, 28.0));
+        let bw = g.size().x + 26.0;
+        let bx = if j == 0 { center.x - bw - 4.0 } else { center.x + 4.0 };
+        let r = Rect::from_min_size(pos2(bx, by - 14.0), vec2(bw, 28.0));
         let br = ui.interact(r, egui::Id::unique(("sky_astro_btn", j)), Sense::click());
         let hov = ui.ctx().animate_bool_with_time(br.id, br.hovered(), crate::motion::QUICK);
         let primary = j == 0;
-        let fill = if primary { mix(STAR, gold, 0.25 * lock_k) } else { with_alpha(STAR, 0.06 + 0.08 * hov) };
-        p.rect_filled(r, 14.0, with_alpha(fill, open_k * if primary { 0.85 + 0.15 * hov } else { 1.0 }));
-        p.galley(r.center() - g.size() / 2.0, g, with_alpha(if primary { ON_SKY } else { mix(MUTED, STAR, hov) }, open_k));
+        let fill = if primary { mix(STAR, gold, if locked { 0.25 } else { 0.0 }) } else { with_alpha(STAR, 0.06 + 0.08 * hov) };
+        p.rect_filled(r, 14.0, with_alpha(fill, w * if primary { 0.85 + 0.15 * hov } else { 1.0 }));
+        p.galley(r.center() - g.size() / 2.0, g, with_alpha(if primary { ON_SKY } else { mix(MUTED, STAR, hov) }, w));
+        if br.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
         if br.on_hover_text(tip).clicked() {
-            if primary && x != y {
+            if primary {
                 cx.actions.push(crate::app::Action::NewTeam(main, vec![x, y]));
+                st.feats.toast = Some((format!("Time salvo em Equipes: {} + {} + {}", nm(main), nm(x), nm(y)), now));
             }
-            close = true;
+            close_now = true;
         }
     }
-    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-        close = true;
+    if close_now {
+        close(st, now);
     }
-    if close {
-        st.astro = None;
-    }
-    if busy {
-        ui.ctx().request_repaint();
-    }
-    Some(area)
+    Some(card)
 }
 
 #[cfg(test)]
@@ -315,5 +308,16 @@ mod tests {
         assert_eq!((i, j), (1, 2), "3 + 4: 2·9 + 2·2 + 30 = 52 > 2 + 3: 2·10 + 2·9 + 1 = 39");
         assert_eq!(s, 52.0);
         assert_eq!(affinity(&pair, 1, 2, 2), 0.0);
+    }
+
+    #[test]
+    fn escolher_troca_o_mais_antigo() {
+        let mut a = Astro { main: 1, cands: vec![2, 3, 4, 5], picks: [0, 1], opened: 0.0, closing: None, locked_at: None, center: None };
+        // Os escolhidos ficam no anel de dentro; o resto no de fora.
+        assert_eq!(slot(&a, 0).1, R_IN);
+        assert_eq!(slot(&a, 2).1, R_OUT);
+        a.picks = [a.picks[1], 3];
+        assert_eq!(a.picks, [1, 3]);
+        assert_eq!(slot(&a, 0).1, R_OUT);
     }
 }

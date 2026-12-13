@@ -881,13 +881,13 @@ fn with(id: u32, ids: &[u32]) -> Vec<u32> {
 
 /// Barra de recursos (Reviver, Big Bang, Poço, Cartão) e os painéis do Poço e da comparação.
 /// Devolve os retângulos ocupados (o céu não reage embaixo deles).
-pub(super) fn panels(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, d: &Data, area: Rect) -> Vec<Rect> {
+pub(super) fn panels(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, d: &Data, area: Rect, right_pad: f32) -> Vec<Rect> {
     let mut blocked = vec![];
     if st.feats.poster.is_some() {
         return blocked;
     }
     let t = ui.input(|i| i.time);
-    // --- Barra: embaixo, no centro ---
+    // --- Instrumentos ---
     let mut items: Vec<(&str, &str, bool)> = vec![];
     let timeline = st.mode == Mode::Timeline;
     if !d.meteors.is_empty() && st.on(Layer::Meteors) {
@@ -899,65 +899,87 @@ pub(super) fn panels(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     items.push(("◎  Poço dos desejos", "Quem você quer, a agenda e se o seu pity e Astrite dão conta", st.feats.well_open));
     items.push(("▣  Cartão do céu", "Salva uma imagem do céu como está, sem os controles", false));
     if st.sel.is_some() {
-        items.push(("⧉  Espectro", "A luz da estrela em foco aberta num prisma: elemento, armas, parceiros e materiais; o que falta vira faixa escura (tecla S)", st.spectrum.is_some()));
-        items.push(("✧  Astrolábio", "Monta um time com a estrela em foco girando anéis de parceiros (tecla A)", st.astro.is_some()));
+        items.push(("✧  Astrolábio", "Os parceiros da estrela em foco voam para um anel em volta dela; clique em dois para montar o trio (tecla A)", st.astro.as_ref().is_some_and(super::astrolabe::active)));
     }
-    if super::galaxy::available(ui.ctx(), cx) {
-        items.push(("✺  Sua galáxia", "O seu histórico de convocações como uma galáxia espiral: um braço por banner, 5★ em ouro, 50/50 perdido como binária", false));
-    }
-    items.push(("◍  Planetário", "O céu numa abóbada 3D: olhe em volta arrastando, com horizonte e a cor da hora local (tecla P)", false));
     items.push(("◫  Céu dividido", "Uma lâmina arrastável divide o céu: à direita, a lente do que você tem (ou dos favoritos)", st.split.is_some()));
     items.push(("⟲  História do meta", "Volta no tempo pelos retratos do meta guardados a cada sync: quem ganhou e perdeu guias", st.meta.is_some()));
-    items.push(("◐  Modo cinema", "O céu sem controles: a câmera passeia pelas constelações (tecla C; liga sozinho depois de 2 min parado)", false));
-    items.push(("↗  Copiar link", "Copia o endereço da versão web com este céu: arranjo, estrela em foco e camadas", false));
-    let font = FontId::proportional(FS_LABEL);
-    // Não cabe com os nomes: a barra vira só ícones (o nome vai para o tooltip). Nunca corta.
-    let measure = |s: &str| ui.painter().layout_no_wrap(s.to_owned(), font.clone(), TEXT).size().x;
-    let full: Vec<f32> = items.iter().map(|(l, _, _)| measure(l) + 24.0).collect();
-    let span = |ws: &[f32]| ws.iter().sum::<f32>() + 6.0 * (ws.len() as f32 - 1.0) + 12.0;
-    let compact = span(&full) > area.width() - 160.0;
-    let glyph = |l: &str| l.split("  ").next().unwrap_or(l).to_owned();
-    let ws: Vec<f32> = if compact { items.iter().map(|(l, _, _)| (measure(&glyph(l)) + 22.0).max(34.0)).collect() } else { full };
-    let total: f32 = span(&ws);
-    let bar = Rect::from_center_size(pos2(area.center().x, area.bottom() - 34.0), vec2(total, 38.0));
-    blocked.push(bar);
-    let p = ui.painter();
-    p.rect(bar, 19.0, with_alpha(theme::hex_color("#0B0D14").unwrap_or(BASE), 0.88), Stroke::new(1.0, with_alpha(LINE_STRONG, 0.8)), egui::StrokeKind::Inside);
-    let mut x = bar.left() + 6.0;
+    items.push(("◐  Cinema", "O céu sem controles: a câmera passeia pelas constelações (tecla C; liga sozinho depois de 2 min parado)", false));
+    // Link só faz sentido na web (é um endereço do site); no app do Windows não aparece.
+    if cfg!(target_arch = "wasm32") {
+        items.push(("↗  Copiar link", "Copia o endereço deste céu: arranjo, estrela em foco e camadas", false));
+    }
+    // --- Trilho de instrumentos: coluna de ícones na borda direita do céu (à esquerda do painel
+    // da estrela). Fora do rodapé, que é das dicas e da Legenda. Passar o mouse abre uma
+    // etiqueta que desliza para a esquerda com o nome e o que o instrumento faz.
+    let reduced = theme::reduced(ui.ctx());
+    let (bw, gap, pad) = (38.0, 4.0, 5.0);
+    // Grupos (separados por um fio): convocações · lugar · leitura · passeio.
+    let group_of = |l: &str| match () {
+        _ if l.contains("Reviver") || l.contains("Big Bang") => 0,
+        _ if l.contains("Poço") || l.contains("Cartão") => 1,
+        _ if l.contains("Astrolábio") || l.contains("dividido") || l.contains("meta") => 2,
+        _ => 3,
+    };
+    let seps = items.windows(2).filter(|w| group_of(w[0].0) != group_of(w[1].0)).count() as f32;
+    let h = items.len() as f32 * bw + (items.len() as f32 - 1.0) * gap + seps * 9.0 + 2.0 * pad;
+    let rail = Rect::from_min_size(pos2(area.right() - 16.0 - right_pad - bw - 2.0 * pad, area.center().y - h / 2.0 + 10.0), vec2(bw + 2.0 * pad, h));
+    // Entrada: o trilho desliza da borda (e acompanha o painel quando ele abre ou fecha).
+    let enter = if reduced { 1.0 } else { ui.ctx().animate_bool_with_time(egui::Id::unique("sky_rail_in"), true, crate::motion::SETTLE) };
+    let rail = rail.translate(vec2(24.0 * (1.0 - ease_out(enter)), 0.0));
+    blocked.push(rail);
+    let night = theme::hex_color("#0B0D14").unwrap_or(BASE);
+    {
+        let p = ui.painter();
+        p.rect_filled(rail.translate(vec2(0.0, 6.0)).expand(2.0), 21.0, with_alpha(Color32::BLACK, 0.25 * enter));
+        p.rect(rail, 21.0, with_alpha(night, 0.9 * enter), Stroke::new(1.0, with_alpha(LINE_STRONG, 0.7 * enter)), egui::StrokeKind::Inside);
+    }
+    let mut y = rail.top() + pad;
+    let mut flyout: Option<(Rect, f32, String, String)> = None;
     for (k, (label, tip, on)) in items.iter().enumerate() {
-        let r = Rect::from_min_size(pos2(x, bar.top() + 4.0), vec2(ws[k], 30.0));
-        x += ws[k] + 6.0;
+        if k > 0 && group_of(items[k - 1].0) != group_of(label) {
+            ui.painter().line_segment([pos2(rail.left() + 12.0, y + 2.0), pos2(rail.right() - 12.0, y + 2.0)], Stroke::new(1.0, with_alpha(LINE_STRONG, 0.7 * enter)));
+            y += 9.0;
+        }
+        let r = Rect::from_min_size(pos2(rail.left() + pad, y), Vec2::splat(bw));
+        y += bw + gap;
         let resp = ui.interact(r, egui::Id::unique(("sky_feat_btn", *label)), Sense::click());
         let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
         let onk = ui.ctx().animate_bool_with_time(resp.id.with("on"), *on, crate::motion::SETTLE);
+        let press = if resp.is_pointer_button_down_on() { 0.94 } else { 1.0 };
         let p = ui.painter();
-        p.rect_filled(r, 15.0, mix(with_alpha(STAR, 0.05 * hov), with_alpha(SYN, 0.22), onk));
-        let shown = if compact { glyph(label) } else { (*label).to_owned() };
-        p.text(r.center(), Align2::CENTER_CENTER, shown, font.clone(), mix(mix(MUTED, TEXT, hov), STAR, onk));
+        let rr = Rect::from_center_size(r.center(), r.size() * press);
+        p.rect_filled(rr, 12.0, mix(with_alpha(STAR, 0.07 * hov), with_alpha(SYN, 0.24), onk));
+        if onk > 0.01 {
+            // Ligado: um ponto aceso na borda de fora do trilho (não é filete no topo).
+            p.circle_filled(pos2(rail.left() + 1.5, r.center().y), 2.5 * onk, with_alpha(SYN, onk));
+            radial(p, pos2(rail.left() + 1.5, r.center().y), Vec2::splat(9.0), with_alpha(SYN, 0.35 * onk));
+        }
+        let glyph = label.split("  ").next().unwrap_or(label);
+        p.text(r.center(), Align2::CENTER_CENTER, glyph, FontId::proportional(FS_CONTROL + 2.0), with_alpha(mix(mix(MUTED, STAR, hov), STAR, onk), enter));
         if resp.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
-        let tip_text = if compact { format!("{}: {tip}", label.split("  ").nth(1).unwrap_or(label)) } else { (*tip).to_owned() };
-        if action_tip(resp, &tip_text, None).clicked() {
+        let name = label.split("  ").nth(1).unwrap_or(label);
+        if hov > 0.01 {
+            flyout = Some((r, hov, name.to_owned(), (*tip).to_owned()));
+        }
+        if resp.clicked() {
             match k {
                 _ if label.contains("Reviver") => st.feats.replay = if st.feats.replay.is_some() { None } else { Some(t) },
                 _ if label.contains("Big Bang") => st.feats.bang = if st.feats.bang.is_some() { None } else { Some(t) },
                 _ if label.contains("Poço") => st.feats.well_open = !st.feats.well_open,
-                _ if label.contains("Espectro") => st.spectrum = if st.spectrum.is_some() { None } else { st.sel.map(|id| (id, t)) },
                 _ if label.contains("Astrolábio") => {
-                    if st.astro.is_some() {
-                        st.astro = None;
+                    if st.astro.as_ref().is_some_and(super::astrolabe::active) {
+                        super::astrolabe::close(st, t);
                     } else if let Some(id) = st.sel {
                         if !super::astrolabe::open(st, id, t) {
                             st.feats.toast = Some(("Sem parceiros nos guias para montar o astrolábio".into(), t));
                         }
                     }
                 }
-                _ if label.contains("galáxia") => st.galaxy = Some(t),
-                _ if label.contains("Planetário") => st.planetarium = Some(super::planetarium::open(t)),
                 _ if label.contains("dividido") => st.split = if st.split.is_some() { None } else { Some(super::split::open(t)) },
                 _ if label.contains("meta") => st.meta = if st.meta.is_some() { None } else { Some(super::meta::MetaView { pos: f32::MAX, playing: false }) },
-                _ if label.contains("cinema") => super::cinema::start(st, t, false),
+                _ if label.contains("Cinema") => super::cinema::start(st, t, false),
                 _ if label.contains("link") => {
                     ui.ctx().copy_text(super::link::url(st));
                     st.feats.toast = Some(("Link do céu copiado".into(), t));
@@ -969,6 +991,26 @@ pub(super) fn panels(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
             }
         }
     }
+    // Etiqueta do instrumento sob o mouse: sai de trás do trilho e desliza para a esquerda.
+    if let Some((r, k, name, tip)) = flyout {
+        let e = ease_out(k);
+        let p = ui.painter();
+        let w = 250.0;
+        let tg = p.layout(tip, FontId::proportional(FS_LABEL - 1.0), MUTED, w - 24.0);
+        let ng = p.layout_no_wrap(name, FontId::new(FS_CONTROL, theme::strong()), STAR);
+        let hh = ng.size().y + tg.size().y + 22.0;
+        let right = rail.left() - 10.0 + 14.0 * (1.0 - e);
+        let card = Rect::from_min_size(pos2(right - w, (r.center().y - hh / 2.0).clamp(area.top() + 8.0, area.bottom() - hh - 8.0)), vec2(w, hh));
+        p.rect(card, 12.0, with_alpha(night, 0.96 * e), Stroke::new(1.0, with_alpha(LINE_STRONG, e)), egui::StrokeKind::Inside);
+        // Seta para o botão.
+        let tip_pt = pos2(card.right() + 5.0, r.center().y);
+        p.add(egui::Shape::convex_polygon(vec![tip_pt, pos2(card.right(), r.center().y - 5.0), pos2(card.right(), r.center().y + 5.0)], with_alpha(night, 0.96 * e), Stroke::NONE));
+        p.galley(card.min + vec2(12.0, 10.0), ng.clone(), with_alpha(STAR, e));
+        p.galley(card.min + vec2(12.0, 14.0 + ng.size().y), tg, with_alpha(MUTED, e));
+        if k < 1.0 {
+            ui.ctx().request_repaint();
+        }
+    }
     // --- Aviso (laço) ---
     if let Some((msg, t0)) = &st.feats.toast {
         let a = (1.0 - ((t - t0) as f32 - 2.2) / 0.5).clamp(0.0, 1.0);
@@ -976,7 +1018,7 @@ pub(super) fn panels(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
             st.feats.toast = None;
         } else {
             let g = ui.painter().layout_no_wrap(msg.clone(), FontId::proportional(FS_CONTROL), STAR);
-            let r = Rect::from_center_size(pos2(area.center().x, bar.top() - 30.0), g.size() + vec2(24.0, 12.0));
+            let r = Rect::from_center_size(pos2(area.center().x, area.bottom() - 70.0), g.size() + vec2(24.0, 12.0));
             ui.painter().rect(r, 12.0, with_alpha(BASE, 0.92 * a), Stroke::new(1.0, with_alpha(LINE_STRONG, a)), egui::StrokeKind::Inside);
             ui.painter().galley(r.min + vec2(12.0, 6.0), g, with_alpha(STAR, a));
             ui.ctx().request_repaint();
