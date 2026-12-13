@@ -105,6 +105,31 @@ Ficam em `views/sky/feats.rs`. Os dados são lidos uma vez por entrada na tela, 
 | Cartão do céu | `request_screenshot` recortado no céu | PNG sem os controles: no desktop via diálogo de salvar, na web via download |
 | Pergunte ao céu | A busca | "combina com X", "material/arma de X", "tenho" / "não tenho", "banner", "em alta", "desejos". A resposta vira o cabeçalho das sugestões |
 
+## Instrumentos e modos
+
+Cada um fica num arquivo em `views/sky/`. Tudo sai de dados reais: guias, roster, planos, histórico e retratos guardados.
+
+| Recurso | Arquivo · atalho | O que faz |
+|---|---|---|
+| Gravidade de sinergia | `gravity.rs` | No arranjo Céu, as ligações viram molas. Arrastar uma estrela puxa a constelação, e ao soltar tudo balança e assenta. Novatos caem do alto. Parado, nada roda |
+| Modo cinema | `cinema.rs` · C | Sem controles: barras de cinema, títulos em serifa e câmera que passa pelas constelações. Liga sozinho após 2 min parado (só com a janela em foco) e pausa fora de foco |
+| Link do céu | `link.rs` | `#ceu?modo=…&foco=…&camadas=…`. A URL da web acompanha o céu. "Copiar link" copia o endereço, e no desktop `--link` abre |
+| História do meta | `meta.rs` | Um retrato por sync (`sky_meta_hist`: guias e pares mais frequentes, até 48). A régua com ▶ muda o tamanho das estrelas e a teia, com anéis de ganho e perda até hoje |
+| Astrolábio | `astrolabe.rs` · A | Anéis de parceiros em volta da estrela em foco. Trava no trio mais forte pelos pares dos guias, e "Salvar em Equipes" cria o time |
+| Espectro | `spectrum.rs` · S | Prisma com elemento, armas, parceiros e materiais. O que falta vira linha de absorção |
+| Sua galáxia | `galaxy.rs` | O histórico de convocações em espiral, um braço por banner. 5★ são supernovas, e o 50/50 perdido é binária |
+| Céu dividido | `split.rs` | Lâmina arrastável com a lente "O que eu tenho" ou "Favoritos" |
+| Planetário | `planetarium.rs` · P | Abóbada 3D em perspectiva, com horizonte, cor da hora local e constelações em arcos |
+
+## Pintura na GPU e custo
+
+- **`gpu.rs`:** shaders próprios pelo `egui_glow::CallbackFn`, o mesmo código no OpenGL e no WebGL2.
+  - **Nebulosas por elemento:** ruído fractal com domínio torcido.
+  - **Bloom das estrelas:** núcleo, halo e raios numa chamada aditiva.
+  - **Sem GPU** (WebGL1, shader que não compila), volta sozinho às malhas.
+- **Animações de ambiente** pedem quadros por `motion::ambient`: um quarto dos quadros fora de foco, nenhum com a janela minimizada.
+- **Medidor F3:** quadros/s, CPU por quadro, texturas e memória.
+
 ## Buraco negro (camada)
 
 Um buraco negro no canto, para tirar estrelas do caminho:
