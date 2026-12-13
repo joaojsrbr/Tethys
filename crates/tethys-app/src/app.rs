@@ -727,7 +727,9 @@ impl TethysApp {
         crate::user::init(&cc.egui_ctx, &store.data_dir);
         let favorites = crate::user::get_or_seed(&cc.egui_ctx, KEY_FAVORITES, p.favorites.clone());
         let farm = crate::user::get_or_seed(&cc.egui_ctx, KEY_FARM, p.farm.clone());
-        let initial_view = match start_view_from_args().or(p.view).unwrap_or(View::Home) {
+        // Página aberta por um link do céu (`#ceu?...`): começa no Céu, que lê o resto do link.
+        let linked = views::sky::link::opened_with_link().then_some(View::Home);
+        let initial_view = match start_view_from_args().or(linked).or(p.view).unwrap_or(View::Home) {
             View::Sky => View::Home,
             v => v,
         };
@@ -1866,6 +1868,7 @@ impl eframe::App for TethysApp {
         if on_sky {
             self.sky_chrome(&ctx, central.response.rect, &st, menu_k);
         } else {
+            views::sky::link::leave();
             ctx.data_mut(|d| d.remove::<egui::Rect>(egui::Id::unique(crate::sidebar::OBS_RECT)));
         }
         self.palette(&ctx);

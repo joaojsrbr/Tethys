@@ -29,6 +29,7 @@ use std::sync::Arc;
 
 mod feats;
 mod games;
+pub mod link;
 
 /// Cor da sinergia (arranjo e ligações de "aparecem juntos").
 pub const SYN: Color32 = Color32::from_rgb(0xA7, 0x8B, 0xFA);
@@ -1288,6 +1289,8 @@ pub struct SkyState {
     hole_burst: Option<f64>,
     /// Inércia do arrasto (px/s): soltar o céu com o mouse em movimento faz ele deslizar e parar.
     fling: Vec2,
+    /// Último fragmento escrito na URL (web): outro diferente na barra é um link colado.
+    link_last: String,
     ripple: Option<(u32, f64)>,
     /// Rota de sinergia (Shift+clique): de → até.
     route: Option<(u32, u32)>,
@@ -1403,6 +1406,7 @@ impl Default for SkyState {
             orbit_speed: 0,
             hole_burst: None,
             fling: Vec2::ZERO,
+            link_last: String::new(),
             ripple: None,
             route: None,
             hidden: vec![],
@@ -1995,6 +1999,7 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
             _ => {}
         }
     }
+    link::sync(st, now);
     let reduced = theme::reduced(ui.ctx());
     let area = ui.max_rect();
     ui.allocate_rect(area, Sense::hover());

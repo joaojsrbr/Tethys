@@ -15,6 +15,9 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
     - Um terço da poeira cintila.
     - Estrelas distantes respiram com raios em cruz.
   - **Movimento reduzido:** desliga a inércia e congela a aurora.
+- **Link do céu** (`views/sky/link.rs`): guarda o arranjo, a estrela em foco e as camadas, no formato `#ceu?modo=elementos&foco=1404&camadas=0.2.5`.
+  - **Na web:** a URL acompanha o céu (`replaceState`, sem encher o "voltar"). Abrir ou colar um link desses abre o Céu assim, e sair do Céu limpa o fragmento.
+  - **"Copiar link"** na barra de recursos copia o endereço da versão web. No desktop, `tethys --link "<endereço>"` abre o céu do link.
 - **Céu pintado na GPU** (`gpu.rs`, shaders próprios via `egui_glow::CallbackFn`). É o mesmo código no OpenGL do Windows e no WebGL2 da web. Se a GPU não aceitar, volta sozinho ao desenho em malhas.
   - **Nebulosas reais por elemento:** ruído fractal com domínio torcido, filamentos que escorrem devagar, faixas escuras e núcleo aceso, na cor de cada elemento, atrás dos aglomerados.
   - **Bloom das estrelas:** núcleo, halo e raios em cruz numa única chamada aditiva. Os raios são mais fortes nas 5★. Substitui os halos em leque.
