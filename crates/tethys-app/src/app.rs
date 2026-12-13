@@ -81,6 +81,8 @@ pub enum View {
     /// Céu do Tethys em tela cheia.
     Sky,
     Section(Section),
+    /// O que mudou em cada versão (o CHANGELOG embutido).
+    News,
 }
 
 /// Posição da tela na barra lateral (de cima para baixo), para a direção da transição.
@@ -99,6 +101,7 @@ fn nav_order(v: &View) -> f32 {
         View::Farm => 5.0,
         View::Sources => 10.0,
         View::Settings => 11.0,
+        View::News => 12.0,
         View::Section(s) => 20.0 + *s as u8 as f32,
     }
 }
@@ -431,6 +434,8 @@ struct Persisted {
     background: crate::backdrop::BgSettings,
     farm: views::farm::Plans,
     sync_sources: tethys_sync::SourceSet,
+    /// Última versão do app aberta (a tela Novidades abre sozinha quando ela muda).
+    news_seen: Option<String>,
 }
 
 const STORAGE_KEY: &str = "tethys";
@@ -491,6 +496,7 @@ pub struct TethysApp {
     saved_farm: views::farm::Plans,
     /// Fontes complementares ligadas (Configurações → Fontes de dados).
     sync_sources: tethys_sync::SourceSet,
+    news: views::news::NewsState,
 }
 
 /// Chaves no `user_kv` do conta.db.
@@ -612,6 +618,7 @@ fn start_view_from_args() -> Option<View> {
             "catalog" => Some(View::Catalog),
             "sources" => Some(View::Sources),
             "settings" => Some(View::Settings),
+            "news" => Some(View::News),
             "farm" => Some(View::Farm),
             "home" => Some(View::Home),
             "sky" => Some(View::Sky),
@@ -731,7 +738,11 @@ impl TethysApp {
         let farm = crate::user::get_or_seed(&cc.egui_ctx, KEY_FARM, p.farm.clone());
         // Página aberta por um link do céu (`#ceu?...`): começa no Céu, que lê o resto do link.
         let linked = views::sky::link::opened_with_link().then_some(View::Home);
-        let initial_view = match start_view_from_args().or(linked).or(p.view).unwrap_or(View::Home) {
+        // Versão nova desde a última abertura (atualizou): começa em Novidades, com o que mudou
+        // desde a versão anterior marcado. Primeira abertura de todas (sem biblioteca) não.
+        let news_since = views::news::opened_after_update(p.news_seen.as_deref(), store.library.is_some());
+        let explicit = start_view_from_args().or(linked);
+        let initial_view = match explicit.or(news_since.is_some().then_some(View::News)).or(p.view).unwrap_or(View::Home) {
             View::Sky => View::Home,
             v => v,
         };
@@ -775,6 +786,7 @@ impl TethysApp {
             saved_farm: farm.clone(),
             farm,
             sync_sources: p.sync_sources,
+            news: views::news::NewsState::opened_since(news_since.flatten()),
             autoscroll: AutoScroll::default(),
             ui_scale: p.ui_scale.unwrap_or(DEFAULT_SCALE).clamp(SCALE_STEPS[0], SCALE_STEPS[SCALE_STEPS.len() - 1]),
             scale_t0: -10.0,
@@ -1118,6 +1130,7 @@ impl TethysApp {
                         ],
                         View::Sources => vec![("Fontes de dados".into(), None)],
                         View::Settings => vec![("Configurações".into(), None)],
+                        View::News => vec![("Novidades".into(), None)],
                         View::Farm => vec![("Plano de farm".into(), None)],
                         View::Sky => vec![("Céu do Tethys".into(), None)],
                         View::Section(s) => vec![(s.title().into(), None)],
@@ -1307,6 +1320,7 @@ impl TethysApp {
             entry(Kind::Command, "Inimigos", "Ir para · catálogo".into(), Action::Go(View::Monsters)),
             entry(Kind::Command, "Fontes de dados", "Ir para".into(), Action::Go(View::Sources)),
             entry(Kind::Command, "Configurações", "Ir para · fundo e efeitos".into(), Action::Go(View::Settings)),
+            entry(Kind::Command, "Novidades", "Ir para · o que mudou em cada versão".into(), Action::Go(View::News)),
             entry(Kind::Command, "Plano de farm", "Ir para · materiais que faltam".into(), Action::Go(View::Farm)),
             entry(Kind::Command, "Equipes", "Ir para · times com quem você tem".into(), Action::Go(View::Section(Section::Teams))),
             entry(Kind::Command, "Sincronizar agora", "Ctrl+Shift+S".into(), Action::Sync { force_assets: false }),
@@ -1877,6 +1891,7 @@ impl eframe::App for TethysApp {
                 View::Sources => views::sources::show(ui, &mut cx, &mut self.sources),
                 View::Settings => views::settings::show(ui, &mut cx, &mut self.bg, self.reduce_motion, &mut self.sync_sources),
                 View::Farm => views::farm::show_plan(ui, &mut cx),
+                View::News => views::news::show(ui, &mut cx, &mut self.news),
                 View::Section(Section::Convene) => views::convene::show(ui, &mut cx, &mut self.convene),
                 View::Section(Section::Teams) => views::teams::show(ui, &mut cx, &mut self.teams),
                 View::Section(s) => views::section(ui, s),
@@ -1931,6 +1946,7 @@ impl eframe::App for TethysApp {
             background: self.bg.clone(),
             farm: self.farm.clone(),
             sync_sources: self.sync_sources,
+            news_seen: Some(env!("CARGO_PKG_VERSION").to_string()),
         };
         eframe::set_value(storage, STORAGE_KEY, &p);
     }

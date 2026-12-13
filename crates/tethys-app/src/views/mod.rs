@@ -3,6 +3,7 @@
 pub mod catalog;
 pub mod convene;
 pub mod home;
+pub mod news;
 pub mod echoes;
 pub mod farm;
 pub mod weapons;
