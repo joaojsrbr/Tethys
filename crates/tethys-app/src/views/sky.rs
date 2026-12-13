@@ -27,6 +27,7 @@ use std::collections::HashMap;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::Arc;
 
+pub mod cinema;
 mod feats;
 mod games;
 pub mod link;
@@ -1291,6 +1292,10 @@ pub struct SkyState {
     fling: Vec2,
     /// Último fragmento escrito na URL (web): outro diferente na barra é um link colado.
     link_last: String,
+    /// Modo cinema rodando (ver `cinema.rs`).
+    cinema: Option<cinema::Cinema>,
+    /// Último gesto no céu (para o cinema ligar sozinho).
+    idle_t: f64,
     ripple: Option<(u32, f64)>,
     /// Rota de sinergia (Shift+clique): de → até.
     route: Option<(u32, u32)>,
@@ -1407,6 +1412,8 @@ impl Default for SkyState {
             hole_burst: None,
             fling: Vec2::ZERO,
             link_last: String::new(),
+            cinema: None,
+            idle_t: 0.0,
             ripple: None,
             route: None,
             hidden: vec![],
@@ -2001,6 +2008,11 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
     }
     link::sync(st, now);
     let reduced = theme::reduced(ui.ctx());
+    // Ao entrar no céu o relógio do "parado" recomeça (o cinema não liga logo ao voltar).
+    if cx.entered != st.last_entered {
+        st.idle_t = now;
+    }
+    cinema::update(ui, st, now, reduced);
     let area = ui.max_rect();
     ui.allocate_rect(area, Sense::hover());
 
@@ -2030,6 +2042,9 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
                 }
                 if i.key_pressed(egui::Key::I) {
                     st.inspector = !st.inspector;
+                }
+                if i.key_pressed(egui::Key::C) && st.cinema.is_none() {
+                    cinema::start(st, i.time, false);
                 }
                 if i.key_pressed(egui::Key::Questionmark) {
                     st.hints_pin = !st.hints_pin;
@@ -2110,6 +2125,11 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
     let fd = feats::data(ui.ctx(), cx, &lib);
     let shot = Rect::from_min_max(pos2(obs.map_or(area.left(), |r| r.right() + 8.0), area.top()), area.max);
     if feats::poster(ui, st, &fd, shot, super::teams::saved(ui.ctx()).len()) {
+        return;
+    }
+    // Cinema: nada de controles; só o céu, as barras e o título.
+    if st.cinema.is_some() {
+        cinema::overlay(ui, &lib, st, now);
         return;
     }
     let feat_rects = feats::panels(ui, cx, &lib, st, &fd, area);

@@ -1865,9 +1865,9 @@ impl eframe::App for TethysApp {
             }
             });
         });
-        if on_sky {
+        if on_sky && !views::sky::cinema::active(&ctx) {
             self.sky_chrome(&ctx, central.response.rect, &st, menu_k);
-        } else {
+        } else if !on_sky {
             views::sky::link::leave();
             ctx.data_mut(|d| d.remove::<egui::Rect>(egui::Id::unique(crate::sidebar::OBS_RECT)));
         }

@@ -15,6 +15,11 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
     - Um terço da poeira cintila.
     - Estrelas distantes respiram com raios em cruz.
   - **Movimento reduzido:** desliga a inércia e congela a aurora.
+- **Modo cinema no Céu** (`views/sky/cinema.rs`): o céu sem controles, como num planetário. A câmera passa de constelação em constelação (9 s cada) e aproxima devagar.
+  - **Na tela:** barras de cinema em cima e embaixo, o nome da constelação grande em serifa com a guia e os membros, e o progresso em traços na cor de cada constelação.
+  - **Como liga:** pelo botão "Modo cinema", pela tecla C, ou sozinho depois de 2 min parado no céu. Ligar sozinho só acontece com a janela em foco e sem "Reduzir movimento".
+  - **Como sai:** com qualquer tecla, clique, rolagem ou movimento de mouse.
+  - **Janela fora de foco:** o cinema pausa e não gasta quadros.
 - **Link do céu** (`views/sky/link.rs`): guarda o arranjo, a estrela em foco e as camadas, no formato `#ceu?modo=elementos&foco=1404&camadas=0.2.5`.
   - **Na web:** a URL acompanha o céu (`replaceState`, sem encher o "voltar"). Abrir ou colar um link desses abre o Céu assim, e sair do Céu limpa o fragmento.
   - **"Copiar link"** na barra de recursos copia o endereço da versão web. No desktop, `tethys --link "<endereço>"` abre o céu do link.

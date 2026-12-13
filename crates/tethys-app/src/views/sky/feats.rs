@@ -898,6 +898,7 @@ pub(super) fn panels(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     }
     items.push(("◎  Poço dos desejos", "Quem você quer, a agenda e se o seu pity e Astrite dão conta", st.feats.well_open));
     items.push(("▣  Cartão do céu", "Salva uma imagem do céu como está, sem os controles", false));
+    items.push(("◐  Modo cinema", "O céu sem controles: a câmera passeia pelas constelações (tecla C; liga sozinho depois de 2 min parado)", false));
     items.push(("↗  Copiar link", "Copia o endereço da versão web com este céu: arranjo, estrela em foco e camadas", false));
     let font = FontId::proportional(FS_LABEL);
     let ws: Vec<f32> = items.iter().map(|(l, _, _)| ui.painter().layout_no_wrap((*l).to_owned(), font.clone(), TEXT).size().x + 24.0).collect();
@@ -924,6 +925,7 @@ pub(super) fn panels(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
                 _ if label.contains("Reviver") => st.feats.replay = if st.feats.replay.is_some() { None } else { Some(t) },
                 _ if label.contains("Big Bang") => st.feats.bang = if st.feats.bang.is_some() { None } else { Some(t) },
                 _ if label.contains("Poço") => st.feats.well_open = !st.feats.well_open,
+                _ if label.contains("cinema") => super::cinema::start(st, t, false),
                 _ if label.contains("link") => {
                     ui.ctx().copy_text(super::link::url(st));
                     st.feats.toast = Some(("Link do céu copiado".into(), t));
