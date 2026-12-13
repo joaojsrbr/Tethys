@@ -15,6 +15,11 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
     - Um terço da poeira cintila.
     - Estrelas distantes respiram com raios em cruz.
   - **Movimento reduzido:** desliga a inércia e congela a aurora.
+- **Sinergia como gravidade viva** (`views/sky/gravity.rs`). No arranjo Céu, cada estrela tem uma mola até o seu lugar, e as ligações de sinergia viram molas entre estrelas (as fracas ficam de fora).
+  - **Pegar uma estrela:** arrastar uma estrela puxa a constelação junto; ao soltar, tudo balança duas ou três vezes e assenta.
+  - **Quem chegou desde a última visita** cai do alto e arrasta os vizinhos.
+  - **Custo:** parado, a simulação não existe nem pede quadros.
+  - **Movimento reduzido** e os outros arranjos desligam a gravidade.
 - **Modo cinema no Céu** (`views/sky/cinema.rs`): o céu sem controles, como num planetário. A câmera passa de constelação em constelação (9 s cada) e aproxima devagar.
   - **Na tela:** barras de cinema em cima e embaixo, o nome da constelação grande em serifa com a guia e os membros, e o progresso em traços na cor de cada constelação.
   - **Como liga:** pelo botão "Modo cinema", pela tecla C, ou sozinho depois de 2 min parado no céu. Ligar sozinho só acontece com a janela em foco e sem "Reduzir movimento".

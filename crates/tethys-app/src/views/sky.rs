@@ -30,6 +30,7 @@ use std::sync::Arc;
 pub mod cinema;
 mod feats;
 mod games;
+mod gravity;
 pub mod link;
 
 /// Cor da sinergia (arranjo e ligações de "aparecem juntos").
@@ -1296,6 +1297,8 @@ pub struct SkyState {
     cinema: Option<cinema::Cinema>,
     /// Último gesto no céu (para o cinema ligar sozinho).
     idle_t: f64,
+    /// Molas da sinergia (ver `gravity.rs`).
+    grav: gravity::Gravity,
     ripple: Option<(u32, f64)>,
     /// Rota de sinergia (Shift+clique): de → até.
     route: Option<(u32, u32)>,
@@ -1414,6 +1417,7 @@ impl Default for SkyState {
             link_last: String::new(),
             cinema: None,
             idle_t: 0.0,
+            grav: gravity::Gravity::default(),
             ripple: None,
             route: None,
             hidden: vec![],
@@ -2438,7 +2442,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     // Arrastando uma estrela (até o buraco negro) ou o laço (Shift) o céu não se move.
     let fd = feats::data(ui.ctx(), cx, lib);
     let lassoing = ui.input(|i| i.modifiers.shift) || !st.feats.lasso.is_empty();
-    if resp.dragged() && ptr_raw.is_some() && st.drag_star.is_none() && !lassoing {
+    if resp.dragged() && ptr_raw.is_some() && st.drag_star.is_none() && st.grav.grab.is_none() && !lassoing {
         st.follow = None;
         let d = resp.drag_delta();
         st.pan_t += d;
@@ -3520,9 +3524,52 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     // sobrepõem são afastadas pelo eixo de menor sobreposição, metade para cada lado. É função
     // só das posições do quadro, então o movimento continua contínuo (órbitas, voo, lente).
     let mut shown = shown;
+    // --- Gravidade de sinergia (arranjo Céu): pegar uma estrela puxa a constelação ---
+    if st.mode == Mode::Synergy && !reduced {
+        if st.grav.grab.is_none() && w_bh <= 0.5 && resp.drag_started() && st.warp.is_none() && !lassoing && st.drag_star.is_none() {
+            let o = ui.input(|i| i.pointer.press_origin());
+            let hit = o.and_then(|o| shown.iter().enumerate().filter(|(i, _)| visible(&stars[*i]) && !in_hole.contains(i)).map(|(i, (q, _))| (i, q.distance(o))).filter(|(_, d)| *d < 22.0).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i));
+            if let Some(i) = hit {
+                st.grav.grab = Some(stars[i].r.id);
+                st.pan_t -= resp.drag_delta();
+                st.pan = st.pan_t;
+                st.fling = Vec2::ZERO;
+            }
+        }
+        if st.grav.grab.is_some() && !ui.input(|i| i.pointer.primary_down()) {
+            st.grav.grab = None;
+        }
+        // Quem chegou desde a última visita cai do alto (uma vez por sessão).
+        if !st.grav.seeded {
+            st.grav.seeded = true;
+            for (k, id) in fd.newcomers.iter().enumerate() {
+                st.grav.drop_in(*id, vec2(0.0, -rect.height() * (0.55 + 0.1 * k as f32)));
+            }
+        }
+        if st.grav.busy() {
+            let max_w = graph.max_w.max(1) as f32;
+            let edges: Vec<(u32, u32, f32)> = graph.edges.iter().map(|(a, b, w)| (*a, *b, (*w as f32 / max_w).powf(0.7))).filter(|e| e.2 >= 0.18).collect();
+            let held = st.grav.grab.and_then(|id| {
+                let i = idx_of(id)?;
+                let q = ui.input(|inp| inp.pointer.interact_pos())?;
+                Some((id, q - shown[i].0))
+            });
+            st.grav.step(&edges, dt, held);
+            for (i, s) in stars.iter().enumerate() {
+                shown[i].0 += st.grav.offset(s.r.id);
+            }
+            if st.grav.grab.is_some() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+            }
+            ui.ctx().request_repaint();
+        }
+    } else {
+        st.grav.clear();
+    }
     {
         let scale = zoom.sqrt().clamp(0.8, 2.4);
-        let free: Vec<usize> = (0..stars.len()).filter(|i| visible(&stars[*i]) && !in_hole.contains(i) && st.drag_star != Some(stars[*i].r.id)).collect();
+        let grabbed = st.grav.grab;
+        let free: Vec<usize> = (0..stars.len()).filter(|i| visible(&stars[*i]) && !in_hole.contains(i) && st.drag_star != Some(stars[*i].r.id) && grabbed != Some(stars[*i].r.id)).collect();
         let fs: Vec<f32> = shown.iter().map(|s| s.1).collect();
         let half = |i: usize| -> Vec2 {
             let f = fs[i];
