@@ -7,6 +7,21 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Adicionado
+- **Céu cruza o resto do app** (`views/sky/feats.rs`). Tudo vem de dados reais; ver [SKY.md](SKY.md#recursos-que-cruzam-o-app).
+  - **Camadas novas:**
+    - **Meteoros:** as 5★ do histórico de convocações viram crateras (uma por cópia), com rachadura no 50/50 perdido. "Reviver convocações" toca o histórico em ordem.
+    - **Banners:** a agenda do Convene mostra halo e data de fim em quem está em banner agora e uma contagem em quem vem.
+    - **Névoa:** encobre quem você não tem, e quem chegou desde a última visita surge numa supernova.
+    - **Cinturão:** um cinturão de asteroides com os materiais dos planos de farm marcados. Cada Resonator dos planos ganha luas; passar o mouse liga o material a todos que o usam.
+    - **Em alta:** mostra quantos guias com time cada um ganhou ou perdeu desde o sync anterior.
+  - **Poço dos desejos:** cruza a agenda com o pity do banner de personagem e o que você digitou no planejador do Convene ("cobre o pior caso", "faltam N").
+  - **Big Bang:** na Linha do tempo, as estrelas nascem na ordem da fonte.
+  - **Laço:** Shift+arrastar em volta de 2–3 estrelas cria o time em Equipes.
+  - **Estrela binária:** compara duas estrelas.
+  - **Cartão do céu:** salva o céu em PNG.
+  - **Busca com perguntas:** aceita frases como "quem combina com Lucy e eu tenho".
+  - **Camadas que se repetem não ficam ligadas juntas:** a Névoa sai com Meus times ligada, e o Cinturão sai na Linha do tempo.
+  - **Não entrou:** a "cadeia de caça" (inimigo → Echo → Sonata → Resonator). Os guias não trazem Echoes nem Sonatas, e a biblioteca não liga inimigos a Resonators.
 - **Versão web** (GitHub Pages, publicada a cada push no main pelo `web.yml`). É o mesmo app, compilado para WebAssembly. Ver [WEB.md](WEB.md).
   - **Sync no navegador:** a rede das fontes roda num Web Worker, e a página baixa as imagens e grava a biblioteca.
   - **Dados:** a biblioteca e as preferências ficam no armazenamento privado do navegador e voltam ao abrir a página.
@@ -20,9 +35,17 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 - **Exportar e importar a conta** (Fontes de dados → Sua conta), no desktop e na web. "Exportar conta…" salva favoritos, planos de farm, o que você já tem e o histórico de convocações num arquivo (`tethys-conta.db`). "Importar conta…" troca a conta atual pela do arquivo, numa transação só: arquivo inválido não apaga nada, e a conta anterior ganha uma cópia antes (no desktop em `backups/`, na web no navegador). Serve para levar a conta entre computadores e navegadores e para não perder nada ao limpar os dados do site.
 - **Imagens que a fonte não tem** (HTTP 404) não contam mais como falha do sync: aparecem à parte em Fontes de dados ("2 imagens não existem na fonte") e no CLI. Continuam sendo pedidas a cada sync, caso a fonte as publique.
 
+- **Equipes** (barra lateral, paleta e "Montar time com ela" no Céu): monte times com quem você tem.
+  - **Quem você tem:** o histórico de convocações, o Rover (vem com a conta) e marcações à mão ("Quem eu tenho").
+  - **Palco:** o time como constelação. São três lâminas inclinadas com a arte (o principal mais largo) sobre um céu com nebulosas na cor de cada elemento. Embaixo, o trilho de sinergia: arcos do principal até cada colega, com espessura pela parte dos guias que o leva e pulsos de luz. Também mostra quantos você tem e a média dos guias.
+  - **Animações:** entrada em cascata, feixe de luz em quem entra numa vaga e cometa na borda da vaga ativa. O "+" da vaga vazia respira, os números sobem contando e o hover faz paralaxe.
+  - **Ações:** usar o time do guia, completar com quem você tem, trocar quem falta pelo colega que você tem e pôr o time no plano de farm.
+  - **Quando cada time fecha:** cada membro aparece na coluna de quando dá para tê-lo (agora, banner aberto, confirmado, esperando reprise, sem data), com base na agenda de banners. Só 5★ em destaque têm data.
+- **Céu:** camada "Meus times" (quem você tem aceso e os seus times como figuras), velocidade das Órbitas (1×, 2×, 4×, com aceleração suave) e setas com uma estrela em foco: ← → vão para a anterior e a próxima, seguindo para a constelação seguinte no fim; ↑ ↓ pulam de constelação.
 - **Plano de farm: quanto você já tem de cada material.** O clique no material abre "Já tenho [ 10 ] de 46" (campo já focado, com − e +, "Tenho tudo" e "Zerar"). O card mostra quanto falta, quanto já tem e uma barra fina; chegando ao total, conta como pronto. Guardado no `conta.db`.
 
 ### Mudado
+- **Nada mais corta por overflow:** as cápsulas do menu Camadas quebram de linha (o "Meus times" sumia na borda) e a altura do Observatório é calculada pelo número de camadas. A regra entrou no DESIGN_QUALITY.
 - **Imagens sem estalo:** enquanto carregam, o espaço delas pulsa de leve (sem card oco). Quando chegam, entram em fade de ~0,2 s em vez de aparecer de uma vez. Imagem que já estava pronta entra direto; com "Reduzir movimento", também sem fade.
 - **Plano de farm:** duas colunas só com 4 planos ou mais, ou com um aberto para editar. Com menos, os cards ficam lado a lado em cima e os materiais usam a largura toda.
 - **Página do Resonator:** em Materiais, Ascensão e Habilidades terminam na mesma linha. O prato especial sem imagem no banco não mostra mais um disco vazio.

@@ -514,8 +514,8 @@ fn stretch_indicator(ctx: &egui::Context, r: Rect, origin: f32, reduced: bool) -
 }
 
 fn section_item(s: Section, root: &View) -> Item<'static> {
-    // Convene já existe; as outras seções ainda não.
-    let available = s == Section::Convene;
+    // Convene e Equipes já existem; as outras seções ainda não.
+    let available = matches!(s, Section::Convene | Section::Teams);
     Item { icon: Icon::Glyph(s.icon()), text: s.title(), badge: (!available).then(|| "em breve".into()), target: View::Section(s), selected: *root == View::Section(s), current: false, available }
 }
 
@@ -847,9 +847,10 @@ const SKY_MAP_H: f32 = 136.0;
 /// Rótulo "Observatório" no alto do card.
 const SKY_HEAD_H: f32 = 24.0;
 /// Foco, camadas e margens do card (tudo menos o mapa).
-const SKY_BASE_H: f32 = 8.0 + 6.0 + 36.0 + 30.0 + (CHIP_ROWS as f32 - 1.0) * 28.0 + 5.0 * 24.0 + 8.0;
+/// Derivada das camadas (nunca um número solto): uma camada nova cresce o card em vez de cortar.
+const SKY_BASE_H: f32 = 8.0 + 6.0 + 36.0 + 30.0 + (CHIP_ROWS as f32 - 1.0) * 28.0 + (views::sky::N_LAYERS - views::sky::SKY_LAYERS) as f32 * 24.0 + 8.0;
 /// Linhas de chips de camada no Observatório (nomes inteiros, sem reticências).
-const CHIP_ROWS: usize = 2;
+const CHIP_ROWS: usize = 4;
 /// Largura do Observatório flutuante.
 const OBS_W: f32 = 264.0;
 /// Botão "Menu" acima do Observatório.

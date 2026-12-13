@@ -83,6 +83,27 @@ Garantias:
 - Há uma **zona proibida** elíptica em volta da singularidade: nenhuma estrela fica em cima dela.
 - **Câmera presa ao foco**: clicar numa constelação ou na busca centraliza a estrela onde ela está *agora* e segue a órbita. Arrastar, dar zoom com a roda ou enquadrar solta a câmera.
 - A **convocação** (abrir a ficha) e a **volta** congelam as órbitas e miram a posição real da estrela.
+- **Trilhos** medidos onde cada grupo *ficou*, depois do empurrão entre discos e da separação, e não na estrela-guia de antes. Cada grupo deixa uma esteira que começa na borda dele e some no sentido contrário ao giro. O anel inteiro fica só pontilhado e bem fraco, e anéis de raio quase igual viram um só.
+- **Teia em repouso** (sem estrela em foco): com Constelações ligada, as linhas entre constelações só aparecem se forem fortes (≥ 55% do maior peso), e as longas somem aos poucos. Com uma estrela em foco, as ligações dela aparecem todas, como antes.
+- **Rótulos das estrelas desviam dos nomes em arco** das constelações.
+
+## Recursos que cruzam o app
+
+Ficam em `views/sky/feats.rs`. Os dados são lidos uma vez por entrada na tela, por sync novo ou quando o Poço muda.
+
+| Recurso | Fonte | Onde |
+|---|---|---|
+| Meteoros (camada) | 5★ de personagem do histórico (`convene::pool_stats`, a conta importada por último) | Crateras: um anel por cópia e rachadura no 50/50 perdido. "Reviver convocações", na barra de baixo, toca o histórico em 14 s |
+| Banners (camada) | Agenda do Convene (`Schedule::when` pelo nome em inglês) | Halo e data de fim em quem está aberto, anel girando com contagem em quem vem, cauda apagada em quem espera reprise |
+| Névoa (camada) | `roster` (histórico, Rover e marcações em Equipes) | Encobre quem você não tem. Quem chegou desde a última visita (`sky_seen_owned`) surge numa supernova. Indisponível com Meus times ligada |
+| Cinturão (camada) | Planos de farm marcados × materiais específicos (usados por até 1/3 dos Resonators) | Cinturão de asteroides no espaço do céu, com os materiais como asteroides grandes e um selo com quantos planos os gastam. Luas giram em volta de quem os gasta. O mouse num material liga ele a todos que o usam e abre um cartão. Indisponível na Linha do tempo |
+| Em alta (camada) | Guias com time por Resonator, um retrato por sync (`sky_trend`) | Chevrons e "+N guias" contra o sync anterior. Precisa de dois syncs |
+| Poço dos desejos | `sky_wishes`, a agenda, o pity do banner tipo 1 e o planejador (`convene_plan`) | Veredito por desejo: cobre o pior caso, chega ao pity máximo, faltam N, esperando reprise, sem data. Não projeta renda futura |
+| Big Bang | `source_order` (a mesma ordem da Linha do tempo) | Só na Linha do tempo: as estrelas nascem em 16 s |
+| Laço | Shift+arrastar | 2–3 estrelas viram um time em Equipes (`Action::NewTeam`). O principal é quem tem os outros mais citados nos próprios guias |
+| Estrela binária | "Comparar" no painel e clique na outra estrela | Elemento, arma, guias, quanto um leva o outro, materiais e armas em comum, se você tem |
+| Cartão do céu | `request_screenshot` recortado no céu | PNG sem os controles: no desktop via diálogo de salvar, na web via download |
+| Pergunte ao céu | A busca | "combina com X", "material/arma de X", "tenho" / "não tenho", "banner", "em alta", "desejos". A resposta vira o cabeçalho das sugestões |
 
 ## Buraco negro (camada)
 

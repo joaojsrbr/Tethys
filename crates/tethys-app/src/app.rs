@@ -135,6 +135,10 @@ pub enum Action {
     OpenSonata(u32),
     /// Inimigos com o painel de um inimigo aberto.
     OpenMonster(u32),
+    /// Equipes, montando um time com este Resonator de principal.
+    BuildTeam(u32),
+    /// Equipes, com um time já completo (laço no Céu): principal e colegas.
+    NewTeam(u32, Vec<u32>),
     /// Escala da interface escolhida pelo usuário (1.0 = automática pura).
     SetScale(f32),
 }
@@ -457,6 +461,7 @@ pub struct TethysApp {
     weapon_page: views::weapons::WeaponPage,
     sky_view: views::sky::SkyState,
     convene: views::convene::ConveneState,
+    teams: views::teams::TeamsState,
     sources: SourcesState,
     page: views::resonator::PageState,
     palette: Palette,
@@ -752,6 +757,7 @@ impl TethysApp {
             weapon_page: Default::default(),
             sky_view: Default::default(),
             convene: Default::default(),
+            teams: Default::default(),
             page: Default::default(),
             palette: Palette::default(),
             actions: vec![],
@@ -793,7 +799,9 @@ impl TethysApp {
         self.saved_favorites = self.favorites.clone();
         self.saved_farm = self.farm.clone();
         self.convene = Default::default();
+        self.teams = Default::default();
         self.sky_view = Default::default();
+        crate::roster::forget(ctx);
     }
 
     fn go(&mut self, v: View) {
@@ -883,6 +891,16 @@ impl TethysApp {
                 Action::OpenMonster(id) => {
                     self.monsters.selected = Some(id);
                     self.go(View::Monsters);
+                }
+                Action::NewTeam(main, mates) => {
+                    self.teams.start_with_team(ctx, &self.store.data_dir, main, &mates);
+                    self.sky_menu = false;
+                    self.go(View::Section(Section::Teams));
+                }
+                Action::BuildTeam(id) => {
+                    self.teams.start_with(ctx, &self.store.data_dir, id);
+                    self.sky_menu = false;
+                    self.go(View::Section(Section::Teams));
                 }
                 Action::SetScale(s) => {
                     self.ui_scale = s;
@@ -1285,6 +1303,7 @@ impl TethysApp {
             entry(Kind::Command, "Fontes de dados", "Ir para".into(), Action::Go(View::Sources)),
             entry(Kind::Command, "Configurações", "Ir para · fundo e efeitos".into(), Action::Go(View::Settings)),
             entry(Kind::Command, "Plano de farm", "Ir para · materiais que faltam".into(), Action::Go(View::Farm)),
+            entry(Kind::Command, "Equipes", "Ir para · times com quem você tem".into(), Action::Go(View::Section(Section::Teams))),
             entry(Kind::Command, "Sincronizar agora", "Ctrl+Shift+S".into(), Action::Sync { force_assets: false }),
             entry(Kind::Command, "Abrir pasta do app", "Explorer".into(), Action::OpenFolder(self.store.data_dir.clone())),
             entry(Kind::Command, "Recolher/expandir barra lateral", "Ctrl+B".into(), Action::ToggleSidebar),
@@ -1838,6 +1857,7 @@ impl eframe::App for TethysApp {
                 View::Settings => views::settings::show(ui, &mut cx, &mut self.bg, self.reduce_motion, &mut self.sync_sources),
                 View::Farm => views::farm::show_plan(ui, &mut cx),
                 View::Section(Section::Convene) => views::convene::show(ui, &mut cx, &mut self.convene),
+                View::Section(Section::Teams) => views::teams::show(ui, &mut cx, &mut self.teams),
                 View::Section(s) => views::section(ui, s),
             }
             });

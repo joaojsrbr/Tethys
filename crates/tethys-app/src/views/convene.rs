@@ -185,7 +185,20 @@ impl Banners {
     }
 }
 
-fn now_unix() -> i64 {
+/// A agenda é uma só no app (Convene e Equipes leem a mesma, baixada uma vez).
+fn banners(ctx: &egui::Context) -> Banners {
+    ctx.data_mut(|d| d.get_temp_mut_or_default::<Banners>(egui::Id::unique("tethys_banners")).clone())
+}
+
+/// Agenda de banners para outras telas: a cópia local na hora e a atualização em segundo plano.
+pub(crate) fn schedule(ctx: &egui::Context, dir: &Path) -> (Option<Arc<Schedule>>, bool) {
+    let b = banners(ctx);
+    b.ensure(dir, false, ctx);
+    let (s, running, _) = b.get();
+    (s, running)
+}
+
+pub(crate) fn now_unix() -> i64 {
     web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
@@ -519,8 +532,7 @@ pub struct ConveneState {
     // Histórico
     f_pool: Option<u32>,
     query: String,
-    // Banners de agora e planejador
-    banners: Banners,
+    // Planejador (a agenda de banners é do app inteiro: `banners`)
     /// Astrite e Marés (bilhetes) que a pessoa tem, digitados no planejador.
     plan_astrite: u32,
     plan_tide_char: u32,
@@ -932,7 +944,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState) {
         return;
     }
     let acc = s.accounts[s.sel.min(s.accounts.len() - 1)].clone();
-    s.banners.ensure(&cx.store.data_dir.clone(), false, ui.ctx());
+    banners(ui.ctx()).ensure(&cx.store.data_dir.clone(), false, ui.ctx());
 
     // --- Rolagem ----------------------------------------------------------
     if ui.input(|i| i.smooth_scroll_delta().y != 0.0) {
@@ -1800,7 +1812,7 @@ fn featured_id(cx: &Ctx, kind: &BannerKind, en: &str) -> Option<u32> {
 /// Banners abertos agora (agenda da wiki): cada 5★ em destaque com a arte, quantas cópias o
 /// histórico tem, o pior caso com o seu pity e se o que você tem cobre. Depois, o que vem.
 fn banners_now(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Account) {
-    let (sch, running, err) = s.banners.get();
+    let (sch, running, err) = banners(ui.ctx()).get();
     let now = now_unix();
     let current: Vec<convene::ScheduledBanner> = sch.as_ref().map(|x| x.current(now).into_iter().cloned().collect()).unwrap_or_default();
     let ends = current.iter().filter_map(|b| b.end).min();
@@ -1822,7 +1834,7 @@ fn banners_now(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Acco
                 ui.label(RichText::new(d).size(FS_LABEL).color(FAINT));
             }
             if !running && ui.button("Tentar de novo").clicked() {
-                s.banners.ensure(&cx.store.data_dir.clone(), true, ui.ctx());
+                banners(ui.ctx()).ensure(&cx.store.data_dir.clone(), true, ui.ctx());
             }
         });
     } else {
@@ -1866,7 +1878,7 @@ fn banners_now(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Acco
                 .on_hover_text(convene::SCHEDULE_SOURCE);
             let label = if running { "atualizando…" } else { "atualizar" };
             if ui.add_enabled(!running, egui::Button::new(RichText::new(label).size(11.0)).frame(false)).clicked() {
-                s.banners.ensure(&cx.store.data_dir.clone(), true, ui.ctx());
+                banners(ui.ctx()).ensure(&cx.store.data_dir.clone(), true, ui.ctx());
             }
         });
     }

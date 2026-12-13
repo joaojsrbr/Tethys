@@ -10,6 +10,7 @@ pub mod resonator;
 pub mod settings;
 pub mod sky;
 pub mod sources;
+pub mod teams;
 
 use crate::app::{Section, Store};
 use crate::assets::{self, Fit};

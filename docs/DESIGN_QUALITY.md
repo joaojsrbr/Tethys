@@ -50,6 +50,24 @@ Se um item não puder ser cumprido, o motivo vai num comentário no código.
 - **Nunca inventar dado.** Se a fonte não traz, a UI diz isso.
 - **Nada alarga a coluna.** Linha com texto de tamanho variável usa `horizontal_wrapped` ou
   `text_elided`. Um único widget largo alarga tudo o que vem depois na página.
+- **Nunca cortar conteúdo por overflow.** Regra dura, sem exceção:
+  - Contêiner de altura fixa é proibido quando o conteúdo é uma lista que pode crescer
+    (camadas, chips, filtros, membros). A altura é **derivada** do que vai dentro
+    (`N_LAYERS - SKY_LAYERS` linhas × altura da linha), ou medida no quadro anterior e guardada
+    (`data().insert_temp`), nunca um `5.0 * 24.0` escrito à mão.
+  - Fileira de chips usa `horizontal_wrapped` **direto** num `Ui` com `set_max_width`: dentro de
+    um `horizontal` ela não quebra (a largura vira infinita) e o último chip some no clip.
+    Item embrulhado em `add_enabled_ui`/`scope` também não quebra (o sub-Ui aloca antes da
+    decisão): meça a largura antes e chame `ui.end_row()` se não couber.
+  - `set_clip_rect` só serve para animação (abrir/fechar). Em repouso o clip tem de conter tudo;
+    se algo encosta no clip, o contêiner é que cresce.
+  - Texto que não cabe vira `text_elided` com o texto inteiro no tooltip; nunca é cortado no meio
+    da letra.
+  - Ao criar um enum novo (camada, aba, filtro), procure **todo** lugar que conta os itens à mão.
+  *Caso:* "Meus times" cortado no menu Camadas e no fim do Observatório.
+- **Galley com cor da pintura:** texto que muda de cor ou de opacidade (hover, fade, botão claro)
+  é montado com `layout_no_wrap(…, Color32::PLACEHOLDER)`; a cor passada em `painter.galley` só
+  vale para `PLACEHOLDER`. *Caso:* botão primário branco com o texto branco embutido.
 - **Tooltips ricos, nunca texto cru:** `tip_title` (rótulo + título), `tip_body` (com os
   destaques `**…**`), `tip_section`/`tip_link` para destinos e `tip_hint` no pé. Use `rich_tip`
   para o caso simples e `action_tip` para botões (uma linha + atalho em teclas). `on_hover_text`

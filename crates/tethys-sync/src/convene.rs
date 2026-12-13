@@ -1005,6 +1005,21 @@ pub fn load_pulls(conn: &Connection, profile_id: i64) -> Result<Vec<Pull>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// Personagens que apareceram no histórico de convocações (qualquer conta guardada), pelo id do
+/// jogo (o mesmo da biblioteca). É só o que o histórico prova: quem veio de evento, missão ou
+/// antes do período que a API devolve não está aqui.
+pub fn owned_characters(conn: &Connection) -> Result<std::collections::BTreeSet<u32>> {
+    let mut st = conn.prepare("SELECT DISTINCT resource_id FROM convene_pull WHERE resource_type = 'character'")?;
+    let ids = st.query_map([], |r| r.get::<_, String>(0))?;
+    let mut out = std::collections::BTreeSet::new();
+    for id in ids {
+        if let Ok(n) = id?.trim().parse::<u32>() {
+            out.insert(n);
+        }
+    }
+    Ok(out)
+}
+
 // ---------------------------------------------------------------------------
 // Pity (calculado, nunca guardado)
 // ---------------------------------------------------------------------------
@@ -1156,7 +1171,7 @@ pub enum BannerKind {
 }
 
 /// Um banner com data: o item em destaque (nome em inglês) e quando abre e fecha.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ScheduledBanner {
     pub kind: BannerKind,
     /// Nome oficial do banner (em inglês).
@@ -1191,6 +1206,34 @@ impl Schedule {
         let Some(first) = self.banners.iter().filter(|b| b.start > now).map(|b| b.start).min() else { return vec![] };
         self.banners.iter().filter(|b| b.start == first).collect()
     }
+    /// Quando o Resonator `name_en` (nome em inglês, como a agenda escreve) pode ser tirado.
+    pub fn when(&self, name_en: &str, now: i64) -> When<'_> {
+        let of = |b: &&ScheduledBanner| b.kind == BannerKind::Resonator && b.featured.eq_ignore_ascii_case(name_en.trim());
+        if let Some(b) = self.current(now).into_iter().find(of) {
+            return When::Open(b);
+        }
+        // O próximo banner dele ainda não aberto (não só o próximo grupo: pode estar mais adiante).
+        if let Some(b) = self.banners.iter().filter(|b| b.start > now).find(of) {
+            return When::Next(b);
+        }
+        match self.banners.iter().filter(|b| b.end.is_some_and(|e| e <= now)).rfind(of) {
+            Some(b) => When::Rerun(b),
+            None => When::Unknown,
+        }
+    }
+}
+
+/// Onde um Resonator está na agenda de banners ([`Schedule::when`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum When<'a> {
+    /// Em destaque num banner aberto agora.
+    Open(&'a ScheduledBanner),
+    /// Em destaque num banner confirmado que ainda vai abrir.
+    Next(&'a ScheduledBanner),
+    /// Já teve banner (este é o último); ainda sem reprise confirmada.
+    Rerun(&'a ScheduledBanner),
+    /// Nunca em destaque na agenda (4★, padrão, ou fora do período que ela cobre).
+    Unknown,
 }
 
 /// "2026-12-03T10:00:00+08:00" ou "2026-12-03" → unix (s). Sem fuso = UTC+8 (o da fonte).
@@ -1300,6 +1343,47 @@ mod tests {
         assert_eq!(s.current(now).len(), 2);
         assert!(s.upcoming(now).is_empty());
         assert_eq!(s.current(parse_when("2026-12-22T00:00:00Z").unwrap()).len(), 0);
+    }
+
+    #[test]
+    fn quando_cada_resonator_pode_ser_tirado() {
+        let b = |featured: &str, kind: BannerKind, start: i64, end: i64| ScheduledBanner {
+            kind,
+            title: String::new(),
+            featured: featured.into(),
+            rarity: 5,
+            start,
+            end: Some(end),
+            version: "3.8".into(),
+            phase: 1,
+            rerun: false,
+        };
+        let s = Schedule {
+            fetched_at: 0,
+            source_updated: String::new(),
+            banners: vec![b("Lily", BannerKind::Resonator, 0, 10), b("Hiyuki", BannerKind::Resonator, 20, 30), b("Lily", BannerKind::Resonator, 40, 50), b("Frostburn", BannerKind::Weapon, 20, 30)],
+        };
+        assert!(matches!(s.when("Hiyuki", 25), When::Open(_)));
+        assert!(matches!(s.when("lily", 25), When::Next(x) if x.start == 40));
+        assert!(matches!(s.when("Hiyuki", 35), When::Rerun(x) if x.start == 20));
+        // Arma com o mesmo nome não conta; quem nunca teve banner fica sem data.
+        assert_eq!(s.when("Frostburn", 25), When::Unknown);
+        assert_eq!(s.when("Sanhua", 25), When::Unknown);
+    }
+
+    #[test]
+    fn personagens_do_historico() {
+        let conn = Connection::open_in_memory().unwrap();
+        ensure_tables(&conn).unwrap();
+        conn.execute_batch(
+            "INSERT INTO convene_profile VALUES (1, 'p', 's', 'r', 'pt', 1, 2);
+             INSERT INTO convene_pull VALUES (1, 1, 1, '1102', 'character', 'Sanhua', 4, 1, 't', 0, 1, 'a');
+             INSERT INTO convene_pull VALUES (2, 1, 1, '1102', 'character', 'Sanhua', 4, 1, 't', 1, 1, 'b');
+             INSERT INTO convene_pull VALUES (3, 1, 1, '21010', 'weapon', 'x', 3, 1, 't', 2, 1, 'c');
+             INSERT INTO convene_pull VALUES (4, 1, 1, '1506', 'character', 'Phoebe', 5, 1, 't', 3, 1, 'd');",
+        )
+        .unwrap();
+        assert_eq!(owned_characters(&conn).unwrap().into_iter().collect::<Vec<_>>(), vec![1102, 1506]);
     }
 
     const URL: &str = "https://aki-gm-resources-oversea.aki-game.net/aki/gacha/index.html#/record?svr_id=abc123&player_id=712345612&lang=pt&gacha_id=100001&gacha_type=1&svr_area=global&record_id=tok%2Ben&resources_id=res9";

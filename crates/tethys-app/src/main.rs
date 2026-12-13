@@ -6,6 +6,7 @@ mod assets;
 mod backdrop;
 mod icon;
 mod motion;
+mod roster;
 mod sidebar;
 mod sync_ctl;
 mod theme;
