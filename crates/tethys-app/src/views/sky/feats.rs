@@ -899,6 +899,7 @@ pub(super) fn panels(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     items.push(("◎  Poço dos desejos", "Quem você quer, a agenda e se o seu pity e Astrite dão conta", st.feats.well_open));
     items.push(("▣  Cartão do céu", "Salva uma imagem do céu como está, sem os controles", false));
     if st.sel.is_some() {
+        items.push(("⧉  Espectro", "A luz da estrela em foco aberta num prisma: elemento, armas, parceiros e materiais; o que falta vira faixa escura (tecla S)", st.spectrum.is_some()));
         items.push(("✧  Astrolábio", "Monta um time com a estrela em foco girando anéis de parceiros (tecla A)", st.astro.is_some()));
     }
     items.push(("⟲  História do meta", "Volta no tempo pelos retratos do meta guardados a cada sync: quem ganhou e perdeu guias", st.meta.is_some()));
@@ -929,6 +930,7 @@ pub(super) fn panels(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
                 _ if label.contains("Reviver") => st.feats.replay = if st.feats.replay.is_some() { None } else { Some(t) },
                 _ if label.contains("Big Bang") => st.feats.bang = if st.feats.bang.is_some() { None } else { Some(t) },
                 _ if label.contains("Poço") => st.feats.well_open = !st.feats.well_open,
+                _ if label.contains("Espectro") => st.spectrum = if st.spectrum.is_some() { None } else { st.sel.map(|id| (id, t)) },
                 _ if label.contains("Astrolábio") => {
                     if st.astro.is_some() {
                         st.astro = None;

@@ -34,6 +34,7 @@ mod games;
 mod gravity;
 pub mod link;
 mod meta;
+mod spectrum;
 
 /// Cor da sinergia (arranjo e ligações de "aparecem juntos").
 pub const SYN: Color32 = Color32::from_rgb(0xA7, 0x8B, 0xFA);
@@ -1305,6 +1306,8 @@ pub struct SkyState {
     meta: Option<meta::MetaView>,
     /// Astrolábio de times aberto.
     astro: Option<astrolabe::Astro>,
+    /// Espectro da estrela em foco aberto.
+    spectrum: Option<spectrum::Open>,
     ripple: Option<(u32, f64)>,
     /// Rota de sinergia (Shift+clique): de → até.
     route: Option<(u32, u32)>,
@@ -1426,6 +1429,7 @@ impl Default for SkyState {
             grav: gravity::Gravity::default(),
             meta: None,
             astro: None,
+            spectrum: None,
             ripple: None,
             route: None,
             hidden: vec![],
@@ -2058,6 +2062,9 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
                 if i.key_pressed(egui::Key::C) && st.cinema.is_none() {
                     cinema::start(st, i.time, false);
                 }
+                if i.key_pressed(egui::Key::S) {
+                    st.spectrum = if st.spectrum.is_some() { None } else { st.sel.map(|id| (id, i.time)) };
+                }
                 if i.key_pressed(egui::Key::A) {
                     match (st.astro.is_some(), st.sel) {
                         (true, _) => st.astro = None,
@@ -2162,6 +2169,12 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
     st.blocked.extend(meta_rect);
     hud(ui, cx, &lib, st, area, &matches, ease_out(hk_raw));
     zoom_controls(ui, st, area, if pk * (1.0 - mn) > 0.0 { reserve } else { 0.0 });
+    if st.spectrum.is_some() && st.astro.is_none() {
+        let roster = crate::roster::get(ui.ctx(), cx.store, cx.entered);
+        let lift = if meta_rect.is_some() { 80.0 } else { 0.0 };
+        let r = spectrum::show(ui, cx, &lib, st, &roster, area, lift, now);
+        st.blocked.extend(r);
+    }
     if st.astro.is_some() {
         let roster = crate::roster::get(ui.ctx(), cx.store, cx.entered);
         let r = astrolabe::show(ui, cx, &lib, st, &roster, plot, now);
@@ -4419,6 +4432,10 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
                 ("H", "recolher barra"),
                 ("I", "painel"),
                 ("M", "recolher painel"),
+                ("C", "cinema"),
+                ("A", "astrolábio"),
+                ("S", "espectro"),
+                ("F3", "desempenho"),
                 ("◆", "pontos de ligação"),
             ];
             if w_bh > 0.5 {

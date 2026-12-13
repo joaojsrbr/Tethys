@@ -15,6 +15,14 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
     - Um terço da poeira cintila.
     - Estrelas distantes respiram com raios em cruz.
   - **Movimento reduzido:** desliga a inércia e congela a aurora.
+- **Espectroscopia da estrela** (`views/sky/spectrum.rs`; tecla S ou botão "Espectro" com uma estrela em foco). A luz da estrela passa por um prisma e abre num espectro com quatro regiões:
+  - **Elemento.**
+  - **Armas recomendadas:** mais largas quanto maior a raridade.
+  - **Parceiros:** os titulares do guia e os que mais aparecem junto. Quem você não tem vira linha de absorção escura.
+  - **Materiais específicos:** acendem se ela está num plano de farm marcado.
+
+  Passar o mouse numa linha mostra o nome, e o rodapé conta quantos parceiros faltam.
+- **Atalhos novos na lista do "?"** do céu: C, A, S e F3.
 - **Astrolábio de times** (`views/sky/astrolabe.rs`; tecla A ou botão "Astrolábio" com uma estrela em foco). É um instrumento de anéis: a principal fica no centro, e cada uma das duas vagas é um anel com os 10 parceiros que mais aparecem com ela nos guias.
   - **Girar um anel:** arrastando, rolando ou clicando num nome, o candidato vai para debaixo da agulha.
   - **Travar:** perto do trio mais forte, os anéis travam, ficam dourados e pulsam.
