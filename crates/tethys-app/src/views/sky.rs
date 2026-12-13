@@ -27,6 +27,7 @@ use std::collections::HashMap;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::Arc;
 
+mod astrolabe;
 pub mod cinema;
 mod feats;
 mod games;
@@ -1302,6 +1303,8 @@ pub struct SkyState {
     grav: gravity::Gravity,
     /// Régua da história do meta aberta.
     meta: Option<meta::MetaView>,
+    /// Astrolábio de times aberto.
+    astro: Option<astrolabe::Astro>,
     ripple: Option<(u32, f64)>,
     /// Rota de sinergia (Shift+clique): de → até.
     route: Option<(u32, u32)>,
@@ -1422,6 +1425,7 @@ impl Default for SkyState {
             idle_t: 0.0,
             grav: gravity::Gravity::default(),
             meta: None,
+            astro: None,
             ripple: None,
             route: None,
             hidden: vec![],
@@ -2054,6 +2058,15 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
                 if i.key_pressed(egui::Key::C) && st.cinema.is_none() {
                     cinema::start(st, i.time, false);
                 }
+                if i.key_pressed(egui::Key::A) {
+                    match (st.astro.is_some(), st.sel) {
+                        (true, _) => st.astro = None,
+                        (false, Some(id)) => {
+                            astrolabe::open(st, id, i.time);
+                        }
+                        _ => {}
+                    }
+                }
                 if i.key_pressed(egui::Key::Questionmark) {
                     st.hints_pin = !st.hints_pin;
                 }
@@ -2076,7 +2089,9 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
         });
     }
     if st.game.is_none() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-        if st.tour.is_some() {
+        if st.astro.is_some() {
+            st.astro = None;
+        } else if st.tour.is_some() {
             st.tour = None;
         } else if st.feats.picking.is_some() {
             st.feats.picking = None;
@@ -2147,6 +2162,11 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
     st.blocked.extend(meta_rect);
     hud(ui, cx, &lib, st, area, &matches, ease_out(hk_raw));
     zoom_controls(ui, st, area, if pk * (1.0 - mn) > 0.0 { reserve } else { 0.0 });
+    if st.astro.is_some() {
+        let roster = crate::roster::get(ui.ctx(), cx.store, cx.entered);
+        let r = astrolabe::show(ui, cx, &lib, st, &roster, plot, now);
+        st.blocked.extend(r);
+    }
     if pk > 0.001 {
         let full_h = area.height() - 70.0 - 16.0;
         let h = egui::lerp(full_h..=MINI_H, mn);

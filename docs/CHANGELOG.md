@@ -15,6 +15,11 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
     - Um terço da poeira cintila.
     - Estrelas distantes respiram com raios em cruz.
   - **Movimento reduzido:** desliga a inércia e congela a aurora.
+- **Astrolábio de times** (`views/sky/astrolabe.rs`; tecla A ou botão "Astrolábio" com uma estrela em foco). É um instrumento de anéis: a principal fica no centro, e cada uma das duas vagas é um anel com os 10 parceiros que mais aparecem com ela nos guias.
+  - **Girar um anel:** arrastando, rolando ou clicando num nome, o candidato vai para debaixo da agulha.
+  - **Travar:** perto do trio mais forte, os anéis travam, ficam dourados e pulsam.
+  - **Leitura:** mostra os três pares reais ("vezes juntos nos guias"), e quem você não tem aparece apagado.
+  - **"Salvar em Equipes"** cria o time.
 - **História do meta** (`views/sky/meta.rs`): a cada sync o app guarda um retrato com os guias de cada Resonator e os pares mais frequentes (até 48 retratos). Os dois retratos que o "Em alta" já tinha entram como os primeiros, só com os guias.
   - **Botão "História do meta":** abre uma régua com um ponto por retrato, que dá para arrastar ou clicar, e um ▶ que toca do primeiro retrato até hoje.
   - **No céu:** o tamanho das estrelas segue os guias da época, a teia é a daquele retrato, e anéis verdes e vermelhos marcam quem ganhou ou perdeu até hoje.
