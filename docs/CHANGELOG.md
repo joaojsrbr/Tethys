@@ -7,6 +7,11 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Adicionado
+- **Passagem Céu ↔ Resonators** (`views/sky/handoff.rs`).
+  - **Ida:** cada estrela sai do ponto em que estava no céu, voa em arco até o card do mesmo Resonator e se abre nele (um contorno de luz cresce do ponto até o card, e o card acende quando ela pousa), em cascata na ordem da grade. A noite do céu se desfaz por cima da tela nova, e as estrelas sem card à vista se apagam onde estão.
+  - **Volta:** cada card se fecha num ponto de luz que voa de volta para a sua estrela, e a estrela acende quando ele pousa, no lugar da varredura de entrada.
+  - **Barra lateral:** saindo do Céu, ela entra da borda com uma crista de luz. A largura dela vale desde o 1º quadro, então a grade não reflui no meio do voo.
+  - Com "Reduzir movimento", fica só o fade de antes.
 - **Medidor de desempenho (F3)** (`perf.rs`): mostra quadros/s, ms de CPU por quadro (com gráfico e a linha de 16,7 ms), texturas na GPU e a memória. No desktop é a memória privada do processo; na web, a memória do WebAssembly. Funciona igual no Windows e no navegador. No desktop, a linha "do app" separa o heap do próprio app (alocador que conta os bytes vivos) do resto (driver de vídeo e sistema).
 - **Memória devolvida ao sistema** (`perf::trim_when_away`): com o app fora de foco ou minimizado por 2 s, ou 10 s sem mexer em foco, ele larga as cópias de imagem em CPU e devolve ao Windows as páginas que não usa (`EmptyWorkingSet`). Quase tudo é reserva do driver OpenGL, e os dados do app são só ~12 MB (biblioteca e fichas, medidos com `memoria_da_biblioteca`). A memória privada em uso caiu de ~154 MB para ~46 MB, com o céu aberto e animando. Ao voltar a mexer, só volta para a RAM o que a tela usar.
 - **Céu mais fluido e vivo:**
