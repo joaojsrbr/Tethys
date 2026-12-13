@@ -15,6 +15,11 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
     - Um terço da poeira cintila.
     - Estrelas distantes respiram com raios em cruz.
   - **Movimento reduzido:** desliga a inércia e congela a aurora.
+- **Céu dividido** (`views/sky/split.rs`; botão "Céu dividido"). Uma lâmina de luz arrastável corta o céu: à esquerda fica o céu inteiro, e à direita uma lente.
+  - **Lentes:** "O que eu tenho" e "Favoritos". O rótulo troca entre elas e mostra a contagem.
+  - **Na lente:** quem falta vira um buraco escuro com contorno tracejado, e quem você tem ganha um anel.
+  - **Na lâmina:** as estrelas que atravessam se esticam.
+- **Barra de recursos que nunca corta:** sem espaço para os nomes, vira só ícones, com o nome no tooltip.
 - **Sua galáxia de convocações** (`views/sky/galaxy.rs`; botão "Sua galáxia" quando há histórico importado). O histórico vira uma galáxia espiral num disco inclinado que gira devagar.
   - **Braços:** um por banner, com os tiros em ordem do centro para fora.
   - **Estrelas:** 3★ são poeira, 4★ são estrelas violeta e 5★ são supernovas douradas com raios (bloom na GPU). O 50/50 perdido vira uma binária com a padrão girando em volta.

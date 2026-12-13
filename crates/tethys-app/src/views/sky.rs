@@ -36,6 +36,7 @@ mod gravity;
 pub mod link;
 mod meta;
 mod spectrum;
+mod split;
 
 /// Cor da sinergia (arranjo e ligações de "aparecem juntos").
 pub const SYN: Color32 = Color32::from_rgb(0xA7, 0x8B, 0xFA);
@@ -1311,6 +1312,8 @@ pub struct SkyState {
     spectrum: Option<spectrum::Open>,
     /// Galáxia de convocações aberta (início).
     galaxy: Option<f64>,
+    /// Céu dividido (lâmina e lente).
+    split: Option<split::Split>,
     ripple: Option<(u32, f64)>,
     /// Rota de sinergia (Shift+clique): de → até.
     route: Option<(u32, u32)>,
@@ -1434,6 +1437,7 @@ impl Default for SkyState {
             astro: None,
             spectrum: None,
             galaxy: None,
+            split: None,
             ripple: None,
             route: None,
             hidden: vec![],
@@ -4167,6 +4171,11 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
 
     // Meteoros, supernovas, datas de banner, Em alta e o Big Bang, por cima das estrelas.
     feats::over(&p, ui, lib, &mut st.feats, &fd, &scene);
+    if let Some(mut sp) = st.split {
+        let ro = crate::roster::get(ui.ctx(), cx.store, cx.entered);
+        split::draw(&p, ui, &mut sp, &scene, &ro, cx.favorites, t_now);
+        st.split = Some(sp);
+    }
 
     // --- Rótulos (sem sobreposição; o primeiro a pedir o lugar fica) ---
     let mut taken: Vec<Rect> = st.blocked.clone();
