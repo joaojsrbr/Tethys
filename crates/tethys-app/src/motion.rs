@@ -45,6 +45,18 @@ pub fn progress(ctx: &egui::Context, t0: f64, dur: f32) -> f32 {
     k
 }
 
+/// Próximo quadro de uma animação de ambiente (céu vivo, brilhos, órbitas): `ms` com a janela em
+/// foco; com ela em segundo plano, um quarto dos quadros; minimizada, nenhum. Movimento que
+/// responde ao usuário (arrasto, voo, entrada) continua usando `request_repaint` direto.
+pub fn ambient(ctx: &egui::Context, ms: u64) {
+    let (focused, minimized) = ctx.input(|i| (i.viewport().focused.unwrap_or(true), i.viewport().minimized.unwrap_or(false)));
+    if minimized {
+        return;
+    }
+    let ms = if focused { ms } else { ms * 4 };
+    ctx.request_repaint_after(std::time::Duration::from_millis(ms));
+}
+
 // ---------------------------------------------------------------------------
 // Foco de teclado
 // ---------------------------------------------------------------------------

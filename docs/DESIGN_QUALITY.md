@@ -73,6 +73,14 @@ Se um item não puder ser cumprido, o motivo vai num comentário no código.
   para o caso simples e `action_tip` para botões (uma linha + atalho em teclas). `on_hover_text`
   cru não entra no app. Texto cortado (`…`) desliga o tooltip automático do egui e mostra o texto
   inteiro num tooltip rico.
+- **Animação de ambiente custa CPU o tempo todo:**
+  - O que se mexe sozinho (cintilação, órbitas, aurora, pulsos) pede o próximo quadro com
+    `motion::ambient(ctx, ms)`, nunca `request_repaint_after` direto. Fora de foco a animação
+    roda a ¼ dos quadros e, com a janela minimizada, para.
+  - `request_repaint()` sem espera fica só para o que responde ao usuário (arrasto, voo,
+    entrada) e para transições com fim.
+  - Antes de entregar, confira com o medidor (F3): parado e sem camadas animadas, os quadros/s
+    caem para perto de zero.
 - **Links precisos:** o alvo do clique é só o trecho do termo (um por linha). O sublinhado fica
   colado no texto, sólido só quando leva a algum lugar. O pulo para na ocorrência exata, que
   pisca, e cliques seguidos percorrem as ocorrências.

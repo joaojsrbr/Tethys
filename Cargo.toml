@@ -26,3 +26,11 @@ opt-level = 1
 
 [profile.dev.package."*"]
 opt-level = 3
+
+# Release (instalador e web): uma unidade de código e LTO deixam o binário menor e o quadro mais
+# barato (o compilador enxerga o egui e o nosso código juntos). Compila mais devagar, mas só no
+# empacotamento; o dia a dia usa o perfil dev acima.
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = "debuginfo"

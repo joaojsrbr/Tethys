@@ -1109,6 +1109,45 @@ pub enum SkyCmd {
 
 const PULSE_KEY: &str = "sky_pulse_on";
 
+/// Aurora do Céu vivo: duas cortinas de luz no alto do céu, ondulando devagar. Cada cortina é uma
+/// faixa de malha com a borda de baixo acesa e a de cima sumindo; dobras de brilho correm ao
+/// longo dela. `t` parado (movimento reduzido) congela as ondas; `w` é o peso da camada.
+fn aurora(p: &egui::Painter, rect: Rect, pan: Vec2, t: f32, w: f32) {
+    if w <= 0.01 {
+        return;
+    }
+    const N: u32 = 72;
+    // (altura da base no céu, intensidade, cor A, cor B, fase)
+    let curtains = [(0.16_f32, 1.0_f32, ROUTE, SYN, 0.0_f32), (0.25, 0.65, SYN, WEP, 2.4)];
+    for (base, gain, ca, cb, ph) in curtains {
+        let mut m = egui::Mesh::default();
+        for k in 0..=N {
+            let u = k as f32 / N as f32;
+            let x = rect.left() - 40.0 + u * (rect.width() + 80.0);
+            // Paralaxe bem leve: a aurora está "longe", anda menos que as estrelas.
+            let xs = x - pan.x * 0.08;
+            let y = rect.top() + rect.height() * base + pan.y * 0.06 + 26.0 * (xs * 0.0045 + t * 0.13 + ph).sin() + 12.0 * (xs * 0.013 - t * 0.21 + ph * 1.7).sin();
+            let h = 60.0 + 55.0 * (0.5 + 0.5 * (xs * 0.007 + t * 0.09 + ph).sin());
+            let fold = 0.4 + 0.6 * (0.5 + 0.5 * (xs * 0.021 + t * 0.35 + ph).sin()).powf(1.6);
+            let ends = (u * 5.0).min((1.0 - u) * 5.0).min(1.0);
+            let col = mix(ca, cb, 0.5 + 0.5 * (xs * 0.0032 + t * 0.07 + ph).sin());
+            let a = 0.08 * gain * w * fold * ends;
+            m.colored_vertex(pos2(x, y + 12.0), Color32::TRANSPARENT);
+            m.colored_vertex(pos2(x, y), with_alpha(col, a));
+            m.colored_vertex(pos2(x, y - h * 0.35), with_alpha(col, a * 0.5));
+            m.colored_vertex(pos2(x, y - h), Color32::TRANSPARENT);
+            if k > 0 {
+                let (a0, b0) = ((k - 1) * 4, k * 4);
+                for r in 0..3 {
+                    m.add_triangle(a0 + r, b0 + r, a0 + r + 1);
+                    m.add_triangle(a0 + r + 1, b0 + r, b0 + r + 1);
+                }
+            }
+        }
+        p.add(m);
+    }
+}
+
 /// Pulso de entrada ligado? (conta.db; padrão ligado)
 fn pulse_enabled(ctx: &egui::Context) -> bool {
     crate::user::get_or_migrate::<bool>(ctx, PULSE_KEY, egui::Id::unique(PULSE_KEY)).unwrap_or(true)
@@ -1247,6 +1286,8 @@ pub struct SkyState {
     orbit_speed: u8,
     /// Início da onda de choque da ejeção do buraco negro.
     hole_burst: Option<f64>,
+    /// Inércia do arrasto (px/s): soltar o céu com o mouse em movimento faz ele deslizar e parar.
+    fling: Vec2,
     ripple: Option<(u32, f64)>,
     /// Rota de sinergia (Shift+clique): de → até.
     route: Option<(u32, u32)>,
@@ -1361,6 +1402,7 @@ impl Default for SkyState {
             orbit_t: 0.0,
             orbit_speed: 0,
             hole_burst: None,
+            fling: Vec2::ZERO,
             ripple: None,
             route: None,
             hidden: vec![],
@@ -1440,6 +1482,7 @@ impl SkyState {
     fn fit(&mut self) {
         self.fit_req = true;
         self.follow = None;
+        self.fling = Vec2::ZERO;
     }
     fn zoom_by(&mut self, f: f32) {
         let z1 = (self.zoom_t * f).clamp(0.5, 8.0);
@@ -2364,6 +2407,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
             st.pan_t = q - c0 - (world - c0) * z1;
             st.zoom_t = z1;
             st.follow = None;
+            st.fling = Vec2::ZERO;
         }
     }
     // Arrastando uma estrela (até o buraco negro) ou o laço (Shift) o céu não se move.
@@ -2371,9 +2415,23 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     let lassoing = ui.input(|i| i.modifiers.shift) || !st.feats.lasso.is_empty();
     if resp.dragged() && ptr_raw.is_some() && st.drag_star.is_none() && !lassoing {
         st.follow = None;
-        st.pan_t += resp.drag_delta();
+        let d = resp.drag_delta();
+        st.pan_t += d;
         st.pan = st.pan_t;
+        // Velocidade do arrasto, suavizada: um quadro parado no fim já "freia" a inércia.
+        let v = d / dt.max(1.0 / 240.0);
+        st.fling += (v - st.fling) * 0.4;
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+    } else if reduced || resp.is_pointer_button_down_on() {
+        st.fling = Vec2::ZERO;
+    } else if st.fling.length() > 12.0 {
+        // Soltou com o céu em movimento: desliza e para (atrito exponencial, ~0,6 s).
+        st.pan_t += st.fling * dt;
+        st.pan = st.pan_t;
+        st.fling *= (-dt * 5.5).exp();
+        ui.ctx().request_repaint();
+    } else {
+        st.fling = Vec2::ZERO;
     }
 
     // --- Arranjos: posições 0–1 em cada um ---
@@ -2451,7 +2509,19 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         }
     }
     let lim = plot.size() * (st.zoom_t - 1.0).max(0.0) / 2.0 + vec2(160.0, 120.0);
+    let free = st.pan_t;
     st.pan_t = vec2(st.pan_t.x.clamp(-lim.x, lim.x), st.pan_t.y.clamp(-lim.y, lim.y));
+    // Bateu na borda: a inércia daquele eixo acaba ali (sem empurrar contra o limite).
+    if free.x != st.pan_t.x {
+        st.fling.x = 0.0;
+    }
+    if free.y != st.pan_t.y {
+        st.fling.y = 0.0;
+    }
+    // A câmera seguindo uma estrela (busca, setas, voo) manda sozinha.
+    if st.follow.is_some() {
+        st.fling = Vec2::ZERO;
+    }
     let a = if reduced { 1.0 } else { 1.0 - (-dt * 11.0).exp() };
     st.zoom += (st.zoom_t - st.zoom) * a;
     st.pan += (st.pan_t - st.pan) * a;
@@ -2464,17 +2534,37 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     let to_screen = |w: Pos2| c0 + (w - c0) * zoom + pan;
     let mut screen: Vec<Pos2> = units.iter().map(|u| to_screen(world_of(*u))).collect();
 
-    // Poeira: três profundidades (paralaxe com a câmera).
+    // Poeira: três profundidades (paralaxe com a câmera). Com o Céu vivo, um terço dela cintila,
+    // cada grão no seu ritmo, e umas poucas estrelas distantes brilham com raios em cruz.
+    let alive = if reduced { 0.0 } else { ui.ctx().animate_bool_with_time(egui::Id::unique(("sky_layer_k", Layer::Ambience as usize)), st.on(Layer::Ambience), 0.35) };
+    let wrap = |q: Pos2| pos2(rect.left() + (q.x - rect.left()).rem_euclid(rect.width()), rect.top() + (q.y - rect.top()).rem_euclid(rect.height()));
     let mut rng = Rng::new(77);
     let mut dust = egui::Mesh::default();
-    for _ in 0..420 {
+    for k in 0..420 {
         let w = pos2(rect.left() + rng.next() * rect.width(), rect.top() + rng.next() * rect.height());
         let depth = 0.1 + 0.35 * rng.next();
-        let q = c0 + (w - c0) * (1.0 + (zoom - 1.0) * depth) + pan * depth;
-        let q = pos2(rect.left() + (q.x - rect.left()).rem_euclid(rect.width()), rect.top() + (q.y - rect.top()).rem_euclid(rect.height()));
-        dust.add_colored_rect(Rect::from_center_size(q, Vec2::splat(0.5 + rng.next() * 1.1)), with_alpha(STAR, 0.03 + 0.13 * rng.next()));
+        let q = wrap(c0 + (w - c0) * (1.0 + (zoom - 1.0) * depth) + pan * depth);
+        let (size, base) = (0.5 + rng.next() * 1.1, 0.03 + 0.13 * rng.next());
+        let tw = if k % 3 == 0 && alive > 0.0 { 1.0 - alive * 0.6 * (0.5 + 0.5 * (now * (0.5 + 1.8 * rng.next()) + k as f32 * 2.17).sin()) } else { 1.0 };
+        dust.add_colored_rect(Rect::from_center_size(q, Vec2::splat(size)), with_alpha(STAR, base * tw));
     }
     p.add(dust);
+    if alive > 0.01 {
+        let mut rg = Rng::new(9031);
+        for k in 0..14 {
+            let w = pos2(rect.left() + rg.next() * rect.width(), rect.top() + rg.next() * rect.height());
+            let q = wrap(c0 + (w - c0) * (1.0 + (zoom - 1.0) * 0.06) + pan * 0.06);
+            let tint = [STAR, WEP, HOLE, SYN][k % 4];
+            let breathe = 0.55 + 0.45 * (now * (0.35 + 0.4 * rg.next()) + k as f32 * 1.7).sin();
+            let a = alive * breathe * (0.35 + 0.4 * rg.next());
+            let l = 5.0 + 7.0 * rg.next();
+            let col = with_alpha(mix(tint, STAR, 0.6), 0.5 * a);
+            radial(&p, q, Vec2::splat(l * 0.9), with_alpha(tint, 0.18 * a));
+            p.line_segment([q - vec2(l, 0.0), q + vec2(l, 0.0)], Stroke::new(0.7, col));
+            p.line_segment([q - vec2(0.0, l * 1.3), q + vec2(0.0, l * 1.3)], Stroke::new(0.7, col));
+            p.circle_filled(q, 1.1, with_alpha(STAR, 0.9 * a));
+        }
+    }
 
     // --- Entrada: pulso de calibração que sai da estrela em foco (selecionada ou vista por
     // último), na cor dela, e acende as outras conforme passa ---
@@ -2801,7 +2891,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
             let spread = ids.iter().map(|i| screen[*i].distance(c)).fold(0.0, f32::max) + 18.0 * zoom.sqrt();
             tracks.push((c, *col, spread));
         }
-        ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
+        crate::motion::ambient(ui.ctx(), 33);
     }
     // Voo entre arranjos: de onde a estrela estava (retrato na troca) até onde ela está agora no
     // arranjo novo, com um arco leve para cima. Escalonado pelo `delay` de cada estrela.
@@ -3000,7 +3090,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
             in_hole.len()
         ));
         if !reduced {
-            ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
+            crate::motion::ambient(ui.ctx(), 33);
         }
     }
     // Céu vivo: Via Láctea (faixa diagonal de névoa, com paralaxe leve).
@@ -3013,8 +3103,9 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
             let q = a0.lerp(a1, t) + vec2(0.0, (rg.next() - 0.5) * 110.0) + pan * 0.2;
             radial(&p, q, Vec2::splat(150.0 + 140.0 * rg.next()), with_alpha(mix(SYN, STAR, 0.4), 0.022 * w_amb));
         }
+        aurora(&p, rect, pan, if reduced { 0.0 } else { now }, w_amb);
         if !reduced {
-            ui.ctx().request_repaint_after(std::time::Duration::from_millis(40));
+            crate::motion::ambient(ui.ctx(), 40);
         }
     }
     // Estrela cadente (Céu vivo): de tempos em tempos um meteoro cruza o céu e cai numa estrela
@@ -3273,7 +3364,13 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     }
     st.bones = bones_cache;
     if w_el > 0.01 {
-        for e in els {
+        // Nebulosas de verdade na GPU (ruído com filamentos e faixas escuras, escorrendo devagar);
+        // sem GPU, os dois halos de antes.
+        let gpu = crate::gpu::ready();
+        let mut nebulae: Vec<crate::gpu::Nebula> = vec![];
+        // Lugar reservado: a nebulosa fica atrás dos contornos e nomes desenhados no laço.
+        let neb_slot = p.add(egui::Shape::Noop);
+        for (k, e) in els.iter().enumerate() {
             let pts: Vec<Pos2> = stars.iter().zip(&screen).filter(|(s, _)| s.r.element_id == e.id).map(|(_, q)| *q).collect();
             if pts.is_empty() {
                 continue;
@@ -3283,8 +3380,12 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
             let col = element_color(&e.key);
             // Nebulosa: forte nos aglomerados, sutil na sinergia (mostra onde o elemento se junta).
             let na = 0.09 * w_el;
-            radial(&p, c, Vec2::splat(spread * 2.2), with_alpha(col, na));
-            radial(&p, c, Vec2::splat(spread * 1.1), with_alpha(col, na * 0.8));
+            if gpu {
+                nebulae.push(crate::gpu::Nebula { center: c, radius: spread * 1.6 + 30.0, color: col, intensity: 0.42 * w_el, seed: k as f32 + e.id as f32 * 0.37 });
+            } else {
+                radial(&p, c, Vec2::splat(spread * 2.2), with_alpha(col, na));
+                radial(&p, c, Vec2::splat(spread * 1.1), with_alpha(col, na * 0.8));
+            }
             if w_el > 0.01 {
                 p.circle_stroke(c, spread + 14.0, Stroke::new(1.0, with_alpha(col, 0.16 * w_el)));
                 let ly = c.y + spread + 30.0;
@@ -3292,6 +3393,12 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
                     super::paint_icon(ui, &cx.store.asset_uri(icon), Rect::from_center_size(pos2(c.x, ly - 18.0), Vec2::splat(16.0)), with_alpha(Color32::WHITE, 0.8 * w_el));
                 }
                 p.text(pos2(c.x, ly), Align2::CENTER_TOP, format!("{} · {}", loc(&e.name), pts.len()), FontId::proportional(FS_LABEL), with_alpha(col, 0.9 * w_el));
+            }
+        }
+        if gpu && !nebulae.is_empty() {
+            p.set(neb_slot, crate::gpu::nebulae(rect, &nebulae, if reduced { 0.0 } else { now }, Vec2::ZERO));
+            if !reduced {
+                crate::motion::ambient(ui.ctx(), 50);
             }
         }
     }
@@ -3764,6 +3871,11 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     let scale = zoom.sqrt().clamp(0.8, 2.4);
     let mut entering = false;
     let mut card_dots: Vec<(Pos2, Color32, bool)> = vec![];
+    // Brilho das estrelas: na GPU, um bloom aditivo de verdade (núcleo, halo e raios), todo numa
+    // chamada atrás dos núcleos; sem GPU, o halo em malha de antes.
+    let gpu = crate::gpu::ready();
+    let glow_slot = p.add(egui::Shape::Noop);
+    let mut glows: Vec<crate::gpu::Glow> = vec![];
     for i in idx {
         let s = &stars[i];
         let (pos, f) = shown[i];
@@ -3807,7 +3919,14 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         let central = 1.0 + w_web * (0.9 * graph.rank.get(&s.r.id).copied().unwrap_or(0.0) - 0.3);
         let r = s.size * scale * central + 1.2 * pulse + if on { 1.3 } else { 0.0 };
         let core = with_alpha(mix(s.color, STAR, 0.55), alpha);
-        radial(&p, pos, Vec2::splat(r * 5.5 + 10.0 * f + 14.0 * flash), with_alpha(s.color, (0.16 + 0.14 * f + if on { 0.18 } else { 0.0 } + 0.2 * pulse + 0.14 * flash) * alpha * tw));
+        let halo_r = r * 5.5 + 10.0 * f + 14.0 * flash;
+        let halo_a = (0.16 + 0.14 * f + if on { 0.18 } else { 0.0 } + 0.2 * pulse + 0.14 * flash) * alpha * tw;
+        if gpu {
+            let spikes = if s.r.rarity >= 5 { 0.9 } else { 0.25 } * (1.0 - f) * alpha.min(1.0);
+            glows.push(crate::gpu::Glow { center: pos, radius: halo_r * 1.35, color: with_alpha(s.color, (halo_a * 2.4).min(1.0)), spikes });
+        } else {
+            radial(&p, pos, Vec2::splat(halo_r), with_alpha(s.color, halo_a));
+        }
         let max_pr = if s.r.rarity >= 5 { 16.0 } else { 13.0 } * (1.0 + zoom_f * 0.4);
         let pr = egui::lerp(r..=max_pr, f);
         let sel = hovered == Some(i) || st.sel == Some(s.r.id);
@@ -3820,7 +3939,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
             p.circle_stroke(pos, pr, Stroke::new(if sel { 2.0 } else { 1.3 }, with_alpha(if sel { STAR } else { s.color }, (0.5 + 0.5 * a) * alpha.max(0.35))));
         } else {
             p.circle_filled(pos, r, with_alpha(core, tw));
-            if s.r.rarity >= 5 && alpha > 0.3 {
+            if s.r.rarity >= 5 && alpha > 0.3 && !gpu {
                 let l = r * 3.4;
                 let sc = with_alpha(mix(s.color, STAR, 0.7), 0.28 * alpha * tw);
                 p.line_segment([pos - vec2(l, 0.0), pos + vec2(l, 0.0)], Stroke::new(0.8, sc));
@@ -3842,6 +3961,10 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
                 p.line_segment([pos + vec2(a0.cos(), a0.sin()) * rr, pos + vec2(a1.cos(), a1.sin()) * rr], Stroke::new(1.2, with_alpha(STAR, 0.7)));
             }
         }
+    }
+
+    if gpu {
+        p.set(glow_slot, crate::gpu::glows(rect, glows));
     }
 
     // --- Planetas: armas recomendadas orbitando a estrela em foco ---
@@ -4029,7 +4152,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
             let tr = Rect::from_min_size(q + vec2(r * 0.7 + 2.0, -r - 12.0), tag.size() + vec2(10.0, 4.0));
             p.rect_filled(tr, 6.0, with_alpha(SIGNAL, 0.85));
             p.galley(tr.min + vec2(5.0, 2.0), tag, STAR);
-            ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
+            crate::motion::ambient(ui.ctx(), 50);
         }
     }
     // Nomes das constelações: junto da estrela-nome (abaixo, à direita, à esquerda ou acima),
@@ -4594,7 +4717,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     if animating {
         ui.ctx().request_repaint();
     } else if !reduced && (flowing || (favs && !cx.favorites.is_empty()) || st.feats.compare.is_some() || [Layer::Horizon, Layer::Fog, Layer::Belt, Layer::Trend].iter().any(|l| st.on(*l))) {
-        ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
+        crate::motion::ambient(ui.ctx(), 33);
     }
     (focus_id, why)
 }

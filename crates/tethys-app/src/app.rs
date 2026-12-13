@@ -1719,8 +1719,9 @@ impl TethysApp {
 }
 
 impl eframe::App for TethysApp {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        crate::perf::frame(&ctx, frame);
         ctx.data_mut(|d| d.insert_temp(egui::Id::unique(theme::REDUCE_MOTION), self.reduce_motion));
         crate::motion::track_input(&ctx);
         // Escala: automática pela largura da janela × a escolhida pelo usuário.
@@ -1872,6 +1873,7 @@ impl eframe::App for TethysApp {
         self.resize_edges(&ctx);
         self.window_edge(&ctx);
         self.apply_actions(&ctx);
+        crate::perf::paint(&ctx);
         // Favoritos e planos mudaram neste quadro: vão para o conta.db (a fila junta mudanças seguidas).
         if self.favorites != self.saved_favorites {
             crate::user::set(&ctx, KEY_FAVORITES, &self.favorites);

@@ -7,6 +7,20 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Adicionado
+- **Medidor de desempenho (F3)** (`perf.rs`): mostra quadros/s, ms de CPU por quadro (com gráfico e a linha de 16,7 ms), texturas na GPU e a memória. No desktop é a memória privada do processo; na web, a memória do WebAssembly. Funciona igual no Windows e no navegador.
+- **Céu mais fluido e vivo:**
+  - **Inércia no arrasto:** soltar o céu em movimento faz ele deslizar e frear; um clique segura. A rolagem, o enquadramento e a câmera seguindo uma estrela cancelam a inércia, assim como bater na borda.
+  - **Céu vivo:**
+    - Aurora com duas cortinas de luz no alto, com ondas e dobras de brilho e paralaxe leve.
+    - Um terço da poeira cintila.
+    - Estrelas distantes respiram com raios em cruz.
+  - **Movimento reduzido:** desliga a inércia e congela a aurora.
+- **Céu pintado na GPU** (`gpu.rs`, shaders próprios via `egui_glow::CallbackFn`). É o mesmo código no OpenGL do Windows e no WebGL2 da web. Se a GPU não aceitar, volta sozinho ao desenho em malhas.
+  - **Nebulosas reais por elemento:** ruído fractal com domínio torcido, filamentos que escorrem devagar, faixas escuras e núcleo aceso, na cor de cada elemento, atrás dos aglomerados.
+  - **Bloom das estrelas:** núcleo, halo e raios em cruz numa única chamada aditiva. Os raios são mais fortes nas 5★. Substitui os halos em leque.
+- **Desempenho:**
+  - **Animações de ambiente** (céu vivo, órbitas, brilhos, buraco negro): com a janela em segundo plano rodam a um quarto dos quadros. Minimizada, não pintam nada (`motion::ambient`). Antes pediam um quadro a cada 33 ms mesmo fora de foco.
+  - **Perfil `release`:** LTO completo, uma unidade de código e sem símbolos de depuração. O wasm do app caiu de 17,6 para 11,4 MB (−35%) e o do worker de 2,7 para 1,8 MB. O perfil dev (`npm run dev`) não muda.
 - **Céu cruza o resto do app** (`views/sky/feats.rs`). Tudo vem de dados reais; ver [SKY.md](SKY.md#recursos-que-cruzam-o-app).
   - **Camadas novas:**
     - **Meteoros:** as 5★ do histórico de convocações viram crateras (uma por cópia), com rachadura no 50/50 perdido. "Reviver convocações" toca o histórico em ordem.
