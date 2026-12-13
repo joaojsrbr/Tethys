@@ -32,6 +32,7 @@ mod feats;
 mod games;
 mod gravity;
 pub mod link;
+mod meta;
 
 /// Cor da sinergia (arranjo e ligações de "aparecem juntos").
 pub const SYN: Color32 = Color32::from_rgb(0xA7, 0x8B, 0xFA);
@@ -1299,6 +1300,8 @@ pub struct SkyState {
     idle_t: f64,
     /// Molas da sinergia (ver `gravity.rs`).
     grav: gravity::Gravity,
+    /// Régua da história do meta aberta.
+    meta: Option<meta::MetaView>,
     ripple: Option<(u32, f64)>,
     /// Rota de sinergia (Shift+clique): de → até.
     route: Option<(u32, u32)>,
@@ -1418,6 +1421,7 @@ impl Default for SkyState {
             cinema: None,
             idle_t: 0.0,
             grav: gravity::Gravity::default(),
+            meta: None,
             ripple: None,
             route: None,
             hidden: vec![],
@@ -2138,6 +2142,9 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
     }
     let feat_rects = feats::panels(ui, cx, &lib, st, &fd, area);
     st.blocked.extend(feat_rects);
+    let hist = meta::history(ui.ctx(), cx, &lib);
+    let meta_rect = meta::panel(ui, st, &hist, area);
+    st.blocked.extend(meta_rect);
     hud(ui, cx, &lib, st, area, &matches, ease_out(hk_raw));
     zoom_controls(ui, st, area, if pk * (1.0 - mn) > 0.0 { reserve } else { 0.0 });
     if pk > 0.001 {
@@ -3933,6 +3940,9 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         ui.ctx().request_repaint();
     }
     feats::under(&p, ui, cx, lib, &mut st.feats, &fd, &scene);
+    // História do meta: a régua aberta muda o tamanho das estrelas e mostra a teia da época.
+    let hist = meta::history(ui.ctx(), cx, lib);
+    meta::draw(&p, st.meta.as_ref(), &hist, &scene);
     let (fog_k, bang_tl) = (feat_k[Layer::Fog as usize], w_tl);
 
     // --- Estrelas ---
@@ -3989,7 +3999,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         let pulse = if favs && fav && !reduced { (now * 2.4 + s.r.id as f32).sin() * 0.5 + 0.5 } else { 0.0 };
         // Na sinergia, o tamanho segue a centralidade (PageRank): 70% a 160%.
         let central = 1.0 + w_web * (0.9 * graph.rank.get(&s.r.id).copied().unwrap_or(0.0) - 0.3);
-        let r = s.size * scale * central + 1.2 * pulse + if on { 1.3 } else { 0.0 };
+        let r = s.size * scale * central * meta::star_scale(st.meta.as_ref(), &hist, s.r.id) + 1.2 * pulse + if on { 1.3 } else { 0.0 };
         let core = with_alpha(mix(s.color, STAR, 0.55), alpha);
         let halo_r = r * 5.5 + 10.0 * f + 14.0 * flash;
         let halo_a = (0.16 + 0.14 * f + if on { 0.18 } else { 0.0 } + 0.2 * pulse + 0.14 * flash) * alpha * tw;

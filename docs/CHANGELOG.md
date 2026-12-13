@@ -15,6 +15,10 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
     - Um terço da poeira cintila.
     - Estrelas distantes respiram com raios em cruz.
   - **Movimento reduzido:** desliga a inércia e congela a aurora.
+- **História do meta** (`views/sky/meta.rs`): a cada sync o app guarda um retrato com os guias de cada Resonator e os pares mais frequentes (até 48 retratos). Os dois retratos que o "Em alta" já tinha entram como os primeiros, só com os guias.
+  - **Botão "História do meta":** abre uma régua com um ponto por retrato, que dá para arrastar ou clicar, e um ▶ que toca do primeiro retrato até hoje.
+  - **No céu:** o tamanho das estrelas segue os guias da época, a teia é a daquele retrato, e anéis verdes e vermelhos marcam quem ganhou ou perdeu até hoje.
+  - **Sem dado inventado:** com menos de dois retratos, a régua diz isso.
 - **Sinergia como gravidade viva** (`views/sky/gravity.rs`). No arranjo Céu, cada estrela tem uma mola até o seu lugar, e as ligações de sinergia viram molas entre estrelas (as fracas ficam de fora).
   - **Pegar uma estrela:** arrastar uma estrela puxa a constelação junto; ao soltar, tudo balança duas ou três vezes e assenta.
   - **Quem chegou desde a última visita** cai do alto e arrasta os vizinhos.
