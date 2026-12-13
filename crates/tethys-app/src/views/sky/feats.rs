@@ -898,10 +898,11 @@ pub(super) fn panels(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     }
     items.push(("◎  Poço dos desejos", "Quem você quer, a agenda e se o seu pity e Astrite dão conta", st.feats.well_open));
     items.push(("▣  Cartão do céu", "Salva uma imagem do céu como está, sem os controles", false));
-    if st.sel.is_some() {
+    // Só com parceiros nos guias (sem eles, o instrumento não teria o que mostrar).
+    if st.sel.is_some_and(|id| st.graph.as_ref().is_some_and(|g| g.neighbors(id).len() >= 2)) {
         items.push(("✧  Astrolábio", "Os parceiros da estrela em foco voam para um anel em volta dela; clique em dois para montar o trio (tecla A)", st.astro.as_ref().is_some_and(super::astrolabe::active)));
     }
-    items.push(("◫  Céu dividido", "Uma lâmina arrastável divide o céu: à direita, a lente do que você tem (ou dos favoritos)", st.split.is_some()));
+    items.push(("◫  Céu dividido", "Uma lâmina arrastável divide o céu: à direita, a lente do que você tem (ou dos favoritos)", st.split.is_some_and(|s| s.closing.is_none())));
     items.push(("⟲  História do meta", "Volta no tempo pelos retratos do meta guardados a cada sync: quem ganhou e perdeu guias", st.meta.is_some()));
     items.push(("◐  Cinema", "O céu sem controles: a câmera passeia pelas constelações (tecla C; liga sozinho depois de 2 min parado)", false));
     // Link só faz sentido na web (é um endereço do site); no app do Windows não aparece.
@@ -977,7 +978,10 @@ pub(super) fn panels(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
                         }
                     }
                 }
-                _ if label.contains("dividido") => st.split = if st.split.is_some() { None } else { Some(super::split::open(t)) },
+                _ if label.contains("dividido") => match st.split.as_mut() {
+                    Some(s) if s.closing.is_none() => super::split::close(s, t),
+                    _ => st.split = Some(super::split::open(t)),
+                },
                 _ if label.contains("meta") => st.meta = if st.meta.is_some() { None } else { Some(super::meta::MetaView { pos: f32::MAX, playing: false }) },
                 _ if label.contains("Cinema") => super::cinema::start(st, t, false),
                 _ if label.contains("link") => {

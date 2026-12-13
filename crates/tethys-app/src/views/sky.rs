@@ -2074,8 +2074,8 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
                 if i.key_pressed(egui::Key::A) {
                     match (st.astro.as_ref().is_some_and(astrolabe::active), st.sel) {
                         (true, _) => astrolabe::close(st, i.time),
-                        (false, Some(id)) => {
-                            astrolabe::open(st, id, i.time);
+                        (false, Some(id)) if !astrolabe::open(st, id, i.time) => {
+                            st.feats.toast = Some(("Sem parceiros nos guias para montar o astrolábio".into(), i.time));
                         }
                         _ => {}
                     }
@@ -2104,6 +2104,12 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
     if st.game.is_none() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         if st.astro.as_ref().is_some_and(astrolabe::active) {
             astrolabe::close(st, now);
+        } else if st.split.is_some_and(|s| s.closing.is_none()) {
+            if let Some(s) = st.split.as_mut() {
+                split::close(s, now);
+            }
+        } else if st.meta.is_some() {
+            st.meta = None;
         } else if st.tour.is_some() {
             st.tour = None;
         } else if st.feats.picking.is_some() {
@@ -4194,14 +4200,17 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
 
     // Meteoros, supernovas, datas de banner, Em alta e o Big Bang, por cima das estrelas.
     feats::over(&p, ui, lib, &mut st.feats, &fd, &scene);
+    let mut split_rects: Vec<Rect> = vec![];
     if let Some(mut sp) = st.split {
         let ro = crate::roster::get(ui.ctx(), cx.store, cx.entered);
-        split::draw(&p, ui, &mut sp, &scene, &ro, cx.favorites, t_now);
-        st.split = Some(sp);
+        let r = split::draw(&p, ui, &mut sp, &scene, &ro, cx.favorites, t_now);
+        split_rects.extend(r.iter().flatten().map(|r| r.expand(4.0)));
+        st.split = r.map(|_| sp);
     }
 
     // --- Rótulos (sem sobreposição; o primeiro a pedir o lugar fica) ---
     let mut taken: Vec<Rect> = st.blocked.clone();
+    taken.extend(split_rects);
     taken.extend(hole_label.map(|r| r.expand(4.0)));
     // Nomes das constelações em arco: nenhum rótulo de estrela por cima deles.
     taken.extend(arc_boxes.iter().copied());
@@ -4221,23 +4230,38 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
             br.translate(vec2(dx, dy))
         };
         let size = vec2(w, 20.0);
+        // Em cima, embaixo, ao lado; para os que não podem sumir, também um degrau mais longe e
+        // nas diagonais (com uma linha fina até a estrela).
+        let side = rad + 8.0 + w / 2.0;
         let spots = [
             pos2(pos.x, pos.y - rad - 15.0),
             pos2(pos.x, pos.y + rad + 15.0),
-            pos2(pos.x + rad + 8.0 + w / 2.0, pos.y),
-            pos2(pos.x - rad - 8.0 - w / 2.0, pos.y),
+            pos2(pos.x + side, pos.y),
+            pos2(pos.x - side, pos.y),
+            pos2(pos.x, pos.y - rad - 39.0),
+            pos2(pos.x, pos.y + rad + 39.0),
+            pos2(pos.x + side, pos.y - rad - 20.0),
+            pos2(pos.x - side, pos.y - rad - 20.0),
+            pos2(pos.x + side, pos.y + rad + 20.0),
+            pos2(pos.x - side, pos.y + rad + 20.0),
         ];
+        let n_spots = if must { spots.len() } else { 4 };
         let free = |br: &Rect| !taken.iter().any(|t| t.expand(2.0).intersects(*br));
         let first = fit(Rect::from_center_size(spots[0], size));
         let br = if strong {
             first
         } else {
-            match spots.iter().map(|c| fit(Rect::from_center_size(*c, size))).find(free) {
+            match spots[..n_spots].iter().map(|c| fit(Rect::from_center_size(*c, size))).find(free) {
                 Some(b) => b,
                 None if must => first,
                 None => return,
             }
         };
+        // Longe da estrela: um fio liga o rótulo a ela.
+        if br.distance_to_pos(pos) > rad + 26.0 {
+            let a = br.center() + (pos - br.center()).normalized() * (br.size().min_elem() / 2.0);
+            p.line_segment([a, pos + (br.center() - pos).normalized() * (rad + 3.0)], Stroke::new(0.8, with_alpha(LINE_STRONG, 0.9)));
+        }
         taken.push(br);
         p.rect(br, 10.0, with_alpha(theme::hex_color("#0B0D14").unwrap_or(BASE), 0.82), Stroke::new(1.0, if strong { with_alpha(STAR, 0.5) } else { with_alpha(LINE, 0.9) }), egui::StrokeKind::Inside);
         let mut x = br.left() + 6.0;

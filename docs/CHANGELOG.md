@@ -15,35 +15,28 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
     - Um terço da poeira cintila.
     - Estrelas distantes respiram com raios em cruz.
   - **Movimento reduzido:** desliga a inércia e congela a aurora.
-- **Planetário 3D** (`views/sky/planetarium.rs`; tecla P ou botão "Planetário"). O arranjo de sinergia vira uma abóbada esférica vista de dentro, em perspectiva.
-  - **Câmera:** arrastar olha em volta com inércia, e a roda muda o campo de visão. Parada, a abóbada gira devagar.
-  - **Céu e horizonte:** montanhas procedurais, pontos cardeais e a cor do céu pela hora local (noite, madrugada, aurora, dia, crepúsculo), com 900 estrelas de fundo.
-  - **Constelações:** arcos que seguem a curva da esfera, com o nome na estrela-guia.
-  - **Clique numa estrela:** volta ao céu plano voando até ela.
-- **Céu dividido** (`views/sky/split.rs`; botão "Céu dividido"). Uma lâmina de luz arrastável corta o céu: à esquerda fica o céu inteiro, e à direita uma lente.
-  - **Lentes:** "O que eu tenho" e "Favoritos". O rótulo troca entre elas e mostra a contagem.
-  - **Na lente:** quem falta vira um buraco escuro com contorno tracejado, e quem você tem ganha um anel.
-  - **Na lâmina:** as estrelas que atravessam se esticam.
-- **Barra de recursos que nunca corta:** sem espaço para os nomes, vira só ícones, com o nome no tooltip.
-- **Sua galáxia de convocações** (`views/sky/galaxy.rs`; botão "Sua galáxia" quando há histórico importado). O histórico vira uma galáxia espiral num disco inclinado que gira devagar.
-  - **Braços:** um por banner, com os tiros em ordem do centro para fora.
-  - **Estrelas:** 3★ são poeira, 4★ são estrelas violeta e 5★ são supernovas douradas com raios (bloom na GPU). O 50/50 perdido vira uma binária com a padrão girando em volta.
-  - **Informação:** total de tiros, 5★ e desde quando. A legenda traz cada braço, e o hover mostra nome, banner e data.
-- **Espectroscopia da estrela** (`views/sky/spectrum.rs`; tecla S ou botão "Espectro" com uma estrela em foco). A luz da estrela passa por um prisma e abre num espectro com quatro regiões:
-  - **Elemento.**
-  - **Armas recomendadas:** mais largas quanto maior a raridade.
-  - **Parceiros:** os titulares do guia e os que mais aparecem junto. Quem você não tem vira linha de absorção escura.
-  - **Materiais específicos:** acendem se ela está num plano de farm marcado.
-
-  Passar o mouse numa linha mostra o nome, e o rodapé conta quantos parceiros faltam.
-- **Atalhos novos na lista do "?"** do céu: C, A, S e F3.
-- **Astrolábio de times** (`views/sky/astrolabe.rs`; tecla A ou botão "Astrolábio" com uma estrela em foco). É um instrumento de anéis: a principal fica no centro, e cada uma das duas vagas é um anel com os 10 parceiros que mais aparecem com ela nos guias.
-  - **Girar um anel:** arrastando, rolando ou clicando num nome, o candidato vai para debaixo da agulha.
-  - **Travar:** perto do trio mais forte, os anéis travam, ficam dourados e pulsam.
-  - **Leitura:** mostra os três pares reais ("vezes juntos nos guias"), e quem você não tem aparece apagado.
-  - **"Salvar em Equipes"** cria o time.
+- **Recursos do Céu dentro do próprio mapa.** Nada de tela por cima: tudo acontece nas estrelas de verdade, que mantêm retrato, seleção, busca, zoom e arrasto. Ver a regra anti-slop em [DESIGN_QUALITY.md](DESIGN_QUALITY.md#6-sem-ai-slop).
+- **Arranjo Convocações** (`views/sky/galaxy.rs`; 4º arranjo, tecla 4). As estrelas voam até uma galáxia espiral.
+  - **Com histórico importado:**
+    - Um braço por banner, e o raio é o tempo, do primeiro tiro (centro) ao mais recente (borda), igual para todos os braços.
+    - Cada Resonator fica no ponto em que você o tirou pela primeira vez, e quem falta fica num halo apagado.
+    - Os outros tiros são poeira e bruma, só nos trechos com tiros.
+    - 5★ dourada, 4★ violeta. O 50/50 perdido ganha uma companheira binária girando em volta da estrela.
+  - **Sem histórico:** a galáxia dos lançamentos, com um braço por elemento, na ordem da fonte.
+  - A teia de sinergia sai nesse arranjo (cruzaria os braços).
+- **Astrolábio de times** (`views/sky/astrolabe.rs`; tecla A ou trilho, com uma estrela em foco que tenha parceiros nos guias). A câmera voa até a estrela, e os 10 parceiros que mais aparecem com ela saem do lugar e voam até um anel em volta dela, com retrato.
+  - **Escolher o trio:** os dois escolhidos descem para o anel de dentro e formam um triângulo de luz. Clicar noutro parceiro troca o mais antigo.
+  - **Medidor:** um arco mostra a afinidade (pares dos guias) em relação ao melhor trio. Perto dele, trava em ouro com um pulso.
+  - **Saída:** "Salvar em Equipes" cria o time. Fechar (Esc, A, clique fora) devolve as estrelas ao lugar pelo mesmo caminho.
+  - Sem parceiros nos guias (como na web), o botão não aparece e a tecla avisa.
+- **Céu dividido** (`views/sky/split.rs`). Uma lâmina de luz arrastável corta o céu: à esquerda fica o céu inteiro, e à direita uma lente ("O que eu tenho" ou "Favoritos").
+  - **Na lente:** quem falta recua sob um véu da cor da noite, e quem você tem ganha um anel aceso.
+  - **Os rótulos** ficam presos à alça, e os nomes das estrelas desviam deles.
+  - **Entrar e sair:** a lâmina entra pela direita e volta por ela ao fechar (Esc ou trilho).
+- **Trilho de instrumentos:** os recursos viram uma coluna de ícones na borda direita do céu, à esquerda do painel da estrela, agrupados por fios. Passar o mouse abre uma etiqueta com o nome e o que faz. O rodapé fica para as dicas e o "?".
+- **Atalhos novos na lista do "?"** do céu: 1–4, C, A e F3.
 - **História do meta** (`views/sky/meta.rs`): a cada sync o app guarda um retrato com os guias de cada Resonator e os pares mais frequentes (até 48 retratos). Os dois retratos que o "Em alta" já tinha entram como os primeiros, só com os guias.
-  - **Botão "História do meta":** abre uma régua com um ponto por retrato, que dá para arrastar ou clicar, e um ▶ que toca do primeiro retrato até hoje.
+  - **Botão "História do meta":** abre uma régua com um ponto por retrato, que dá para arrastar ou clicar, e um ▶ que toca do primeiro retrato até hoje. Entra subindo e sai descendo; fecha pelo ✕ ou com Esc.
   - **No céu:** o tamanho das estrelas segue os guias da época, a teia é a daquele retrato, e anéis verdes e vermelhos marcam quem ganhou ou perdeu até hoje.
   - **Sem dado inventado:** com menos de dois retratos, a régua diz isso.
 - **Sinergia como gravidade viva** (`views/sky/gravity.rs`). No arranjo Céu, cada estrela tem uma mola até o seu lugar, e as ligações de sinergia viram molas entre estrelas (as fracas ficam de fora).
@@ -53,12 +46,12 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
   - **Movimento reduzido** e os outros arranjos desligam a gravidade.
 - **Modo cinema no Céu** (`views/sky/cinema.rs`): o céu sem controles, como num planetário. A câmera passa de constelação em constelação (9 s cada) e aproxima devagar.
   - **Na tela:** barras de cinema em cima e embaixo, o nome da constelação grande em serifa com a guia e os membros, e o progresso em traços na cor de cada constelação.
-  - **Como liga:** pelo botão "Modo cinema", pela tecla C, ou sozinho depois de 2 min parado no céu. Ligar sozinho só acontece com a janela em foco e sem "Reduzir movimento".
+  - **Como liga:** pelo botão "Cinema" do trilho, pela tecla C, ou sozinho depois de 2 min parado no céu. Ligar sozinho só acontece com a janela em foco e sem "Reduzir movimento".
   - **Como sai:** com qualquer tecla, clique, rolagem ou movimento de mouse.
   - **Janela fora de foco:** o cinema pausa e não gasta quadros.
 - **Link do céu** (`views/sky/link.rs`): guarda o arranjo, a estrela em foco e as camadas, no formato `#ceu?modo=elementos&foco=1404&camadas=0.2.5`.
   - **Na web:** a URL acompanha o céu (`replaceState`, sem encher o "voltar"). Abrir ou colar um link desses abre o Céu assim, e sair do Céu limpa o fragmento.
-  - **"Copiar link"** na barra de recursos copia o endereço da versão web. No desktop, `tethys --link "<endereço>"` abre o céu do link.
+  - **"Copiar link"** (só na web) copia o endereço. No desktop, `tethys --link "<endereço>"` abre o céu do link.
 - **Céu pintado na GPU** (`gpu.rs`, shaders próprios via `egui_glow::CallbackFn`). É o mesmo código no OpenGL do Windows e no WebGL2 da web. Se a GPU não aceitar, volta sozinho ao desenho em malhas.
   - **Nebulosas reais por elemento:** ruído fractal com domínio torcido, filamentos que escorrem devagar, faixas escuras e núcleo aceso, na cor de cada elemento, atrás dos aglomerados.
   - **Bloom das estrelas:** núcleo, halo e raios em cruz numa única chamada aditiva. Os raios são mais fortes nas 5★. Substitui os halos em leque.

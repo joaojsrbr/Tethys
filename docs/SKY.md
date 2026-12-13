@@ -2,13 +2,14 @@
 
 O Início do app (`crates/tethys-app/src/views/sky.rs`). Cada Resonator é uma estrela. As posições, os grupos e as ligações saem dos dados sincronizados (perfil, guias oficiais da Kuro); nada está escrito à mão.
 
-## Arranjos (teclas 1–3)
+## Arranjos (teclas 1–4)
 
 - **Céu**: o arranjo de sinergia. Quem anda junto nos guias fica perto.
 - **Linha do tempo**: as estrelas em ordem de lançamento.
 - **Elementos**: um aglomerado por elemento.
+- **Convocações**: a sua galáxia de tiros (ver Instrumentos e modos).
 
-As camadas valem nos **três** arranjos. Só as **Órbitas** dependem do arranjo Céu.
+As camadas valem em todos os arranjos. Só as **Órbitas** dependem do Céu e de Elementos. Em Convocações, Sinergia, Constelações, Buraco negro e Cinturão ficam de fora: a posição é o tiro, e essas camadas cruzariam os braços.
 
 ## Camadas
 
@@ -107,19 +108,19 @@ Ficam em `views/sky/feats.rs`. Os dados são lidos uma vez por entrada na tela, 
 
 ## Instrumentos e modos
 
-Cada um fica num arquivo em `views/sky/`. Tudo sai de dados reais: guias, roster, planos, histórico e retratos guardados.
+Cada um fica num arquivo em `views/sky/`. Tudo sai de dados reais: guias, roster, planos, histórico e retratos guardados. **Tudo acontece no próprio mapa:** as estrelas de verdade se movem; nenhum recurso é uma tela por cima (regra em [DESIGN_QUALITY.md](DESIGN_QUALITY.md#6-sem-ai-slop)). Os botões ficam no trilho de instrumentos, na borda direita.
 
 | Recurso | Arquivo · atalho | O que faz |
 |---|---|---|
+| Arranjo Convocações | `galaxy.rs` · 4 | As estrelas voam para uma galáxia. Com histórico: um braço por banner, raio = tempo do tiro (igual para todos), cada Resonator onde foi tirado pela primeira vez, quem falta no halo, binária no 50/50 perdido. Sem histórico: um braço por elemento, na ordem da fonte |
+| Astrolábio | `astrolabe.rs` · A | Os parceiros da estrela em foco voam até um anel em volta dela. Os dois escolhidos descem ao anel de dentro (trio em luz), e o arco mede a afinidade contra o melhor trio. "Salvar em Equipes" cria o time; ao fechar, as estrelas voltam |
 | Gravidade de sinergia | `gravity.rs` | No arranjo Céu, as ligações viram molas. Arrastar uma estrela puxa a constelação, e ao soltar tudo balança e assenta. Novatos caem do alto. Parado, nada roda |
+| Céu dividido | `split.rs` · Esc fecha | Lâmina arrastável com a lente "O que eu tenho" ou "Favoritos". Quem falta recua sob um véu; os rótulos andam presos à alça |
+| História do meta | `meta.rs` · Esc fecha | Um retrato por sync (`sky_meta_hist`: guias e pares mais frequentes, até 48). A régua com ▶ muda o tamanho das estrelas e a teia, com anéis de ganho e perda até hoje |
 | Modo cinema | `cinema.rs` · C | Sem controles: barras de cinema, títulos em serifa e câmera que passa pelas constelações. Liga sozinho após 2 min parado (só com a janela em foco) e pausa fora de foco |
-| Link do céu | `link.rs` | `#ceu?modo=…&foco=…&camadas=…`. A URL da web acompanha o céu. "Copiar link" copia o endereço, e no desktop `--link` abre |
-| História do meta | `meta.rs` | Um retrato por sync (`sky_meta_hist`: guias e pares mais frequentes, até 48). A régua com ▶ muda o tamanho das estrelas e a teia, com anéis de ganho e perda até hoje |
-| Astrolábio | `astrolabe.rs` · A | Anéis de parceiros em volta da estrela em foco. Trava no trio mais forte pelos pares dos guias, e "Salvar em Equipes" cria o time |
-| Espectro | `spectrum.rs` · S | Prisma com elemento, armas, parceiros e materiais. O que falta vira linha de absorção |
-| Sua galáxia | `galaxy.rs` | O histórico de convocações em espiral, um braço por banner. 5★ são supernovas, e o 50/50 perdido é binária |
-| Céu dividido | `split.rs` | Lâmina arrastável com a lente "O que eu tenho" ou "Favoritos" |
-| Planetário | `planetarium.rs` · P | Abóbada 3D em perspectiva, com horizonte, cor da hora local e constelações em arcos |
+| Link do céu | `link.rs` | `#ceu?modo=…&foco=…&camadas=…`. A URL da web acompanha o céu, e "Copiar link" (só na web) copia o endereço. No desktop, `--link` abre |
+
+Rótulos que não podem sumir (o ranking ◆ #1–#5 da sinergia e a estrela em foco) procuram outro lugar livre: embaixo, ao lado, um degrau mais longe e nas diagonais, com um fio até a estrela.
 
 ## Pintura na GPU e custo
 

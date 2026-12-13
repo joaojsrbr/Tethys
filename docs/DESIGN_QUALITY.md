@@ -85,9 +85,59 @@ Se um item não puder ser cumprido, o motivo vai num comentário no código.
   colado no texto, sólido só quando leva a algum lugar. O pulo para na ocorrência exata, que
   pisca, e cliques seguidos percorrem as ocorrências.
 
-## 6. Revisão antes de entregar
+## 6. Sem "AI slop"
+
+"Slop" é o que parece feito no automático: muito recurso raso, enfeite que não diz nada, tela que
+ignora o que já existe. O projeto não aceita. Os casos abaixo foram recusados.
+
+**Recurso**
+- **O recurso mora onde o dado mora.** No Céu, tudo acontece nas estrelas do mapa (as mesmas,
+  com retrato, seleção, busca, zoom e arrasto). Não pode ser uma tela por cima que esconde o mapa
+  e cria um mundo paralelo com bolinhas próprias.
+  *Caso:* "Sua galáxia" e "Planetário" como telas cheias. A galáxia virou o arranjo
+  Convocações; o planetário saiu.
+- **Três recursos fundos valem mais que oito rasos.** Cada recurso novo chega com:
+  - estado vazio e sem dados;
+  - hover, clique, teclado e Esc;
+  - entrada e saída animadas;
+  - "Reduzir movimento";
+  - conferência na tela com dados reais.
+
+  Sem isso, não entra.
+  *Caso:* Espectro (prisma com leitura forçada) e Planetário, removidos.
+- **Nada que a plataforma não usa.** *Caso:* "Copiar link" no app do Windows (é um endereço
+  da web); agora só aparece na web.
+- **Instrumento existe para responder uma pergunta.** Antes de criar, escreva a pergunta
+  ("qual trio joga mais junto?"). Se a resposta já está no painel da estrela, não crie outro.
+
+**Visual**
+- **Densidade visual proporcional ao dado.** Faixa, brilho ou nuvem só onde há dado, e na
+  medida dele. *Caso:* braços da galáxia como fitas cheias de ponta a ponta, até em banner com
+  10 tiros. Agora são bruma só nos trechos com tiros.
+- **Sem enfeite genérico de ficção científica.** Graduação, anel, varredura e brilho só quando
+  codificam algo: tempo, afinidade, quantidade. Degradê colorido em espiral ou "holograma" que
+  não mede nada é slop.
+- **Nada novo por cima do que existe.** Antes de pôr um controle, veja o que já ocupa o lugar
+  (dicas, "?", Legenda, painel, zoom).
+  *Caso:* a barra de recursos sobre a linha de atalhos, que escondia o "?". Virou um trilho
+  vertical na borda direita.
+- **Rótulo importante nunca some por colisão.** Ranking e foco procuram outro lado livre
+  (em cima, embaixo, à direita ou à esquerda) e, sem nenhum, aparecem mesmo assim.
+  *Caso:* ◆ #1–#5 da sinergia só aparecendo depois do zoom.
+- **Uma linguagem visual.** Recurso novo usa os mesmos rótulos, pílulas, cores de camada e
+  tipografia do resto do Céu. Nada de estilo próprio por recurso.
+
+**Movimento e texto**
+- **Movimento diz de onde vem e para onde vai.** As estrelas voam do lugar delas até o novo
+  arranjo e voltam pelo mesmo caminho ao fechar. Nada de aparecer só com fade nem de sumir num
+  corte.
+- **Texto descreve o dado, não o clima.** Nada de nome grandioso ("extraordinário",
+  "experiência"). O rótulo diz o que o recurso faz, e a legenda diz o que cada marca significa.
+
+## 7. Revisão antes de entregar
 
 1. Descreva a tela numa frase. Se a frase for "uma lista de nomes", refaça.
 2. Compare com o hero da página: o bloco novo tem o mesmo nível de acabamento?
 3. Olhe em 1280 px e em tela cheia: nada corta, nada sobra.
-4. Passe nos itens 1–5 acima, um por um.
+4. Olhe em dois zooms (afastado e de perto) e com e sem dados importados.
+5. Passe nos itens 1–6 acima, um por um. O 6 (slop) é eliminatório.

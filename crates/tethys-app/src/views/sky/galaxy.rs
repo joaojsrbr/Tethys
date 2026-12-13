@@ -27,6 +27,8 @@ struct ArmDeco {
     dust: Vec<(Polar, u8, u64, f32)>,
     /// Ponta de fora do braço (onde vai o nome).
     tip: Polar,
+    /// Ângulo de saída do braço.
+    off: f32,
     pulls: usize,
     fives: usize,
 }
@@ -158,25 +160,38 @@ pub(super) fn layout(ctx: &egui::Context, cx: &Ctx, lib: &Library) -> Arc<Gx> {
         let fives = pool.pulls.iter().filter(|p| p.rarity == 5).count();
         total += pool.pulls.len();
         n5 += fives;
-        arms.push(ArmDeco { name: pool.name.clone(), color: ARM_COLORS[ai % ARM_COLORS.len()], dust: std::mem::take(&mut dust[ai]), tip: on_arm(off, span[ai] + 0.09), pulls: pool.pulls.len(), fives });
+        arms.push(ArmDeco { name: pool.name.clone(), color: ARM_COLORS[ai % ARM_COLORS.len()], dust: std::mem::take(&mut dust[ai]), tip: on_arm(off, span[ai] + 0.09), off, pulls: pool.pulls.len(), fives });
     }
     let history = !pools.is_empty();
     // Sem histórico: um braço só, na ordem da fonte. Com histórico: quem falta vai para o halo.
     let mut rest: Vec<&Resonator> = lib.resonators.iter().filter(|r| !pos.contains_key(&r.id)).collect();
     rest.sort_by_key(|r| r.source_order);
     let m = rest.len().max(1) as f32;
-    for (k, r) in rest.iter().enumerate() {
-        let p = if history {
+    if history {
+        for (k, r) in rest.iter().enumerate() {
             // Halo: soltas num anel largo em volta do disco, espalhadas (nada de relógio).
             let (j, u) = (h01(r.id as u64 * 7 + 1), h01(r.id as u64 * 13 + 5));
-            Polar { r: R1 + 0.06 + 0.09 * u, th: -FRAC_PI_2 + (k as f32 + 0.5) / m * TAU + (j - 0.5) * 0.9 / m * TAU }
-        } else {
-            on_arm(0.0, k as f32 / (m - 1.0).max(1.0))
-        };
-        if !history {
-            pulled.insert(r.id);
+            pos.insert(r.id, Polar { r: R1 + 0.06 + 0.09 * u, th: -FRAC_PI_2 + (k as f32 + 0.5) / m * TAU + (j - 0.5) * 0.9 / m * TAU });
         }
-        pos.insert(r.id, p);
+    } else {
+        // Sem histórico: a galáxia dos lançamentos. Um braço por elemento, do primeiro Resonator
+        // (centro) ao mais recente (borda), na ordem da fonte.
+        let els = &lib.elements;
+        let ne = els.len().max(1);
+        for (ei, e) in els.iter().enumerate() {
+            let mine: Vec<&&Resonator> = rest.iter().filter(|r| r.element_id == e.id).collect();
+            let n = mine.len().max(2) as f32;
+            let off = ei as f32 / ne as f32 * TAU;
+            for (k, r) in mine.iter().enumerate() {
+                pos.insert(r.id, on_arm(off, 0.08 + 0.92 * k as f32 / (n - 1.0)));
+                pulled.insert(r.id);
+            }
+            arms.push(ArmDeco { name: loc(&e.name).to_owned(), color: element_color(&e.key), dust: vec![], tip: on_arm(off, 1.09), off, pulls: mine.len(), fives: 0 });
+        }
+        for r in &rest {
+            pulled.insert(r.id);
+            pos.entry(r.id).or_insert(Polar { r: R0, th: 0.0 });
+        }
     }
     let since = if first_at.len() >= 10 { format!("desde {}/{}/{}", &first_at[8..10], &first_at[5..7], &first_at[0..4]) } else { String::new() };
     let gx = Arc::new(Gx { pos, pulled, arms, binaries, total, n5, since, history });
@@ -221,25 +236,27 @@ pub(super) fn under(p: &egui::Painter, gx: &Gx, w: f32, aspect: f32, to_screen: 
     radial(p, c, vec2(hpx * 0.03, hpx * 0.03 * TILT), with_alpha(STAR, 0.55 * w * breathe));
     // A poeira acende do centro para fora conforme o arranjo entra.
     let reach = w * 1.15;
-    // Sem histórico, o braço único é só bruma procedural (nada de dado inventado: não são tiros).
-    let synth: Vec<(Polar, u8, u64, f32)> = if gx.history {
-        vec![]
-    } else {
-        (0..260u64)
-            .map(|k| {
-                let t = h01(k * 31 + 7);
-                let mut q = on_arm(0.0, t);
-                q.th += (h01(k * 17 + 3) - 0.5) * (0.2 + 0.2 * t);
-                q.r += (h01(k * 11 + 1) - 0.5) * (0.014 + 0.04 * t);
-                (q, 3, k, t)
-            })
-            .collect()
-    };
-    let synth_arm = (!gx.history).then(|| ArmDeco { name: String::new(), color: ARM_COLORS[0], dust: synth, tip: on_arm(0.0, 1.0), pulls: 0, fives: 0 });
-    for arm in gx.arms.iter().chain(synth_arm.iter()) {
+    for (ai, arm) in gx.arms.iter().enumerate() {
+        // Sem histórico, a bruma dos braços de elemento é procedural e é só bruma: não vira poeira
+        // de tiro (seria dado inventado).
+        let synth: Vec<(Polar, u8, u64, f32)> = if gx.history {
+            vec![]
+        } else {
+            (0..90u64)
+                .map(|k| {
+                    let s = (ai as u64) << 20 | k;
+                    let t = 0.08 + 0.92 * h01(s * 31 + 7);
+                    let mut q = on_arm(arm.off, t);
+                    q.th += (h01(s * 17 + 3) - 0.5) * (0.16 + 0.2 * t);
+                    q.r += (h01(s * 11 + 1) - 0.5) * (0.014 + 0.04 * t);
+                    (q, 0, s, t)
+                })
+                .collect()
+        };
+        let grains = if gx.history { &arm.dust } else { &synth };
         // Bruma do braço: nuvens macias só onde há tiros (um banner ralo fica ralo).
-        let step = (arm.dust.len() / 70).max(1);
-        for (q, _, seed, t) in arm.dust.iter().step_by(step) {
+        let step = (grains.len() / 70).max(1);
+        for (q, _, seed, t) in grains.iter().step_by(step) {
             if *t > reach {
                 continue;
             }
@@ -270,7 +287,8 @@ pub(super) fn under(p: &egui::Painter, gx: &Gx, w: f32, aspect: f32, to_screen: 
             let a = ((reach - 0.95) / 0.2).clamp(0.0, 1.0) * w;
             let tp = scr(arm.tip);
             p.text(tp, Align2::CENTER_CENTER, arm.name.to_uppercase(), FontId::new(FS_LABEL - 2.0, theme::strong()), with_alpha(mix(arm.color, STAR, 0.2), 0.7 * a));
-            p.text(tp + vec2(0.0, 13.0), Align2::CENTER_CENTER, format!("{} tiros · {} 5★", arm.pulls, arm.fives), FontId::proportional(FS_LABEL - 2.0), with_alpha(FAINT, 0.8 * a));
+            let sub = if gx.history { format!("{} tiros · {} 5★", arm.pulls, arm.fives) } else { format!("{} Resonators", arm.pulls) };
+            p.text(tp + vec2(0.0, 13.0), Align2::CENTER_CENTER, sub, FontId::proportional(FS_LABEL - 2.0), with_alpha(FAINT, 0.8 * a));
         }
     }
     // Halo de quem você ainda não tirou: estrelas soltas e apagadas; só uma legenda discreta.
@@ -279,21 +297,19 @@ pub(super) fn under(p: &egui::Painter, gx: &Gx, w: f32, aspect: f32, to_screen: 
         p.text(top, Align2::CENTER_CENTER, "halo · ainda não tirados", FontId::proportional(FS_LABEL - 2.0), with_alpha(FAINT, 0.6 * w));
     }
     // Legenda do disco, embaixo dele (anda com o mapa).
-    let base = scr(Polar { r: R1 + if gx.history { 0.15 } else { 0.08 }, th: FRAC_PI_2 });
-    let line = if gx.history {
+    let base = scr(Polar { r: R1 + if gx.history { 0.15 } else { 0.12 }, th: FRAC_PI_2 });
+    let (line, key) = if gx.history {
         let mut s = format!("{} tiros · {} 5★", gx.total, gx.n5);
         if !gx.since.is_empty() {
             s.push_str(" · ");
             s.push_str(&gx.since);
         }
-        s
+        (s, "centro = primeiro tiro · borda = mais recente · ouro 5★ · violeta 4★ · binária = 50/50 perdido")
     } else {
-        "Importe o histórico em Convocações: cada estrela vai para o braço do banner em que você a tirou".to_owned()
+        ("Galáxia dos lançamentos: um braço por elemento".to_owned(), "centro = primeiro a sair · borda = mais recente · importe o histórico em Convocações para ver a sua")
     };
     p.text(base, Align2::CENTER_CENTER, line, FontId::proportional(FS_LABEL), with_alpha(MUTED, w));
-    if gx.history {
-        p.text(base + vec2(0.0, 16.0), Align2::CENTER_CENTER, "centro = primeiro tiro · borda = mais recente · ouro 5★ · violeta 4★ · binária = 50/50 perdido", FontId::proportional(FS_LABEL - 2.0), with_alpha(FAINT, 0.85 * w));
-    }
+    p.text(base + vec2(0.0, 16.0), Align2::CENTER_CENTER, key, FontId::proportional(FS_LABEL - 2.0), with_alpha(FAINT, 0.85 * w));
 }
 
 /// Por cima das estrelas: a companheira das binárias (50/50 perdido) girando em volta.

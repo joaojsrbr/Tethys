@@ -152,17 +152,50 @@ pub(super) fn draw(p: &egui::Painter, v: Option<&MetaView>, h: &[Shot], sc: &fea
 
 /// Régua (embaixo, no centro, acima das dicas do rodapé). Devolve o retângulo ocupado.
 pub(super) fn panel(ui: &mut egui::Ui, st: &mut SkyState, h: &[Shot], area: Rect) -> Option<Rect> {
-    let v = st.meta.as_mut()?;
+    // Entra subindo e esmaecendo; ao fechar, desce com a última posição (nada de corte seco).
+    let last_id = egui::Id::unique("sky_meta_last");
+    let k = if theme::reduced(ui.ctx()) { if st.meta.is_some() { 1.0 } else { 0.0 } } else { ui.ctx().animate_bool_with_time(egui::Id::unique("sky_meta_k"), st.meta.is_some(), crate::motion::SETTLE) };
+    if let Some(v) = st.meta {
+        ui.ctx().data_mut(|d| d.insert_temp(last_id, v));
+    }
+    if k <= 0.001 {
+        return None;
+    }
+    let mut ghost = ui.ctx().data(|d| d.get_temp::<MetaView>(last_id)).unwrap_or(MetaView { pos: f32::MAX, playing: false });
+    let live = st.meta.is_some();
+    let v = st.meta.as_mut().unwrap_or(&mut ghost);
+    let e = ease_out(k);
     let dt = ui.input(|i| i.stable_dt).min(0.1);
     let n = h.len();
-    let r = Rect::from_center_size(pos2(area.center().x, area.bottom() - 34.0 - 19.0 - 12.0 - 34.0), vec2(560.0, 68.0));
-    let p = ui.painter().clone();
+    // Centro embaixo, sem invadir o que já está no rodapé à esquerda (Observatório).
+    let w = 560.0f32.min(area.width() - 120.0);
+    let left_min = st.blocked.iter().filter(|b| b.bottom() > area.bottom() - 120.0 && b.left() < area.center().x).map(|b| b.right() + 16.0).fold(area.left() + 16.0, f32::max);
+    let cx = area.center().x.max(left_min + w / 2.0);
+    let r = Rect::from_center_size(pos2(cx, area.bottom() - 99.0 + 14.0 * (1.0 - e)), vec2(w, 68.0));
+    let mut p = ui.painter().clone();
+    p.multiply_opacity(e);
     p.rect(r, 14.0, with_alpha(theme::hex_color("#0B0D14").unwrap_or(BASE), 0.92), Stroke::new(1.0, with_alpha(LINE_STRONG, 0.8)), egui::StrokeKind::Inside);
     let x = r.left() + 16.0;
     p.text(pos2(x, r.top() + 14.0), Align2::LEFT_CENTER, "HISTÓRIA DO META", FontId::new(FS_LABEL - 2.0, theme::strong()), FAINT);
-    if n < 2 {
-        p.text(pos2(x, r.top() + 40.0), Align2::LEFT_CENTER, "Um retrato do meta é guardado a cada sync. Com dois ou mais, a régua volta no tempo.", FontId::proportional(FS_LABEL), MUTED);
+    // Fechar.
+    let cb = Rect::from_center_size(pos2(r.right() - 18.0, r.top() + 14.0), Vec2::splat(20.0));
+    let cresp = ui.interact(cb, egui::Id::unique("sky_meta_close"), Sense::click());
+    let ch = ui.ctx().animate_bool_with_time(cresp.id, cresp.hovered(), crate::motion::QUICK);
+    p.circle_filled(cb.center(), 10.0, with_alpha(STAR, 0.04 + 0.1 * ch));
+    p.text(cb.center(), Align2::CENTER_CENTER, "✕", FontId::proportional(FS_LABEL - 2.0), mix(MUTED, STAR, ch));
+    if action_tip(cresp, "Fechar a história do meta", Some("Esc")).clicked() && live {
+        st.meta = None;
         return Some(r);
+    }
+    if n < 2 {
+        p.text(pos2(x, r.top() + 42.0), Align2::LEFT_CENTER, "Um retrato do meta é guardado a cada sync. Com dois ou mais, a régua volta no tempo.", FontId::proportional(FS_LABEL), MUTED);
+        if k < 1.0 {
+            ui.ctx().request_repaint();
+        }
+        return Some(r);
+    }
+    if k < 1.0 {
+        ui.ctx().request_repaint();
     }
     let last = (n - 1) as f32;
     v.pos = v.pos.clamp(0.0, last);
@@ -178,7 +211,7 @@ pub(super) fn panel(ui: &mut egui::Ui, st: &mut SkyState, h: &[Shot], area: Rect
     // Data do momento na régua.
     let i0 = v.pos.floor() as usize;
     let when = feats::ddmm(h[i0.min(n - 1)].at as i64);
-    p.text(pos2(r.right() - 16.0, r.top() + 14.0), Align2::RIGHT_CENTER, format!("{when} · retrato {} de {n}", i0 + 1), FontId::monospace(FS_LABEL - 1.0), MUTED);
+    p.text(pos2(r.right() - 36.0, r.top() + 14.0), Align2::RIGHT_CENTER, format!("{when} · retrato {} de {n}", i0 + 1), FontId::monospace(FS_LABEL - 1.0), MUTED);
     // ▶ / ❚❚
     let b = Rect::from_center_size(pos2(x + 14.0, r.top() + 44.0), Vec2::splat(28.0));
     let bresp = ui.interact(b, egui::Id::unique("sky_meta_play"), Sense::click());
