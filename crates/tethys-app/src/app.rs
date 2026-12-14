@@ -332,6 +332,11 @@ impl Store {
         rc
     }
 
+    /// O banco tem este asset (na web, nem todo ícone vem no pacote).
+    pub fn has_asset(&self, rel: &str) -> bool {
+        self.assets.contains_key(rel)
+    }
+
     /// URI de um asset do banco (`tethys://asset/<sha256>/<l>x<a>`), lido por `crate::assets`.
     /// O endereço é o conteúdo: depois de um sync, só as imagens que mudaram ganham URI nova.
     pub fn asset_uri(&self, rel: &str) -> String {

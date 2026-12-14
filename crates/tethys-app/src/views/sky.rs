@@ -38,6 +38,7 @@ mod gravity;
 pub mod link;
 mod meta;
 mod split;
+mod system;
 
 /// Cor da sinergia (arranjo e ligações de "aparecem juntos").
 pub const SYN: Color32 = Color32::from_rgb(0xA7, 0x8B, 0xFA);
@@ -1337,6 +1338,8 @@ pub struct SkyState {
     depth: depth::Depth,
     /// Arrasto com o botão direito: começou agora (para distinguir de um clique que nivela).
     tilt_drag: bool,
+    /// Zoom infinito: o sistema da estrela (ver `system`).
+    sys: system::Sys,
     sel: Option<u32>,
     layers: [bool; N_LAYERS],
     query: String,
@@ -1480,6 +1483,7 @@ impl Default for SkyState {
             pan_t: Vec2::ZERO,
             depth: depth::Depth::default(),
             tilt_drag: false,
+            sys: system::Sys::default(),
             sel: None,
             layers: [true, true, true, true, true, true, true, false, false, false, true, true, false, false, false, false],
             query: String::new(),
@@ -1588,7 +1592,7 @@ impl SkyState {
         self.fling = Vec2::ZERO;
     }
     fn zoom_by(&mut self, f: f32) {
-        let z1 = (self.zoom_t * f).clamp(0.5, 8.0);
+        let z1 = (self.zoom_t * f).clamp(0.5, system::MAX_ZOOM);
         self.pan_t *= z1 / self.zoom_t;
         self.zoom_t = z1;
     }
@@ -2181,6 +2185,15 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
             st.meta = None;
         } else if st.tour.is_some() {
             st.tour = None;
+        } else if st.sys.pick.is_some() {
+            st.sys.pick = None;
+        } else if st.sys.w > 0.0 {
+            // Fora do sistema: a câmera volta exatamente para onde estava antes do mergulho.
+            let (z, pan) = st.sys.back.unwrap_or((system::ENTER * 0.6, st.pan_t * 0.6 / st.zoom_t.max(1.0)));
+            st.zoom_t = z;
+            st.pan_t = pan;
+            st.follow = None;
+            st.fling = Vec2::ZERO;
         } else if st.feats.picking.is_some() {
             st.feats.picking = None;
         } else if st.feats.compare.is_some() {
@@ -2552,7 +2565,10 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     if let Some(q) = ptr {
         let (dy, cmd) = ui.input(|i| (i.smooth_scroll_delta.y, i.modifiers.command));
         if dy.abs() > 0.0 && !cmd {
-            let z1 = (st.zoom_t * (1.0 + dy * 0.0022)).clamp(0.5, 8.0);
+            // Enquanto o sistema se monta (8×–12×), o zoom mira a estrela dele (já no meio), não o
+            // mouse: senão ela escorrega para fora do quadro no mergulho.
+            let q = if st.sys.id.is_some() && st.sys.w > 0.0 && st.sys.w < 1.0 { c0 } else { q };
+            let z1 = (st.zoom_t * (1.0 + dy * 0.0022)).clamp(0.5, system::MAX_ZOOM);
             let world = c0 + (q - c0 - st.pan_t) / st.zoom_t;
             st.pan_t = q - c0 - (world - c0) * z1;
             st.zoom_t = z1;
@@ -2603,6 +2619,16 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         st.fling = Vec2::ZERO;
     }
 
+    // Zoom infinito: guarda a câmera de fora (o Esc volta para ela) e trata as teclas do sistema.
+    // Só com a câmera parada: é onde a pessoa estava antes de começar a rolar.
+    let settled = (st.zoom - st.zoom_t).abs() < st.zoom_t * 0.002 && (st.pan - st.pan_t).length() < 0.5;
+    if st.zoom_t < system::PRELOCK && settled {
+        st.sys.back = Some((st.zoom_t, st.pan_t));
+    }
+    let n_skills = st.sys.id.and_then(|id| cx.store.detail(id)).map_or(0, |d| d.skills.len());
+    if let Some(id) = system::keys(ui, &mut st.sys, n_skills) {
+        open_sheet(st, cx, id, t_now, reduced);
+    }
     laps.lap("céu · câmera");
     // --- Arranjos: posições 0–1 em cada um ---
     let els = &lib.elements;
@@ -2686,7 +2712,9 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
             st.pan_t = Vec2::ZERO;
         }
     }
-    let lim = plot.size() * (st.zoom_t - 1.0).max(0.0) / 2.0 + vec2(160.0, 120.0);
+    // No zoom infinito, a estrela da borda do céu também precisa chegar ao meio do quadro.
+    let slack = if st.sys.id.is_some() && st.zoom_t >= system::PRELOCK { plot.size() * 0.6 } else { Vec2::ZERO };
+    let lim = plot.size() * (st.zoom_t - 1.0).max(0.0) / 2.0 + vec2(160.0, 120.0) + slack;
     let free = st.pan_t;
     st.pan_t = vec2(st.pan_t.x.clamp(-lim.x, lim.x), st.pan_t.y.clamp(-lim.y, lim.y));
     // Bateu na borda: a inércia daquele eixo acaba ali (sem empurrar contra o limite).
@@ -3138,6 +3166,51 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     }
     // O buraco negro fica no chão do plano (desenho e alvo de soltar a estrela).
     let hole = plane(hole);
+    // Zoom infinito: qual estrela vira sistema (a selecionada, a de antes ou a mais perto do mouse).
+    // A partir de 4× a estrela do mergulho já é escolhida (a mais perto do mouse, no quadro); com
+    // o sistema aparecendo (8×), ela fica presa e a câmera a traz para o meio uma vez.
+    let w_sys = system::weight(zoom);
+    if zoom >= system::PRELOCK {
+        let cands: Vec<(u32, Pos2)> = stars
+            .iter()
+            .zip(&screen)
+            .filter(|(s, q)| plot.contains(**q) && !st.hidden.contains(&s.r.element_id) && (st.rarity == 0 || s.r.rarity == st.rarity))
+            .map(|(s, q)| (s.r.id, *q))
+            .collect();
+        let exists = |id: u32| idx_of(id).is_some();
+        let at = ptr.unwrap_or(c0);
+        // Antes do sistema: a mais perto do mouse, trocando livremente; num trecho vazio, fica a
+        // última. Com o sistema aparecendo: presa.
+        let id = if w_sys > 0.0 { system::choose(st.sel, st.sys.id, &cands, exists, at) } else { system::choose(st.sel, None, &cands, exists, at).or(st.sys.id.filter(|id| exists(*id))) };
+        if id != st.sys.id {
+            st.sys.pick = None;
+            st.sys.centered = false;
+            st.sys.u_prev = None;
+        }
+        st.sys.id = id;
+        match id.and_then(idx_of).filter(|_| w_sys > 0.0) {
+            Some(i) => {
+                // Posição da estrela sem a câmera; o pan-alvo vale no zoom-alvo (no meio do gesto,
+                // o zoom do quadro ainda está a caminho dele).
+                let u = (screen[i] - c0 - pan) / zoom;
+                if !st.sys.centered {
+                    st.pan_t = -u * st.zoom_t;
+                    st.fling = Vec2::ZERO;
+                    st.follow = None;
+                    st.sys.centered = true;
+                } else if let Some(up) = st.sys.u_prev {
+                    st.pan_t -= (u - up) * st.zoom_t;
+                }
+                st.sys.u_prev = Some(u);
+            }
+            None => st.sys.u_prev = None,
+        }
+    } else {
+        st.sys.id = None;
+        st.sys.pick = None;
+        st.sys.centered = false;
+        st.sys.u_prev = None;
+    }
     // Singularidade central (buraco negro supermassivo) e os trilhos das órbitas em volta dela.
     if w_orb_draw > 0.01 {
         let a = w_orb_draw;
@@ -3898,7 +3971,8 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     let fi = focus_id.and_then(idx_of);
     let searching = !st.query.trim().is_empty();
     let rel = focus_id.map(|id| relations(cx.store, lib, id)).unwrap_or_default();
-    let lk = links(&rel, st);
+    // Dentro do sistema as ligações da estrela cruzariam os planetas: o próprio sistema já mostra o time.
+    let lk = if st.sys.w > 0.0 { vec![] } else { links(&rel, st) };
     let route: Vec<u32> = st.route.and_then(|(a, b)| graph.route(a, b)).unwrap_or_default();
 
     // Sinergia ao fundo: todas as ligações, tênues; as da estrela em foco que não têm arco de
@@ -4286,7 +4360,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     // --- Planetas: armas recomendadas orbitando a estrela em foco ---
     let mut planet_hit: Option<(Rect, u32)> = None;
     let mut wep_at: Option<(Pos2, f32)> = None;
-    if let (Some(fi), true) = (fi, st.on(Layer::Weapons)) {
+    if let (Some(fi), true) = (fi, st.on(Layer::Weapons) && st.sys.w < 0.3) {
         let c = shown[fi].0;
         let base_r = egui::lerp(stars[fi].size * scale..=16.0, shown[fi].1).max(8.0);
         let grow = if reduced { 1.0 } else { ease_out(ui.ctx().animate_bool_with_time(ui.make_persistent_id(("sky_planets", focus_id)), true, 0.6)) };
@@ -4988,10 +5062,36 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     }
 
     laps.lap("céu · volta");
+    // --- Zoom infinito: o sistema da estrela, por cima de tudo ---
+    let sys_hit = match st.sys.id.and_then(idx_of) {
+        Some(i) => system::draw(ui, cx, lib, st, shown[i].0, rect, plot, zoom, ptr, dt, reduced),
+        None => {
+            st.sys.w = 0.0;
+            None
+        }
+    };
+    laps.lap("céu · sistema");
     // --- Cliques ---
     let shift = ui.input(|i| i.modifiers.shift);
     if st.warp.is_some() {
         // Durante a abertura, o céu não reage a cliques.
+    } else if let Some(h) = sys_hit.filter(|_| resp.clicked()) {
+        match h {
+            system::Hit::Center => {
+                if let Some(id) = st.sys.id {
+                    open_sheet(st, cx, id, t_now, reduced);
+                }
+            }
+            system::Hit::Skill(j) => st.sys.pick = if st.sys.pick == Some(system::Pick::Skill(j)) { None } else { Some(system::Pick::Skill(j)) },
+            system::Hit::Chain(j) => st.sys.pick = if st.sys.pick == Some(system::Pick::Chain(j)) { None } else { Some(system::Pick::Chain(j)) },
+            system::Hit::Weapon(w) => cx.actions.push(Action::Go(View::Weapon(w))),
+            // Colega do time: a câmera viaja até ele, que vira o sistema.
+            system::Hit::Mate(m) => {
+                st.select(Some(m), t_now);
+                st.fly = Some(m);
+            }
+            system::Hit::Item(_) => {}
+        }
     } else if let Some((hr, wid)) = planet_hit.filter(|_| resp.clicked() || resp.double_clicked()) {
         if resp.double_clicked() {
             crate::motion::launch(ui.ctx(), hr.shrink(hr.width() * 0.15), hr.width() * 0.35);
@@ -5036,6 +5136,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
             }
             (None, _, _) => {
                 st.route = None;
+                st.sys.pick = None;
                 st.select(None, t_now);
             }
         }

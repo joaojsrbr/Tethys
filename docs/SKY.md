@@ -122,6 +122,28 @@ Cada um fica num arquivo em `views/sky/`. Tudo sai de dados reais: guias, roster
 
 Rótulos que não podem sumir (o ranking ◆ #1–#5 da sinergia e a estrela em foco) procuram outro lugar livre: embaixo, ao lado, um degrau mais longe e nas diagonais, com um fio até a estrela.
 
+## Zoom infinito (`system.rs`)
+
+A câmera vai até 64× (`MAX_ZOOM`). Não há tela nova: o sistema é desenhado em volta da estrela, na mesma câmera, por cima do céu (com um véu escuro em volta).
+
+- **Qual estrela:** a partir de 4× (`PRELOCK`), a escolhida é a selecionada, se estiver no quadro, ou a mais perto do mouse. De 8× (`ENTER`) a 12× (`FULL`) o sistema se monta. Nesse intervalo:
+  - a estrela fica presa, mesmo que saia do quadro;
+  - a câmera a traz para o meio uma vez;
+  - o zoom da roda mira o meio, não o mouse.
+- **Anéis:** cada anel tem o seu atraso, `ring_k`. De dentro para fora, todos tirados da ficha (`ResonatorDetail`) e do roster:
+  1. retrato;
+  2. S1–S6 (`chain`, acesos até `roster.sequence`);
+  3. habilidades (`skills`);
+  4. armas recomendadas (até 3);
+  5. Time 1 (`team.slots`, com a espessura da ligação = `presence / guides`);
+  6. cinturão: `belt()`, que soma por item a ascensão e `skill_costs`.
+- **Escala:** as medidas são em `u`, 4% da altura do quadro a 8×, e crescem com o zoom.
+- **Cartão:** clicar num planeta ou num nó, ou usar ← → nos planetas, abre o cartão com o texto `Rich` e os multiplicadores na régua de nível. Cruzar 28× abre sozinho o planeta mais perto do mouse.
+  - O cartão entra em `st.blocked`, para o clique nele não cair no céu.
+- **Giro:** as órbitas giram devagar. Param com o mouse em cima de algo, com um cartão aberto ou com "Reduzir movimento".
+- **Esc:** em dois passos. O primeiro fecha o cartão; o segundo volta à câmera guardada antes de 4× (`back`).
+- **Sem asset na web:** `Store::has_asset` decide entre o ícone e as iniciais.
+
 ## Céu em profundidade (`depth.rs`)
 
 - **Altura (z, 0–1):** guias com time de cada Resonator (`TeamRec.guides`), pela raiz da fração do maior, para os do meio não sumirem. Sem guias na biblioteca, vale a raridade (5★ = 1; 4★ = 0,35), e a dica do botão de ângulo diz qual das duas está valendo. Cada constelação fica inteira na média dos membros. O cálculo está em `Synergy.height`.

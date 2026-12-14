@@ -7,6 +7,13 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Adicionado
+- **Zoom infinito no Céu** (`views/sky/system.rs`).
+  - **A estrela vira sistema:** o zoom agora vai até 6400%. Passando de 800% perto de uma estrela, ela vem para o meio e se abre num sistema, anel por anel. Afastar desmonta o sistema na ordem inversa.
+  - **O que o sistema mostra:** o retrato no centro e o anel S1–S6 (aceso até a sequência que você tem pelo histórico). Em volta, um planeta por habilidade, as armas recomendadas e os colegas do Time 1 dos guias (a ligação é mais forte quanto mais guias os citam). Por fora, o cinturão de materiais, com quanto vai na ascensão e em cada habilidade.
+  - **Ler o kit:** clique num planeta ou num nó de sequência para abrir o cartão com o texto do jogo e os multiplicadores, numa régua de nível. Passar de 2800% abre sozinho o planeta mais perto do mouse.
+  - **Navegar:** ← e → trocam de planeta. Clicar num colega viaja até ele, que vira o sistema. Clicar numa arma abre a ficha dela, e Enter (ou clicar no retrato) abre a ficha do Resonator. Esc fecha o cartão e, depois, volta para a câmera de antes do mergulho.
+  - **Sem dados:** sem ficha, o sistema diz isso; sem habilidades nem sequência (sync antigo), mostra só o que tem. Na web, os ícones que não vêm no pacote viram iniciais.
+  - **Reduzir movimento:** as órbitas ficam paradas.
 - **Céu em profundidade** (`views/sky/depth.rs`).
   - **Inclinar:** no Céu e em Elementos, arrastar com o botão direito para cima inclina o plano, até 55°.
   - **Altura:** quem tem mais guias com time sobe do chão, com uma haste fina até o plano, e a perspectiva diminui o que está longe. A constelação inteira fica na altura média dos membros, para a forma não rasgar. Sem guias na biblioteca, a altura é a raridade, e a dica diz isso.
