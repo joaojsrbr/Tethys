@@ -11,6 +11,7 @@ mod perf;
 mod roster;
 mod sidebar;
 mod sync_ctl;
+mod route;
 mod theme;
 mod updater;
 mod user;

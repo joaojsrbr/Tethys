@@ -149,6 +149,8 @@ pub enum Action {
     CheckUpdate,
     ApplyUpdate,
     SetUpdateAuto(bool),
+    /// Copia o endereço web da tela aberta (`route`).
+    CopyLink,
 }
 
 /// Dados da pasta do app (`tethys.db`), já carregados.
@@ -453,6 +455,10 @@ pub struct TethysApp {
     update_auto: bool,
     /// Falha ao aplicar a atualização (mostrada em Configurações).
     update_error: Option<String>,
+    /// Endereço da tela na barra do navegador (`route`).
+    route: crate::route::Sync,
+    /// "Link copiado": quando e o texto do aviso.
+    link_t0: (f64, String),
     data_dir_from_env: bool,
     sync: SyncController,
     view: View,
@@ -763,6 +769,8 @@ impl TethysApp {
             updater,
             update_auto: !p.update_auto_off,
             update_error: None,
+            route: Default::default(),
+            link_t0: (-10.0, String::new()),
             sources: SourcesState::new(&store.data_dir),
             store,
             data_dir_from_env,
@@ -814,6 +822,22 @@ impl TethysApp {
             app.sync.start(app.store.data_dir.clone(), false, app.sync_sources, cc.egui_ctx.clone());
         }
         app
+    }
+
+    /// Endereço da tela aberta (`#resonator/yangyang`); `None` no Início/Céu.
+    fn route_hash(&self) -> Option<String> {
+        crate::route::encode(&self.view, self.store.library.as_deref(), self.echoes.sonata, self.monsters.selected)
+    }
+
+    /// Barra de endereço (web) ou `--link` (desktop): abre a tela pedida e mantém o endereço em dia.
+    fn sync_route(&mut self) {
+        let want = self.route_hash();
+        let Some(r) = self.route.frame(want, self.store.library.as_deref()) else { return };
+        self.actions.push(match r {
+            crate::route::Route::View(v) => Action::Go(v),
+            crate::route::Route::Monster(id) => Action::OpenMonster(id),
+            crate::route::Route::Sonata(id) => Action::OpenSonata(id),
+        });
     }
 
     fn transition_view(&mut self, next: View) -> View {
@@ -948,6 +972,11 @@ impl TethysApp {
                 Action::SetUpdateAuto(on) => {
                     self.update_auto = on;
                     self.updater.set_auto(on);
+                }
+                Action::CopyLink => {
+                    let hash = self.route_hash().unwrap_or_default();
+                    ctx.copy_text(crate::route::url(&hash));
+                    self.link_t0 = (ctx.input(|i| i.time), format!("Link copiado  ·  {}", crate::route::url(&hash)));
                 }
             }
         }
@@ -1225,13 +1254,20 @@ impl TethysApp {
 
     /// Aviso rápido no topo quando a escala muda ("Interface 110% · Ctrl 0 volta ao padrão").
     fn scale_toast(&self, ctx: &egui::Context) {
-        let age = ctx.input(|i| i.time) - self.scale_t0;
+        let text = format!("Interface {:.0}%  ·  ajuste da tela {:.0}%  ·  Ctrl 0 volta ao padrão (100%)", scale_pct(self.ui_scale), self.auto.0 * 100.0);
+        Self::toast(ctx, self.scale_t0, &text);
+        Self::toast(ctx, self.link_t0.0, &self.link_t0.1);
+    }
+
+    /// Aviso de 1,6 s no topo da janela (mesmo desenho para escala e "link copiado").
+    fn toast(ctx: &egui::Context, t0: f64, text: &str) {
+        let age = ctx.input(|i| i.time) - t0;
         if !(0.0..1.6).contains(&age) {
             return;
         }
         ctx.request_repaint();
         let a = (((1.6 - age) / 0.3).min(age / 0.12)).clamp(0.0, 1.0) as f32;
-        let text = format!("Interface {:.0}%  ·  ajuste da tela {:.0}%  ·  Ctrl 0 volta ao padrão (100%)", scale_pct(self.ui_scale), self.auto.0 * 100.0);
+        let text = text.to_owned();
         let screen = ctx.content_rect();
         let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("scale_toast")));
         let g = p.layout_no_wrap(text, egui::FontId::proportional(FS_CONTROL), theme::with_alpha(STAR, a));
@@ -1351,6 +1387,15 @@ impl TethysApp {
             entry(Kind::Command, "Plano de farm", "Ir para · materiais que faltam".into(), Action::Go(View::Farm)),
             entry(Kind::Command, "Equipes", "Ir para · times com quem você tem".into(), Action::Go(View::Section(Section::Teams))),
             entry(Kind::Command, "Sincronizar agora", "Ctrl+Shift+S".into(), Action::Sync { force_assets: false }),
+            entry(
+                Kind::Command,
+                "Copiar link desta tela",
+                match self.route_hash() {
+                    Some(h) => format!("Endereço da versão web · {h}"),
+                    None => "Endereço da versão web".into(),
+                },
+                Action::CopyLink,
+            ),
             entry(Kind::Command, "Abrir pasta do app", "Explorer".into(), Action::OpenFolder(self.store.data_dir.clone())),
             entry(Kind::Command, "Recolher/expandir barra lateral", "Ctrl+B".into(), Action::ToggleSidebar),
             entry(
@@ -1940,6 +1985,7 @@ impl eframe::App for TethysApp {
         self.scale_toast(&ctx);
         self.resize_edges(&ctx);
         self.window_edge(&ctx);
+        self.sync_route();
         self.apply_actions(&ctx);
         crate::perf::paint(&ctx);
         // Favoritos e planos mudaram neste quadro: vão para o conta.db (a fila junta mudanças seguidas).

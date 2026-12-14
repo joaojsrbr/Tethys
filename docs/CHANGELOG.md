@@ -4,9 +4,14 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ---
 
-## [Não lançado]
+## [0.1.5 · 2026-12-13] — Atualização automática, Novidades e links para cada tela
 
 ### Adicionado
+- **Links para cada tela** (`route.rs`).
+  - **Endereço por tela:** na versão web, a barra de endereço acompanha a tela aberta, e abrir ou colar um endereço leva direto a ela. Exemplos: `#resonator/yangyang`, `#arma/espadao-da-noite`, `#echo/campemico`, `#sonata/geada-congelante` (Echoes já filtrados), `#inimigo/exilado-310000230` (com o painel aberto), `#resonators`, `#armas`, `#novidades`.
+  - **Nomes:** vão sem acento e em minúsculas. O nome em inglês e o id também valem, e um nome repetido (variantes de Echoes e inimigos) leva o id no fim.
+  - **Voltar:** o "voltar" e o "avançar" do navegador refazem o caminho entre as telas.
+  - **Copiar link desta tela (paleta):** copia o endereço da versão web, também no desktop. No desktop, `tethys --link "<endereço>"` abre a tela pedida.
 - **Atualização automática** (Windows, portátil e instalado; `updater.rs`).
   - **Verificação e download:** 10 s depois de abrir e a cada 6 h, o app consulta o `latest.json` do último release. Ele baixa o pacote do mesmo tipo em segundo plano (retoma um download interrompido) e confere o tamanho e o sha256.
   - **Rodapé da barra lateral:** o anel do sync mostra "Baixando a 0.1.5 · 42%" e depois "Versão 0.1.5 pronta". Um clique reinicia e o app volta na mesma tela.
