@@ -4,6 +4,20 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ---
 
+## [Não lançado]
+
+### Adicionado
+- **Céu em profundidade** (`views/sky/depth.rs`).
+  - **Inclinar:** no Céu e em Elementos, arrastar com o botão direito para cima inclina o plano, até 55°.
+  - **Altura:** quem tem mais guias com time sobe do chão, com uma haste fina até o plano, e a perspectiva diminui o que está longe. A constelação inteira fica na altura média dos membros, para a forma não rasgar. Sem guias na biblioteca, a altura é a raridade, e a dica diz isso.
+  - **Nivelar:** clique direito sem arrastar, Esc (sem estrela em foco) ou o botão do ângulo, que só aparece com o céu inclinado, ao lado do zoom.
+  - **Paralaxe:** ao arrastar e na inércia, quem está no alto anda um pouco mais. Parado, tudo assenta no lugar, então clicar e focar continuam exatos.
+  - **Onde não vale:** em Linha do tempo e Convocações a posição é a data, então lá não há inclinação nem paralaxe. Com "Reduzir movimento", não há paralaxe e a inclinação troca sem animar.
+- **Medidor por trecho (F3):** o quadro do Céu aparece dividido em partes (fundo, câmera, órbitas, constelações, estrelas, rótulos…). Na web, os números também ficam em `window.__tethysPerf`. A linha de base está em `docs/SKY.md`.
+
+### Corrigido
+- **Link colado com o céu aberto:** colar o endereço de outra tela (por exemplo `#resonator/yangyang`) com o Céu aberto agora leva até essa tela. Antes, o Céu reescrevia o endereço.
+
 ## [0.1.5 · 2026-12-13] — Atualização automática, Novidades e links para cada tela
 
 ### Adicionado

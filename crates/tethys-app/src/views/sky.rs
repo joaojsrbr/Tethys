@@ -29,6 +29,7 @@ use std::sync::Arc;
 
 mod astrolabe;
 pub mod cinema;
+mod depth;
 pub mod handoff;
 mod feats;
 mod galaxy;
@@ -220,9 +221,9 @@ impl Mode {
     }
     fn hint(self) -> &'static str {
         match self {
-            Mode::Synergy => "Cada facção do jogo ocupa uma região do céu (empacotamento de círculos), com quem anda junto nos guias mais perto. Ligue a camada Sinergia para ver a teia por trás.",
+            Mode::Synergy => "Cada facção do jogo ocupa uma região do céu (empacotamento de círculos), com quem anda junto nos guias mais perto. Ligue a camada Sinergia para ver a teia por trás. Arraste com o botão direito para inclinar: quem tem mais guias sobe.",
             Mode::Timeline => "Horizontal = ordem na fonte (aproxima o lançamento); vertical = elemento.",
-            Mode::Elements => "Um aglomerado por elemento, em espiral do primeiro (centro) ao mais recente (borda).",
+            Mode::Elements => "Um aglomerado por elemento, em espiral do primeiro (centro) ao mais recente (borda). Arraste com o botão direito para inclinar: quem tem mais guias sobe.",
             Mode::Galaxy => "Sua galáxia: um braço por banner, do primeiro tiro (centro) ao mais recente (borda). Cada estrela fica onde você a tirou; quem falta, no halo.",
         }
     }
@@ -264,6 +265,11 @@ pub struct Synergy {
     /// Temporada: constelação do Resonator mais recente (maior `source_order`) que está numa
     /// constelação, e quem é ele. O fundo do céu ganha a cor dela.
     season: Option<(usize, u32)>,
+    /// Altura (0–1) de cada Resonator no céu inclinado: guias com time (ou raridade, sem guias).
+    /// A constelação inteira fica na média dos membros.
+    height: HashMap<u32, f32>,
+    /// A altura veio dos guias (`false` = raridade, sem guias na biblioteca).
+    by_guides: bool,
 }
 
 /// Constelação desenhada no emblema oficial da região (Encore, `IconForceLogo`): as estrelas
@@ -901,7 +907,17 @@ fn build_synergy(store: &Store, lib: &Library) -> Synergy {
             prim_tree(&pts).into_iter().map(|(u, v)| (ids[m[u]], ids[m[v]], link.get(&(m[u], m[v])).copied().unwrap_or(0.0))).collect()
         })
         .collect();
-    Synergy { pos, edges, max_w, comm: comm_of, groups, kinds, house, why, bones, rank, place, figures, bridges, season }
+    // 6) Altura no céu inclinado (ver `depth`): guias com time; constelação na média dos membros.
+    let rows: Vec<(u32, u32, u8)> = ids.iter().zip(&votes).map(|(id, v)| (*id, v.1, lib.resonator(*id).map_or(4, |r| r.rarity))).collect();
+    let (z, by_guides) = depth::heights(&rows);
+    let mut height: HashMap<u32, f32> = ids.iter().copied().zip(z).collect();
+    for (_, members, _) in &groups {
+        let mean = members.iter().filter_map(|m| height.get(m)).sum::<f32>() / members.len().max(1) as f32;
+        for m in members {
+            height.insert(*m, mean);
+        }
+    }
+    Synergy { pos, edges, max_w, comm: comm_of, groups, kinds, house, why, bones, rank, place, figures, bridges, season, height, by_guides }
 }
 
 /// O que o perfil oficial diz de cada estrela, para montar as constelações.
@@ -1317,6 +1333,10 @@ pub struct SkyState {
     zoom_t: f32,
     pan: Vec2,
     pan_t: Vec2,
+    /// Inclinação do plano e paralaxe (ver `depth`).
+    depth: depth::Depth,
+    /// Arrasto com o botão direito: começou agora (para distinguir de um clique que nivela).
+    tilt_drag: bool,
     sel: Option<u32>,
     layers: [bool; N_LAYERS],
     query: String,
@@ -1458,6 +1478,8 @@ impl Default for SkyState {
             zoom_t: 1.0,
             pan: Vec2::ZERO,
             pan_t: Vec2::ZERO,
+            depth: depth::Depth::default(),
+            tilt_drag: false,
             sel: None,
             layers: [true, true, true, true, true, true, true, false, false, false, true, true, false, false, false, false],
             query: String::new(),
@@ -2173,6 +2195,8 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
             st.weapon = None;
         } else if st.route.is_some() {
             st.route = None;
+        } else if st.sel.is_none() && st.depth.tilt_t > 0.0 {
+            st.depth.tilt_t = 0.0;
         } else {
             st.select(None, now);
         }
@@ -2539,7 +2563,26 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     // Arrastando uma estrela (até o buraco negro) ou o laço (Shift) o céu não se move.
     let fd = feats::data(ui.ctx(), cx, lib);
     let lassoing = ui.input(|i| i.modifiers.shift) || !st.feats.lasso.is_empty();
-    if resp.dragged() && ptr_raw.is_some() && st.drag_star.is_none() && st.grav.grab.is_none() && !lassoing {
+    // Botão direito: inclina o plano (só onde a posição não é uma data: Sinergia e Elementos).
+    let tiltable = matches!(st.mode, Mode::Synergy | Mode::Elements) && st.game.is_none();
+    if resp.dragged_by(egui::PointerButton::Secondary) && ptr_raw.is_some() && tiltable {
+        let dy = resp.drag_delta().y;
+        if dy.abs() > 0.0 {
+            st.tilt_drag = true;
+            st.depth.tilt_t = (st.depth.tilt_t - dy * 0.006).clamp(0.0, depth::MAX_TILT);
+            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
+        }
+    }
+    if resp.drag_stopped_by(egui::PointerButton::Secondary) {
+        st.tilt_drag = false;
+    } else if resp.secondary_clicked() && !st.tilt_drag {
+        st.depth.tilt_t = 0.0;
+    }
+    if !tiltable {
+        st.depth.tilt_t = 0.0;
+    }
+    let panning = resp.dragged_by(egui::PointerButton::Primary) || resp.dragged_by(egui::PointerButton::Middle);
+    if panning && ptr_raw.is_some() && st.drag_star.is_none() && st.grav.grab.is_none() && !lassoing {
         st.follow = None;
         let d = resp.drag_delta();
         st.pan_t += d;
@@ -2586,7 +2629,8 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         *j += 1;
         stars.push(Star { r, tl, syn, el, gx: gxl.unit(r.id, aspect), size: if r.rarity >= 5 { 3.6 } else { 2.4 }, color: element_color(&els[ei].key), delay: Rng::new(r.id as u64 + 3).next() * 0.3 });
     }
-    let idx_of = |id: u32| stars.iter().position(|s| s.r.id == id);
+    let star_ix: HashMap<u32, usize> = stars.iter().enumerate().map(|(i, s)| (s.r.id, i)).collect();
+    let idx_of = |id: u32| star_ix.get(&id).copied();
 
     // Voo entre arranjos.
     let mk = if reduced { 1.0 } else { ((t_now - st.mode_t0) as f32 / 1.15).clamp(0.0, 1.0) };
@@ -3066,13 +3110,41 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
             None => st.follow = None,
         }
     }
+    // --- Profundidade: paralaxe no arrasto e o plano inclinado (ver `depth`) ---
+    // Tudo depois daqui (constelações, teia, rótulos, hit-test) lê `screen` já projetado.
+    if st.depth.step(pan, dt, reduced) {
+        ui.ctx().request_repaint();
+    }
+    let (tilt, focal) = (st.depth.tilt, plot.height() * 1.4);
+    let par = if tiltable { st.depth.par } else { Vec2::ZERO };
+    let lift_px = plot.height() * 0.12 * zoom.sqrt();
+    let plane = |q: Pos2| depth::foot(q, c0, tilt, focal);
+    if tilt > 1e-4 || par != Vec2::ZERO {
+        let tk = (tilt / depth::MAX_TILT).clamp(0.0, 1.0);
+        let on = |s: &Star| !st.hidden.contains(&s.r.element_id) && (st.rarity == 0 || s.r.rarity == st.rarity);
+        for (i, s) in stars.iter_mut().enumerate() {
+            let z = graph.height.get(&s.r.id).copied().unwrap_or(0.0);
+            let q = screen[i] + par * (z - 0.5);
+            let (pt, k) = depth::project(q, z * lift_px, c0, tilt, focal);
+            // Haste fina do chão até a estrela: a altura se lê sem legenda.
+            if tk > 0.02 && z > 0.02 && on(s) && rect.contains(pt) {
+                let ft = plane(q);
+                p.line_segment([ft, pt], Stroke::new(1.0, with_alpha(s.color, 0.38 * tk)));
+                p.circle_filled(ft, 1.4, with_alpha(s.color, 0.5 * tk));
+            }
+            screen[i] = pt;
+            s.size *= k;
+        }
+    }
+    // O buraco negro fica no chão do plano (desenho e alvo de soltar a estrela).
+    let hole = plane(hole);
     // Singularidade central (buraco negro supermassivo) e os trilhos das órbitas em volta dela.
     if w_orb_draw > 0.01 {
         let a = w_orb_draw;
         // Cada grupo deixa uma esteira atrás de si, no sentido do giro: começa na borda do grupo
         // (nunca atravessa as estrelas dele) e some aos poucos. O anel inteiro fica só sugerido,
         // pontilhado e bem fraco; anéis de raio quase igual se fundem num só.
-        let ell = |r: f32, t: f32| core + vec2(t.cos() * r * squash, t.sin() * r);
+        let ell = |r: f32, t: f32| plane(core + vec2(t.cos() * r * squash, t.sin() * r));
         let mut rings: Vec<f32> = vec![];
         laps.lap("céu · órb: empurrão+separação");
         for (c, col, spread) in &tracks {
@@ -3104,7 +3176,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         // centro: a singularidade decorativa some para não haver dois.
         let sa = a * (1.0 - smooth(hole_center) * w_bh);
         if sa > 0.01 {
-            core_singularity(&p, core, sa, tt);
+            core_singularity(&p, plane(core), sa, tt);
         }
         let hit = Rect::from_center_size(core, Vec2::splat(44.0));
         let cresp = ui.interact(hit, egui::Id::unique("sky_tethys_core"), Sense::click());
@@ -5440,7 +5512,11 @@ fn kbd(p: &egui::Painter, at: Pos2, key: &str, a: f32, align: Align2) -> Rect {
 
 /// Controles de zoom no canto de baixo: −, nível (clique enquadra), +.
 fn zoom_controls(ui: &mut egui::Ui, st: &mut SkyState, area: Rect, right_pad: f32) {
-    let w = 196.0;
+    // Nivelar: só existe com o céu inclinado; mostra o ângulo e explica de onde vem a altura.
+    let tilted = st.depth.tilt_t > 0.0 || st.depth.tilt > 0.01;
+    let lv = ui.ctx().animate_bool_with_time(egui::Id::unique("sky_level"), tilted, if theme::reduced(ui.ctx()) { 0.0 } else { 0.22 });
+    let lv_w = 58.0 * lv;
+    let w = 196.0 + lv_w;
     let r = Rect::from_min_size(pos2(area.right() - 16.0 - right_pad - w, area.bottom() - 16.0 - 40.0), vec2(w, 40.0));
     let out = ui
         .scope_builder(egui::UiBuilder::new().max_rect(r), |ui| {
@@ -5496,6 +5572,27 @@ fn zoom_controls(ui: &mut egui::Ui, st: &mut SkyState, area: Rect, right_pad: f3
                     }
                     if super::action_tip(resp, "Enquadrar", Some("0")).clicked() {
                         st.fit();
+                    }
+                    if lv > 0.01 {
+                        let (b, resp) = ui.allocate_exact_size(vec2(lv_w - 2.0, 30.0), Sense::click());
+                        let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
+                        ui.painter().rect_filled(b, 8.0, with_alpha(STAR, 0.08 * hov * lv));
+                        // Glifo: o plano inclinado no ângulo atual, com o grau ao lado.
+                        let ang = st.depth.tilt;
+                        let col = with_alpha(mix(MUTED, STAR, hov), lv);
+                        let g = pos2(b.left() + 6.0, b.center().y + 5.0);
+                        ui.painter().line_segment([g, g + vec2(16.0, 0.0)], Stroke::new(1.0, with_alpha(FAINT, 0.6 * lv)));
+                        ui.painter().line_segment([g, g + vec2(ang.cos(), -ang.sin()) * 16.0], Stroke::new(1.4, col));
+                        ui.painter().text(pos2(b.left() + 26.0, b.center().y), Align2::LEFT_CENTER, format!("{:.0}°", ang.to_degrees()), FontId::proportional(FS_LABEL), col);
+                        let by_guides = st.graph.as_ref().is_some_and(|g| g.by_guides);
+                        let tip = if by_guides {
+                            "Céu inclinado: a altura de cada estrela é quantos guias com time a citam (a constelação fica na média dos membros). Clique, ou clique direito no céu, para nivelar."
+                        } else {
+                            "Céu inclinado: sem guias nesta biblioteca, a altura é a raridade (5★ no alto). Clique, ou clique direito no céu, para nivelar."
+                        };
+                        if super::action_tip(resp, tip, None).clicked() {
+                            st.depth.tilt_t = 0.0;
+                        }
                     }
                 });
             })

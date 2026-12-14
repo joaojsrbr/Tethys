@@ -122,6 +122,17 @@ Cada um fica num arquivo em `views/sky/`. Tudo sai de dados reais: guias, roster
 
 Rótulos que não podem sumir (o ranking ◆ #1–#5 da sinergia e a estrela em foco) procuram outro lugar livre: embaixo, ao lado, um degrau mais longe e nas diagonais, com um fio até a estrela.
 
+## Céu em profundidade (`depth.rs`)
+
+- **Altura (z, 0–1):** guias com time de cada Resonator (`TeamRec.guides`), pela raiz da fração do maior, para os do meio não sumirem. Sem guias na biblioteca, vale a raridade (5★ = 1; 4★ = 0,35), e a dica do botão de ângulo diz qual das duas está valendo. Cada constelação fica inteira na média dos membros. O cálculo está em `Synergy.height`.
+- **Inclinar:** arrastar com o botão direito no vazio, até 55° (`MAX_TILT`). Só vale no Céu e em Elementos; nos outros arranjos o alvo volta a 0.
+- **Nivelar:** clique direito sem arrastar, Esc (quando não há estrela em foco) ou o botão do ângulo ao lado do zoom.
+- **Projeção:** acontece depois das órbitas, do voo e da câmera presa. A projeção de cada estrela é uma perspectiva em volta do centro do quadro: o alto do plano recua, e a altura z·12% da altura do quadro sobe no eixo inclinado. O tamanho da estrela segue a escala da perspectiva. Como tudo que vem depois (teia, constelações, rótulos, hit-test) lê `screen` já projetado, clicar acerta a estrela que se vê.
+  - O que fica no chão (trilhos das órbitas, singularidade, buraco negro) passa por `foot`, com altura 0.
+  - Inclinado, cada estrela ganha uma haste do pé no plano até ela.
+- **Paralaxe:** segue a velocidade do pan, não a posição. Uma mola empurra pelo arrasto e o atrito traz de volta, então parado o deslocamento é zero.
+- **Reduzir movimento:** sem paralaxe; a inclinação troca direto.
+
 ## Pintura na GPU e custo
 
 - **`gpu.rs`:** shaders próprios pelo `egui_glow::CallbackFn`, o mesmo código no OpenGL e no WebGL2.
