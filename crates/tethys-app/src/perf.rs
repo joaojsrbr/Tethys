@@ -187,6 +187,17 @@ fn release_pages() {}
 /// Chamado uma vez por quadro, no começo. F3 liga e desliga.
 pub fn frame(ctx: &egui::Context, frame: &eframe::Frame) {
     let toggle = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F3));
+    // Web: `window.__tethysPerfToggle = true` no console também liga/desliga (sem foco no canvas).
+    #[cfg(target_arch = "wasm32")]
+    let toggle = toggle
+        || web_sys::window().is_some_and(|w| {
+            let key = wasm_bindgen::JsValue::from_str("__tethysPerfToggle");
+            let on = js_sys::Reflect::get(&w, &key).ok().and_then(|v| v.as_bool()).unwrap_or(false);
+            if on {
+                let _ = js_sys::Reflect::set(&w, &key, &false.into());
+            }
+            on
+        });
     let mut p: Probe = ctx.data(|d| d.get_temp(id())).unwrap_or_default();
     if toggle {
         p.on = !p.on;

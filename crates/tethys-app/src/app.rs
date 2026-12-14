@@ -1818,6 +1818,7 @@ impl eframe::App for TethysApp {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         crate::perf::frame(&ctx, frame);
+        let mut whole = crate::perf::Laps::start();
         self.updater.tick(&ctx);
         ctx.data_mut(|d| d.insert_temp(egui::Id::unique(theme::REDUCE_MOTION), self.reduce_motion));
         crate::motion::track_input(&ctx);
@@ -1833,7 +1834,9 @@ impl eframe::App for TethysApp {
             eprintln!("[escala] zoom {:.2} → {zoom:.2} (auto {:.2}, largura física {:.0})", ctx.zoom_factor(), self.auto.0, self.auto.1);
             ctx.set_zoom_factor(zoom);
         }
+        whole.lap("início do quadro");
         crate::assets::gc(&ctx);
+        whole.lap("imagens (fila)");
         crate::perf::trim_when_away(&ctx);
         if self.sync.take_finished().is_some() {
             // Store novo = caches por id vazios. As imagens não piscam: só as que mudaram têm URI nova.
@@ -1891,7 +1894,9 @@ impl eframe::App for TethysApp {
             self.sky_menu = false;
             self.sidebar(ui, &st, None);
         }
+        whole.lap("barra lateral");
         self.header(ui);
+        whole.lap("cabeçalho");
         let tint = match &self.view {
             View::Resonator(id) => self
                 .store
@@ -1952,12 +1957,12 @@ impl eframe::App for TethysApp {
         };
         let central = egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
             let area = ui.max_rect();
-            self.bg_engine.paint(ui, area, &self.bg, seed, tint, self.reduce_motion);
+            crate::perf::span("fundo", || self.bg_engine.paint(ui, area, &self.bg, seed, tint, self.reduce_motion));
             let rect = ui.max_rect().translate(egui::vec2(0.0, slide));
             let mut cx = Ctx { store: &self.store, favorites: &self.favorites, recent: &self.recent, sync: &st, actions: &mut self.actions, sky: self.bg.sky_home, farm: &mut self.farm, entered: self.view_t0 };
             ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
             ui.multiply_opacity(enter);
-            match self.view.clone() {
+            crate::perf::span("tela (ui)", || match self.view.clone() {
                 View::Home | View::Sky => views::sky::show(ui, &mut cx, &mut self.sky_view),
                 View::Weapons => views::weapons::show(ui, &mut cx, &mut self.weapons),
                 View::Echoes => views::echoes::show(ui, &mut cx, &mut self.echoes),
@@ -1976,7 +1981,7 @@ impl eframe::App for TethysApp {
                 View::Section(Section::Convene) => views::convene::show(ui, &mut cx, &mut self.convene),
                 View::Section(Section::Teams) => views::teams::show(ui, &mut cx, &mut self.teams),
                 View::Section(s) => views::section(ui, s),
-            }
+            });
             });
         });
         if on_sky && !views::sky::cinema::active(&ctx) {
@@ -1985,6 +1990,7 @@ impl eframe::App for TethysApp {
             views::sky::link::leave();
             ctx.data_mut(|d| d.remove::<egui::Rect>(egui::Id::unique(crate::sidebar::OBS_RECT)));
         }
+        whole.lap("tela + fundo");
         views::sky::handoff::paint(&ctx);
         self.palette(&ctx);
         self.scale_toast(&ctx);
@@ -1992,6 +1998,7 @@ impl eframe::App for TethysApp {
         self.window_edge(&ctx);
         self.sync_route();
         self.apply_actions(&ctx);
+        whole.lap("fim do quadro");
         crate::perf::paint(&ctx);
         // Favoritos e planos mudaram neste quadro: vão para o conta.db (a fila junta mudanças seguidas).
         if self.favorites != self.saved_favorites {

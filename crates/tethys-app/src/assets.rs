@@ -389,7 +389,6 @@ fn palette_of(img: &image::RgbaImage) -> [Color32; 4] {
 }
 
 fn compute_ambience(s: &Shared, conn: &mut Option<(u64, rusqlite::Connection)>, sha: &str) -> Result<[Color32; 4], String> {
-    use image::ImageEncoder;
     // 1) Do banco, se já calculado antes (não precisa decodificar a arte grande).
     let stored = {
         let c = open_conn(s, conn)?;
@@ -400,21 +399,42 @@ fn compute_ambience(s: &Shared, conn: &mut Option<(u64, rusqlite::Connection)>, 
         None => {
             // 2) Calcula a partir da arte e grava no banco.
             let orig = original(s, conn, sha)?;
-            let (w, h) = orig.dimensions();
-            let th = ((h as f32 / w.max(1) as f32) * AMB_W as f32).round().max(1.0) as u32;
-            let small = image::imageops::thumbnail(orig.as_ref(), AMB_W, th);
-            let soft = image::imageops::blur(&small, 1.4);
-            let palette = palette_of(&small);
-            let colors: Vec<u8> = palette.iter().flat_map(|c| [c.r(), c.g(), c.b()]).collect();
-            let mut png = vec![];
-            if image::codecs::png::PngEncoder::new(&mut png).write_image(soft.as_raw(), soft.width(), soft.height(), image::ExtendedColorType::Rgba8).is_ok() {
-                if let Ok(c) = open_conn(s, conn) {
-                    let _ = tethys_sync::db::write_ambience(c, sha, &colors, &png);
-                }
-            }
-            palette
+            return ambience_from(s, conn, sha, orig.as_ref().clone());
         }
     };
+    Ok(palette)
+}
+
+/// Paleta e miniatura desfocada a partir da arte (pré-multiplicada, como `original`), gravadas
+/// no banco. Na web, a arte chega do navegador sem pré-multiplicar: multiplica aqui.
+fn ambience_from(s: &Shared, conn: &mut Option<(u64, rusqlite::Connection)>, sha: &str, mut orig: image::RgbaImage) -> Result<[Color32; 4], String> {
+    use image::ImageEncoder;
+    if cfg!(target_arch = "wasm32") {
+        // Reduz antes (o navegador entrega o original inteiro) e só então multiplica o alfa.
+        let (w, h) = orig.dimensions();
+        if w > AMB_W * 2 {
+            let th = ((h as f32 / w.max(1) as f32) * (AMB_W * 2) as f32).round().max(1.0) as u32;
+            orig = image::imageops::thumbnail(&orig, AMB_W * 2, th);
+        }
+        for px in orig.pixels_mut() {
+            let a = px[3] as u16;
+            for c in 0..3 {
+                px[c] = ((px[c] as u16 * a + 127) / 255) as u8;
+            }
+        }
+    }
+    let (w, h) = orig.dimensions();
+    let th = ((h as f32 / w.max(1) as f32) * AMB_W as f32).round().max(1.0) as u32;
+    let small = image::imageops::thumbnail(&orig, AMB_W, th);
+    let soft = image::imageops::blur(&small, 1.4);
+    let palette = palette_of(&small);
+    let colors: Vec<u8> = palette.iter().flat_map(|c| [c.r(), c.g(), c.b()]).collect();
+    let mut png = vec![];
+    if image::codecs::png::PngEncoder::new(&mut png).write_image(soft.as_raw(), soft.width(), soft.height(), image::ExtendedColorType::Rgba8).is_ok() {
+        if let Ok(c) = open_conn(s, conn) {
+            let _ = tethys_sync::db::write_ambience(c, sha, &colors, &png);
+        }
+    }
     Ok(palette)
 }
 
@@ -565,19 +585,146 @@ thread_local! {
     static WEB_CONN: std::cell::RefCell<Option<(u64, rusqlite::Connection)>> = const { std::cell::RefCell::new(None) };
 }
 
-/// Navegador (sem threads): decodifica na própria página, até ~8 ms por quadro.
+// Decodificações em andamento no navegador (limite para não pedir dezenas de uma vez).
 #[cfg(target_arch = "wasm32")]
-fn pump(s: &Shared) {
+thread_local! {
+    static WEB_INFLIGHT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+#[cfg(target_arch = "wasm32")]
+const WEB_MAX_INFLIGHT: usize = 6;
+
+/// Navegador (sem threads): a página só lê os bytes do banco e entrega ao navegador, que
+/// decodifica e reduz fora da thread da página (`createImageBitmap`). Decodificar aqui em Rust
+/// travava o quadro inteiro numa arte grande (PNG + Lanczos levam centenas de ms em wasm): era o
+/// engasgo na entrada das fichas e na troca de tela.
+#[cfg(target_arch = "wasm32")]
+fn pump(s: &Arc<Shared>) {
     let t0 = js_sys::Date::now();
     WEB_CONN.with(|c| {
         let mut conn = c.borrow_mut();
-        while js_sys::Date::now() - t0 < 8.0 {
+        while js_sys::Date::now() - t0 < 4.0 && WEB_INFLIGHT.with(|n| n.get()) < WEB_MAX_INFLIGHT {
             let Some(uri) = s.queue.lock().unwrap().pop_front() else { break };
-            process(s, &mut conn, uri);
+            web::start(s, &mut conn, uri);
         }
     });
     if !s.queue.lock().unwrap().is_empty() {
         s.ctx.request_repaint();
+    }
+}
+
+/// Decodificação pelo navegador.
+#[cfg(target_arch = "wasm32")]
+mod web {
+    use super::*;
+    use wasm_bindgen::JsCast;
+    use wasm_bindgen_futures::JsFuture;
+
+    fn err(e: wasm_bindgen::JsValue) -> String {
+        e.as_string().unwrap_or_else(|| format!("{e:?}"))
+    }
+
+    /// Bytes da imagem → RGBA não pré-multiplicado, já reduzido a `size` (largura e, sem altura,
+    /// a proporcional).
+    async fn decode(bytes: Vec<u8>, size: Option<(u32, Option<u32>)>) -> Result<(u32, u32, Vec<u8>), String> {
+        let arr = js_sys::Uint8Array::from(bytes.as_slice());
+        let blob = web_sys::Blob::new_with_u8_array_sequence(&js_sys::Array::of1(&arr)).map_err(err)?;
+        let opts = web_sys::ImageBitmapOptions::new();
+        opts.set_premultiply_alpha(web_sys::PremultiplyAlpha::None);
+        opts.set_color_space_conversion(web_sys::ColorSpaceConversion::None);
+        if let Some((w, h)) = size {
+            opts.set_resize_width(w);
+            if let Some(h) = h {
+                opts.set_resize_height(h);
+            }
+            opts.set_resize_quality(web_sys::ResizeQuality::High);
+        }
+        let window = web_sys::window().ok_or("sem window")?;
+        let promise = window.create_image_bitmap_with_blob_and_image_bitmap_options(&blob, &opts).map_err(err)?;
+        let bmp: web_sys::ImageBitmap = JsFuture::from(promise).await.map_err(err)?.dyn_into().map_err(err)?;
+        let (w, h) = (bmp.width(), bmp.height());
+        let canvas = web_sys::OffscreenCanvas::new(w, h).map_err(err)?;
+        let ctx: web_sys::OffscreenCanvasRenderingContext2d = canvas.get_context("2d").map_err(err)?.ok_or("sem contexto 2d")?.dyn_into().map_err(|_| "contexto 2d inesperado".to_string())?;
+        ctx.draw_image_with_image_bitmap(&bmp, 0.0, 0.0).map_err(err)?;
+        bmp.close();
+        let data = ctx.get_image_data(0.0, 0.0, w as f64, h as f64).map_err(err)?;
+        Ok((w, h, data.data().0))
+    }
+
+    /// Caixa do conteúdo (UV) a partir de RGBA cru.
+    fn bounds_raw(w: u32, h: u32, rgba: &[u8]) -> Rect {
+        let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0u32, 0u32);
+        for (i, px) in rgba.as_chunks::<4>().0.iter().enumerate() {
+            if px[3] > TRIM_ALPHA {
+                let (x, y) = (i as u32 % w, i as u32 / w);
+                x0 = x0.min(x);
+                y0 = y0.min(y);
+                x1 = x1.max(x + 1);
+                y1 = y1.max(y + 1);
+            }
+        }
+        if x1 <= x0 || y1 <= y0 {
+            return Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        }
+        Rect::from_min_max(pos2(x0 as f32 / w as f32, y0 as f32 / h as f32), pos2(x1 as f32 / w as f32, y1 as f32 / h as f32))
+    }
+
+    /// Um pedido da fila: lê os bytes já (rápido) e decodifica no navegador em segundo plano.
+    /// Se o navegador falhar, cai na decodificação em Rust, como antes.
+    pub(super) fn start(s: &Arc<Shared>, conn: &mut Option<(u64, rusqlite::Connection)>, uri: String) {
+        let amb = uri.strip_prefix(AMB_JOB).map(str::to_owned);
+        let sha = match &amb {
+            Some(sha) => sha.clone(),
+            None => match parse(&uri) {
+                Some(p) => p.sha.to_owned(),
+                None => return process(s, conn, uri),
+            },
+        };
+        // Ambiente já calculado no banco: nem precisa da arte.
+        if let Some(sha) = &amb {
+            let stored = open_conn(s, conn).ok().and_then(|c| tethys_sync::db::read_ambience(c, sha).ok().flatten());
+            if stored.is_some() {
+                return process(s, conn, uri);
+            }
+        }
+        let bytes = match open_conn(s, conn).and_then(|c| tethys_sync::db::read_blob(c, &sha).map_err(|e| format!("{e:#}"))?.ok_or_else(|| "asset fora do banco".to_string())) {
+            Ok(b) => b,
+            Err(_) => return process(s, conn, uri),
+        };
+        let size = match &amb {
+            // O ambiente só precisa de uma miniatura (o navegador já reduz).
+            Some(_) => Some((AMB_W * 2, None)),
+            None => parse(&uri).and_then(|p| {
+                let px = p.px.filter(|px| *px < p.w.max(p.h))?;
+                let k = px as f32 / p.w.max(p.h) as f32;
+                Some((((p.w as f32 * k).round() as u32).max(1), Some(((p.h as f32 * k).round() as u32).max(1))))
+            }),
+        };
+        WEB_INFLIGHT.with(|n| n.set(n.get() + 1));
+        let s = s.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            let out = decode(bytes, size).await;
+            WEB_INFLIGHT.with(|n| n.set(n.get().saturating_sub(1)));
+            match (out, amb) {
+                (Ok((w, h, rgba)), None) => {
+                    s.bounds.lock().unwrap().entry(sha).or_insert_with(|| bounds_raw(w, h, &rgba));
+                    let img = Arc::new(ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba));
+                    publish(&s, uri, Ok(img));
+                }
+                (Ok((w, h, rgba)), Some(sha)) => {
+                    let e = match image::RgbaImage::from_raw(w, h, rgba) {
+                        Some(img) => WEB_CONN.with(|c| match ambience_from(&s, &mut c.borrow_mut(), &sha, img) {
+                            Ok(p) => AmbEntry::Ready(p),
+                            Err(_) => AmbEntry::Failed,
+                        }),
+                        None => AmbEntry::Failed,
+                    };
+                    s.amb.lock().unwrap().insert(sha, e);
+                    s.ctx.request_repaint();
+                }
+                // O navegador não abriu: o caminho antigo (síncrono) ainda resolve.
+                (Err(_), _) => WEB_CONN.with(|c| process(&s, &mut c.borrow_mut(), uri)),
+            }
+        });
     }
 }
 
@@ -593,6 +740,11 @@ fn process(s: &Shared, conn: &mut Option<(u64, rusqlite::Connection)>, uri: Stri
         return;
     }
     let result = decode(s, conn, &uri);
+    publish(s, uri, result);
+}
+
+/// Guarda o resultado de uma decodificação (se ainda for esperada) e pede um quadro.
+fn publish(s: &Shared, uri: String, result: Result<Arc<ColorImage>, String>) {
     let mut cache = s.cache.lock().unwrap();
     // Esquecida enquanto decodificava: descarta.
     if !matches!(cache.get(&uri), Some(Entry::Pending)) {

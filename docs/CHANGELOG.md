@@ -23,6 +23,11 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 - **Medidor por trecho (F3):** o quadro do Céu aparece dividido em partes (fundo, câmera, órbitas, constelações, estrelas, rótulos…). Na web, os números também ficam em `window.__tethysPerf`. A linha de base está em `docs/SKY.md`.
 
 ### Corrigido
+- **Engasgo na entrada das fichas e na troca de tela (web):**
+  - **Antes:** abrir um Resonator, uma arma, Armas ou Echoes travava a página por 50 a 90 ms. Cada arte era decodificada e reduzida dentro do quadro, porque a web não tem threads.
+  - **Agora:** o navegador decodifica e reduz as imagens fora da thread da página (`createImageBitmap`), no máximo 6 ao mesmo tempo. A cor de fundo do hero sai de uma miniatura feita da mesma forma.
+  - **Medido** (build release, 1440×900): nenhum bloqueio acima de 50 ms nas mesmas telas, e o pior quadro ao abrir uma ficha caiu para 2 a 8 ms.
+  - **Medidor na web:** `window.__tethysPerfToggle = true` no console liga o F3, que agora também mostra o custo da barra lateral, do cabeçalho, da tela e do fundo.
 - **Link colado com o céu aberto:** colar o endereço de outra tela (por exemplo `#resonator/yangyang`) com o Céu aberto agora leva até essa tela. Antes, o Céu reescrevia o endereço.
 
 ## [0.1.5 · 2026-12-13] — Atualização automática, Novidades e links para cada tela

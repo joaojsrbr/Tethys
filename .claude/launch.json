@@ -12,6 +12,12 @@
       "runtimeExecutable": "python",
       "runtimeArgs": ["-m", "http.server", "5520", "--bind", "127.0.0.1", "-d", "target/web"],
       "port": 5520
+    },
+    {
+      "name": "web-rel",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "5521", "--bind", "127.0.0.1", "-d", "target/web-rel"],
+      "port": 5521
     }
   ]
 }

@@ -165,7 +165,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut WeaponsState) {
         }
         let w = fill_width(ui.available_width() - 14.0, 132.0 * grid_scale(st.grid), S3);
         let h = w + 52.0;
-        let out = hdr.scroll_area(ui.ctx(), "weapons-grid").show(ui, |ui| {
+        let out = crate::perf::span("armas · grade", || hdr.scroll_area(ui.ctx(), "weapons-grid").show(ui, |ui| {
             ui.spacing_mut().item_spacing = Vec2::splat(S3);
             // Folga no topo: o anel de foco de teclado não pode ser cortado pela borda da rolagem.
             ui.add_space(6.0);
@@ -233,7 +233,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut WeaponsState) {
             }
             grid.end(ui.ctx());
             ui.add_space(S5);
-        });
+        }));
         hdr.end(ui, Some(&out));
     });
 }
