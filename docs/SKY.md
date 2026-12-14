@@ -116,11 +116,36 @@ Cada um fica num arquivo em `views/sky/`. Tudo sai de dados reais: guias, roster
 | Astrolábio | `astrolabe.rs` · A | Os parceiros da estrela em foco voam até um anel em volta dela. Os dois escolhidos descem ao anel de dentro (trio em luz), e o arco mede a afinidade contra o melhor trio. "Salvar em Equipes" cria o time; ao fechar, as estrelas voltam |
 | Gravidade de sinergia | `gravity.rs` | No arranjo Céu, as ligações viram molas. Arrastar uma estrela puxa a constelação, e ao soltar tudo balança e assenta. Novatos caem do alto. Parado, nada roda |
 | Céu dividido | `split.rs` · Esc fecha | Lâmina arrastável com a lente "O que eu tenho" ou "Favoritos". Quem falta recua sob um véu; os rótulos andam presos à alça |
-| História do meta | `meta.rs` · Esc fecha | Um retrato por sync (`sky_meta_hist`: guias e pares mais frequentes, até 48). A régua com ▶ muda o tamanho das estrelas e a teia, com anéis de ganho e perda até hoje |
+| Máquina do tempo | `chrono.rs` · P | Uma régua embaixo do céu leva tudo para uma data (seção abaixo). O `meta.rs` virou fonte dela: um retrato por sync (`sky_meta_hist`), sem régua própria |
 | Modo cinema | `cinema.rs` · C | Sem controles: barras de cinema, títulos em serifa e câmera que passa pelas constelações. Liga sozinho após 2 min parado (só com a janela em foco) e pausa fora de foco |
-| Link do céu | `link.rs` | `#ceu?modo=…&foco=…&camadas=…`. A URL da web acompanha o céu, e "Copiar link" (só na web) copia o endereço. No desktop, `--link` abre |
+| Link do céu | `link.rs` | `#ceu?modo=…&foco=…&camadas=…&data=AAAA-MM-DD` (`data` só com a máquina do tempo aberta). A URL da web acompanha o céu, e "Copiar link" (só na web) copia o endereço. No desktop, `--link` abre |
 
 Rótulos que não podem sumir (o ranking ◆ #1–#5 da sinergia e a estrela em foco) procuram outro lugar livre: embaixo, ao lado, um degrau mais longe e nas diagonais, com um fio até a estrela.
+
+## Máquina do tempo (`chrono.rs`)
+
+Uma régua só, embaixo do céu, abre pelo trilho ou pela tecla P. Ela junta quatro fontes com data, todas reais:
+
+- **Banners:** a agenda do Convene (`Schedule`). Cada banner é uma faixa na cor do elemento, mais viva enquanto aberto na data. O 1º banner de um 5★ é a chegada dele (`Line::arrival`).
+- **Seus tiros:** o histórico de convocações (`feats::Data::pulls_at`), como densidade por semana. O 1º tiro de cada personagem (`first_pull`) diz desde quando você o tinha.
+- **Retratos do meta:** `sky_meta_hist` (losangos). O mais próximo antes da data (`meta_pos`) dá o tamanho das estrelas e a teia da época.
+- **Hoje:** a ponta direita.
+
+O céu na data:
+
+- **Quem existe:** `absent()` tira do céu, dos filtros, do laço e do hit-test quem ainda não tinha chegado.
+- **Chegada:** quem chega na data acende com um clarão (`births`, 12 dias).
+- **Os dados:** `apply()` refaz o `feats::Data` na data: banners abertos, meteoros até ali e o roster só com quem você já tinha. Névoa, Banners, Meteoros e os painéis leem esse retrato.
+- **Sem data:** 4★ e Rover não têm banner datado. Eles ficam desde o começo e o cartão do hover diz "sem data de chegada". Nada é interpolado pela ordem da fonte.
+
+Interação:
+
+- arrastar a régua; ▶ toca do começo até hoje em cerca de 20 s;
+- clicar numa faixa pula para o início do banner;
+- ← → pulam de evento em evento (banners, retratos), menos dentro de um sistema;
+- Esc ou ✕ fecha e o céu volta para hoje.
+
+**Sem agenda nem histórico,** a régua diz o que baixar. Com "Reduzir movimento", não há clarão nem animação de entrada.
 
 ## Zoom infinito (`system.rs`)
 

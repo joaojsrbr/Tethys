@@ -33,7 +33,7 @@ impl Source {
     }
 }
 
-#[derive(Default, Debug)]
+#[derive(Default, Debug, Clone)]
 pub struct Roster {
     /// Quem conta como "tenho" (já com as marcações).
     pub owned: BTreeSet<u32>,

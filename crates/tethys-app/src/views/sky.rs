@@ -28,6 +28,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::Arc;
 
 mod astrolabe;
+mod chrono;
 pub mod cinema;
 mod depth;
 pub mod handoff;
@@ -1373,8 +1374,10 @@ pub struct SkyState {
     idle_t: f64,
     /// Molas da sinergia (ver `gravity.rs`).
     grav: gravity::Gravity,
-    /// Régua da história do meta aberta.
-    meta: Option<meta::MetaView>,
+    /// Máquina do tempo aberta (a data do céu).
+    chrono: Option<chrono::Chrono>,
+    /// Quem ainda não existia na data da máquina do tempo (refeito por quadro).
+    absent: std::collections::HashSet<u32>,
     /// Astrolábio de times aberto.
     astro: Option<astrolabe::Astro>,
     /// Céu dividido (lâmina e lente).
@@ -1505,7 +1508,8 @@ impl Default for SkyState {
             cinema: None,
             idle_t: 0.0,
             grav: gravity::Gravity::default(),
-            meta: None,
+            chrono: None,
+            absent: Default::default(),
             astro: None,
             split: None,
             ripple: None,
@@ -1590,6 +1594,13 @@ impl SkyState {
         self.fit_req = true;
         self.follow = None;
         self.fling = Vec2::ZERO;
+    }
+    /// Abre a máquina do tempo em hoje, ou fecha (o céu volta para hoje).
+    fn toggle_chrono(&mut self) {
+        self.chrono = match self.chrono {
+            Some(_) => None,
+            None => Some(chrono::Chrono { t: crate::views::convene::now_unix() as f64, playing: false }),
+        };
     }
     fn zoom_by(&mut self, f: f32) {
         let z1 = (self.zoom_t * f).clamp(0.5, system::MAX_ZOOM);
@@ -2166,6 +2177,9 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
                 if i.key_pressed(egui::Key::M) {
                     st.insp_min = !st.insp_min;
                 }
+                if i.key_pressed(egui::Key::P) {
+                    st.toggle_chrono();
+                }
                 for (k, key) in [egui::Key::Num1, egui::Key::Num2, egui::Key::Num3, egui::Key::Num4].into_iter().enumerate() {
                     if i.key_pressed(key) {
                         st.switch_mode(Mode::ALL[k], i.time);
@@ -2181,8 +2195,8 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
             if let Some(s) = st.split.as_mut() {
                 split::close(s, now);
             }
-        } else if st.meta.is_some() {
-            st.meta = None;
+        } else if st.chrono.is_some() {
+            st.chrono = None;
         } else if st.tour.is_some() {
             st.tour = None;
         } else if st.sys.pick.is_some() {
@@ -2249,6 +2263,13 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
     st.blocked.extend(obs);
     // Cartão do céu: sem controles por cima, só o título; a captura deixa o Observatório de fora.
     let fd = feats::data(ui.ctx(), cx, &lib);
+    let hist = meta::history(ui.ctx(), cx, &lib);
+    let tl = chrono::line(ui.ctx(), cx, &lib, &fd, &hist);
+    // Com a máquina do tempo aberta, os painéis também contam a data escolhida.
+    let fd = match st.chrono {
+        Some(c) => chrono::apply(&fd, &tl, c.t as i64),
+        None => fd,
+    };
     let shot = Rect::from_min_max(pos2(obs.map_or(area.left(), |r| r.right() + 8.0), area.top()), area.max);
     if feats::poster(ui, st, &fd, shot, super::teams::saved(ui.ctx()).len()) {
         return;
@@ -2261,10 +2282,9 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
     let mut laps = crate::perf::Laps::start();
     let feat_rects = feats::panels(ui, cx, &lib, st, &fd, area, if pk * (1.0 - mn) > 0.0 { reserve } else { 0.0 });
     st.blocked.extend(feat_rects);
-    let hist = meta::history(ui.ctx(), cx, &lib);
-    let meta_rect = meta::panel(ui, st, &hist, area);
-    st.blocked.extend(meta_rect);
-    laps.lap("painéis (feats, meta)");
+    let chrono_rect = chrono::panel(ui, st, &lib, &tl, area);
+    st.blocked.extend(chrono_rect);
+    laps.lap("painéis (feats, tempo)");
     hud(ui, cx, &lib, st, area, &matches, ease_out(hk_raw));
     laps.lap("hud");
     zoom_controls(ui, st, area, if pk * (1.0 - mn) > 0.0 { reserve } else { 0.0 });
@@ -2578,6 +2598,17 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     }
     // Arrastando uma estrela (até o buraco negro) ou o laço (Shift) o céu não se move.
     let fd = feats::data(ui.ctx(), cx, lib);
+    // Máquina do tempo: o céu como era na data (quem já tinha chegado, banners, a sua conta, o meta).
+    let hist = meta::history(ui.ctx(), cx, lib);
+    let tl = chrono::line(ui.ctx(), cx, lib, &fd, &hist);
+    chrono::keys(ui, st, &tl);
+    let when = st.chrono.map(|c| c.t as i64);
+    let fd = match when {
+        Some(t) => chrono::apply(&fd, &tl, t),
+        None => fd,
+    };
+    st.absent = when.map(|t| chrono::absent(&tl, t)).unwrap_or_default();
+    let meta_v = when.and_then(|t| chrono::meta_pos(&tl.shots, t)).map(|pos| meta::MetaView { pos });
     let lassoing = ui.input(|i| i.modifiers.shift) || !st.feats.lasso.is_empty();
     // Botão direito: inclina o plano (só onde a posição não é uma data: Sinergia e Elementos).
     let tiltable = matches!(st.mode, Mode::Synergy | Mode::Elements) && st.game.is_none();
@@ -2700,7 +2731,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         let pts: Vec<Pos2> = if st.mode == Mode::Galaxy {
             gxl.frame(aspect).into_iter().map(world_of).collect()
         } else {
-            stars.iter().zip(&units).filter(|(s, _)| !st.hidden.contains(&s.r.element_id) && (st.rarity == 0 || s.r.rarity == st.rarity)).map(|(_, u)| world_of(*u)).collect()
+            stars.iter().zip(&units).filter(|(s, _)| !st.hidden.contains(&s.r.element_id) && !st.absent.contains(&s.r.id) && (st.rarity == 0 || s.r.rarity == st.rarity)).map(|(_, u)| world_of(*u)).collect()
         };
         if pts.len() >= 2 {
             let b = Rect::from_points(&pts);
@@ -3149,7 +3180,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     let plane = |q: Pos2| depth::foot(q, c0, tilt, focal);
     if tilt > 1e-4 || par != Vec2::ZERO {
         let tk = (tilt / depth::MAX_TILT).clamp(0.0, 1.0);
-        let on = |s: &Star| !st.hidden.contains(&s.r.element_id) && (st.rarity == 0 || s.r.rarity == st.rarity);
+        let on = |s: &Star| !st.hidden.contains(&s.r.element_id) && !st.absent.contains(&s.r.id) && (st.rarity == 0 || s.r.rarity == st.rarity);
         for (i, s) in stars.iter_mut().enumerate() {
             let z = graph.height.get(&s.r.id).copied().unwrap_or(0.0);
             let q = screen[i] + par * (z - 0.5);
@@ -3174,7 +3205,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         let cands: Vec<(u32, Pos2)> = stars
             .iter()
             .zip(&screen)
-            .filter(|(s, q)| plot.contains(**q) && !st.hidden.contains(&s.r.element_id) && (st.rarity == 0 || s.r.rarity == st.rarity))
+            .filter(|(s, q)| plot.contains(**q) && !st.hidden.contains(&s.r.element_id) && !st.absent.contains(&s.r.id) && (st.rarity == 0 || s.r.rarity == st.rarity))
             .map(|(s, q)| (s.r.id, *q))
             .collect();
         let exists = |id: u32| idx_of(id).is_some();
@@ -3404,7 +3435,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     if w_amb > 0.9 && !reduced && st.warp.is_none() && st.ret.is_none() && (st.sel.is_none() || st.meteor.is_some()) {
         if st.meteor.is_none() && t_now > st.next_meteor {
             let mut rg = Rng::new((t_now * 1000.0) as u64);
-            let cand: Vec<usize> = stars.iter().enumerate().filter(|(i, s)| !st.hidden.contains(&s.r.element_id) && rect.shrink(60.0).contains(screen[*i])).map(|(i, _)| i).collect();
+            let cand: Vec<usize> = stars.iter().enumerate().filter(|(i, s)| !st.hidden.contains(&s.r.element_id) && !st.absent.contains(&s.r.id) && rect.shrink(60.0).contains(screen[*i])).map(|(i, _)| i).collect();
             if !cand.is_empty() {
                 let i = cand[((rg.next() * cand.len() as f32) as usize).min(cand.len() - 1)];
                 let ang = -2.4 + rg.next() * 0.8;
@@ -3512,7 +3543,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     // Fora do `st` durante o laço (o filtro `on` empresta o `st`); volta no fim.
     let mut bones_cache = std::mem::take(&mut st.bones);
     if w_con > 0.01 {
-        let on = |s: &Star| !st.hidden.contains(&s.r.element_id) && (st.rarity == 0 || s.r.rarity == st.rarity);
+        let on = |s: &Star| !st.hidden.contains(&s.r.element_id) && !st.absent.contains(&s.r.id) && (st.rarity == 0 || s.r.rarity == st.rarity);
         for (g, (hub, members, _)) in graph.groups.iter().enumerate() {
             let ids: Vec<usize> = members.iter().filter_map(|id| idx_of(*id)).filter(|i| on(&stars[*i]) && !in_hole.contains(i)).collect();
             if ids.len() < 2 {
@@ -3706,8 +3737,8 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         ui.ctx().data_mut(|d| d.insert_temp(lens_id, q));
     }
     let zoom_f = ((zoom - 1.7) / 1.3).clamp(0.0, 1.0);
-    let (hidden_els, rarity_f) = (st.hidden.clone(), st.rarity);
-    let visible = |s: &Star| !hidden_els.contains(&s.r.element_id) && (rarity_f == 0 || s.r.rarity == rarity_f);
+    let (hidden_els, rarity_f, absent) = (st.hidden.clone(), st.rarity, st.absent.clone());
+    let visible = |s: &Star| !hidden_els.contains(&s.r.element_id) && !absent.contains(&s.r.id) && (rarity_f == 0 || s.r.rarity == rarity_f);
     // Setas com uma estrela em foco: ← → passam para a anterior/próxima; ↑ ↓ pulam de grupo.
     // No Céu com Constelações a ordem é a das constelações (a mais votada primeiro, depois os
     // membros) e, ao passar da última, segue para a constelação seguinte. Fora disso, a ordem do
@@ -4232,9 +4263,8 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         ui.ctx().request_repaint();
     }
     feats::under(&p, ui, cx, lib, &mut st.feats, &fd, &scene);
-    // História do meta: a régua aberta muda o tamanho das estrelas e mostra a teia da época.
-    let hist = meta::history(ui.ctx(), cx, lib);
-    meta::draw(&p, st.meta.as_ref(), &hist, &scene);
+    // Máquina do tempo: o meta da data muda o tamanho das estrelas e mostra a teia da época.
+    meta::draw(&p, meta_v.as_ref(), &hist, &scene);
     let (fog_k, bang_tl) = (feat_k[Layer::Fog as usize], w_tl);
 
     laps.lap("céu · feats");
@@ -4255,6 +4285,10 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     let mut handoff_rec: Vec<(u32, Pos2, Color32, f32)> = vec![];
     for i in idx {
         let s = &stars[i];
+        // Máquina do tempo: quem ainda não tinha chegado não existe no céu da data.
+        if absent.contains(&s.r.id) {
+            continue;
+        }
         let (pos, f) = shown[i];
         let on = lit.iter().any(|(j, _, _)| *j == i) || syn_near.contains(&s.r.id);
         let fav = cx.favorites.contains(&s.r.id);
@@ -4304,7 +4338,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         let pulse = if favs && fav && !reduced { (now * 2.4 + s.r.id as f32).sin() * 0.5 + 0.5 } else { 0.0 };
         // Na sinergia, o tamanho segue a centralidade (PageRank): 70% a 160%.
         let central = 1.0 + w_web * (0.9 * graph.rank.get(&s.r.id).copied().unwrap_or(0.0) - 0.3);
-        let r = s.size * scale * central * meta::star_scale(st.meta.as_ref(), &hist, s.r.id) + 1.2 * pulse + if on { 1.3 } else { 0.0 };
+        let r = s.size * scale * central * meta::star_scale(meta_v.as_ref(), &hist, s.r.id) + 1.2 * pulse + if on { 1.3 } else { 0.0 };
         let core = with_alpha(mix(s.color, STAR, 0.55), alpha);
         let halo_r = r * 5.5 + 10.0 * f + 14.0 * flash;
         let halo_a = (0.16 + 0.14 * f + if on { 0.18 } else { 0.0 } + 0.2 * pulse + 0.14 * flash) * alpha * tw;
@@ -4429,6 +4463,9 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
 
     // Meteoros, supernovas, datas de banner, Em alta e o Big Bang, por cima das estrelas.
     feats::over(&p, ui, lib, &mut st.feats, &fd, &scene);
+    if let Some(t) = when.filter(|_| !reduced) {
+        chrono::births(&p, &tl, t, &scene);
+    }
     let mut split_rects: Vec<Rect> = vec![];
     if let Some(mut sp) = st.split {
         let ro = crate::roster::get(ui.ctx(), cx.store, cx.entered);
@@ -4669,8 +4706,10 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         let el = element(lib, s.r.element_id).map(|e| loc(&e.name)).unwrap_or("—");
         let hub = graph.groups.iter().find(|(_, m, _)| m.contains(&s.r.id)).map(|(_, _, name)| name.as_str());
         let place = graph.place.get(&s.r.id).copied().unwrap_or(0);
+        // Na máquina do tempo, quem não tem banner datado (4★, Rover) fica desde o começo: o cartão diz.
+        let undated = if when.is_some() && !tl.arrival.contains_key(&s.r.id) { " · sem data de chegada" } else { "" };
         let lines = [
-            format!("{el} · {}", "★".repeat(s.r.rarity as usize)),
+            format!("{el} · {}{undated}", "★".repeat(s.r.rarity as usize)),
             format!("em {calls} outros times · {near} ligações"),
             match hub {
                 _ if in_hole.contains(&i) => "no buraco negro · clique para resgatar".to_string(),
@@ -5205,7 +5244,7 @@ fn hud(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, area: 
     // --- Esquerda: título + arranjos; embaixo, camadas e filtros ---
     let left = Rect::from_min_size(area.min + vec2(16.0, 14.0), vec2((area.width() - 32.0 - 300.0).max(300.0), 120.0));
     let counts = card(ui.ctx()).map(|c| c.counts).unwrap_or_default();
-    let shown = lib.resonators.iter().filter(|r| !st.hidden.contains(&r.element_id) && (st.rarity == 0 || r.rarity == st.rarity)).count();
+    let shown = lib.resonators.iter().filter(|r| !st.hidden.contains(&r.element_id) && !st.absent.contains(&r.id) && (st.rarity == 0 || r.rarity == st.rarity)).count();
     let r = ui
         .scope_builder(egui::UiBuilder::new().max_rect(left), |ui| {
             let mut split = 0.0;

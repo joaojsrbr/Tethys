@@ -1,7 +1,7 @@
 //! História do meta: um retrato por sync (quantos guias com time cada Resonator tem e quantas
-//! vezes cada par aparece junto). A régua volta no tempo: o tamanho de cada estrela segue os
-//! guias daquele retrato, a teia é a daquele retrato, e anéis marcam quem ganhou ou perdeu até
-//! hoje. ▶ toca a história do primeiro retrato até agora.
+//! vezes cada par aparece junto). É uma das fontes da máquina do tempo (`chrono.rs`, a única
+//! régua): na data escolhida, o tamanho de cada estrela segue os guias do retrato mais próximo
+//! antes dela, a teia é a daquele retrato, e anéis marcam quem ganhou ou perdeu até hoje.
 //!
 //! Nada é inventado: a história começa no primeiro sync guardado (os dois retratos do "Em alta"
 //! entram como os primeiros, só com os guias — eles não tinham os pares).
@@ -38,11 +38,10 @@ struct Cached {
     hist: Arc<Vec<Shot>>,
 }
 
-/// Régua aberta: posição (índice com fração), tocando?
+/// Posição na história (índice do retrato, com fração), vinda da data da máquina do tempo.
 #[derive(Clone, Copy)]
 pub(super) struct MetaView {
     pub pos: f32,
-    pub playing: bool,
 }
 
 /// Lê (e, num sync novo, grava) a história.
@@ -150,106 +149,6 @@ pub(super) fn draw(p: &egui::Painter, v: Option<&MetaView>, h: &[Shot], sc: &fea
     }
 }
 
-/// Régua (embaixo, no centro, acima das dicas do rodapé). Devolve o retângulo ocupado.
-pub(super) fn panel(ui: &mut egui::Ui, st: &mut SkyState, h: &[Shot], area: Rect) -> Option<Rect> {
-    // Entra subindo e esmaecendo; ao fechar, desce com a última posição (nada de corte seco).
-    let last_id = egui::Id::unique("sky_meta_last");
-    let k = if theme::reduced(ui.ctx()) { if st.meta.is_some() { 1.0 } else { 0.0 } } else { ui.ctx().animate_bool_with_time(egui::Id::unique("sky_meta_k"), st.meta.is_some(), crate::motion::SETTLE) };
-    if let Some(v) = st.meta {
-        ui.ctx().data_mut(|d| d.insert_temp(last_id, v));
-    }
-    if k <= 0.001 {
-        return None;
-    }
-    let mut ghost = ui.ctx().data(|d| d.get_temp::<MetaView>(last_id)).unwrap_or(MetaView { pos: f32::MAX, playing: false });
-    let live = st.meta.is_some();
-    let v = st.meta.as_mut().unwrap_or(&mut ghost);
-    let e = ease_out(k);
-    let dt = ui.input(|i| i.stable_dt).min(0.1);
-    let n = h.len();
-    // Centro embaixo, sem invadir o que já está no rodapé à esquerda (Observatório).
-    let w = 560.0f32.min(area.width() - 120.0);
-    let left_min = st.blocked.iter().filter(|b| b.bottom() > area.bottom() - 120.0 && b.left() < area.center().x).map(|b| b.right() + 16.0).fold(area.left() + 16.0, f32::max);
-    let cx = area.center().x.max(left_min + w / 2.0);
-    let r = Rect::from_center_size(pos2(cx, area.bottom() - 99.0 + 14.0 * (1.0 - e)), vec2(w, 68.0));
-    let mut p = ui.painter().clone();
-    p.multiply_opacity(e);
-    p.rect(r, 14.0, with_alpha(theme::hex_color("#0B0D14").unwrap_or(BASE), 0.92), Stroke::new(1.0, with_alpha(LINE_STRONG, 0.8)), egui::StrokeKind::Inside);
-    let x = r.left() + 16.0;
-    p.text(pos2(x, r.top() + 14.0), Align2::LEFT_CENTER, "HISTÓRIA DO META", FontId::new(FS_LABEL - 2.0, theme::strong()), FAINT);
-    // Fechar.
-    let cb = Rect::from_center_size(pos2(r.right() - 18.0, r.top() + 14.0), Vec2::splat(20.0));
-    let cresp = ui.interact(cb, egui::Id::unique("sky_meta_close"), Sense::click());
-    let ch = ui.ctx().animate_bool_with_time(cresp.id, cresp.hovered(), crate::motion::QUICK);
-    p.circle_filled(cb.center(), 10.0, with_alpha(STAR, 0.04 + 0.1 * ch));
-    p.text(cb.center(), Align2::CENTER_CENTER, "✕", FontId::proportional(FS_LABEL - 2.0), mix(MUTED, STAR, ch));
-    if action_tip(cresp, "Fechar a história do meta", Some("Esc")).clicked() && live {
-        st.meta = None;
-        return Some(r);
-    }
-    if n < 2 {
-        p.text(pos2(x, r.top() + 42.0), Align2::LEFT_CENTER, "Um retrato do meta é guardado a cada sync. Com dois ou mais, a régua volta no tempo.", FontId::proportional(FS_LABEL), MUTED);
-        if k < 1.0 {
-            ui.ctx().request_repaint();
-        }
-        return Some(r);
-    }
-    if k < 1.0 {
-        ui.ctx().request_repaint();
-    }
-    let last = (n - 1) as f32;
-    v.pos = v.pos.clamp(0.0, last);
-    if v.playing {
-        // A história inteira em ~6 s, no mínimo 0,8 s por retrato.
-        v.pos += dt * (last / 6.0).max(1.0 / 0.8).min(last);
-        if v.pos >= last {
-            v.pos = last;
-            v.playing = false;
-        }
-        ui.ctx().request_repaint();
-    }
-    // Data do momento na régua.
-    let i0 = v.pos.floor() as usize;
-    let when = feats::ddmm(h[i0.min(n - 1)].at as i64);
-    p.text(pos2(r.right() - 36.0, r.top() + 14.0), Align2::RIGHT_CENTER, format!("{when} · retrato {} de {n}", i0 + 1), FontId::monospace(FS_LABEL - 1.0), MUTED);
-    // ▶ / ❚❚
-    let b = Rect::from_center_size(pos2(x + 14.0, r.top() + 44.0), Vec2::splat(28.0));
-    let bresp = ui.interact(b, egui::Id::unique("sky_meta_play"), Sense::click());
-    let hov = ui.ctx().animate_bool_with_time(bresp.id, bresp.hovered(), crate::motion::QUICK);
-    p.circle_filled(b.center(), 14.0, with_alpha(STAR, 0.06 + 0.1 * hov));
-    p.text(b.center(), Align2::CENTER_CENTER, if v.playing { "❚❚" } else { "▶" }, FontId::proportional(12.0), mix(MUTED, STAR, hov));
-    if bresp.on_hover_text(if v.playing { "Pausar" } else { "Tocar do primeiro retrato até hoje" }).clicked() {
-        if !v.playing && v.pos >= last {
-            v.pos = 0.0;
-        }
-        v.playing = !v.playing;
-    }
-    // Trilho com um ponto por retrato; arrastar ou clicar move.
-    let track = Rect::from_min_max(pos2(b.right() + 16.0, r.top() + 38.0), pos2(r.right() - 20.0, r.top() + 50.0));
-    let tresp = ui.interact(track.expand2(vec2(6.0, 8.0)), egui::Id::unique("sky_meta_track"), Sense::click_and_drag());
-    if let Some(q) = tresp.interact_pointer_pos().filter(|_| tresp.dragged() || tresp.clicked()) {
-        v.pos = ((q.x - track.left()) / track.width() * last).clamp(0.0, last);
-        v.playing = false;
-    }
-    let cy = track.center().y;
-    p.hline(track.x_range(), cy, Stroke::new(2.0, with_alpha(LINE_STRONG, 0.9)));
-    let hx = track.left() + track.width() * (v.pos / last);
-    p.hline(track.left()..=hx, cy, Stroke::new(2.0, with_alpha(SYN, 0.9)));
-    for (k, s) in h.iter().enumerate() {
-        let qx = track.left() + track.width() * (k as f32 / last);
-        p.circle_filled(pos2(qx, cy), 3.0, if (k as f32) <= v.pos { SYN } else { LINE_STRONG });
-        if n <= 12 || k == 0 || k == n - 1 {
-            p.text(pos2(qx, cy + 10.0), Align2::CENTER_TOP, feats::ddmm(s.at as i64), FontId::proportional(FS_LABEL - 3.0), FAINT);
-        }
-    }
-    p.circle_filled(pos2(hx, cy), 6.0, STAR);
-    p.circle_stroke(pos2(hx, cy), 9.0, Stroke::new(1.0, with_alpha(SYN, 0.6)));
-    if tresp.hovered() || tresp.dragged() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
-    }
-    Some(r)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -262,7 +161,7 @@ mod tests {
     fn interpola_e_compara_com_hoje() {
         let h = vec![shot(1, &[(7, 0)]), shot(2, &[(7, 8)])];
         assert_eq!(guides_at(&h, 0.5, 7), 4.0);
-        let v = MetaView { pos: 0.0, playing: false };
+        let v = MetaView { pos: 0.0 };
         // Antes tinha 0 guias, hoje 8: a estrela aparece menor (√(1/9) → limitado a 0,45).
         assert_eq!(star_scale(Some(&v), &h, 7), 0.45);
         assert_eq!(star_scale(None, &h, 7), 1.0);

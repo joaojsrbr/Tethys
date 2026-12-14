@@ -58,6 +58,7 @@ struct TrendStore {
 }
 
 /// O que os recursos precisam, lido uma vez por entrada na tela (ou depois de mudar algo).
+#[derive(Clone)]
 pub(super) struct Data {
     pub roster: Arc<Roster>,
     pub meteors: Vec<Meteor>,
@@ -73,11 +74,15 @@ pub(super) struct Data {
     pub trend_ready: bool,
     /// Material → (quem dos seus planos marcados gasta, todo mundo que gasta).
     pub belt: Vec<(u32, Vec<u32>, Vec<u32>)>,
+    /// Máquina do tempo: o primeiro tiro de cada Resonator no histórico e o instante de cada
+    /// tiro (em ordem), da conta importada mais recentemente.
+    pub first_pull: HashMap<u32, i64>,
+    pub pulls_at: Vec<i64>,
 }
 
 #[derive(Clone)]
 struct Cached {
-    stamp: (f64, u64, usize),
+    stamp: (f64, u64, usize, usize),
     data: Arc<Data>,
 }
 
@@ -136,7 +141,10 @@ pub(super) fn data(ctx: &egui::Context, cx: &Ctx, lib: &Library) -> Arc<Data> {
     let sync = cx.store.manifest.as_ref().and_then(|m| m.last_sync.as_ref()).map_or(0, |s| s.synced_at_unix);
     crate::user::init(ctx, &cx.store.data_dir);
     let wishes: Vec<u32> = crate::user::get(ctx, KEY_WISHES).unwrap_or_default();
-    let stamp = (cx.entered, sync, wishes.len() * 1_000_003 + wishes.iter().map(|w| *w as usize).sum::<usize>());
+    // A agenda chega depois (download em segundo plano): a chegada dela também refaz os dados.
+    let (schedule, _) = crate::views::convene::schedule(ctx, &cx.store.data_dir);
+    let sch_mark = schedule.as_ref().map_or(0, |s| Arc::as_ptr(s) as usize);
+    let stamp = (cx.entered, sync, wishes.len() * 1_000_003 + wishes.iter().map(|w| *w as usize).sum::<usize>(), sch_mark);
     let id = egui::Id::unique("sky_feats_data");
     if let Some(c) = ctx.data(|d| d.get_temp::<Cached>(id)) {
         if c.stamp == stamp {
@@ -144,18 +152,30 @@ pub(super) fn data(ctx: &egui::Context, cx: &Ctx, lib: &Library) -> Arc<Data> {
         }
     }
     let roster = crate::roster::get(ctx, cx.store, cx.entered);
-    let (schedule, _) = crate::views::convene::schedule(ctx, &cx.store.data_dir);
     let now = crate::views::convene::now_unix();
 
     // Histórico: a conta importada mais recentemente.
     let mut meteors = vec![];
     let mut pity = None;
+    let mut first_pull: HashMap<u32, i64> = HashMap::new();
+    let mut pulls_at: Vec<i64> = vec![];
     let dir = &cx.store.data_dir;
     {
         if let Ok(conn) = cv::open(dir) {
             if let Some(p) = cv::profiles(&conn).ok().and_then(|v| v.into_iter().next()) {
                 let pools = cv::load_pools(&conn, p.id).unwrap_or_default();
                 let pulls = cv::load_pulls(&conn, p.id).unwrap_or_default();
+                for x in &pulls {
+                    let Some(at) = parse_at(&x.obtained_at) else { continue };
+                    pulls_at.push(at);
+                    if x.resource_type == "character" {
+                        if let Ok(rid) = x.resource_id.parse::<u32>() {
+                            let e = first_pull.entry(rid).or_insert(at);
+                            *e = (*e).min(at);
+                        }
+                    }
+                }
+                pulls_at.sort_unstable();
                 for pool in &pools {
                     let mine: Vec<cv::Pull> = pulls.iter().filter(|x| x.pool_type == pool.pool_type).cloned().collect();
                     if mine.is_empty() {
@@ -227,7 +247,7 @@ pub(super) fn data(ctx: &egui::Context, cx: &Ctx, lib: &Library) -> Arc<Data> {
     belt.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then(b.2.len().cmp(&a.2.len())).then(a.0.cmp(&b.0)));
     belt.truncate(10);
 
-    let data = Arc::new(Data { roster, meteors, pity, budget, schedule, now, wishes, newcomers, trend, trend_ready, belt });
+    let data = Arc::new(Data { roster, meteors, pity, budget, schedule, now, wishes, newcomers, trend, trend_ready, belt, first_pull, pulls_at });
     ctx.data_mut(|d| d.insert_temp(id, Cached { stamp, data: data.clone() }));
     data
 }
@@ -903,7 +923,7 @@ pub(super) fn panels(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
         items.push(("✧  Astrolábio", "Os parceiros da estrela em foco voam para um anel em volta dela; clique em dois para montar o trio (tecla A)", st.astro.as_ref().is_some_and(super::astrolabe::active)));
     }
     items.push(("◫  Céu dividido", "Uma lâmina arrastável divide o céu: à direita, a lente do que você tem (ou dos favoritos)", st.split.is_some_and(|s| s.closing.is_none())));
-    items.push(("⟲  História do meta", "Volta no tempo pelos retratos do meta guardados a cada sync: quem ganhou e perdeu guias", st.meta.is_some()));
+    items.push(("⟲  Máquina do tempo", "Leva o céu para uma data: quem já tinha chegado, os banners abertos, a sua conta e o meta naquele dia (tecla P)", st.chrono.is_some()));
     items.push(("◐  Cinema", "O céu sem controles: a câmera passeia pelas constelações (tecla C; liga sozinho depois de 2 min parado)", false));
     // Link só faz sentido na web (é um endereço do site); no app do Windows não aparece.
     if cfg!(target_arch = "wasm32") {
@@ -918,7 +938,7 @@ pub(super) fn panels(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     let group_of = |l: &str| match () {
         _ if l.contains("Reviver") || l.contains("Big Bang") => 0,
         _ if l.contains("Poço") || l.contains("Cartão") => 1,
-        _ if l.contains("Astrolábio") || l.contains("dividido") || l.contains("meta") => 2,
+        _ if l.contains("Astrolábio") || l.contains("dividido") || l.contains("tempo") => 2,
         _ => 3,
     };
     let seps = items.windows(2).filter(|w| group_of(w[0].0) != group_of(w[1].0)).count() as f32;
@@ -982,7 +1002,7 @@ pub(super) fn panels(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
                     Some(s) if s.closing.is_none() => super::split::close(s, t),
                     _ => st.split = Some(super::split::open(t)),
                 },
-                _ if label.contains("meta") => st.meta = if st.meta.is_some() { None } else { Some(super::meta::MetaView { pos: f32::MAX, playing: false }) },
+                _ if label.contains("tempo") => st.toggle_chrono(),
                 _ if label.contains("Cinema") => super::cinema::start(st, t, false),
                 _ if label.contains("link") => {
                     ui.ctx().copy_text(super::link::url(st));

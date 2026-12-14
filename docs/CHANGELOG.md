@@ -7,6 +7,13 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Adicionado
+- **Máquina do tempo no Céu** (`views/sky/chrono.rs`, tecla P).
+  - **Uma régua só:** embaixo do céu, com os banners da agenda (faixas na cor do elemento), a densidade dos seus tiros, os retratos do meta e hoje na ponta. Ela substitui a régua própria da história do meta.
+  - **O céu na data:** um 5★ só existe a partir do 1º banner dele, e chega com um clarão. Quem estava em banner ganha o halo da camada Banners. A sua conta acende só quem você já tinha tirado. O tamanho das estrelas e a teia seguem o retrato do meta mais próximo antes da data.
+  - **Honesta:** 4★ e Rover, sem banner datado, ficam desde o começo, e o cartão diz "sem data de chegada".
+  - **Controles:** arraste a régua, ▶ toca do começo até hoje, um clique numa faixa pula para o banner, ← e → pulam de evento em evento, e Esc volta para hoje.
+  - **Link:** o link do céu ganha `&data=AAAA-MM-DD`.
+  - **Sem dados:** sem agenda nem histórico, a régua diz o que baixar.
 - **Zoom infinito no Céu** (`views/sky/system.rs`).
   - **A estrela vira sistema:** o zoom agora vai até 6400%. Passando de 800% perto de uma estrela, ela vem para o meio e se abre num sistema, anel por anel. Afastar desmonta o sistema na ordem inversa.
   - **O que o sistema mostra:** o retrato no centro e o anel S1–S6 (aceso até a sequência que você tem pelo histórico). Em volta, um planeta por habilidade, as armas recomendadas e os colegas do Time 1 dos guias (a ligação é mais forte quanto mais guias os citam). Por fora, o cinturão de materiais, com quanto vai na ascensão e em cada habilidade.
@@ -29,6 +36,7 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
   - **Medido** (build release, 1440×900): nenhum bloqueio acima de 50 ms nas mesmas telas, e o pior quadro ao abrir uma ficha caiu para 2 a 8 ms.
   - **Medidor na web:** `window.__tethysPerfToggle = true` no console liga o F3, que agora também mostra o custo da barra lateral, do cabeçalho, da tela e do fundo.
 - **Link colado com o céu aberto:** colar o endereço de outra tela (por exemplo `#resonator/yangyang`) com o Céu aberto agora leva até essa tela. Antes, o Céu reescrevia o endereço.
+- **Agenda de banners que chega depois:** na primeira abertura do Céu, a agenda baixa em segundo plano. Antes, o céu continuava sem ela até sair e voltar à tela (camada Banners vazia). Agora a chegada dela atualiza o céu.
 
 ## [0.1.5 · 2026-12-13] — Atualização automática, Novidades e links para cada tela
 

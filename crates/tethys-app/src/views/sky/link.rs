@@ -34,6 +34,11 @@ pub(super) fn encode(st: &SkyState) -> String {
     }
     let on: Vec<String> = (0..N_LAYERS).filter(|k| st.layers[*k]).map(|k| k.to_string()).collect();
     s.push_str(&format!("&camadas={}", on.join(".")));
+    // Máquina do tempo aberta: o céu da data (campo no fim; links antigos continuam valendo).
+    if let Some(c) = st.chrono {
+        let (y, m, d) = super::chrono::ymd(c.t as i64);
+        s.push_str(&format!("&data={y:04}-{m:02}-{d:02}"));
+    }
     s
 }
 
@@ -43,6 +48,17 @@ pub(super) struct Wanted {
     mode: Option<Mode>,
     focus: Option<u32>,
     layers: Option<Vec<usize>>,
+    /// `data=AAAA-MM-DD`: abre a máquina do tempo nesse dia (meio-dia UTC, longe da virada).
+    date: Option<i64>,
+}
+
+fn parse_date(v: &str) -> Option<i64> {
+    let mut it = v.split('-').map(|x| x.parse::<i64>().ok());
+    let (y, m, d) = (it.next()??, it.next()??, it.next()??);
+    if it.next().is_some() || !(1..=12).contains(&m) || !(1..=31).contains(&d) || !(2000..=2200).contains(&y) {
+        return None;
+    }
+    Some(super::feats::civil_days(y, m, d) * 86_400 + 43_200)
 }
 
 /// Lê `#ceu?...` (com ou sem o `#`). Outra coisa: `None`.
@@ -50,7 +66,7 @@ pub(super) fn parse(h: &str) -> Option<Wanted> {
     let h = h.trim_start_matches('#');
     let rest = h.strip_prefix("ceu")?;
     let q = rest.strip_prefix('?').unwrap_or("");
-    let mut w = Wanted { mode: None, focus: None, layers: None };
+    let mut w = Wanted { mode: None, focus: None, layers: None, date: None };
     for kv in q.split('&').filter(|s| !s.is_empty()) {
         let (k, v) = kv.split_once('=').unwrap_or((kv, ""));
         match k {
@@ -65,6 +81,7 @@ pub(super) fn parse(h: &str) -> Option<Wanted> {
             }
             "foco" => w.focus = v.parse().ok(),
             "camadas" => w.layers = Some(v.split('.').filter_map(|x| x.parse().ok()).filter(|k| *k < N_LAYERS).collect()),
+            "data" => w.date = parse_date(v),
             _ => {}
         }
     }
@@ -85,6 +102,8 @@ pub(super) fn apply(st: &mut SkyState, w: Wanted, t: f64) {
         st.select(Some(id), t);
         st.fly = Some(id);
     }
+    // A data não passa de hoje: a régua acaba em hoje.
+    st.chrono = w.date.map(|d| super::chrono::Chrono { t: d.min(crate::views::convene::now_unix()) as f64, playing: false });
 }
 
 /// Endereço completo para copiar.
@@ -177,14 +196,25 @@ mod tests {
         let h = encode(&st);
         assert_eq!(h, "#ceu?modo=elementos&foco=1404&camadas=0.2");
         let w = parse(&h).unwrap();
-        assert_eq!(w, Wanted { mode: Some(Mode::Elements), focus: Some(1404), layers: Some(vec![0, 2]) });
+        assert_eq!(w, Wanted { mode: Some(Mode::Elements), focus: Some(1404), layers: Some(vec![0, 2]), date: None });
     }
 
     #[test]
     fn link_tolerante() {
         assert_eq!(parse("#catalogo"), None);
-        let w = parse("ceu?foco=abc&camadas=1.999.x&modo=?").unwrap();
-        assert_eq!(w, Wanted { mode: None, focus: None, layers: Some(vec![1]) });
+        let w = parse("ceu?foco=abc&camadas=1.999.x&modo=?&data=2024-13-01").unwrap();
+        assert_eq!(w, Wanted { mode: None, focus: None, layers: Some(vec![1]), date: None });
         assert!(parse("#ceu").is_some());
+        assert_eq!(parse("#ceu?data=2024-05").unwrap().date, None);
+    }
+
+    #[test]
+    fn link_com_data_ida_e_volta() {
+        // 23/05/2024, meio-dia UTC.
+        let t = 1_716_465_600;
+        let st = SkyState { chrono: Some(crate::views::sky::chrono::Chrono { t: t as f64, playing: true }), ..Default::default() };
+        let h = encode(&st);
+        assert!(h.ends_with("&data=2024-05-23"), "{h}");
+        assert_eq!(parse(&h).unwrap().date, Some(t));
     }
 }
