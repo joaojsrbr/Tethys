@@ -4,7 +4,7 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ---
 
-## [Não lançado]
+## [0.1.6 · 2026-12-14] — Céu em profundidade, zoom infinito e máquina do tempo
 
 ### Adicionado
 - **Máquina do tempo no Céu** (`views/sky/chrono.rs`, tecla P).
