@@ -130,6 +130,20 @@ Rótulos que não podem sumir (o ranking ◆ #1–#5 da sinergia e a estrela em 
   - **Sem GPU** (WebGL1, shader que não compila), volta sozinho às malhas.
 - **Animações de ambiente** pedem quadros por `motion::ambient`: um quarto dos quadros fora de foco, nenhum com a janela minimizada.
 - **Medidor F3:** quadros/s, CPU por quadro, texturas e memória.
+  - **Trechos:** `perf::span` e `perf::Laps` medem partes do quadro, em média móvel, só com o medidor aberto.
+  - **Céu:** o `canvas` do Céu está dividido em voltas (fundo, câmera, arranjos, órbitas, constelações, estrelas, rótulos…).
+  - **Web:** os números também ficam em `window.__tethysPerf` (JSON), para conferir sem ler o canvas.
+
+### Linha de base (2026-12-13, web, 1440×900, arrastando o céu)
+
+| Build | CPU/quadro total | Céu (`canvas`) | Maior trecho |
+|---|---|---|---|
+| release, arranjos 1–4 | 2,3–2,9 ms (máx 4,1) | 0,9–1,1 ms | órbitas + constelações, 0,6–0,8 ms |
+| release, zoom 8× | 3,5 ms (máx 6,0) | 1,2 ms | — |
+| dev | 16 ms | 1,5 ms | figuras e traço, 0,4 ms; trilhos, 0,3 ms |
+
+- **O Céu não é o gargalo.** No mesmo build dev, a tela Novidades (só texto) custa igual (18 ms). O resto do quadro é a base do egui: texto, layout e tesselação. Em release, isso fica em cerca de 2 ms.
+- **Decisão:** reescrever estrelas e linhas na GPU não foi feito, porque não pagaria o trabalho. Antes de otimizar, meça com o F3.
 
 ## Buraco negro (camada)
 

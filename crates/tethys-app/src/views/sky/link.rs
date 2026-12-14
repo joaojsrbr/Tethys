@@ -97,6 +97,11 @@ pub(super) fn url(st: &SkyState) -> String {
 pub(super) fn sync(st: &mut SkyState, t: f64) {
     let Some(loc) = web_sys::window().map(|w| w.location()) else { return };
     let hash = loc.hash().unwrap_or_default();
+    // Endereço de outra tela colado na barra (`#novidades`, `#resonator/…`): é do `route`, que
+    // navega para lá neste quadro. Não sobrescrever.
+    if hash != st.link_last && !hash.is_empty() && !hash.starts_with("#ceu") {
+        return;
+    }
     if hash != st.link_last && hash.starts_with("#ceu") {
         if let Some(w) = parse(&hash) {
             apply(st, w, t);

@@ -2206,7 +2206,7 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
     let top = area.top() + egui::lerp(76.0..=128.0, ease_out(hk_raw));
     let plot = Rect::from_min_max(pos2(left, top), pos2(area.right() - 64.0 - reserve, area.bottom() - 64.0));
 
-    let (focus, why) = canvas(ui, cx, &lib, st, area, plot, &matches);
+    let (focus, why) = crate::perf::span("céu · canvas (total)", || canvas(ui, cx, &lib, st, area, plot, &matches));
 
     st.blocked.clear();
     st.blocked.extend(obs);
@@ -2221,12 +2221,15 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
         cinema::overlay(ui, &lib, st, now);
         return;
     }
+    let mut laps = crate::perf::Laps::start();
     let feat_rects = feats::panels(ui, cx, &lib, st, &fd, area, if pk * (1.0 - mn) > 0.0 { reserve } else { 0.0 });
     st.blocked.extend(feat_rects);
     let hist = meta::history(ui.ctx(), cx, &lib);
     let meta_rect = meta::panel(ui, st, &hist, area);
     st.blocked.extend(meta_rect);
+    laps.lap("painéis (feats, meta)");
     hud(ui, cx, &lib, st, area, &matches, ease_out(hk_raw));
+    laps.lap("hud");
     zoom_controls(ui, st, area, if pk * (1.0 - mn) > 0.0 { reserve } else { 0.0 });
     if st.astro.is_some() {
         let r = astrolabe::controls(ui, cx, &lib, st, now);
@@ -2512,12 +2515,14 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     let ptr_raw = ui.input(|i| i.pointer.hover_pos()).filter(|q| rect.contains(*q) && st.game.is_none());
     let ptr = ptr_raw.filter(|q| !st.blocked.iter().any(|b| b.contains(*q)));
 
+    let mut laps = crate::perf::Laps::start();
     // --- Fundo: noite profunda, vinheta e poeira em paralaxe ---
     let night = theme::hex_color("#05070E").unwrap_or(BASE);
     p.rect_filled(rect, 0.0, night);
     vgradient(&p, rect, theme::hex_color("#0A1122").unwrap_or(BASE), night);
     radial(&p, plot.center(), plot.size() * 0.75, with_alpha(SYN, 0.035));
 
+    laps.lap("céu · fundo");
     // --- Câmera: zoom suave em volta do cursor, arrasto, voo até uma estrela ---
     let c0 = plot.center();
     if let Some(q) = ptr {
@@ -2555,6 +2560,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         st.fling = Vec2::ZERO;
     }
 
+    laps.lap("céu · câmera");
     // --- Arranjos: posições 0–1 em cada um ---
     let els = &lib.elements;
     let ne = els.len().max(1) as f32;
@@ -2694,6 +2700,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         }
     }
 
+    laps.lap("céu · arranjos");
     // --- Entrada: pulso de calibração que sai da estrela em foco (selecionada ou vista por
     // último), na cor dela, e acende as outras conforme passa ---
     let since = (t_now - st.enter_t) as f32;
@@ -2719,6 +2726,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         ui.ctx().request_repaint();
     }
 
+    laps.lap("céu · entrada");
     // --- Decoração de cada arranjo ---
     let w_tl = mode_w(Mode::Timeline);
     let w_el = mode_w(Mode::Elements);
@@ -2744,6 +2752,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     let w_gx = mode_w(Mode::Galaxy);
     let gx_glows = galaxy::under(&p, &gxl, w_gx, aspect, &|u| to_screen(world_of(u)), zoom, (!reduced).then_some(now));
 
+    laps.lap("céu · decoração");
     // --- Buraco negro ---
     // Quem não tem laço nenhum nos guias (ninguém leva para o time) e quem você jogou nele orbitam
     // o disco de acreção, num canto do arranjo longe das estrelas. Entrar é uma espiral; o
@@ -2796,6 +2805,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     if !st.hole_anim.is_empty() {
         ui.ctx().request_repaint();
     }
+    laps.lap("céu · buraco negro");
     // --- Órbitas: no Céu, os membros de cada constelação giram em volta da estrela do centro,
     // com a velocidade de Kepler (ω ∝ r^-1,5: os de perto mais rápidos). A fase acumula só com a
     // camada ligada; desligando, as estrelas voltam suavemente ao lugar do arranjo.
@@ -2928,6 +2938,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
                 Some((g, ids, c, r, mass))
             })
             .collect();
+        laps.lap("céu · órb: giro+discos");
         let mut push = vec![Vec2::ZERO; disks.len()];
         for _ in 0..8 {
             let mut moved = false;
@@ -3063,6 +3074,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         // pontilhado e bem fraco; anéis de raio quase igual se fundem num só.
         let ell = |r: f32, t: f32| core + vec2(t.cos() * r * squash, t.sin() * r);
         let mut rings: Vec<f32> = vec![];
+        laps.lap("céu · órb: empurrão+separação");
         for (c, col, spread) in &tracks {
             let d = *c - core;
             let r = (d.x / squash).hypot(d.y);
@@ -3314,6 +3326,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     // embaixo do grupo, desenhado depois dos nomes das estrelas e só onde couber. As 3 maiores
     // ganham ✦. Com uma estrela em foco, as outras facções recuam.
     let focus_comm = st.sel.and_then(|id| graph.comm.get(&id).copied());
+    laps.lap("céu · órb: trilhos e meio");
     // Constelação em foco: guarda quando entrou, para o emblema se desenhar naquele instante.
     let focus_g = focus_comm.and_then(|fc| graph.groups.iter().position(|(h, _, _)| graph.comm.get(h) == Some(&fc)));
     let clock = ui.input(|i| i.time);
@@ -3451,6 +3464,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         // Pontes entre regiões: constelações cujos Resonators jogam juntos nos guias. Curva suave
         // de borda a borda (arqueada para fora do centro do céu), nas cores das duas pontas, mais
         // grossa quanto mais forte. Acende quando uma das pontas está em foco; as fracas somem.
+        laps.lap("céu · constelações (figuras, traço)");
         for &(ga, gb, w) in graph.bridges.iter().filter(|e| e.2 >= BRIDGE_MIN) {
             let (Some(&(ca, ra, cola)), Some(&(cb, rb, colb))) = (g_disk.get(&ga), g_disk.get(&gb)) else { continue };
             let d = cb - ca;
@@ -3536,6 +3550,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         }
     }
 
+    laps.lap("céu · órbitas+constelações");
     // --- Lente (perto do cursor as estrelas se afastam e viram retratos) ---
     let lens_r = 110.0;
     let lens_id = ui.make_persistent_id("sky_lens");
@@ -3628,6 +3643,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     // sobrepõem são afastadas pelo eixo de menor sobreposição, metade para cada lado. É função
     // só das posições do quadro, então o movimento continua contínuo (órbitas, voo, lente).
     let mut shown = shown;
+    laps.lap("céu · lente");
     // --- Gravidade de sinergia (arranjo Céu): pegar uma estrela puxa a constelação ---
     if st.mode == Mode::Synergy && !reduced {
         if st.grav.grab.is_none() && w_bh <= 0.5 && resp.drag_started() && st.warp.is_none() && !lassoing && st.drag_star.is_none() {
@@ -3670,6 +3686,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     } else {
         st.grav.clear();
     }
+    laps.lap("céu · gravidade");
     // --- Astrolábio: os parceiros voam do lugar até o anel em volta da estrela em foco ---
     if st.astro.as_ref().is_some_and(|a| astrolabe::active(a) && st.sel != Some(a.main)) {
         astrolabe::close(st, t_now);
@@ -3750,6 +3767,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         .filter(|_| !resp.dragged())
         .and_then(|q| shown.iter().enumerate().filter(|(i, _)| visible(&stars[*i])).map(|(i, (pos, _))| (i, pos.distance(q))).filter(|(_, d)| *d < 22.0).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i));
 
+    laps.lap("céu · astrolábio");
     // --- Arrastar uma estrela até o buraco negro (esconde) ---
     if st.drag_star.is_some() && w_bh < 0.5 {
         st.drag_star = None;
@@ -3795,6 +3813,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         }
     }
 
+    laps.lap("céu · arrastar");
     // --- Foco ---
     // Só a estrela selecionada (ou sob o ponteiro) fica em foco; sem seleção, nenhuma (o céu não
     // puxa mais o "visto por último" sozinho).
@@ -3847,6 +3866,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         p.extend(lines);
     }
 
+    laps.lap("céu · foco");
     // --- Ligações da estrela em foco: um arco por par, luzes correndo ---
     let mut lit: Vec<(usize, String, Color32)> = vec![];
     // (onde vai o nome, cor, time 1 ou 2, facções que o time une, curtidas do guia)
@@ -4024,6 +4044,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         }
     }
 
+    laps.lap("céu · ligações");
     // --- Meus times: quem você tem aceso e os times de Equipes como figuras ---
     let mine = st.on(Layer::Mine);
     let roster = mine.then(|| crate::roster::get(ui.ctx(), cx.store, cx.entered));
@@ -4047,6 +4068,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         }
     }
 
+    laps.lap("céu · meus times");
     // --- Recursos que cruzam outras telas (feats.rs): névoa, banners, cinturão, laço ---
     let feat_k: [f32; N_LAYERS] = std::array::from_fn(|i| {
         let l = Layer::ALL[i];
@@ -4069,6 +4091,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     meta::draw(&p, st.meta.as_ref(), &hist, &scene);
     let (fog_k, bang_tl) = (feat_k[Layer::Fog as usize], w_tl);
 
+    laps.lap("céu · feats");
     // --- Estrelas ---
     let favs = st.on(Layer::Favorites);
     let syn_near: Vec<u32> = if w_web > 0.5 && explicit { focus_id.map(|f| graph.neighbors(f).into_iter().map(|x| x.0).collect()).unwrap_or_default() } else { vec![] };
@@ -4187,6 +4210,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     }
     galaxy::over(&p, &gxl, w_gx, &scene);
 
+    laps.lap("céu · estrelas");
     // --- Planetas: armas recomendadas orbitando a estrela em foco ---
     let mut planet_hit: Option<(Rect, u32)> = None;
     let mut wep_at: Option<(Pos2, f32)> = None;
@@ -4267,6 +4291,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         st.split = r.map(|_| sp);
     }
 
+    laps.lap("céu · planetas");
     // --- Rótulos (sem sobreposição; o primeiro a pedir o lugar fica) ---
     let mut taken: Vec<Rect> = st.blocked.clone();
     taken.extend(split_rects);
@@ -4489,6 +4514,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
             .on_hover_text(format!("Constelação do Sentinela · Time {n}\nDe {which} ({likes} curtidas).\nUne: {unite}."));
     }
 
+    laps.lap("céu · rótulos");
     // --- Cartão de hover junto da estrela ---
     if let Some(i) = hovered {
         let s = &stars[i];
@@ -4692,6 +4718,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
 
     let card_links: Vec<(Pos2, Pos2, Color32)> = fi.map(|fi| lk.iter().filter_map(|l| idx_of(l.id).filter(|i| visible(&stars[*i])).map(|i| (units[fi], units[i], l.color()))).collect()).unwrap_or_default();
 
+    laps.lap("céu · hover");
     // --- Abertura da ficha (duplo clique ou "Abrir ficha"): convocação ---
     // 0–0,30: um cometa na cor do elemento cai na estrela; 0,30: impacto (anéis e clarão);
     // 0,32–0,62: o retrato do Resonator nasce da estrela (cresce com um leve passo além do
@@ -4818,6 +4845,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         }
     }
 
+    laps.lap("céu · convocação");
     // --- Volta da ficha: o caminho inverso da convocação ---
     // A câmera começa no mergulho (colada na estrela) e recua até onde estava; o retrato chega
     // grande, cercado pelas órbitas, e encolhe girando de volta para dentro da estrela; a noite
@@ -4887,6 +4915,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         }
     }
 
+    laps.lap("céu · volta");
     // --- Cliques ---
     let shift = ui.input(|i| i.modifiers.shift);
     if st.warp.is_some() {
@@ -4940,6 +4969,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
         }
     }
 
+    laps.lap("céu · cliques");
     // --- Cartão do Observatório (barra lateral) ---
     let inv = |s: Pos2| ((c0 + (s - c0 - pan) / zoom) - plot.min) / plot.size();
     let v0 = inv(rect.min);

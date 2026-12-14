@@ -71,6 +71,52 @@ fn id() -> Id {
     Id::unique("perf_probe")
 }
 
+/// Medidor aberto (lido sem tocar no contexto, para `span` custar nada com ele fechado).
+static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+thread_local! {
+    /// ms por trecho medido (média móvel), na ordem em que apareceram.
+    static SPANS: std::cell::RefCell<Vec<(&'static str, f32)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Mede quanto `f` custa por quadro e mostra no F3 (só com o medidor aberto). Para achar onde o
+/// tempo de CPU vai: `perf::span("céu · estrelas", || ...)`.
+pub fn span<R>(name: &'static str, f: impl FnOnce() -> R) -> R {
+    if !ON.load(std::sync::atomic::Ordering::Relaxed) {
+        return f();
+    }
+    let t0 = web_time::Instant::now();
+    let r = f();
+    record(name, t0.elapsed().as_secs_f32() * 1000.0);
+    r
+}
+
+/// Voltas dentro de uma função comprida: cada `lap` mede do ponto anterior até ali.
+pub struct Laps(Option<web_time::Instant>);
+
+impl Laps {
+    pub fn start() -> Self {
+        Laps(ON.load(std::sync::atomic::Ordering::Relaxed).then(web_time::Instant::now))
+    }
+    pub fn lap(&mut self, name: &'static str) {
+        if let Some(t) = self.0 {
+            let now = web_time::Instant::now();
+            record(name, (now - t).as_secs_f32() * 1000.0);
+            self.0 = Some(now);
+        }
+    }
+}
+
+fn record(name: &'static str, ms: f32) {
+    SPANS.with(|s| {
+        let mut s = s.borrow_mut();
+        match s.iter_mut().find(|(n, _)| *n == name) {
+            Some((_, v)) => *v = *v * 0.9 + ms * 0.1,
+            None => s.push((name, ms)),
+        }
+    });
+}
+
 /// Quanto tempo (s) fora de foco (ou minimizado) antes de devolver a memória ao sistema.
 const TRIM_AFTER: f64 = 2.0;
 /// Quanto tempo (s) sem mexer, com o app em foco, antes de fazer o mesmo.
@@ -145,6 +191,8 @@ pub fn frame(ctx: &egui::Context, frame: &eframe::Frame) {
     if toggle {
         p.on = !p.on;
         p.frames.clear();
+        ON.store(p.on, std::sync::atomic::Ordering::Relaxed);
+        SPANS.with(|s| s.borrow_mut().clear());
     }
     if !p.on {
         if toggle {
@@ -179,10 +227,19 @@ pub fn paint(ctx: &egui::Context) {
     let (tex_n, tex_mb) = textures(ctx);
     let mem = p.mem.map(|(_, m)| m);
 
+    let spans: Vec<(&'static str, f32)> = SPANS.with(|s| s.borrow().clone());
+    // Web: os números também ficam em `window.__tethysPerf` (para conferir sem ler o canvas).
+    #[cfg(target_arch = "wasm32")]
+    if let Some(w) = web_sys::window() {
+        let parts: Vec<String> = spans.iter().map(|(n, v)| format!("\"{n}\":{v:.2}")).collect();
+        let json = format!("{{\"fps\":{fps},\"cpu_avg\":{avg:.2},\"cpu_max\":{max:.2},\"spans\":{{{}}}}}", parts.join(","));
+        let _ = js_sys::Reflect::set(&w, &"__tethysPerf".into(), &json.into());
+    }
     let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Debug, id()));
     let screen = ctx.content_rect();
     let w = 248.0;
-    let r = Rect::from_min_size(pos2(screen.right() - w - 14.0, screen.bottom() - 148.0), vec2(w, 134.0));
+    let extra = spans.len() as f32 * 14.0;
+    let r = Rect::from_min_size(pos2(screen.right() - w - 14.0, screen.bottom() - 148.0 - extra), vec2(w, 134.0 + extra));
     painter.rect_filled(r, 10.0, with_alpha(PANEL, 0.94));
     painter.rect_stroke(r, 10.0, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
     let mono = |s: f32| FontId::monospace(s);
@@ -200,6 +257,12 @@ pub fn paint(ctx: &egui::Context) {
         let y = r.top() + 32.0 + k as f32 * 16.0;
         painter.text(pos2(x, y), Align2::LEFT_CENTER, label, mono(11.0), MUTED);
         painter.text(pos2(r.right() - 12.0, y), Align2::RIGHT_CENTER, value, mono(11.0), col);
+    }
+    // Trechos medidos com `span`, logo abaixo das linhas fixas.
+    for (k, (label, ms)) in spans.iter().enumerate() {
+        let y = r.top() + 32.0 + 5.0 * 16.0 + k as f32 * 14.0;
+        painter.text(pos2(x, y), Align2::LEFT_CENTER, *label, mono(10.0), FAINT);
+        painter.text(pos2(r.right() - 12.0, y), Align2::RIGHT_CENTER, format!("{ms:.2} ms"), mono(10.0), warn(*ms, 1.0, 4.0));
     }
     // Gráfico do tempo de CPU por quadro: a linha tracejada é o orçamento de 60 Hz (16,7 ms).
     let g = Rect::from_min_max(pos2(x, r.bottom() - 22.0), pos2(r.right() - 12.0, r.bottom() - 8.0));
