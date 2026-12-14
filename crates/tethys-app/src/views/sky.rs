@@ -2853,7 +2853,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     let (w_orb_sky, w_orb_el) = (k_orb * to_w(Mode::Synergy), k_orb * to_w(Mode::Elements));
     // Convocações: o sulco com a onda dos tiros e a legenda, no mesmo mapa (anda com zoom e arrasto).
     let w_gx = mode_w(Mode::Galaxy);
-    let gx_glows = galaxy::under(&p, &gxl, w_gx, aspect, &|u| to_screen(world_of(u)), zoom, (!reduced).then_some(now));
+    galaxy::under(&p, &gxl, w_gx, aspect, &|u| to_screen(world_of(u)), zoom);
 
     laps.lap("céu · decoração");
     // --- Buraco negro ---
@@ -4280,7 +4280,7 @@ fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, rec
     // chamada atrás dos núcleos; sem GPU, o halo em malha de antes.
     let gpu = crate::gpu::ready();
     let glow_slot = p.add(egui::Shape::Noop);
-    let mut glows: Vec<crate::gpu::Glow> = gx_glows;
+    let mut glows: Vec<crate::gpu::Glow> = vec![];
     // Onde cada estrela visível ficou neste quadro (para a passagem até a grade de Resonators).
     let mut handoff_rec: Vec<(u32, Pos2, Color32, f32)> = vec![];
     for i in idx {

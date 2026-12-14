@@ -2801,6 +2801,10 @@ fn team_card(
             }
         });
     });
+    // A borda do `Frame` fica embaixo do conteúdo: a arte (que sangra até a borda) e o véu opaco
+    // a cobriam nas laterais, e ela só reaparecia abaixo da arte, como um traço solto. Redesenhada
+    // por cima, contorna o card inteiro.
+    ui.painter().rect_stroke(frame.response.rect, R_PANEL, Stroke::new(1.0, border), egui::StrokeKind::Inside);
     let hovered = frame.response.contains_pointer();
     ui.ctx().data_mut(|d| d.insert_temp(hid, hovered));
     (natural, go)

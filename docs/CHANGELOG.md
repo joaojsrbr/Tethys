@@ -30,6 +30,10 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 - **Medidor por trecho (F3):** o quadro do Céu aparece dividido em partes (fundo, câmera, órbitas, constelações, estrelas, rótulos…). Na web, os números também ficam em `window.__tethysPerf`. A linha de base está em `docs/SKY.md`.
 
 ### Corrigido
+- **Sulco de Convocações sem enfeite:**
+  - **Antes:** com o histórico importado, os tiros viravam agulhas brilhantes com névoa e faíscas de quatro pontas, e os 50/50 perdidos ganhavam uma companheira girando. Nada disso dizia o que aconteceu em cada dia. E personagens tirados no mesmo dia eram empurrados para fora do sulco pela regra que impede estrelas sobrepostas.
+  - **Agora:** cada dia é um traço atravessando o sulco, com o comprimento pelo número de tiros e a cor do banner em que você mais tirou. Os 5★ que não viraram estrela são um ponto dourado no dia. Estrelas do mesmo dia se afastam ao longo do próprio sulco, o mínimo possível, sem sair dele. O cartão do dia mostra os tiros por banner e marca o 50/50 perdido.
+- **Card "Este Resonator" (Equipe e armas):** a borda some sob a arte e só reaparecia embaixo dela, como um traço solto. Agora ela contorna o card inteiro.
 - **Engasgo na entrada das fichas e na troca de tela (web):**
   - **Antes:** abrir um Resonator, uma arma, Armas ou Echoes travava a página por 50 a 90 ms. Cada arte era decodificada e reduzida dentro do quadro, porque a web não tem threads.
   - **Agora:** o navegador decodifica e reduz as imagens fora da thread da página (`createImageBitmap`), no máximo 6 ao mesmo tempo. A cor de fundo do hero sai de uma miniatura feita da mesma forma.
