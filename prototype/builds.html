@@ -9,32 +9,41 @@
   Dados reais: prototype/builds.data.js, gerado por tools/extract-builds.py (guia mais curtido de
   cada Resonator na plataforma oficial da Kuro + biblioteca do TETHYS). Tokens = theme.rs.
 
-  A peça central é a mesa de ecos, como no jogo: cinco encaixes com largura proporcional ao custo,
-  sobre uma régua de unidades; cada encaixe diz para que sonata conta, e o contador mostra quantas
-  peças de cada set a mesa fecha. Clicar num encaixe abre os ecos que servem nele.
-  O palco usa a composição oficial da convocação: fundo do banner + arte do Resonator.
+  Bancada em três partes: a lista de Resonators (arquivo), o compositor da build no centro
+  (Personagem e Arma, ordem das habilidades, formação de ecos, sonatas) e o inspetor à direita,
+  que mostra o detalhe do que estiver selecionado no compositor.
 -->
 <style>
   :root {
     --base: #09090B; --panel: #0F0F12; --control: #18181B; --active: #27272A;
     --line: #27272A; --line-strong: #3F3F46;
     --star: #FAFAFA; --text: #E4E4E7; --muted: #A1A1AA; --faint: #8A8A93;
-    --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px;
+    --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
     --r-control: 6px; --r-panel: 10px;
     --fs-label: 12px; --fs-control: 13px; --fs-body: 14px; --fs-panel-title: 16px; --fs-readout: 20px; --fs-page: 28px;
     --ease: cubic-bezier(.2, .7, .2, 1);
+    --mono: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--base); color: var(--text); font: var(--fs-body)/1.45 Inter, "Segoe UI", system-ui, sans-serif; }
   button, input { font: inherit; color: inherit; }
   button { cursor: pointer; }
   :focus-visible { outline: 2px solid var(--muted); outline-offset: 2px; }
-  .app { display: grid; grid-template-columns: 284px 1fr; height: 100vh; }
+  img { display: block; }
+  /* Sem barra de rolagem visível: a rolagem continua pela roda, toque e teclado. */
+  * { scrollbar-width: none; }
+  *::-webkit-scrollbar { display: none; }
+  .list, .composer, .inspector { overscroll-behavior: contain; }
+  .app { display: grid; grid-template-columns: 272px minmax(0, 1fr); height: 100vh; }
 
-  /* ---- Lista ---------------------------------------------------------------- */
+  /* Rótulo de seção: a linha de cima de cada bloco. */
+  .label { color: var(--faint); font-size: 11px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; }
+  .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+  /* ---- Arquivo (lista) ------------------------------------------------------- */
   .rail { border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
   .rail-head { padding: var(--s5) var(--s4) var(--s3); display: flex; flex-direction: column; gap: var(--s3); }
-  .rail-head h1 { margin: 0; font-size: var(--fs-page); line-height: 1.1; color: var(--star); font-weight: 650; letter-spacing: -0.01em; }
+  .rail-head h1 { margin: 2px 0 0; font-size: var(--fs-page); line-height: 1.1; color: var(--star); font-weight: 650; letter-spacing: -0.01em; }
   .rail-head p { margin: 0; color: var(--faint); font-size: var(--fs-label); }
   .search { width: 100%; height: 34px; border-radius: var(--r-control); border: 1px solid var(--line-strong); background: var(--control); padding: 0 var(--s3); outline: none; }
   .search:focus { border-color: var(--muted); }
@@ -43,13 +52,16 @@
   .el-btn:hover { background: var(--control); opacity: .85; }
   .el-btn.on { background: var(--control); border-color: var(--line-strong); opacity: 1; }
   .el-btn img { width: 18px; height: 18px; }
-  .list { overflow-y: auto; padding: 0 var(--s2) var(--s4); flex: 1; }
-  .row { display: grid; grid-template-columns: 40px 1fr auto; gap: var(--s3); align-items: center; padding: var(--s2); border-radius: var(--r-control); cursor: pointer; border: 1px solid transparent; }
-  .row:hover { background: var(--control); }
-  .row.sel { background: var(--active); border-color: var(--line-strong); }
+  .list { position: relative; overflow-y: auto; padding: 0 var(--s2) var(--s4); flex: 1; }
+  .row { position: relative; z-index: 1; display: grid; grid-template-columns: 40px 1fr auto; gap: var(--s3); align-items: center; padding: var(--s2); border-radius: var(--r-control); cursor: pointer; transition: background-color .15s; }
+  .row:hover:not(.sel) { background: rgba(24,24,27,.7); }
+  .row .pt { transition: transform .3s var(--ease); }
+  .row:hover .pt { transform: scale(1.06); }
+  /* Indicador da seleção: desliza até a linha escolhida (só transform). */
+  .rail-ind { position: absolute; z-index: 0; left: var(--s2); right: var(--s2); top: 0; border-radius: var(--r-control); background: var(--active); border: 1px solid var(--line-strong); transition: transform .38s var(--ease); pointer-events: none; }
   .row .pt { width: 40px; height: 40px; border-radius: 50%; background: var(--control); object-fit: cover; }
-  .row .nm { color: var(--star); font-size: var(--fs-control); font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .row .sub { color: var(--faint); font-size: var(--fs-label); display: flex; gap: var(--s1); align-items: center; white-space: nowrap; }
+  .row .nm { color: var(--star); font-size: var(--fs-control); font-weight: 550; overflow-wrap: anywhere; line-height: 1.3; }
+  .row .sub { color: var(--faint); font-size: var(--fs-label); display: flex; gap: var(--s1); align-items: center; flex-wrap: wrap; }
   .row .rsets { display: flex; }
   .row .rsets img { width: 22px; height: 22px; }
   .row .rsets img + img { margin-left: -6px; }
@@ -57,191 +69,186 @@
   .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: none; }
   .empty-list { color: var(--faint); font-size: var(--fs-control); padding: var(--s4); }
 
-  /* ---- Página ------------------------------------------------------------------ */
-  .main { overflow-y: auto; min-width: 0; }
-  .wrap { max-width: 1240px; margin: 0 auto; padding: 0 var(--s5) var(--s5); display: flex; flex-direction: column; gap: var(--s5); }
+  /* ---- Bancada: compositor + inspetor ------------------------------------------------ */
+  .bench { display: grid; grid-template-columns: minmax(0, 1fr) clamp(320px, 26vw, 400px); min-height: 0; }
+  .composer { overflow-y: auto; min-width: 0; padding: var(--s5); display: flex; flex-direction: column; gap: var(--s6); }
+  .inspector { overflow-y: auto; overflow-x: hidden; min-width: 0; border-left: 1px solid var(--line); background: var(--panel); }
 
-  /* Palco: fundo da convocação + arte do Resonator, como na tela de banner do jogo. */
-  .stage { position: relative; height: 400px; margin: 0 calc(-1 * var(--s5)); overflow: hidden; background: var(--panel); }
-  .stage .bg { position: absolute; inset: 0; background-size: cover; background-position: center; }
-  /* Véus só para legibilidade: texto à esquerda, mesa embaixo. */
-  .stage::after { content: ""; position: absolute; inset: 0; pointer-events: none;
-    background: linear-gradient(90deg, var(--base) 0%, rgba(9,9,11,.82) 30%, rgba(9,9,11,.25) 62%, rgba(9,9,11,0) 80%),
-                linear-gradient(0deg, var(--base) 0%, rgba(9,9,11,0) 34%); }
-  .stage .pile { position: absolute; right: 4%; bottom: -2px; height: 112%; max-width: none; z-index: 0; }
-  .stage .txt { position: absolute; z-index: 1; left: var(--s5); right: 42%; top: 0; bottom: 140px; display: flex; flex-direction: column; justify-content: flex-end; gap: var(--s3); padding-left: max(0px, calc((100% - 1240px) / 2)); }
-  .eyebrow { display: flex; gap: var(--s3); align-items: center; font-size: var(--fs-control); color: var(--muted); }
-  .eyebrow img { width: 20px; height: 20px; }
-  .stage h2 { margin: 0; font-size: 64px; line-height: .98; color: var(--star); font-weight: 700; letter-spacing: -0.025em; text-wrap: balance; }
-  .sig { display: flex; gap: var(--s5); flex-wrap: wrap; }
-  .kv { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-  .kv .k { color: var(--faint); font-size: var(--fs-label); }
-  .kv .v { color: var(--star); font-size: var(--fs-panel-title); font-weight: 600; display: flex; gap: var(--s2); align-items: center; flex-wrap: wrap; }
-  .kv .v img { width: 24px; height: 24px; }
-  .kv .v small { color: var(--muted); font-weight: 500; font-size: var(--fs-control); }
-
-  /* ---- Mesa de ecos ---------------------------------------------------------------- */
-  .mesa { position: relative; z-index: 2; margin-top: -116px; display: flex; flex-direction: column; gap: var(--s3); }
-  .mesa-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s3); flex-wrap: wrap; }
-  .mesa-head h3 { margin: 0; font-size: var(--fs-readout); color: var(--star); font-weight: 650; letter-spacing: -0.01em; }
-  .mesa-head .hint { color: var(--muted); font-size: var(--fs-control); }
-  .seg { display: inline-flex; padding: 3px; background: var(--control); border-radius: var(--r-control); border: 1px solid var(--line); }
-  .seg button { border: 0; background: transparent; padding: 4px var(--s3); border-radius: 4px; color: var(--muted); font-size: var(--fs-control); }
+  /* Cabeçalho do compositor */
+  .head { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--s4); flex-wrap: wrap; }
+  .head h2 { margin: 6px 0 4px; font-size: var(--fs-page); line-height: 1.1; color: var(--star); font-weight: 650; letter-spacing: -0.015em; }
+  .head .src { color: var(--muted); font-size: var(--fs-control); }
+  .head .src b { color: var(--text); font-weight: 550; }
+  .head-r { display: flex; gap: var(--s3); align-items: stretch; flex-wrap: wrap; }
+  .budget { display: grid; grid-template-columns: auto auto; align-items: end; column-gap: var(--s3); padding: var(--s2) var(--s3); border: 1px solid var(--line-strong); border-radius: var(--r-panel); background: var(--panel); }
+  .budget .label { grid-column: 1 / -1; font-size: 10px; }
+  .budget strong { font-size: var(--fs-page); line-height: 1; color: var(--star); font-weight: 600; }
+  .budget small { color: var(--faint); font-size: var(--fs-label); padding-bottom: 3px; }
+  .seg { display: inline-flex; align-self: flex-end; padding: 3px; background: var(--control); border-radius: var(--r-control); border: 1px solid var(--line); }
+  .seg button { border: 0; background: transparent; padding: 5px var(--s3); border-radius: 4px; color: var(--muted); font-size: var(--fs-control); }
   .seg button.on { background: var(--active); color: var(--star); }
   .seg button:hover:not(.on) { color: var(--text); }
-  .seg small { color: var(--faint); margin-left: var(--s1); }
 
-  .plates, .ruler { display: grid; gap: var(--s2); }
-  .plate { position: relative; text-align: left; min-width: 0; display: flex; flex-direction: column; gap: var(--s1);
-    padding: var(--s3); border-radius: var(--r-panel); border: 1px solid var(--line-strong); background: rgba(15,15,18,.92);
-    transition: border-color .15s, background-color .15s, opacity .2s; }
-  .plate:hover { border-color: var(--muted); }
-  .plate.on { border-color: var(--star); background: var(--control); }
-  .plate.dim { opacity: .4; }
-  .plate .art { height: 104px; display: flex; align-items: center; justify-content: center; margin-bottom: var(--s1); }
-  .plate .art img { width: 96px; height: 96px; object-fit: contain; }
-  .plate .art.main img { width: 104px; height: 104px; }
-  .plate .art .stack { display: flex; }
-  .plate .art .stack img { width: 72px; height: 72px; border-radius: 50%; background: var(--base); border: 1px solid var(--line-strong); }
-  .plate .art .stack img + img { margin-left: -22px; }
-  .plate.narrow .art .stack img { width: 56px; height: 56px; }
-  .plate .art .none { color: var(--faint); font-size: var(--fs-label); text-align: center; }
-  .plate .st { color: var(--star); font-weight: 650; font-size: var(--fs-panel-title); line-height: 1.2; overflow-wrap: break-word; }
-  .plate.narrow .st { font-size: var(--fs-control); }
-  .plate .fx { color: var(--faint); font-size: var(--fs-label); }
-  .plate .so { margin-top: auto; padding-top: var(--s2); display: flex; gap: var(--s2); align-items: center; color: var(--muted); font-size: var(--fs-label); line-height: 1.3; }
-  .plate .so img { width: 20px; height: 20px; flex: none; }
-  .plate.narrow .so { flex-direction: column; align-items: flex-start; gap: 2px; }
-  .plate .flag { position: absolute; top: var(--s2); right: var(--s2); font-size: 11px; color: var(--text); background: var(--active); border-radius: 4px; padding: 0 5px; }
-  .plate .main-tag { position: absolute; top: var(--s2); left: var(--s2); font-size: 11px; color: var(--muted); }
-  .plate .ctag { display: none; }
-  .swap .art, .swap .st, .swap .fx, .swap .so { animation: swap .32s var(--ease); }
-  @keyframes swap { from { opacity: 0; transform: translateY(6px); } }
+  .block > header { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--s4); margin-bottom: var(--s3); flex-wrap: wrap; }
+  .block > header h3 { margin: 4px 0 0; font-size: var(--fs-panel-title); color: var(--star); font-weight: 600; }
+  .block > header p { margin: 0; color: var(--faint); font-size: var(--fs-label); }
 
-  /* Régua de custo: uma marca por unidade, debaixo do encaixe que a ocupa. */
-  .ruler .cell { display: flex; flex-direction: column; gap: 3px; }
-  .ruler .ticks { display: flex; gap: 2px; height: 6px; }
-  .ruler .ticks i { flex: 1; border-radius: 1px; background: var(--line-strong); transition: background-color .15s; }
-  .ruler .cell.on .ticks i { background: var(--star); }
-  .ruler .cell.lit .ticks i { background: var(--muted); }
-  .ruler .cell span { color: var(--faint); font-size: var(--fs-label); font-variant-numeric: tabular-nums; }
-  .ruler .cell.on span { color: var(--text); }
-
-  /* Gaveta: os ecos que servem no encaixe aberto. */
-  .drawer { border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--panel); padding: var(--s4); display: grid; grid-template-columns: minmax(240px, 300px) 1fr; gap: var(--s5); animation: open .24s var(--ease); }
-  @keyframes open { from { opacity: 0; transform: translateY(-4px); } }
-  .drawer .lbl { color: var(--faint); font-size: var(--fs-label); }
-  .drawer h4 { margin: 2px 0 var(--s2); font-size: var(--fs-readout); line-height: 1.2; color: var(--star); font-weight: 650; }
-  .drawer h4 small { display: block; color: var(--muted); font-size: var(--fs-control); font-weight: 500; margin-top: 2px; }
-  .drawer p { margin: 0 0 var(--s2); color: var(--muted); font-size: var(--fs-control); }
-  .drawer p b { color: var(--text); font-weight: 600; }
-  .drawer .skill { color: var(--muted); font-size: var(--fs-label); line-height: 1.5; border-top: 1px solid var(--line); padding-top: var(--s2); margin-top: var(--s2); }
-  .cands { display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: var(--s2); align-content: start; }
-  .cand { display: grid; grid-template-columns: 56px 1fr; gap: var(--s3); align-items: center; padding: var(--s2); border-radius: var(--r-control); border: 1px solid var(--line); background: var(--base); min-width: 0; }
-  .cand img { width: 56px; height: 56px; object-fit: contain; }
-  .cand b { display: block; color: var(--star); font-size: var(--fs-control); font-weight: 600; line-height: 1.25; }
-  .cand span { display: block; color: var(--faint); font-size: var(--fs-label); }
-  .cand em { font-style: normal; color: var(--text); font-size: 11px; background: var(--active); border-radius: 4px; padding: 0 5px; display: inline-block; margin-top: 2px; }
-  .cand.guide { border-color: var(--line-strong); background: var(--control); }
-  .drawer .free { color: var(--muted); font-size: var(--fs-control); align-self: center; }
-
-  /* Contador de sonata: peças que a mesa fecha de cada set. */
-  .tallies { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--panel); }
-  .tally { display: grid; grid-template-columns: 44px minmax(160px, 220px) 180px 1fr; gap: var(--s4); align-items: center; padding: var(--s3) var(--s4); border-bottom: 1px solid var(--line); transition: background-color .15s; }
-  .tally:last-child { border-bottom: 0; }
-  .tally.lit { background: var(--control); }
-  .tally > img { width: 44px; height: 44px; }
-  .tally .tn b { display: block; color: var(--star); font-weight: 600; font-size: var(--fs-body); }
-  .tally .tn span { color: var(--muted); font-size: var(--fs-control); font-variant-numeric: tabular-nums; }
-  .tally .tn span.warn { color: var(--text); }
-  .pips { display: flex; gap: 4px; }
-  .pip { flex: 1; display: flex; flex-direction: column; gap: 3px; align-items: center; }
-  .pip i { width: 100%; height: 10px; border-radius: 2px; border: 1px solid var(--line); background: transparent; transition: background-color .2s; }
-  .pip.t i { border-color: var(--line-strong); }
-  .pip.f i { background: var(--star); border-color: var(--star); }
-  .pip em { font-style: normal; font-size: 11px; color: var(--faint); height: 14px; font-variant-numeric: tabular-nums; }
-  .pip.reach em { color: var(--text); }
-  .te { display: flex; flex-direction: column; gap: 2px; }
-  .eff { color: var(--faint); font-size: var(--fs-label); }
-  .eff b { font-weight: 600; color: var(--muted); }
-  .eff.on { color: var(--muted); }
-  .eff.on b { color: var(--star); }
-  .tally.minor { grid-template-columns: 44px 1fr; }
-  .tally.minor > img { width: 32px; height: 32px; justify-self: center; }
-  .tally.minor .tn b { font-size: var(--fs-control); }
-  .notes { display: flex; flex-direction: column; gap: var(--s1); color: var(--faint); font-size: var(--fs-label); padding: 0 var(--s1); }
-  .notes b { color: var(--text); font-weight: 600; }
-
-  /* ---- Arma, metas, habilidades ---------------------------------------------------- */
-  .panel { border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--panel); padding: var(--s4); min-width: 0; }
-  .ph { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); margin-bottom: var(--s3); }
-  .ph h3 { margin: 0; font-size: var(--fs-panel-title); color: var(--star); font-weight: 600; }
-  .ph .hint { color: var(--faint); font-size: var(--fs-label); }
-  .two { display: grid; grid-template-columns: 1.3fr 1fr; gap: var(--s4); align-items: stretch; }
-  .wp-first { display: grid; grid-template-columns: 128px 1fr; gap: var(--s4); align-items: center; margin-bottom: var(--s3); }
+  /* Personagem e Arma: o que o inspetor abre. */
+  .core { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); }
+  .core-card { position: relative; text-align: left; display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; gap: var(--s4); align-items: center; padding: var(--s4); border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--panel); transition: border-color .15s, background-color .15s; }
+  .core-card:hover { border-color: var(--line-strong); }
+  .core-card.on { border-color: var(--muted); background: var(--control); }
+  .core-card .pic { width: 72px; height: 72px; border-radius: 50%; object-fit: cover; background: var(--control); }
+  .core-card .frame { width: 72px; height: 72px; }
+  .core-card .label { display: block; margin-bottom: 4px; }
+  .core-card strong { display: block; color: var(--star); font-size: var(--fs-panel-title); font-weight: 600; line-height: 1.25; }
+  .core-card small { display: block; color: var(--muted); font-size: var(--fs-control); margin-top: 2px; }
+  .core-card .chev { color: var(--faint); font-size: 18px; }
   .frame { border-radius: var(--r-control); display: grid; place-items: center; overflow: hidden; }
   .frame img { width: 92%; height: 92%; object-fit: contain; }
-  .wp-first .frame { width: 128px; height: 128px; }
-  .wp-first .nm { color: var(--star); font-size: var(--fs-readout); font-weight: 650; line-height: 1.2; }
-  .wp-first .sub { color: var(--muted); font-size: var(--fs-control); margin-top: 2px; }
-  .wps { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--s2); }
-  .wp { display: grid; grid-template-columns: 48px 1fr; gap: var(--s3); align-items: center; padding: var(--s2); border-radius: var(--r-control); border: 1px solid var(--line); background: var(--base); }
-  .wp .frame { width: 48px; height: 48px; }
-  .wp .nm { color: var(--star); font-weight: 600; font-size: var(--fs-control); line-height: 1.25; }
-  .wp .sub { color: var(--faint); font-size: var(--fs-label); }
-  .targets { display: flex; flex-direction: column; }
-  .tg { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s3); padding: var(--s3) 0; border-bottom: 1px solid var(--line); }
-  .tg:last-child { border-bottom: 0; }
-  .tg .n { color: var(--text); font-size: var(--fs-control); }
-  .tg .a { color: var(--star); font-size: var(--fs-readout); font-weight: 650; font-variant-numeric: tabular-nums; }
 
-  .skills { display: flex; align-items: stretch; gap: var(--s2); flex-wrap: wrap; }
-  .sk { border: 1px solid var(--line); border-radius: var(--r-control); background: var(--base); padding: var(--s3); flex: 1 1 160px; min-width: 150px; display: grid; grid-template-columns: 44px 1fr; gap: var(--s3); align-items: center; }
-  .sk .ic { width: 44px; height: 44px; border-radius: 50%; background: var(--control); border: 1px solid var(--line-strong); display: grid; place-items: center; }
-  .sk .ic img { width: 32px; height: 32px; }
-  .sk .ix { color: var(--faint); font-size: var(--fs-label); font-variant-numeric: tabular-nums; }
-  .sk .ty { color: var(--star); font-weight: 600; font-size: var(--fs-control); line-height: 1.25; }
-  .sk .nm { color: var(--muted); font-size: var(--fs-label); line-height: 1.3; }
-  .sep { align-self: center; color: var(--faint); }
+  /* Ordem das habilidades: trilhas com o nível do guia. */
+  .tracks { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--s2) var(--s5); padding: var(--s4); border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--panel); }
+  .track { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: var(--s3); align-items: center; padding: var(--s2) 0; }
+  .track .ic { width: 36px; height: 36px; border-radius: 50%; background: var(--control); border: 1px solid var(--line-strong); display: grid; place-items: center; }
+  .track .ic img { width: 26px; height: 26px; }
+  .track .top { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s2); margin-bottom: 6px; }
+  .track .ty { color: var(--star); font-size: var(--fs-control); font-weight: 600; }
+  .track .ty .num { color: var(--faint); font-weight: 400; margin-right: 6px; font-size: var(--fs-label); }
+  .track .nm { color: var(--faint); font-size: var(--fs-label); }
+  .track .lv { color: var(--text); font-size: var(--fs-label); white-space: nowrap; }
+  .segs { display: flex; gap: 3px; }
+  .segs i { flex: 1; height: 6px; border-radius: 1px; background: var(--active); }
+  .segs i.f { background: var(--text); }
 
-  .note { color: var(--faint); font-size: var(--fs-label); }
-  .credit { color: var(--faint); font-size: var(--fs-label); padding: 0 var(--s1); }
+  /* Formação de ecos */
+  .slots { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--s2); }
+  .slot { position: relative; text-align: left; min-width: 0; min-height: 256px; display: flex; flex-direction: column; padding: var(--s3); border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--panel); transition: border-color .15s, background-color .15s, transform .2s var(--ease), opacity .2s; }
+  .slot:hover { border-color: var(--line-strong); transform: translateY(-2px); }
+  .slot.on { border-color: var(--muted); background: var(--control); }
+  .slot.dim { opacity: .45; }
+  .slot .no { color: var(--muted); font-size: var(--fs-control); }
+  .slot .cost { position: absolute; top: var(--s3); right: var(--s3); color: var(--faint); font-size: var(--fs-label); }
+  .slot .art { height: 112px; margin: var(--s2) 0 var(--s3); display: grid; place-items: center; }
+  .slot .art > img { width: 104px; height: 104px; object-fit: contain; }
+  .slot .stack { display: flex; }
+  .slot .stack img { width: 64px; height: 64px; border-radius: 50%; background: var(--base); border: 1px solid var(--line-strong); object-fit: contain; }
+  .slot .stack img + img { margin-left: -24px; }
+  .slot .art .none { color: var(--faint); font-size: var(--fs-label); text-align: center; }
+  .slot strong { color: var(--star); font-size: var(--fs-body); font-weight: 650; line-height: 1.25; overflow-wrap: break-word; }
+  .slot small { color: var(--faint); font-size: var(--fs-label); margin-top: 2px; }
+  .slot .so { margin-top: auto; padding-top: var(--s3); display: flex; gap: var(--s2); align-items: center; color: var(--muted); font-size: var(--fs-label); line-height: 1.3; border-top: 1px solid var(--line); }
+  .slot .so img { width: 20px; height: 20px; flex: none; }
+  .slot .tag { position: absolute; top: 34px; right: var(--s3); font-size: 11px; color: var(--text); background: var(--active); border-radius: 4px; padding: 0 5px; }
+  .swap .art, .swap strong, .swap small, .swap .so { animation: swap .32s var(--ease); }
+  @keyframes swap { from { opacity: 0; transform: translateY(6px); } }
+
+  /* Sonatas: peças que a formação fecha. */
+  .sonatas { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--s2); margin-top: var(--s3); }
+  .son { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: var(--s3); padding: var(--s3); border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--panel); transition: background-color .15s, border-color .15s; }
+  .son.lit { background: var(--control); border-color: var(--line-strong); }
+  .son > img { width: 40px; height: 40px; }
+  .son .top { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s2); }
+  .son b { color: var(--star); font-size: var(--fs-control); font-weight: 600; }
+  .son .cnt { color: var(--muted); font-size: var(--fs-label); white-space: nowrap; }
+  .son .cnt.warn { color: var(--text); }
+  .pips { display: flex; gap: 3px; margin: var(--s2) 0 2px; }
+  .pip { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+  .pip i { height: 6px; border-radius: 1px; background: var(--active); }
+  .pip.t i { background: var(--line-strong); }
+  .pip.f i { background: var(--star); }
+  .pip em { font-style: normal; font-size: 10px; color: var(--faint); height: 13px; text-align: right; }
+  .pip.reach em { color: var(--text); }
+  .eff { color: var(--faint); font-size: var(--fs-label); margin-top: 2px; }
+  .eff b { font-size: var(--fs-label); color: var(--muted); }
+  .eff.on { color: var(--muted); }
+  .eff.on b { color: var(--star); }
+  .notes { display: flex; flex-direction: column; gap: var(--s1); color: var(--faint); font-size: var(--fs-label); margin-top: var(--s3); }
+  .notes b { color: var(--text); font-weight: 600; }
+  .credit { color: var(--faint); font-size: var(--fs-label); }
   .credit b { color: var(--muted); font-weight: 500; }
-  .empty { position: relative; z-index: 2; margin-top: -60px; border: 1px dashed var(--line-strong); border-radius: var(--r-panel); padding: var(--s5); color: var(--muted); background: var(--panel); }
+
+  /* ---- Inspetor ------------------------------------------------------------------- */
+  .insp-art { position: relative; height: 340px; overflow: hidden; border-bottom: 1px solid var(--line); background: var(--control) center / cover no-repeat; }
+  .insp-art::after { content: ""; position: absolute; inset: 0; background: linear-gradient(0deg, var(--panel) 0%, rgba(15,15,18,0) 40%); pointer-events: none; }
+  .insp-art .pile { position: absolute; left: 50%; bottom: 0; height: 108%; transform: translateX(-50%); max-width: none; }
+  .insp-art .wpn { position: absolute; inset: var(--s5); display: grid; place-items: center; }
+  .insp-art .wpn img { max-width: 78%; max-height: 100%; object-fit: contain; }
+  .insp-art .ech { position: absolute; inset: var(--s5); display: grid; place-items: center; }
+  .insp-art .ech img { width: 200px; height: 200px; object-fit: contain; }
+  .insp-body { padding: var(--s4) var(--s5) var(--s5); display: flex; flex-direction: column; gap: var(--s5); }
+  .insp-title h4 { margin: 4px 0 2px; font-size: var(--fs-readout); color: var(--star); font-weight: 650; line-height: 1.2; }
+  .insp-title p { margin: 0; color: var(--muted); font-size: var(--fs-control); }
+  .insp-sec .label { display: block; margin-bottom: var(--s2); }
+  .kvs { display: flex; flex-direction: column; }
+  .kvr { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s3); padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .kvr:last-child { border-bottom: 0; }
+  .kvr span { color: var(--text); font-size: var(--fs-control); }
+  .kvr strong { color: var(--star); font-size: var(--fs-panel-title); font-weight: 600; }
+  .insp p.txt { margin: 0; color: var(--muted); font-size: var(--fs-control); line-height: 1.55; }
+  .insp p.txt b { color: var(--text); font-weight: 600; }
+  .opts { display: flex; flex-direction: column; gap: var(--s2); }
+  .opt { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: var(--s3); align-items: center; padding: var(--s2); border: 1px solid var(--line); border-radius: var(--r-control); background: var(--base); }
+  .opt img { width: 48px; height: 48px; object-fit: contain; }
+  .opt .frame { width: 48px; height: 48px; }
+  .opt b { display: block; color: var(--star); font-size: var(--fs-control); font-weight: 600; line-height: 1.25; }
+  .opt span { display: block; color: var(--faint); font-size: var(--fs-label); }
+  .opt em { font-style: normal; color: var(--text); font-size: 11px; background: var(--active); border-radius: 4px; padding: 0 5px; display: inline-block; margin-top: 3px; }
+  .opt.guide { border-color: var(--line-strong); background: var(--control); }
+  .empty { border: 1px dashed var(--line-strong); border-radius: var(--r-panel); padding: var(--s5); color: var(--muted); }
   .empty b { color: var(--star); }
 
-  @media (max-width: 1240px) {
-    .tally { grid-template-columns: 44px 1fr 160px; }
-    .tally .te { grid-column: 2 / -1; }
-    .two { grid-template-columns: 1fr; }
+  /* ---- Movimento: só transform e opacity, nada que force layout. ------------------ */
+  @keyframes rise { from { opacity: 0; transform: translate3d(0, 10px, 0); } }
+  @keyframes fill { from { transform: scaleX(0); } }
+  @keyframes art { from { opacity: 0; transform: scale(1.05); } }
+  @keyframes slideIn { from { opacity: 0; transform: translate3d(12px, 0, 0); } }
+  .enter > * { animation: rise .55s var(--ease) both; }
+  .enter > :nth-child(2) { animation-delay: .05s; }
+  .enter > :nth-child(3) { animation-delay: .1s; }
+  .enter > :nth-child(4) { animation-delay: .15s; }
+  .enter .slot { animation: rise .55s var(--ease) both; animation-delay: calc(.14s + var(--i) * .045s); }
+  .enter .segs i.f, .pip.f i { transform-origin: left center; animation: fill .6s var(--ease) both; animation-delay: calc(.2s + var(--k) * .03s); }
+  .slot .art > img, .slot .stack { transition: transform .35s var(--ease); }
+  .slot:hover .art > img, .slot:hover .stack { transform: scale(1.06); }
+  .core-card .pic, .core-card .frame { transition: transform .35s var(--ease); }
+  .core-card:hover .pic, .core-card:hover .frame { transform: scale(1.05); }
+  .core-card .chev { transition: transform .25s var(--ease), color .15s; }
+  .core-card:hover .chev, .core-card.on .chev { transform: translateX(3px); color: var(--text); }
+  .insp-art > * { animation: art .7s var(--ease) both; }
+  .insp-art .pile { animation-name: pileIn; }
+  @keyframes pileIn { from { opacity: 0; transform: translate3d(-50%, 14px, 0); } }
+  .insp-body > * { animation: slideIn .45s var(--ease) both; }
+  .insp-body > :nth-child(2) { animation-delay: .05s; }
+  .insp-body > :nth-child(3) { animation-delay: .1s; }
+  .insp-body > :nth-child(4) { animation-delay: .15s; }
+  .opts .opt { animation: rise .4s var(--ease) both; animation-delay: calc(.12s + var(--i) * .035s); }
+  .opt { transition: border-color .15s, transform .25s var(--ease); }
+  .opt:hover { border-color: var(--line-strong); transform: translateX(2px); }
+
+  @media (max-width: 1320px) {
+    .slot { min-height: 236px; }
+    .slot .stack img { width: 52px; height: 52px; }
+    .slot .stack img + img { margin-left: -20px; }
   }
-  @media (max-width: 1060px) {
-    .stage h2 { font-size: 48px; }
-    .stage .txt { right: 36%; }
-    .drawer { grid-template-columns: 1fr; }
+  /* Sem espaço para três colunas: o inspetor desce para baixo do compositor. */
+  @media (max-width: 1160px) {
+    .bench { grid-template-columns: 1fr; overflow-y: auto; }
+    .composer, .inspector { overflow: visible; }
+    .inspector { border-left: 0; border-top: 1px solid var(--line); }
+    .insp-art { height: 280px; }
   }
-  /* Estreito: a mesa vira coluna; a largura de cada encaixe segue o custo na barra da régua. */
-  @media (max-width: 900px) {
+  @media (max-width: 960px) {
+    .slots { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+  @media (max-width: 760px) {
     .app { grid-template-columns: 1fr; height: auto; }
-    .main { overflow: visible; }
+    .bench { overflow: visible; }
     .rail { border-right: 0; border-bottom: 1px solid var(--line); }
     .list { max-height: 240px; }
-    .stage { height: 300px; }
-    .stage .pile { right: -10%; opacity: .55; }
-    .stage .txt { right: var(--s5); bottom: 40px; }
-    .mesa { margin-top: -24px; }
-    .plates { grid-template-columns: 1fr !important; }
-    .plate { display: grid; grid-template-columns: 64px 1fr; column-gap: var(--s3); }
-    .plate .art { grid-row: span 4; height: auto; margin: 0; }
-    .plate .ctag { display: block; }
-    .plate .main-tag { top: auto; left: auto; right: var(--s2); bottom: var(--s2); }
-    .plate .art img, .plate .art.main img, .plate .art .stack img, .plate.narrow .art .stack img { width: 56px; height: 56px; }
-    .plate .art .stack img + img { display: none; }
-    .plate.narrow .so { flex-direction: row; }
-    .ruler { display: none; }
-    .tally { grid-template-columns: 36px 1fr; }
-    .tally > img { width: 36px; height: 36px; }
-    .tally .pips, .tally .te { grid-column: 1 / -1; }
+    .core { grid-template-columns: 1fr; }
+    .slots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .composer { padding: var(--s4); }
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; }
@@ -252,14 +259,17 @@
 <div class="app">
   <aside class="rail">
     <div class="rail-head">
-      <h1>Builds</h1>
+      <div><span class="label">Arquivo de builds</span><h1>Builds</h1></div>
       <p id="count"></p>
       <input class="search" id="q" placeholder="Buscar Resonator  ( / )" autocomplete="off" aria-label="Buscar Resonator">
       <div class="els" id="els"></div>
     </div>
     <div class="list" id="list" role="listbox" aria-label="Resonators"></div>
   </aside>
-  <main class="main"><div class="wrap" id="view"></div></main>
+  <div class="bench">
+    <main class="composer" id="composer"></main>
+    <aside class="inspector" id="inspector" aria-live="polite"></aside>
+  </div>
 </div>
 
 <script src="builds.data.js"></script>
@@ -271,22 +281,34 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const num = n => Number(n).toLocaleString('pt-BR');
 const stars = n => '★'.repeat(n || 0);
 const plural = (n, a, b) => `${num(n)} ${n === 1 ? a : b}`;
-const ord = n => `${n}º`;
+const two = n => String(n).padStart(2, '0');
 const echo = id => D.echoes[String(id)];
 const sonata = id => D.sonatas[String(id)];
 const real = c => c === 1 || c === 3 || c === 4; // custos que algum eco da biblioteca tem
+const frame = (w, cls = 'frame') => { const [a, c] = RAR[w.rarity] || RAR[1]; return `<div class="${cls}" style="background:linear-gradient(160deg, ${a}, ${c})"><img src="${w.icon}" alt=""></div>`; };
 
-const state = { q: '', els: new Set(), sel: null, alt: 0, slot: null, focusSet: null };
+// target: 'char' | 'weapon' | número do encaixe
+const state = { q: '', els: new Set(), sel: null, alt: 0, target: 'char', focusSet: null };
 const all = D.resonators;
 const elements = [...new Map(all.map(r => [r.element.key, r.element])).values()].filter(e => e.key);
-let lastBuild = null; // para animar só o que mudou entre Principal e Alternativa
+// Comprimento das trilhas de habilidade: o maior nível que algum guia recomenda (a ficha traz
+// tabelas de até 20 níveis, então o teto jogável não sai do dado).
+const MAX_LV = Math.max(1, ...all.flatMap(r => (r.guide ? r.guide.skills : []).map(s => s.level || 0)));
+let lastBuild = null; // para animar só os encaixes que mudam entre Principal e Alternativa
 
 function visible() {
   const q = state.q.trim().toLowerCase();
   return all.filter(r => (!q || r.name.toLowerCase().includes(q)) && (!state.els.size || state.els.has(r.element.key)));
 }
+const current = () => all.find(x => x.id === state.sel);
+function build(r) {
+  const g = r && r.guide;
+  if (!g || !g.builds.length) return null;
+  state.alt = Math.min(state.alt, g.builds.length - 1);
+  return g.builds[state.alt];
+}
 
-/* ---- Lista ---------------------------------------------------------------- */
+/* ---- Arquivo ---------------------------------------------------------------- */
 function renderEls() {
   document.getElementById('els').innerHTML = elements.map(e =>
     `<button class="el-btn ${state.els.has(e.key) ? 'on' : ''}" data-el="${e.key}" title="${esc(e.name)}" aria-pressed="${state.els.has(e.key)}"><img src="${e.icon}" alt="${esc(e.name)}"></button>`).join('');
@@ -310,132 +332,61 @@ function renderList() {
       <div class="rsets">${b ? b.sets.map(s => `<img src="${s.icon}" alt="${esc(s.name)}">`).join('') : ''}</div>
     </div>`;
   }).join('');
+  markList(false);
 }
 
-/* ---- Palco ------------------------------------------------------------------ */
-function stageHtml(r, b, g) {
-  const elc = ELC[r.element.key] || '#A1A1AA';
-  const sig = b ? `<div class="sig">
-      <div class="kv"><span class="k">Sonata</span><span class="v">${b.sets.map(s => `<img src="${s.icon}" alt="">${esc(s.name)} <small>${s.pieces}</small>`).join('<small>+</small>')}</span></div>
-      ${b.main ? `<div class="kv"><span class="k">Eco principal</span><span class="v">${esc(b.main.name)}</span></div>` : ''}
-    </div>` : '';
-  return `<section class="stage" aria-label="${esc(r.name)}">
-    ${r.banner ? `<div class="bg" style="background-image:url('${r.banner}')"></div>` : ''}
-    ${r.card ? `<img class="pile" src="${r.card}" alt="">` : ''}
-    <div class="txt">
-      <div class="eyebrow"><span style="display:flex;gap:6px;align-items:center"><img src="${r.element.icon}" alt=""><span style="color:${elc}">${esc(r.element.name)}</span></span><span style="color:${(RAR[r.rarity] || RAR[1])[0]}">${stars(r.rarity)}</span></div>
-      <h2>${esc(r.name)}</h2>
-      ${sig}
-    </div>
-  </section>`;
-}
-
-/* ---- Mesa de ecos ----------------------------------------------------------------- */
+/* ---- Compositor --------------------------------------------------------------- */
 const slotKey = s => s ? `${s.stat && s.stat.name}|${s.fixed && s.fixed.name}|${s.set}|${s.cands.join(',')}` : '';
 
-function plateHtml(s, i, b, other, changed) {
-  const narrow = s.cost <= 2;
+function slotHtml(s, i, b, other, changed) {
   const diff = other && other.slots[i] && slotKey(other.slots[i]) !== slotKey(s);
   let art;
-  if (s.main && b.main) art = `<div class="art main"><img src="${b.main.icon || b.main.art}" alt="${esc(b.main.name)}"></div>`;
-  else if (s.cands.length) {
-    const k = narrow ? 1 : Math.min(3, s.cands.length);
-    art = `<div class="art"><div class="stack">${s.cands.slice(0, k).map(c => `<img src="${echo(c).icon}" alt="" title="${esc(echo(c).name)}">`).join('')}</div></div>`;
-  } else art = `<div class="art"><span class="none">${real(s.cost) ? (narrow ? 'qualquer' : 'qualquer eco') : 'sem eco'}</span></div>`;
+  if (s.main && b.main) art = `<img src="${b.main.icon || b.main.art}" alt="${esc(b.main.name)}">`;
+  else if (s.cands.length) art = `<div class="stack">${s.cands.slice(0, 3).map(c => `<img src="${echo(c).icon}" alt="" title="${esc(echo(c).name)}">`).join('')}</div>`;
+  else art = `<span class="none">${real(s.cost) ? 'qualquer eco<br>deste custo' : `nenhum eco tem<br>custo ${s.cost}`}</span>`;
   const so = s.set ? sonata(s.set) : null;
   const elc = s.stat && s.stat.element ? ELC[s.stat.element] : null;
-  let foot;
-  if (!real(s.cost)) foot = `<span>nenhum eco tem custo ${s.cost}</span>`;
-  else if (so) {
-    const n = s.main ? '' : (s.cands.length === 1 ? '1 eco' : `${s.cands.length} ecos`);
-    foot = narrow ? `<img src="${so.icon}" alt="${esc(so.name)}" title="${esc(so.name)}"><span>${n}</span>`
-      : `<img src="${so.icon}" alt=""><span>${esc(so.name)}${n ? ' · ' + n : ''}</span>`;
-  }
-  else foot = `<span>${narrow ? 'livre' : 'livre: o guia não fixa sonata'}</span>`;
-  return `<button class="plate ${narrow ? 'narrow' : ''} ${state.slot === i ? 'on' : ''} ${changed ? 'swap' : ''}" data-slot="${i}" data-set="${s.set ?? ''}" aria-pressed="${state.slot === i}"
+  const title = s.main && b.main ? b.main.name : (so ? `${s.cands.length === 1 ? '1 eco serve' : `${s.cands.length} ecos servem`}` : (real(s.cost) ? 'Encaixe livre' : 'Custo fora da biblioteca'));
+  return `<button class="slot ${state.target === i ? 'on' : ''} ${changed ? 'swap' : ''}" style="--i:${i}" data-slot="${i}" data-set="${s.set ?? ''}" aria-pressed="${state.target === i}"
       aria-label="Encaixe ${i + 1}, custo ${s.cost}: ${esc(s.stat ? s.stat.name : 'sem atributo')}${so ? ', ' + esc(so.name) : ''}">
-    ${s.main ? '<span class="main-tag">principal</span>' : ''}
-    ${diff ? `<span class="flag" title="Na outra build: ${esc(other.slots[i].stat ? other.slots[i].stat.name : '—')}${other.slots[i].set && other.slots[i].set !== s.set ? ' · ' + esc(sonata(other.slots[i].set).name) : ''}">difere</span>` : ''}
-    ${art}
-    <div class="st" ${elc ? `style="color:${elc}"` : ''}>${esc(s.stat ? s.stat.name : '—')}</div>
-    ${s.fixed ? `<div class="fx">+ ${esc(s.fixed.name)} fixo</div>` : ''}
-    <div class="fx ctag">custo ${s.cost}</div>
-    <div class="so">${foot}</div>
+    <span class="no num">${two(i + 1)}</span><span class="cost num">C${s.cost}</span>
+    ${diff ? `<span class="tag" title="Na outra build: ${esc(other.slots[i].stat ? other.slots[i].stat.name : '—')}">difere</span>` : ''}
+    <div class="art">${art}</div>
+    <small style="margin:0 0 2px">${esc(title)}</small>
+    <strong ${elc ? `style="color:${elc}"` : ''}>${esc(s.stat ? s.stat.name : '—')}</strong>
+    ${s.fixed ? `<small>+ ${esc(s.fixed.name)} fixo</small>` : ''}
+    <div class="so">${so ? `<img src="${so.icon}" alt=""><span>${esc(so.name)}</span>` : `<span>${real(s.cost) ? 'sem sonata no guia' : 'veio assim do guia'}</span>`}</div>
   </button>`;
 }
 
-function rulerHtml(b) {
-  return b.slots.map((s, i) => `<div class="cell ${state.slot === i ? 'on' : ''}" data-cell="${i}" data-set="${s.set ?? ''}">
-    <div class="ticks">${'<i></i>'.repeat(Math.max(1, s.cost))}</div><span>custo ${s.cost}</span></div>`).join('');
-}
-
-function drawerHtml(b, i) {
-  const s = b.slots[i];
-  if (!s) return '';
-  const so = s.set ? sonata(s.set) : null;
-  let intro, body;
-  if (!real(s.cost)) {
-    intro = `<p>O guia traz este encaixe com custo ${s.cost}, mas nenhum eco da biblioteca tem esse custo (só 1, 3 e 4). Ficou como veio do guia.</p>`;
-    body = `<div class="free">Sem ecos para listar.</div>`;
-  } else if (!so) {
-    intro = `<p>O guia não fixa sonata para este encaixe: <b>qualquer eco de custo ${s.cost}</b> fecha a mesa sem mexer nos sets.</p>`;
-    body = `<div class="free">Escolha pelo atributo principal; a sonata não conta aqui.</div>`;
-  } else {
-    const off = s.main && s.off;
-    intro = s.main
-      ? `<p>${off ? `O eco principal do guia é de <b>${esc(so.name)}</b>, que não é um set desta build.` : `Conta 1 peça para <b>${esc(so.name)}</b>.`}${s.cands.length > 1 ? ` Outros ecos de ${esc(so.name)} com custo ${s.cost} também servem no encaixe.` : ''}</p>`
-      : `<p>${s.cands.length === 1 ? 'Só um eco' : `${s.cands.length} ecos`} de <b>${esc(so.name)}</b> ${s.cands.length === 1 ? 'tem' : 'têm'} custo ${s.cost}. Qualquer um conta 1 peça para o set.</p>`;
-    body = `<div class="cands">${s.cands.map(c => {
-      const e = echo(c);
-      const isGuide = b.main && c === b.main.id;
-      const others = e.sonatas.filter(x => String(x) !== String(s.set)).map(x => sonata(x)).filter(Boolean);
-      return `<div class="cand ${isGuide ? 'guide' : ''}">
-        <img src="${e.icon}" alt="" loading="lazy">
-        <div style="min-width:0"><b>${esc(e.name)}</b><span>Classe ${esc(e.class)}${e.place ? ' · ' + esc(e.place) : ''}</span>
-          ${others.length ? `<span title="Sonatas deste eco">também: ${others.map(o => esc(o.name)).join(', ')}</span>` : ''}
-          ${isGuide ? '<em>eco do guia</em>' : ''}</div>
-      </div>`;
-    }).join('')}</div>`;
-  }
-  return `<section class="drawer" aria-live="polite">
-    <div>
-      <div class="lbl">Encaixe ${i + 1} · custo ${s.cost}${s.main ? ' · eco principal' : ''}</div>
-      <h4 ${s.stat && s.stat.element ? `style="color:${ELC[s.stat.element]}"` : ''}>${esc(s.stat ? s.stat.name : 'Sem atributo no guia')}${s.fixed ? `<small>+ ${esc(s.fixed.name)} fixo</small>` : ''}</h4>
-      ${intro}
-      ${s.main && b.main && b.main.skill ? `<div class="skill"><b style="color:var(--text)">${esc(b.main.name)}</b> · Classe ${esc(b.main.class || '—')}<br>${esc(b.main.skill)}</div>` : ''}
-    </div>
-    ${body}
-  </section>`;
-}
-
-function talliesHtml(b) {
+function sonatasHtml(b) {
   const count = {};
   b.slots.forEach(s => { if (s.set != null) count[s.set] = (count[s.set] || 0) + 1; });
-  const rows = b.sets.map(set => {
+  const cards = b.sets.map(set => {
     const placed = count[set.id] || 0;
     const so = sonata(set.id) || set;
     const th = [...new Set((so.effects || []).map(e => e.pieces))].sort((a, c) => a - c);
     const max = Math.max(set.pieces, ...th, 1);
     const pips = Array.from({ length: max }, (_, k) => {
       const n = k + 1;
-      return `<div class="pip ${n <= placed ? 'f' : ''} ${n <= set.pieces ? 't' : ''} ${th.includes(n) && placed >= n ? 'reach' : ''}"><i></i><em>${th.includes(n) ? n : ''}</em></div>`;
+      return `<div class="pip ${n <= placed ? 'f' : ''} ${n <= set.pieces ? 't' : ''} ${th.includes(n) && placed >= n ? 'reach' : ''}" style="--k:${k}"><i></i><em class="num">${th.includes(n) ? n : ''}</em></div>`;
     }).join('');
     const effs = (so.effects || []).filter(e => e.pieces <= set.pieces).map(e =>
       `<div class="eff ${placed >= e.pieces ? 'on' : ''}"><b>${e.pieces} peças</b> ${esc(e.text)}</div>`).join('');
-    const short = placed < set.pieces;
-    return `<div class="tally" data-set="${set.id}">
+    return `<article class="son" data-set="${set.id}">
       <img src="${set.icon}" alt="">
-      <div class="tn"><b>${esc(set.name)}</b><span class="${short ? 'warn' : ''}">${placed} de ${plural(set.pieces, 'peça', 'peças')} do guia</span></div>
-      <div class="pips" aria-hidden="true">${pips}</div>
-      <div class="te">${effs}</div>
-    </div>`;
+      <div style="min-width:0">
+        <div class="top"><b>${esc(set.name)}</b><span class="cnt num ${placed < set.pieces ? 'warn' : ''}">${placed}/${set.pieces}</span></div>
+        <div class="pips" aria-label="${placed} de ${set.pieces} peças">${pips}</div>
+        ${effs}
+      </div>
+    </article>`;
   });
-  // Sonata do eco principal quando ela não é um set da build: conta 1 peça, sem bônus.
   b.slots.filter(s => s.main && s.off && s.set != null).forEach(s => {
     const so = sonata(s.set);
-    rows.push(`<div class="tally minor" data-set="${s.set}"><img src="${so.icon}" alt=""><div class="tn"><b>${esc(so.name)}</b><span>1 peça, do eco principal: nenhum bônus de set nesta build</span></div></div>`);
+    cards.push(`<article class="son" data-set="${s.set}"><img src="${so.icon}" alt=""><div style="min-width:0"><div class="top"><b>${esc(so.name)}</b><span class="cnt num">1</span></div><div class="eff">Só a peça do eco principal: nenhum bônus de set nesta build.</div></div></article>`);
   });
-  return rows.join('');
+  return cards.join('');
 }
 
 function notesHtml(b) {
@@ -446,7 +397,7 @@ function notesHtml(b) {
     const set = b.sets.find(x => String(x.id) === sid);
     if (!so || !set) return;
     const why = off ? `o eco principal do guia, ${esc(b.main.name)}, é de ${esc(sonata(off.set).name)}`
-      : b.slots.some(s => !real(s.cost)) ? `um encaixe do guia tem um custo que nenhum eco tem` : `faltam ecos desse set nos custos da mesa`;
+      : b.slots.some(s => !real(s.cost)) ? 'um encaixe do guia tem um custo que nenhum eco tem' : 'faltam ecos desse set nos custos da formação';
     out.push(`<b>${esc(so.name)} fecha em ${set.pieces - n} de ${set.pieces}:</b> ${why}. Está assim no guia.`);
   });
   const free = b.slots.filter(s => s.set == null && real(s.cost)).length;
@@ -455,109 +406,184 @@ function notesHtml(b) {
   return out.map(t => `<div>${t}</div>`).join('');
 }
 
-function mesaHtml(b, g, other) {
-  const prev = lastBuild;
-  // Largura proporcional ao custo; o mínimo só segura o encaixe de custo 1 em tela apertada.
-  const cols = b.slots.map(s => `minmax(80px, ${Math.max(1, s.cost)}fr)`).join(' ');
-  const total = b.slots.reduce((a, s) => a + (s.cost || 0), 0);
-  const plates = b.slots.map((s, i) => plateHtml(s, i, b, other, prev && prev !== b && prev.slots[i] && slotKey(prev.slots[i]) !== slotKey(s))).join('');
-  const changed = other ? b.slots.filter((s, i) => other.slots[i] && slotKey(other.slots[i]) !== slotKey(s)).length : 0;
-  return `<section class="mesa" id="mesa">
-    <div class="mesa-head">
-      <div><h3>Mesa de ecos</h3><div class="hint">${plural(b.slots.length, 'eco', 'ecos')} · custo total ${total}${other ? ` · ${changed ? plural(changed, 'encaixe difere', 'encaixes diferem') + ' da outra build' : 'igual à outra build'}` : ''}</div></div>
+function renderComposer(enter = false) {
+  const r = current();
+  const el = document.getElementById('composer');
+  el.classList.toggle('enter', enter);
+  if (!r) { el.innerHTML = ''; return; }
+  const g = r.guide;
+  const b = build(r);
+  const elc = ELC[r.element.key] || '#A1A1AA';
+  const updated = g && g.modified ? new Date(g.modified * 1000).toLocaleDateString('pt-BR') : null;
+  const head = `<header class="head">
+    <div>
+      <span class="label">Build do guia</span>
+      <h2>${esc(r.name)}</h2>
+      <div class="src">${g ? `Guia mais curtido entre ${plural(g.count, 'guia', 'guias')} na plataforma oficial da Kuro${g.author ? ` · por <b>${esc(g.author)}</b>` : ''} · ${plural(g.likes, 'curtida', 'curtidas')}${updated ? ` · ${updated}` : ''}` : 'Sem guia na plataforma oficial da Kuro'}</div>
+    </div>
+    ${b ? `<div class="head-r">
       ${g.builds.length > 1 ? `<div class="seg" role="tablist" aria-label="Build">
         <button class="${state.alt === 0 ? 'on' : ''}" data-alt="0" role="tab" aria-selected="${state.alt === 0}">Principal</button>
         <button class="${state.alt === 1 ? 'on' : ''}" data-alt="1" role="tab" aria-selected="${state.alt === 1}">Alternativa</button>
       </div>` : ''}
-    </div>
-    <div class="plates" style="grid-template-columns:${cols}">${plates}</div>
-    <div class="ruler" style="grid-template-columns:${cols}" aria-hidden="true">${rulerHtml(b)}</div>
-    ${state.slot != null ? drawerHtml(b, state.slot) : ''}
-    <div class="tallies">${talliesHtml(b)}</div>
-    <div class="notes">${notesHtml(b)}</div>
-  </section>`;
-}
+      <div class="budget"><span class="label">Custo dos ecos</span><strong class="num">${b.slots.reduce((a, s) => a + (s.cost || 0), 0)}</strong><small class="num">${b.slots.map(s => s.cost).join(' · ')}</small></div>
+    </div>` : ''}
+  </header>`;
 
-/* ---- Página ------------------------------------------------------------------ */
-function renderView() {
-  const r = all.find(x => x.id === state.sel);
-  const v = document.getElementById('view');
-  if (!r) { v.innerHTML = ''; return; }
-  const g = r.guide;
-  if (!g || !g.builds.length) {
+  const w = g ? g.weapons : [];
+  const core = `<section class="core">
+    <button class="core-card ${state.target === 'char' ? 'on' : ''}" data-target="char">
+      <img class="pic" src="${r.portrait}" alt="">
+      <div style="min-width:0"><span class="label">Personagem</span><strong>${esc(r.name)}</strong><small><span style="color:${elc}">${esc(r.element.name)}</span> · <span style="color:${(RAR[r.rarity] || RAR[1])[0]}">${stars(r.rarity)}</span></small></div>
+      <span class="chev" aria-hidden="true">›</span>
+    </button>
+    <button class="core-card ${state.target === 'weapon' ? 'on' : ''}" data-target="weapon" ${w.length ? '' : 'disabled'}>
+      ${w.length ? frame(w[0]) : '<div class="frame" style="background:var(--control)"></div>'}
+      <div style="min-width:0"><span class="label">Arma</span><strong>${w.length ? esc(w[0].name) : 'Sem arma no guia'}</strong><small>${w.length ? `<span style="color:${(RAR[w[0].rarity] || RAR[1])[0]}">${stars(w[0].rarity)}</span> · 1ª de ${w.length}` : '—'}</small></div>
+      <span class="chev" aria-hidden="true">›</span>
+    </button>
+  </section>`;
+
+  if (!b) {
     lastBuild = null;
-    v.innerHTML = stageHtml(r, null, null) + `<div class="empty"><b>Sem build para ${esc(r.name)}.</b> ${g ? 'Os guias deste Resonator na plataforma oficial da Kuro não trazem ecos.' : 'Nenhum guia deste Resonator veio da plataforma oficial da Kuro no último sync.'} O TETHYS não monta build por conta própria.</div>`;
+    el.innerHTML = head + core + `<div class="empty"><b>Sem build para ${esc(r.name)}.</b> ${g ? 'Os guias deste Resonator na plataforma oficial da Kuro não trazem ecos.' : 'Nenhum guia deste Resonator veio da plataforma oficial da Kuro no último sync.'} O TETHYS não monta build por conta própria.</div>`;
     return;
   }
-  state.alt = Math.min(state.alt, g.builds.length - 1);
-  const b = g.builds[state.alt];
+
+  const maxLv = MAX_LV;
+  const skills = g.skills.length ? `<section class="block">
+    <header><div><span class="label">Níveis de habilidade</span><h3>Ordem de subida</h3></div><p>Da primeira a subir à última, com o nível que o guia sugere</p></header>
+    <div class="tracks">${g.skills.map((s, i) => `<div class="track">
+      <div class="ic">${s.icon ? `<img src="${s.icon}" alt="">` : ''}</div>
+      <div style="min-width:0">
+        <div class="top"><span class="ty"><span class="num">${two(i + 1)}</span>${esc(s.type)}</span><span class="lv num">Nv. ${s.level ?? '—'}</span></div>
+        <div class="segs" aria-hidden="true">${Array.from({ length: maxLv }, (_, k) => `<i class="${k < (s.level || 0) ? 'f' : ''}" style="--k:${k + i * 2}"></i>`).join('')}</div>
+        ${s.name ? `<div class="nm" style="margin-top:4px">${esc(s.name)}</div>` : ''}
+      </div>
+    </div>`).join('')}</div>
+  </section>` : '';
+
   const other = g.builds.length > 1 ? g.builds[1 - state.alt] : null;
-  if (state.slot != null && state.slot >= b.slots.length) state.slot = null;
-  const updated = g.modified ? new Date(g.modified * 1000).toLocaleDateString('pt-BR') : null;
-  const w = g.weapons;
+  const prev = lastBuild;
+  const changed = other ? b.slots.filter((s, i) => other.slots[i] && slotKey(other.slots[i]) !== slotKey(s)).length : 0;
+  const echoes = `<section class="block">
+    <header><div><span class="label">Formação de ecos</span><h3>Encaixes da build</h3></div><p>${other ? (changed ? `${plural(changed, 'encaixe difere', 'encaixes diferem')} da outra build · ` : 'Igual à outra build · ') : ''}clique num encaixe para ver os ecos que servem</p></header>
+    <div class="slots">${b.slots.map((s, i) => slotHtml(s, i, b, other, prev && prev !== b && prev.slots[i] && slotKey(prev.slots[i]) !== slotKey(s))).join('')}</div>
+    <div class="sonatas">${sonatasHtml(b)}</div>
+    <div class="notes">${notesHtml(b)}</div>
+  </section>`;
 
-  v.innerHTML = stageHtml(r, b, g) + mesaHtml(b, g, other) + `
-  <div class="two">
-    <section class="panel">
-      <div class="ph"><h3>Arma</h3><span class="hint">na ordem do guia</span></div>
-      ${w.length ? (() => {
-        const [a, c] = RAR[w[0].rarity] || RAR[1];
-        return `<div class="wp-first">
-          <div class="frame" style="background:linear-gradient(160deg, ${a}, ${c})"><img src="${w[0].icon}" alt=""></div>
-          <div style="min-width:0"><div class="sub">1ª escolha</div><div class="nm">${esc(w[0].name)}</div><div class="sub" style="color:${a}">${stars(w[0].rarity)}</div></div>
-        </div>`;
-      })() + (w.length > 1 ? `<div class="wps">${w.slice(1).map((x, i) => {
-        const [a, c] = RAR[x.rarity] || RAR[1];
-        return `<div class="wp"><div class="frame" style="background:linear-gradient(160deg, ${a}, ${c})"><img src="${x.icon}" alt=""></div>
-          <div style="min-width:0"><div class="nm">${esc(x.name)}</div><div class="sub">${ord(i + 2)} · <span style="color:${a}">${stars(x.rarity)}</span></div></div></div>`;
-      }).join('')}</div>` : '') : '<div class="note">O guia não indica arma.</div>'}
-    </section>
-    <section class="panel">
-      <div class="ph"><h3>Metas de atributo</h3><span class="hint">com a build completa</span></div>
-      <div class="targets">${g.targets.length ? g.targets.map(t => `<div class="tg"><span class="n">${esc(t.name)}</span><span class="a">${esc(t.amount)}</span></div>`).join('') : '<div class="note">O guia não traz metas.</div>'}</div>
-    </section>
-  </div>
-
-  <section class="panel">
-    <div class="ph"><h3>Ordem das habilidades</h3><span class="hint">da primeira a subir à última, com o nível sugerido</span></div>
-    <div class="skills">${g.skills.map((s, i) => `<div class="sk">
-        <div class="ic">${s.icon ? `<img src="${s.icon}" alt="">` : ''}</div>
-        <div style="min-width:0">
-          <div class="ix">${ord(i + 1)} · Nv. ${s.level ?? '—'}</div>
-          <div class="ty">${esc(s.type)}</div>
-          <div class="nm">${esc(s.name || 'sem ficha de habilidades')}</div>
-        </div>
-      </div>${i < g.skills.length - 1 ? '<span class="sep" aria-hidden="true">›</span>' : ''}`).join('')}</div>
-  </section>
-
-  <div class="credit">Build do guia mais curtido entre ${plural(g.count, 'guia', 'guias')} de ${esc(r.name)} na plataforma oficial da Kuro${g.author ? ` · por <b>${esc(g.author)}</b>` : ''} · ${plural(g.likes, 'curtida', 'curtidas')}${updated ? ` · atualizado em ${updated}` : ''}.</div>`;
+  el.innerHTML = head + core + echoes + skills;
   lastBuild = b;
   applyFocus();
 }
 
-/* Encaixe ↔ set: passar o mouse num encaixe acende o set dele e vice-versa. */
+/* ---- Inspetor --------------------------------------------------------------------- */
+function renderInspector() {
+  const r = current();
+  const el = document.getElementById('inspector');
+  if (!r) { el.innerHTML = ''; return; }
+  const g = r.guide;
+  const b = build(r);
+  const t = state.target;
+  let html;
+  if (t === 'weapon' && g && g.weapons.length) {
+    const w = g.weapons;
+    const [a, c] = RAR[w[0].rarity] || RAR[1];
+    html = `<div class="insp-art" style="background:linear-gradient(160deg, ${a}33, ${c}22), var(--control)"><div class="wpn"><img src="${w[0].icon}" alt=""></div></div>
+    <div class="insp-body">
+      <div class="insp-title"><span class="label">Arma · 1ª escolha</span><h4>${esc(w[0].name)}</h4><p style="color:${a}">${stars(w[0].rarity)}</p></div>
+      ${w.length > 1 ? `<div class="insp-sec"><span class="label">Outras armas do guia, em ordem</span><div class="opts">${w.slice(1).map((x, i) =>
+        `<div class="opt">${frame(x)}<div style="min-width:0"><b>${esc(x.name)}</b><span>${i + 2}ª escolha</span><span style="color:${(RAR[x.rarity] || RAR[1])[0]}">${stars(x.rarity)}</span></div></div>`).join('')}</div></div>` : ''}
+    </div>`;
+  } else if (typeof t === 'number' && b && b.slots[t]) {
+    const s = b.slots[t];
+    const so = s.set ? sonata(s.set) : null;
+    const hero = s.main && b.main ? b.main.icon || b.main.art : (s.cands[0] ? echo(s.cands[0]).icon : null);
+    let intro;
+    if (!real(s.cost)) intro = `O guia traz este encaixe com custo ${s.cost}, mas nenhum eco da biblioteca tem esse custo (só 1, 3 e 4).`;
+    else if (!so) intro = `O guia não fixa sonata para este encaixe: <b>qualquer eco de custo ${s.cost}</b> serve sem mexer nos sets. Escolha pelo atributo principal.`;
+    else if (s.main) intro = s.off ? `O eco principal do guia é de <b>${esc(so.name)}</b>, que não é um set desta build.` : `Conta 1 peça para <b>${esc(so.name)}</b>.`;
+    else intro = `${s.cands.length === 1 ? 'Só um eco' : `${s.cands.length} ecos`} de <b>${esc(so.name)}</b> ${s.cands.length === 1 ? 'tem' : 'têm'} custo ${s.cost}. Qualquer um conta 1 peça para o set.`;
+    html = `<div class="insp-art">${hero ? `<div class="ech"><img src="${hero}" alt=""></div>` : ''}</div>
+    <div class="insp-body">
+      <div class="insp-title"><span class="label">Encaixe ${two(t + 1)} · custo ${s.cost}${s.main ? ' · eco principal' : ''}</span>
+        <h4 ${s.stat && s.stat.element ? `style="color:${ELC[s.stat.element]}"` : ''}>${esc(s.stat ? s.stat.name : 'Sem atributo no guia')}</h4>
+        <p>${s.fixed ? `+ ${esc(s.fixed.name)} fixo` : ''}${so ? `${s.fixed ? ' · ' : ''}${esc(so.name)}` : ''}</p></div>
+      <p class="txt">${intro}</p>
+      ${s.main && b.main && b.main.skill ? `<div class="insp-sec"><span class="label">${esc(b.main.name)} · Classe ${esc(b.main.class || '—')}</span><p class="txt">${esc(b.main.skill)}</p></div>` : ''}
+      ${s.cands.length ? `<div class="insp-sec"><span class="label">Ecos que servem</span><div class="opts">${s.cands.map(c => {
+        const e = echo(c);
+        const isGuide = b.main && c === b.main.id;
+        const others = e.sonatas.filter(x => String(x) !== String(s.set)).map(x => sonata(x)).filter(Boolean);
+        return `<div class="opt ${isGuide ? 'guide' : ''}"><img src="${e.icon}" alt="" loading="lazy"><div style="min-width:0"><b>${esc(e.name)}</b><span>Classe ${esc(e.class)}${e.place ? ' · ' + esc(e.place) : ''}</span>${others.length ? `<span>também: ${others.map(o => esc(o.name)).join(', ')}</span>` : ''}${isGuide ? '<em>eco do guia</em>' : ''}</div></div>`;
+      }).join('')}</div></div>` : ''}
+    </div>`;
+  } else {
+    html = `<div class="insp-art" ${r.banner ? `style="background-image:url('${r.banner}')"` : ''}>${r.card ? `<img class="pile" src="${r.card}" alt="">` : ''}</div>
+    <div class="insp-body">
+      <div class="insp-title"><span class="label">Personagem</span><h4>${esc(r.name)}</h4><p><span style="color:${ELC[r.element.key] || '#A1A1AA'}">${esc(r.element.name)}</span> · <span style="color:${(RAR[r.rarity] || RAR[1])[0]}">${stars(r.rarity)}</span></p></div>
+      ${b ? `<div class="insp-sec"><span class="label">Resumo da build${g.builds.length > 1 ? (state.alt ? ' · alternativa' : ' · principal') : ''}</span><div class="opts">
+        ${b.sets.map(s => `<div class="opt"><img src="${s.icon}" alt=""><div style="min-width:0"><b>${esc(s.name)}</b><span>Sonata · ${plural(s.pieces, 'peça', 'peças')}</span></div></div>`).join('')}
+        ${b.main ? `<div class="opt"><img src="${b.main.icon || b.main.art}" alt=""><div style="min-width:0"><b>${esc(b.main.name)}</b><span>Eco principal · Classe ${esc(b.main.class || '—')} · custo ${b.main.cost}</span></div></div>` : ''}
+        ${g.weapons.length ? `<div class="opt">${frame(g.weapons[0])}<div style="min-width:0"><b>${esc(g.weapons[0].name)}</b><span>Arma · 1ª escolha</span><span style="color:${(RAR[g.weapons[0].rarity] || RAR[1])[0]}">${stars(g.weapons[0].rarity)}</span></div></div>` : ''}
+      </div></div>` : ''}
+      ${g && g.targets.length ? `<div class="insp-sec"><span class="label">Metas de atributo · build completa</span><div class="kvs">${g.targets.map(x => `<div class="kvr"><span>${esc(x.name)}</span><strong class="num">${esc(x.amount)}</strong></div>`).join('')}</div></div>`
+        : `<p class="txt">${g ? 'O guia não traz metas de atributo.' : 'Sem guia: nenhuma meta de atributo para mostrar.'}</p>`}
+    </div>`;
+  }
+  el.innerHTML = `<div class="insp">${html}</div>`;
+  el.querySelectorAll('.opts').forEach(o => [...o.children].forEach((c, i) => c.style.setProperty('--i', Math.min(i, 12))));
+}
+
+/* Encaixe ↔ sonata: passar o mouse num acende o outro. */
 function applyFocus() {
   const f = state.focusSet;
-  document.querySelectorAll('#mesa .plate').forEach(p => p.classList.toggle('dim', f != null && p.dataset.set !== f));
-  document.querySelectorAll('#mesa .ruler .cell').forEach(c => c.classList.toggle('lit', f != null && c.dataset.set === f));
-  document.querySelectorAll('#mesa .tally').forEach(t => t.classList.toggle('lit', f != null && t.dataset.set === f));
+  document.querySelectorAll('#composer .slot').forEach(p => p.classList.toggle('dim', f != null && p.dataset.set !== f));
+  document.querySelectorAll('#composer .son').forEach(t => t.classList.toggle('lit', f != null && t.dataset.set === f));
+}
+
+function render(enter = false) { renderComposer(enter); renderInspector(); }
+
+/* Seleção na lista: troca classes e desliza o indicador, sem reconstruir a lista. */
+function markList(animate) {
+  const list = document.getElementById('list');
+  list.querySelectorAll('.row').forEach(r => {
+    const on = Number(r.dataset.id) === state.sel;
+    r.classList.toggle('sel', on);
+    r.setAttribute('aria-selected', on);
+  });
+  const row = list.querySelector('.row.sel');
+  let ind = list.querySelector('.rail-ind');
+  if (!row) { ind?.remove(); return; }
+  if (!ind) { ind = document.createElement('div'); ind.className = 'rail-ind'; list.prepend(ind); animate = false; }
+  if (!animate) ind.style.transition = 'none';
+  ind.style.height = row.offsetHeight + 'px';
+  ind.style.transform = `translate3d(0, ${row.offsetTop}px, 0)`;
+  if (!animate) { void ind.offsetWidth; ind.style.transition = ''; }
 }
 
 function select(id) {
-  state.sel = id; state.alt = 0; lastBuild = null;
-  const r = all.find(x => x.id === id);
-  const b = r && r.guide && r.guide.builds[0];
-  state.slot = b ? Math.max(0, b.slots.findIndex(s => s.main)) : null;
+  state.sel = id; state.alt = 0; state.target = 'char'; lastBuild = null;
   history.replaceState(null, '', '#' + id);
-  renderList(); renderView();
-  document.querySelector('.main').scrollTop = 0;
-  document.querySelector(`.row[data-id="${id}"]`)?.scrollIntoView({ block: 'nearest' });
+  markList(true); render(true);
+  document.getElementById('composer').scrollTop = 0;
+  document.getElementById('inspector').scrollTop = 0;
+  document.querySelector(`.row[data-id="${id}"]`)?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
 
-function openSlot(i) {
-  state.slot = state.slot === i ? null : i;
-  renderView();
-  document.querySelector(`.plate[data-slot="${state.slot ?? i}"]`)?.focus({ preventScroll: true });
+/* Trocar o que o inspetor mostra não redesenha o compositor: só marca o alvo. */
+function setTarget(t, focusSel) {
+  state.target = t;
+  document.querySelectorAll('#composer [data-target]').forEach(c => c.classList.toggle('on', c.dataset.target === t));
+  document.querySelectorAll('#composer .slot').forEach(s => {
+    const on = Number(s.dataset.slot) === t;
+    s.classList.toggle('on', on);
+    s.setAttribute('aria-pressed', on);
+  });
+  renderInspector();
+  document.getElementById('inspector').scrollTop = 0;
+  if (focusSel) document.querySelector(focusSel)?.focus({ preventScroll: true });
 }
 
 document.getElementById('list').addEventListener('click', e => { const row = e.target.closest('.row'); if (row) select(Number(row.dataset.id)); });
@@ -567,26 +593,28 @@ document.getElementById('els').addEventListener('click', e => {
   renderEls(); renderList();
 });
 document.getElementById('q').addEventListener('input', e => { state.q = e.target.value; renderList(); });
-const view = document.getElementById('view');
-view.addEventListener('click', e => {
+const comp = document.getElementById('composer');
+comp.addEventListener('click', e => {
   const a = e.target.closest('[data-alt]');
-  if (a) { state.alt = Number(a.dataset.alt); renderView(); return; }
-  const p = e.target.closest('.plate');
-  if (p) openSlot(Number(p.dataset.slot));
+  if (a) { state.alt = Number(a.dataset.alt); render(); return; }
+  const c = e.target.closest('[data-target]');
+  if (c) { setTarget(c.dataset.target, `[data-target="${c.dataset.target}"]`); return; }
+  const p = e.target.closest('.slot');
+  if (p) { const i = Number(p.dataset.slot); setTarget(state.target === i ? 'char' : i, `.slot[data-slot="${i}"]`); }
 });
-view.addEventListener('mouseover', e => {
-  const t = e.target.closest('.plate, .tally');
+comp.addEventListener('mouseover', e => {
+  const t = e.target.closest('.slot, .son');
   const f = t && t.dataset.set ? t.dataset.set : null;
   if (f !== state.focusSet) { state.focusSet = f; applyFocus(); }
 });
-view.addEventListener('mouseleave', () => { state.focusSet = null; applyFocus(); });
+comp.addEventListener('mouseleave', () => { state.focusSet = null; applyFocus(); });
 document.addEventListener('keydown', e => {
   const inInput = e.target.tagName === 'INPUT';
-  if (e.key === 'Escape' && state.slot != null && !inInput) { state.slot = null; renderView(); return; }
-  if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.target.closest && e.target.closest('.plate')) {
-    const n = document.querySelectorAll('.plate').length;
+  if (e.key === 'Escape' && state.target !== 'char' && !inInput) { setTarget('char'); return; }
+  if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.target.closest && e.target.closest('.slot')) {
+    const n = document.querySelectorAll('.slot').length;
     const i = Number(e.target.dataset.slot) + (e.key === 'ArrowRight' ? 1 : -1);
-    if (i >= 0 && i < n) { e.preventDefault(); state.slot = i; renderView(); document.querySelector(`.plate[data-slot="${i}"]`)?.focus({ preventScroll: true }); }
+    if (i >= 0 && i < n) { e.preventDefault(); setTarget(i, `.slot[data-slot="${i}"]`); }
     return;
   }
   if (inInput && e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
@@ -596,8 +624,12 @@ document.addEventListener('keydown', e => {
   if (e.key === '/' && !inInput) { e.preventDefault(); document.getElementById('q').focus(); }
 });
 
+addEventListener('resize', () => markList(false), { passive: true });
+
 const fromHash = Number(location.hash.slice(1));
 renderEls();
+state.sel = all.some(r => r.id === fromHash) ? fromHash : null;
+renderList();
 select(all.some(r => r.id === fromHash) ? fromHash : (all.find(r => r.guide && r.guide.builds.length) || all[0]).id);
 </script>
 </body>
