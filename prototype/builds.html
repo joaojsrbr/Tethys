@@ -142,6 +142,9 @@
   .slot .who.todo { color: var(--muted); }
   .slot strong { color: var(--star); font-size: var(--fs-body); font-weight: 650; line-height: 1.25; overflow-wrap: break-word; }
   .slot small { color: var(--faint); font-size: var(--fs-label); margin-top: 2px; }
+  .slot small b { color: var(--text); font-weight: 600; }
+  .slot .lvl { display: flex; justify-content: space-between; gap: var(--s2); margin-top: var(--s2); color: var(--muted); font-size: 11px; }
+  .slot .lvl span:first-child { color: var(--text); }
   .slot .so { margin-top: auto; padding-top: var(--s3); display: flex; gap: var(--s2); align-items: center; color: var(--muted); font-size: var(--fs-label); line-height: 1.3; border-top: 1px solid var(--line); }
   .slot .so img { width: 20px; height: 20px; flex: none; }
   .swap .art, .swap .who, .swap strong, .swap small, .swap .so { animation: swap .32s var(--ease); }
@@ -187,6 +190,12 @@
   .segs:hover .sg::before { background: var(--active); }
   .segs:hover .sg.h::before { background: var(--muted); }
   .sg.g::after { content: ""; position: absolute; left: 50%; bottom: -1px; width: 3px; height: 3px; margin-left: -1.5px; border-radius: 50%; background: var(--faint); }
+
+  .sums { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--panel); overflow: hidden; }
+  .sum { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--s3); align-items: baseline; padding: var(--s3) var(--s4); box-shadow: 1px 1px 0 var(--line); } /* a borda de fora corta a linha da última coluna/fileira */
+  .sum .nm { color: var(--text); font-size: var(--fs-control); line-height: 1.3; overflow-wrap: anywhere; }
+  .sum strong { color: var(--star); font-size: var(--fs-panel-title); font-weight: 600; }
+  .sum small { grid-column: 1 / -1; color: var(--faint); font-size: 11px; margin-top: 2px; }
 
   /* ---- Painel da direita ------------------------------------------------------------ */
   .insp-art { position: relative; height: 300px; overflow: hidden; border-bottom: 1px solid var(--line); background: var(--control) center / cover no-repeat; }
@@ -240,6 +249,27 @@
   .passive { color: var(--muted); font-size: var(--fs-label); line-height: 1.55; }
   .passive b { color: var(--text); font-weight: 600; }
   .empty-pick { color: var(--faint); font-size: var(--fs-control); padding: var(--s3) 0; }
+  .lv-segs { gap: 2px; }
+  .ticks { position: relative; height: 14px; }
+  .ticks span { position: absolute; top: 0; transform: translateX(-50%); font-size: 10px; color: var(--faint); }
+  .ticks span.on { color: var(--text); }
+  .chip .cv { color: var(--text); font-size: var(--fs-label); }
+  .chip.on .cv { color: inherit; }
+  .fx { color: var(--faint); font-size: 11px; margin-left: 4px; }
+  .subs { display: flex; flex-direction: column; gap: 6px; }
+  .subr { display: grid; grid-template-columns: 24px minmax(0, 1fr) 96px; gap: var(--s2); align-items: center; min-height: 34px; }
+  .subr .ix { color: var(--faint); font-size: var(--fs-label); }
+  .subr .dd { width: 100%; }
+  .subr.locked { grid-template-columns: 24px minmax(0, 1fr); }
+  .subr .lk { color: var(--faint); font-size: var(--fs-label); padding: 0 var(--s2); height: 32px; display: flex; align-items: center; border: 1px dashed var(--line-strong); border-radius: var(--r-control); }
+  .val { position: relative; display: block; }
+  .val input { padding-right: 22px; text-align: right; -moz-appearance: textfield; appearance: textfield; }
+  .val input::-webkit-inner-spin-button, .val input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+  .val input:disabled { opacity: .45; }
+  .val i { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); font-style: normal; color: var(--faint); font-size: var(--fs-label); pointer-events: none; }
+  .insp .note { color: var(--faint); font-size: 11px; line-height: 1.5; margin-top: var(--s2); }
+  .lnk { border: 0; background: none; padding: 0; color: var(--text); font-size: 11px; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-strong); }
+  .lnk:hover { text-decoration-color: var(--text); }
 
   /* ---- Movimento: só transform e opacity. ------------------------------------------- */
   @keyframes rise { from { opacity: 0; transform: translate3d(0, 10px, 0); } }
@@ -324,6 +354,19 @@ const all = D.resonators;
 // Comprimento das trilhas: o maior nível recomendado nos guias (a ficha traz tabelas de até 20).
 const MAX_LV = Math.max(1, ...all.flatMap(r => (r.guide ? r.guide.skills : []).map(s => s.level || 0)));
 
+/* ---- Sistema de ecos do jogo (tabelas do cliente) ------------------------------------- */
+const ES = D.echo_system; // total_cost, max_level, sub_unlock, growth[nível], main{custo}, fixed{custo}, subs
+const SUB = new Map(ES.subs.map(s => [s.key, s]));
+const mainPool = cost => ES.main[String(cost)] || D.main_stats[String(cost)] || [];
+// Atributo do guia → entrada do jogo (mesmo nome PT); sem par (custo 2 dos guias), fica o do guia.
+const esStat = (st, cost) => st ? (mainPool(cost).find(x => x.name === st.name) || st) : null;
+const lvOf = s => s.level ?? ES.max_level;
+const subsOf = s => s.subs || [];
+const open = s => ES.sub_unlock.filter(l => l <= lvOf(s)).length; // sub-atributos liberados
+const fmt = (v, pct) => v == null || Number.isNaN(v) ? '—' : pct ? `${(Math.round(v * 10) / 10).toFixed(1).replace('.', ',')}%` : num(Math.round(v));
+const atLv = (st, lv) => st && st.base != null ? st.base * ES.growth[lv] : null;
+const SUB_LABEL = ['1º', '2º', '3º', '4º', '5º'];
+
 /* ---- Builds editadas: salvas no navegador ------------------------------------------- */
 const STORE = 'tethys.builds.v1';
 let saved = {};
@@ -335,14 +378,21 @@ function guideDraft(r, base) {
   return {
     base,
     weapon: g.weapons[0] ? g.weapons[0].id : null,
-    slots: b.slots.map(s => ({ echo: s.main && b.main ? b.main.id : null, sonata: s.set ?? null, stat: s.stat || null, cost: s.cost })),
+    slots: b.slots.map(s => ({ echo: s.main && b.main ? b.main.id : null, sonata: s.set ?? null, stat: esStat(s.stat, s.cost), cost: s.cost, level: ES.max_level, subs: [] })),
     skills: g.skills.map(s => s.level || 0),
   };
 }
-const blankDraft = () => ({ base: null, weapon: null, slots: SHAPE.map(c => ({ echo: null, sonata: null, stat: null, cost: c })), skills: [] });
+const blankDraft = () => ({ base: null, weapon: null, slots: SHAPE.map(c => ({ echo: null, sonata: null, stat: null, cost: c, level: ES.max_level, subs: [] })), skills: [] });
+// O guia não diz nível nem sub-atributos: são do seu eco. Restaurar ou trocar a base mantém os dois.
+function carry(from, to) {
+  to.slots.forEach((s, i) => { const o = from.slots[i]; if (o) { s.level = lvOf(o); s.subs = subsOf(o).slice(); } });
+  return to;
+}
 const hasGuide = r => !!(r && r.guide && r.guide.builds.length);
 function draftOf(r) {
   if (!saved[r.id]) saved[r.id] = hasGuide(r) ? guideDraft(r, 0) : blankDraft();
+  // Builds salvas antes do sistema de ecos: atributo do guia → entrada do jogo.
+  saved[r.id].slots.forEach(s => { if (s.stat && s.stat.base == null) s.stat = esStat(s.stat, slotCost(s)); });
   return saved[r.id];
 }
 const baseOf = (r, d) => d.base != null && hasGuide(r) ? guideDraft(r, d.base) : blankDraft();
@@ -427,7 +477,9 @@ function slotHtml(s, i, base, changed) {
   const e = echo(s.echo);
   const so = sonata(s.sonata);
   const cost = slotCost(s);
-  const fixed = D.fixed_stats[String(cost)];
+  const fixed = ES.fixed[String(cost)];
+  const lv = lvOf(s);
+  const filled = subsOf(s).slice(0, open(s)).filter(x => x && x.key).length;
   const o = base.slots[i];
   const mod = o && (o.echo !== s.echo || o.sonata !== s.sonata || !sameStat(o.stat, s.stat));
   const elc = s.stat && s.stat.element ? ELC[s.stat.element] : null;
@@ -440,7 +492,8 @@ function slotHtml(s, i, base, changed) {
     <div class="art">${art}</div>
     <div class="who ${e ? '' : 'todo'}">${e ? esc(e.name) : (so ? 'Escolher eco' : 'Encaixe livre')}</div>
     <strong ${elc ? `style="color:${elc}"` : ''}>${esc(s.stat ? s.stat.name : 'Sem atributo')}</strong>
-    ${fixed ? `<small>+ ${esc(fixed.name)} fixo</small>` : ''}
+    <small class="num">${s.stat && s.stat.base != null ? `<b>${fmt(atLv(s.stat, lv), s.stat.pct)}</b>` : ''}${fixed ? `${s.stat && s.stat.base != null ? ' · ' : ''}${esc(fixed.name)} ${fmt(atLv(fixed, lv), false)}` : ''}</small>
+    <div class="lvl num"><span>+${lv}</span><span title="Sub-atributos preenchidos de ${open(s)} liberados">${filled}/${open(s)} sub</span></div>
     <div class="so">${so ? `<img src="${so.icon}" alt=""><span>${esc(so.name)}</span>` : '<span>sem sonata</span>'}</div>
   </button>`;
 }
@@ -475,6 +528,36 @@ function sonataCards(d) {
   }).join('')}</div>`;
 }
 
+// Soma dos ecos: principal e fixo no nível de cada eco + sub-atributos já liberados.
+function sumsBlock(d) {
+  const by = new Map();
+  const add = (st, v, part) => {
+    if (!st || !st.key || v == null || Number.isNaN(v)) return;
+    const t = by.get(st.key) || { st, total: 0, main: 0, fixed: 0, sub: 0 };
+    t.total += v; t[part] += v;
+    by.set(st.key, t);
+  };
+  d.slots.forEach(s => {
+    const lv = lvOf(s), cost = slotCost(s);
+    add(s.stat, atLv(s.stat, lv), 'main');
+    add(ES.fixed[String(cost)], atLv(ES.fixed[String(cost)], lv), 'fixed');
+    subsOf(s).slice(0, open(s)).forEach(x => { if (x && x.key && x.value != null) add(SUB.get(x.key), x.value, 'sub'); });
+  });
+  const order = [...ES.subs.map(s => s.key), ...Object.values(ES.main).flat().map(s => s.key)];
+  const rows = [...by.values()].sort((a, b) => order.indexOf(a.st.key) - order.indexOf(b.st.key));
+  const subsIn = d.slots.reduce((a, s) => a + subsOf(s).slice(0, open(s)).filter(x => x && x.key && x.value != null).length, 0);
+  const parts = t => [['principal', t.main], ['fixo', t.fixed], ['sub', t.sub]].filter(([, v]) => v).map(([k, v]) => `${k} ${fmt(v, t.st.pct)}`).join(' · ');
+  return `<section class="block">
+    <header><div><span class="label">Atributos dos ecos</span><h3>Soma da formação</h3></div><p>Principal e fixo no nível de cada eco, mais ${plural(subsIn, 'sub-atributo preenchido', 'sub-atributos preenchidos')}</p></header>
+    ${rows.length ? `<div class="sums">${rows.map(t => `<div class="sum">
+      <span class="nm" ${t.st.element ? `style="color:${ELC[t.st.element]}"` : ''}>${esc(t.st.name)}</span>
+      <strong class="num">${fmt(t.total, t.st.pct)}</strong>
+      <small class="num">${parts(t)}</small>
+    </div>`).join('')}</div>` : '<div class="notes"><div>Escolha os atributos dos ecos para ver a soma.</div></div>'}
+    <div class="notes"><div>Só os ecos: sem o atributo base do personagem, da arma nem os efeitos de sonata.</div></div>
+  </section>`;
+}
+
 function renderComposer(enter = false) {
   const r = current();
   const el = document.getElementById('composer');
@@ -507,7 +590,8 @@ function renderComposer(enter = false) {
       </div>
     </div>
   </header>`;
-  const budget = `<div class="budget" title="${hasGuide(r) ? `A build do guia soma ${baseTotal}` : ''}"><span class="label">Custo dos ecos</span><strong class="num ${hasGuide(r) && total > baseTotal ? 'over' : ''}">${total}</strong><small class="num">${d.slots.map(slotCost).join(' · ')}</small></div>`;
+  const over = total > ES.total_cost;
+  const budget = `<div class="budget" title="${hasGuide(r) ? `A build do guia soma ${baseTotal}. ` : ''}O jogo aceita até ${ES.total_cost} de custo."><span class="label">Custo dos ecos</span><strong class="num ${over ? 'over' : ''}">${total}</strong><small class="num">de ${ES.total_cost} · ${d.slots.map(slotCost).join(' · ')}</small></div>`;
 
   const core = `<section class="core">
     <button class="core-card ${state.target === 'char' ? 'on' : ''}" data-target="char">
@@ -525,11 +609,13 @@ function renderComposer(enter = false) {
 
   const prev = lastSlots;
   const slots = `<section class="block">
-    <header><div><span class="label">Formação de ecos</span><h3>Encaixes</h3><p style="margin-top:2px">Clique num encaixe para escolher o eco, a sonata e o atributo principal</p></div>${budget}</header>
+    <header><div><span class="label">Formação de ecos</span><h3>Encaixes</h3><p style="margin-top:2px">Clique num encaixe para escolher o eco, o nível, os atributos e a sonata</p></div>${budget}</header>
     <div class="slots">${d.slots.map((s, i) => slotHtml(s, i, base, !enter && prev && prev[i] !== slotKey(s))).join('')}</div>
     ${sonataCards(d)}
-    <div class="notes">${hasGuide(r) && d.slots.some(s => s.echo == null && s.sonata != null) ? '<div>O guia diz a sonata de cada peça, mas não qual eco: os encaixes vazios esperam a sua escolha.</div>' : ''}<div>O ponto marca o que difere do guia. Tudo fica salvo neste navegador.</div></div>
+    <div class="notes">${over ? `<div><b>Custo ${total} passa do limite de ${ES.total_cost}:</b> o jogo não deixa equipar essa formação.</div>` : ''}${d.slots.some(s => !ES.main[String(slotCost(s))]) ? `<div>O guia marca um encaixe de custo ${d.slots.map(slotCost).find(c => !ES.main[String(c)])}, que o jogo não tem: escolha um eco para esse encaixe.</div>` : ''}${hasGuide(r) && d.slots.some(s => s.echo == null && s.sonata != null) ? '<div>O guia diz a sonata de cada peça, mas não qual eco: os encaixes vazios esperam a sua escolha.</div>' : ''}<div>O ponto marca o que difere do guia. Tudo fica salvo neste navegador.</div></div>
   </section>`;
+
+  const sums = sumsBlock(d);
 
   const skills = hasGuide(r) && g.skills.length ? `<section class="block">
     <header><div><span class="label">Níveis de habilidade</span><h3>Ordem de subida</h3></div><p>Clique num segmento para mudar o nível · o ponto embaixo marca o nível do guia</p></header>
@@ -547,7 +633,7 @@ function renderComposer(enter = false) {
     }).join('')}</div>
   </section>` : '';
 
-  el.innerHTML = head + core + slots + skills;
+  el.innerHTML = head + core + slots + sums + skills;
   lastSlots = d.slots.map(slotKey);
   applyFocus();
 }
@@ -605,8 +691,9 @@ function slotPanel(r, d, i) {
   const e = echo(s.echo);
   const so = sonata(s.sonata);
   const cost = slotCost(s);
-  const fixed = D.fixed_stats[String(cost)];
-  const stats = D.main_stats[String(cost)] || [];
+  const fixed = ES.fixed[String(cost)];
+  const stats = mainPool(cost);
+  const lv = lvOf(s);
   const base = baseOf(r, d).slots[i];
   const guideEcho = base && base.echo;
   // Sonata desta peça: as do eco escolhido; sem eco, as da formação + a do guia para o encaixe.
@@ -620,14 +707,34 @@ function slotPanel(r, d, i) {
   <div class="insp-body">
     <div class="insp-title"><div><span class="label">Encaixe ${two(i + 1)} · custo ${cost}</span><h4>${e ? esc(e.name) : 'Sem eco'}</h4><p>${e ? `Classe ${esc(e.class)}${e.place ? ' · ' + esc(e.place) : ''}` : (so ? `O guia pede uma peça de ${esc(so.name)}` : 'O guia não fixa sonata aqui')}</p></div>
       ${e ? `<button class="btn ghost" data-act="echo-clear">Remover</button>` : ''}</div>
-    ${e && e.skill ? `<p class="txt">${esc(e.skill)}</p>` : ''}
+    <div class="sec"><div class="label">Nível do eco <span class="num">+${lv} de ${ES.max_level}</span></div>
+      <div class="segs lv-segs" role="slider" tabindex="0" aria-label="Nível do eco" aria-valuemin="0" aria-valuemax="${ES.max_level}" aria-valuenow="${lv}" data-elv>${Array.from({ length: ES.max_level }, (_, k) =>
+        `<button class="sg ${k < lv ? 'f' : ''}" tabindex="-1" data-lv="${k + 1}" aria-label="Nível ${k + 1}${ES.sub_unlock.includes(k + 1) ? ', libera sub-atributo' : ''}"></button>`).join('')}</div>
+      <div class="ticks num">${ES.sub_unlock.map(l => `<span style="left:${(l - .5) / ES.max_level * 100}%" class="${l <= lv ? 'on' : ''}">${l}</span>`).join('')}</div>
+    </div>
+    <div class="sec"><div class="label">Atributo principal <span>${stats.length && stats[0].base != null ? `no Nv. ${lv}` : ''}</span></div>
+      <div class="chips">${stats.length ? stats.map((x, k) => `<button class="chip ${sameStat(s.stat, x) ? 'on' : ''}" data-stat="${k}" ${x.element && sameStat(s.stat, x) ? `style="color:${ELC[x.element]};border-color:${ELC[x.element]}"` : ''}>${esc(x.name)}${x.base != null ? ` <span class="num cv">${fmt(atLv(x, lv), x.pct)}</span>` : ''}${base && sameStat(base.stat, x) ? '<small>guia</small>' : ''}</button>`).join('') : `<span class="empty-pick">O jogo não tem eco de custo ${cost}.</span>`}</div>
+      ${fixed ? `<div class="kvs" style="margin-top:var(--s2)"><div class="kvr"><span>${esc(fixed.name)} <small class="fx">fixo do custo ${cost}</small></span><strong class="num">${fmt(atLv(fixed, lv), false)}</strong></div></div>` : ''}
+    </div>
+    <div class="sec"><div class="label">Sub-atributos <span>um a cada 5 níveis</span></div>
+      <div class="subs">${ES.sub_unlock.map((ul, k) => {
+        const x = subsOf(s)[k] || {};
+        const locked = ul > lv;
+        const used = new Set(subsOf(s).map((y, j) => j !== k && y && y.key).filter(Boolean));
+        const st = SUB.get(x.key);
+        return `<div class="subr ${locked ? 'locked' : ''}">
+          <span class="ix num">${SUB_LABEL[k]}</span>
+          ${locked ? `<span class="lk">Libera no Nv. ${ul}${x.key ? ` · ${esc(st ? st.name : '')}` : ''}</span>` : `
+          <select class="dd" data-sub-stat="${k}" aria-label="${SUB_LABEL[k]} sub-atributo"><option value="">Escolher</option>${ES.subs.map(o => `<option value="${o.key}" ${o.key === x.key ? 'selected' : ''} ${used.has(o.key) ? 'disabled' : ''}>${esc(o.name)}</option>`).join('')}</select>
+          <label class="val"><input class="dd num" data-sub-val="${k}" type="number" inputmode="decimal" min="0" step="${st && st.pct ? '0.1' : '1'}" value="${x.value ?? ''}" ${st ? '' : 'disabled'} aria-label="Valor do ${SUB_LABEL[k]} sub-atributo" placeholder="—"><i>${st && st.pct ? '%' : ''}</i></label>`}
+        </div>`;
+      }).join('')}</div>
+      <div class="note">As faixas de sorteio dos sub-atributos não vêm nos dados do jogo: digite o valor que aparece no seu eco.${subsOf(s).some(x => x && x.key) ? ' <button class="lnk" data-act="subs-clear">Limpar sub-atributos</button>' : ''}</div>
+    </div>
+    ${e && e.skill ? `<div class="sec"><div class="label">Habilidade do eco</div><p class="txt">${esc(e.skill)}</p></div>` : ''}
     <div class="sec"><div class="label">Sonata desta peça ${e && e.sonatas.length > 1 ? '<span>o eco sai com uma delas</span>' : ''}</div>
       <div class="chips">${sonOpts.length ? sonOpts.map(id => { const x = sonata(id); return x ? `<button class="chip ${s.sonata === id ? 'on' : ''}" data-sonata="${id}"><img src="${x.icon}" alt="">${esc(x.name)}</button>` : ''; }).join('') : '<span class="empty-pick">Escolha um eco para ver as sonatas dele.</span>'}
       ${!e && s.sonata != null ? '<button class="chip" data-sonata="">Nenhuma</button>' : ''}</div>
-    </div>
-    <div class="sec"><div class="label">Atributo principal <span>${fixed ? `+ ${esc(fixed.name)} fixo` : ''}</span></div>
-      <div class="chips">${stats.length ? stats.map((x, k) => `<button class="chip ${sameStat(s.stat, x) ? 'on' : ''}" data-stat="${k}" ${x.element ? `style="${sameStat(s.stat, x) ? `color:${ELC[x.element]};border-color:${ELC[x.element]}` : ''}"` : ''}>${esc(x.name)}${base && sameStat(base.stat, x) ? '<small>guia</small>' : ''}</button>`).join('') : `<span class="empty-pick">Nenhum guia usa custo ${cost}.</span>`}</div>
-      <div class="note" style="color:var(--faint);font-size:11px;margin-top:6px">Opções: os atributos que os guias usam neste custo.</div>
     </div>
     <div class="sec"><div class="label">${e ? 'Trocar eco' : 'Escolher eco'} <span>${plural(pool.length, 'eco', 'ecos')}</span></div>
       <div class="filters">
@@ -732,8 +839,8 @@ comp.addEventListener('click', e => {
   const act = e.target.closest('[data-act]');
   if (act) {
     const a = act.dataset.act;
-    if (a === 'restore') { const d = draftOf(r); saved[r.id] = hasGuide(r) ? guideDraft(r, d.base ?? 0) : blankDraft(); persist(); lastSlots = null; render(true); refreshRow(r); }
-    if (a === 'base-yes') { saved[r.id] = guideDraft(r, state.confirmBase); state.confirmBase = null; persist(); render(false); refreshRow(r); }
+    if (a === 'restore') { const d = draftOf(r); saved[r.id] = carry(d, hasGuide(r) ? guideDraft(r, d.base ?? 0) : blankDraft()); persist(); lastSlots = null; render(true); refreshRow(r); }
+    if (a === 'base-yes') { saved[r.id] = carry(draftOf(r), guideDraft(r, state.confirmBase)); state.confirmBase = null; persist(); render(false); refreshRow(r); }
     if (a === 'base-no') { state.confirmBase = null; renderComposer(false); }
     return;
   }
@@ -742,7 +849,7 @@ comp.addEventListener('click', e => {
     const nb = Number(b.dataset.base), d = draftOf(r);
     if (nb === d.base) return;
     if (diffCount(r, d)) { state.confirmBase = nb; renderComposer(false); return; }
-    saved[r.id] = guideDraft(r, nb); persist(); render(false); refreshRow(r);
+    saved[r.id] = carry(d, guideDraft(r, nb)); persist(); render(false); refreshRow(r);
     return;
   }
   const sg = e.target.closest('.sg');
@@ -781,6 +888,13 @@ insp.addEventListener('click', e => {
   if (act) {
     if (act.dataset.act === 'weapon-clear') mutate(d => { d.weapon = null; });
     if (act.dataset.act === 'echo-clear') mutate(d => { d.slots[t].echo = null; });
+    if (act.dataset.act === 'subs-clear') mutate(d => { d.slots[t].subs = []; }, '[data-sub-stat="0"]');
+    return;
+  }
+  const lvb = e.target.closest('[data-elv] .sg');
+  if (lvb) {
+    const lv = Number(lvb.dataset.lv);
+    mutate(d => { const s = d.slots[t]; s.level = lvOf(s) === lv ? lv - 1 : lv; }, '[data-elv]');
     return;
   }
   const w = e.target.closest('[data-weapon]');
@@ -789,7 +903,7 @@ insp.addEventListener('click', e => {
   if (so) { mutate(d => { d.slots[t].sonata = so.dataset.sonata === '' ? null : Number(so.dataset.sonata); }); return; }
   const st = e.target.closest('[data-stat]');
   if (st) {
-    mutate(d => { const s = d.slots[t]; s.stat = (D.main_stats[String(slotCost(s))] || [])[Number(st.dataset.stat)] || null; });
+    mutate(d => { const s = d.slots[t]; s.stat = mainPool(slotCost(s))[Number(st.dataset.stat)] || null; });
     return;
   }
   const ec = e.target.closest('[data-echo]');
@@ -799,13 +913,45 @@ insp.addEventListener('click', e => {
       s.echo = Number(ec.dataset.echo);
       if (!x.sonatas.includes(s.sonata)) s.sonata = x.sonatas[0] ?? null;
       s.cost = x.cost;
-      const opts = D.main_stats[String(x.cost)] || [];
+      const opts = mainPool(x.cost);
       if (!opts.some(o => sameStat(o, s.stat))) s.stat = opts[0] || null;
     });
     insp.querySelector('.insp-art .big')?.classList.add('bump');
   }
 });
+insp.addEventListener('change', e => {
+  const k = e.target.dataset.subStat;
+  if (k == null) return;
+  // Trocar o tipo zera o valor: cada sub-atributo tem a sua escala.
+  mutate(d => {
+    const s = d.slots[state.target];
+    const subs = subsOf(s).slice();
+    subs[Number(k)] = e.target.value ? { key: e.target.value, value: null } : null;
+    s.subs = subs;
+  }, e.target.value ? `[data-sub-val="${k}"]` : `[data-sub-stat="${k}"]`);
+});
+insp.addEventListener('mouseover', e => {
+  const sg = e.target.closest('[data-elv] .sg');
+  if (sg) { const lv = Number(sg.dataset.lv); sg.parentElement.querySelectorAll('.sg').forEach(x => x.classList.toggle('h', Number(x.dataset.lv) <= lv)); }
+});
+insp.addEventListener('keydown', e => {
+  if (!e.target.matches('[data-elv]') || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+  e.preventDefault();
+  mutate(d => { const s = d.slots[state.target]; s.level = Math.max(0, Math.min(ES.max_level, lvOf(s) + (e.key === 'ArrowRight' ? 1 : -1))); }, '[data-elv]');
+});
 insp.addEventListener('input', e => {
+  const sv = e.target.dataset.subVal;
+  if (sv != null) {
+    // Digitar não redesenha o painel (o campo não perde o foco): só o compositor e a lista.
+    const r = current(), s = draftOf(r).slots[state.target];
+    const subs = subsOf(s).slice(), x = subs[Number(sv)];
+    if (!x) return;
+    const v = parseFloat(String(e.target.value).replace(',', '.'));
+    subs[Number(sv)] = { ...x, value: Number.isFinite(v) && v >= 0 ? v : null };
+    s.subs = subs;
+    persist(); renderComposer(false); refreshRow(r);
+    return;
+  }
   if (e.target.matches('[data-wq]')) { state.wq = e.target.value; renderInspector(false); const f = insp.querySelector('[data-wq]'); f.focus(); f.setSelectionRange(f.value.length, f.value.length); return; }
   const k = e.target.dataset.pick;
   if (!k) return;

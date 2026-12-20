@@ -337,6 +337,78 @@ for r in resonators:
         }
     entries.append(entry)
 
+# --- Sistema de ecos do jogo: tabelas do cliente (dump público Arikatsu/WutheringWaves_Data). ---
+# Atributo principal por custo (eco 5★: grupos 501/502/503), atributo fixo do custo, crescimento
+# por nível, pool de sub-atributos, níveis que liberam sub-atributo e o custo total da formação.
+# As faixas de sorteio dos sub-atributos NÃO estão no cliente: o valor fica para quem edita.
+WW = "https://raw.githubusercontent.com/Arikatsu/WutheringWaves_Data/master/BinData"
+
+
+def ww(path):
+    return get(f"{WW}/{path}.json", "ww_" + path.replace("/", "_") + ".json.gz")
+
+
+ww_main = ww("phantom/phantommainproperty")
+ww_items = {p["Id"]: p for p in ww("phantom/phantommainpropitem")}
+ww_sub = ww("phantom/phantomsubproperty")
+ww_growth = {g["Level"]: g["Value"] for g in ww("phantom/phantomgrowth") if g["GrowthId"] == 1}
+ww_quality = {q["Quality"]: q for q in ww("phantom/phantomquality")}
+ww_param = {p["KeyName"]: p.get("Value") for p in ww("common_param/commonparam")}
+ww_props = {p["Id"]: p for p in ww("property/propertyindex")}
+# Nome EN de cada propriedade: o textmap EN segue a ordem da propertyindex (Name e Dec de cada
+# linha, nessa ordem); conferido linha a linha (14 = Habilidade, 17 = Básico, 18 = Pesado,
+# 19 = Liberação, 22..27 = elementos 1..6 da biblioteca).
+PROP_EN = {
+    8: "Crit. Rate", 9: "Crit. DMG", 11: "Energy Regen", 35: "Healing Bonus",
+    14: "Resonance Skill DMG Bonus", 17: "Basic Attack DMG Bonus", 18: "Heavy Attack DMG Bonus",
+    19: "Resonance Liberation DMG Bonus",
+}
+GREEN = {10002: "HP", 10007: "ATK", 10010: "DEF"}  # atributo "verde": AddType 2 = %, 1 = valor fixo
+
+
+def ww_stat(prop, add_type):
+    if prop in GREEN:
+        pct = add_type == 2
+        en = GREEN[prop] + ("%" if pct else "")
+    elif 22 <= prop <= 27:
+        pct, en = True, f"{elements[prop - 21]['name']['en']} DMG Bonus"
+    else:
+        pct, en = bool(ww_props[prop]["IsPercent"]), PROP_EN[prop]
+    s = stat_name(en)
+    return {"key": f"{prop}{'%' if pct else ''}", "name": s["name"], "pct": pct, **({"element": s["element"]} if "element" in s else {})}
+
+
+def ww_value(item):
+    """Valor no nível 0, na unidade da tela: % (base 10000 → /100) ou valor fixo inteiro."""
+    v = item["StandardProperty"]
+    return v / 100 if ww_stat(item["PropId"], item["AddType"])["pct"] else v
+
+
+COST_GROUP = {4: 501, 3: 502, 1: 503}
+echo_main, echo_fixed = {}, {}
+for cost, group in COST_GROUP.items():
+    for m in (m for m in ww_main if m["RandGroupId"] == group):
+        a, b = (ww_items[x] for x in m["PropGroup"])
+        echo_main.setdefault(str(cost), []).append({**ww_stat(a["PropId"], a["AddType"]), "base": ww_value(a)})
+        echo_fixed[str(cost)] = {**ww_stat(b["PropId"], b["AddType"]), "base": ww_value(b)}
+seen_sub = set()
+echo_subs = []
+for s in ww_sub:
+    st = ww_stat(s["PropId"], s["AddType"])
+    if st["key"] not in seen_sub:
+        seen_sub.add(st["key"])
+        echo_subs.append(st)
+gold = ww_quality[5]
+echo_system = {
+    "total_cost": ww_param["PhantomTotalCost"],
+    "max_level": gold["LevelLimit"],
+    "sub_unlock": gold["SlotUnlockLevel"],
+    "growth": [ww_growth[l] / 10000 for l in range(gold["LevelLimit"] + 1)],
+    "main": echo_main,
+    "fixed": echo_fixed,
+    "subs": echo_subs,
+}
+
 out = {
     "generated": int(time.time()),
     "source": "Guias da plataforma oficial da Kuro (o mais curtido de cada Resonator) + biblioteca do TETHYS",
@@ -364,6 +436,7 @@ out = {
     # completa do jogo (a fonte não traz uma confiável); é o que dá para escolher sem inventar.
     "main_stats": {str(c): [v[0] for v in sorted(d.values(), key=lambda v: -v[1])] for c, d in sorted(stats_by_cost.items())},
     "fixed_stats": {str(c): json.loads(cnt.most_common(1)[0][0]) for c, cnt in fixed_by_cost.items()},
+    "echo_system": echo_system,
 }
 dest = os.path.join(ROOT, "prototype", "builds.data.js")
 with open(dest, "w", encoding="utf-8") as f:
