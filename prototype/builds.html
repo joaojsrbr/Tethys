@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>TETHYS · Builds (template)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!--
+  Template estático da tela Builds, para validar antes de ir para o app (egui).
+  Dados reais: prototype/builds.data.js, gerado por tools/extract-builds.py (guia mais curtido de
+  cada Resonator na plataforma oficial da Kuro + biblioteca do TETHYS). Tokens = theme.rs.
+-->
+<style>
+  :root {
+    --base: #09090B; --panel: #0F0F12; --control: #18181B; --active: #27272A;
+    --line: #27272A; --line-strong: #3F3F46;
+    --star: #FAFAFA; --text: #E4E4E7; --muted: #A1A1AA; --faint: #8A8A93;
+    --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px;
+    --r-control: 6px; --r-panel: 10px;
+    --fs-label: 12px; --fs-control: 13px; --fs-body: 14px; --fs-panel-title: 16px; --fs-readout: 20px; --fs-page: 28px;
+    --glacio: #86CDEF; --fusion: #EE8A5E; --electro: #B99AF0; --aero: #6FDDB3; --spectro: #E9D27A; --havoc: #D86C96;
+    --r5a: #E8C26A; --r5b: #B7862E; --r4a: #B59CEB; --r4b: #7C63D6; --r3a: #7FB4E0; --r3b: #4B7FBF;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--base); color: var(--text); font: var(--fs-body)/1.45 Inter, "Segoe UI", system-ui, sans-serif; }
+  button, input { font: inherit; color: inherit; }
+  .app { display: grid; grid-template-columns: 300px 1fr; height: 100vh; }
+
+  /* ---- Lista ---------------------------------------------------------------- */
+  .rail { border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; background: var(--base); }
+  .rail-head { padding: var(--s5) var(--s4) var(--s3); display: flex; flex-direction: column; gap: var(--s3); }
+  .rail-head h1 { margin: 0; font-size: var(--fs-page); line-height: 1.1; color: var(--star); font-weight: 650; letter-spacing: -0.01em; }
+  .rail-head p { margin: 0; color: var(--faint); font-size: var(--fs-label); }
+  .search { width: 100%; height: 34px; border-radius: var(--r-control); border: 1px solid var(--line-strong); background: var(--control); padding: 0 var(--s3); outline: none; }
+  .search:focus { border-color: var(--muted); }
+  .els { display: flex; gap: var(--s1); flex-wrap: wrap; }
+  .el-btn { width: 32px; height: 28px; border-radius: var(--r-control); border: 1px solid transparent; background: transparent; display: grid; place-items: center; cursor: pointer; opacity: .55; }
+  .el-btn:hover { background: var(--control); opacity: .85; }
+  .el-btn.on { background: var(--control); border-color: var(--line-strong); opacity: 1; }
+  .el-btn img { width: 18px; height: 18px; }
+  .list { overflow-y: auto; padding: 0 var(--s2) var(--s4); flex: 1; }
+  .row { display: grid; grid-template-columns: 40px 1fr auto; gap: var(--s3); align-items: center; padding: var(--s2); border-radius: var(--r-control); cursor: pointer; border: 1px solid transparent; }
+  .row:hover { background: var(--control); }
+  .row.sel { background: var(--active); border-color: var(--line-strong); }
+  .row .pt { width: 40px; height: 40px; border-radius: 50%; background: var(--control); object-fit: cover; }
+  .row .nm { color: var(--star); font-size: var(--fs-control); font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .sub { color: var(--faint); font-size: var(--fs-label); display: flex; gap: var(--s1); align-items: center; white-space: nowrap; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: none; }
+  .row .rset { width: 24px; height: 24px; }
+  .row.none .nm { color: var(--muted); }
+  .empty-list { color: var(--faint); font-size: var(--fs-control); padding: var(--s4); }
+
+  /* ---- Build ----------------------------------------------------------------- */
+  .main { overflow-y: auto; min-width: 0; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: var(--s5); display: flex; flex-direction: column; gap: var(--s4); }
+  .hero { position: relative; display: grid; grid-template-columns: 1fr 260px; min-height: 196px; border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--panel); overflow: hidden; }
+  .hero-txt { padding: var(--s5); display: flex; flex-direction: column; gap: var(--s2); z-index: 1; }
+  .hero h2 { margin: 0; font-size: 34px; line-height: 1.05; color: var(--star); font-weight: 680; letter-spacing: -0.015em; }
+  .meta { display: flex; gap: var(--s3); align-items: center; color: var(--muted); font-size: var(--fs-control); flex-wrap: wrap; }
+  .meta img { width: 18px; height: 18px; vertical-align: -4px; }
+  .stars { letter-spacing: 1px; }
+  .summary { margin-top: auto; display: flex; gap: var(--s5); flex-wrap: wrap; }
+  .kv { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .kv .k { color: var(--faint); font-size: var(--fs-label); }
+  .kv .v { color: var(--star); font-size: var(--fs-panel-title); font-weight: 600; display: flex; gap: var(--s2); align-items: center; }
+  .kv .v img { width: 22px; height: 22px; }
+  .hero-art { position: relative; }
+  .hero-art img { position: absolute; right: -12px; bottom: -8px; height: 118%; max-width: none; object-fit: contain; -webkit-mask-image: linear-gradient(to left, #000 62%, transparent); mask-image: linear-gradient(to left, #000 62%, transparent); }
+
+  .panel { border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--panel); padding: var(--s4); min-width: 0; }
+  .ph { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); margin-bottom: var(--s3); }
+  .ph h3 { margin: 0; font-size: var(--fs-panel-title); color: var(--star); font-weight: 600; }
+  .ph .hint { color: var(--faint); font-size: var(--fs-label); }
+  .seg { display: inline-flex; padding: 3px; background: var(--control); border-radius: var(--r-control); border: 1px solid var(--line); }
+  .seg button { border: 0; background: transparent; padding: 4px var(--s3); border-radius: 4px; cursor: pointer; color: var(--muted); font-size: var(--fs-control); }
+  .seg button.on { background: var(--active); color: var(--star); }
+  .seg button:hover:not(.on) { color: var(--text); }
+
+  /* Ecos */
+  .echo-grid { display: grid; grid-template-columns: minmax(360px, 0.8fr) 1.2fr; gap: var(--s4); align-items: stretch; }
+  .main-echo { display: grid; grid-template-columns: 120px 1fr; gap: var(--s3); padding: var(--s3); border: 1px solid var(--line); border-radius: var(--r-control); background: var(--base); }
+  .main-echo .art { width: 120px; height: 120px; border-radius: var(--r-control); background: var(--control); object-fit: contain; padding: var(--s1); }
+  .main-echo .lbl { color: var(--faint); font-size: var(--fs-label); }
+  .main-echo .nm { color: var(--star); font-weight: 600; font-size: var(--fs-body); margin: 2px 0 var(--s1); }
+  .main-echo .msk { color: var(--muted); font-size: var(--fs-label); line-height: 1.45; }
+  .slots { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--s2); }
+  .slot { border: 1px solid var(--line); border-radius: var(--r-control); background: var(--base); padding: var(--s3); display: flex; flex-direction: column; gap: var(--s1); min-width: 0; }
+  .slot .c { color: var(--faint); font-size: var(--fs-label); display: flex; justify-content: space-between; gap: var(--s1); }
+  .slot .c b { font-weight: 500; color: var(--muted); }
+  .slot .st { color: var(--star); font-weight: 600; font-size: var(--fs-control); line-height: 1.3; overflow-wrap: anywhere; }
+  .slot .fx { color: var(--faint); font-size: var(--fs-label); }
+  .slot.diff { border-color: var(--line-strong); }
+  .chg { color: var(--text); background: var(--active); border-radius: 4px; padding: 0 5px; font-size: 11px; }
+  .sets { margin-top: var(--s3); display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--s2); }
+  .set { display: grid; grid-template-columns: 40px 1fr; gap: var(--s3); padding: var(--s3); border: 1px solid var(--line); border-radius: var(--r-control); background: var(--base); }
+  .set img { width: 40px; height: 40px; }
+  .set .nm { color: var(--star); font-weight: 600; font-size: var(--fs-control); display: flex; gap: var(--s2); align-items: baseline; flex-wrap: wrap; }
+  .set .nm span { color: var(--faint); font-weight: 400; font-size: var(--fs-label); }
+  .eff { color: var(--muted); font-size: var(--fs-label); margin-top: var(--s1); }
+  .eff b { color: var(--text); font-weight: 550; }
+
+  .two { display: grid; grid-template-columns: 1.25fr 1fr; gap: var(--s4); align-items: stretch; }
+  /* Armas */
+  .weapons { display: flex; flex-direction: column; gap: var(--s2); }
+  .wp { display: grid; grid-template-columns: 56px 1fr auto; gap: var(--s3); align-items: center; padding: var(--s2); border-radius: var(--r-control); border: 1px solid var(--line); background: var(--base); }
+  .wp .fr { width: 56px; height: 56px; border-radius: var(--r-control); display: grid; place-items: center; overflow: hidden; }
+  .wp .fr img { width: 92%; height: 92%; object-fit: contain; }
+  .wp .nm { color: var(--star); font-weight: 600; font-size: var(--fs-control); }
+  .wp .sub { color: var(--faint); font-size: var(--fs-label); }
+  .tag { font-size: var(--fs-label); color: var(--text); border: 1px solid var(--line-strong); border-radius: 999px; padding: 1px var(--s2); white-space: nowrap; }
+  /* Metas */
+  .targets { display: flex; flex-direction: column; }
+  .tg { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s3); padding: var(--s3) 0; border-bottom: 1px solid var(--line); }
+  .tg:last-child { border-bottom: 0; }
+  .tg .n { color: var(--text); font-size: var(--fs-control); }
+  .tg .a { color: var(--star); font-size: var(--fs-readout); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .note { color: var(--faint); font-size: var(--fs-label); margin-top: var(--s2); }
+
+  /* Habilidades */
+  .skills { display: flex; align-items: stretch; gap: var(--s2); flex-wrap: wrap; }
+  .sk { border: 1px solid var(--line); border-radius: var(--r-control); background: var(--base); padding: var(--s2) var(--s3); min-width: 150px; flex: 1 1 150px; display: flex; flex-direction: column; gap: 2px; }
+  .sk .ix { color: var(--faint); font-size: var(--fs-label); display: flex; justify-content: space-between; }
+  .sk .ty { color: var(--star); font-weight: 600; font-size: var(--fs-control); }
+  .sk .nm { color: var(--muted); font-size: var(--fs-label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sk .lv { color: var(--text); font-variant-numeric: tabular-nums; }
+  .sep { align-self: center; color: var(--faint); }
+
+  .credit { color: var(--faint); font-size: var(--fs-label); padding: 0 var(--s1); }
+  .credit b { color: var(--muted); font-weight: 500; }
+  .empty { border: 1px dashed var(--line-strong); border-radius: var(--r-panel); padding: var(--s5); color: var(--muted); }
+  .empty b { color: var(--star); }
+
+  @media (max-width: 1180px) {
+    .echo-grid, .two { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 1000px) {
+    .slots { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+  @media (max-width: 860px) {
+    .app { grid-template-columns: 1fr; height: auto; }
+    .rail { border-right: 0; border-bottom: 1px solid var(--line); }
+    .list { max-height: 260px; }
+    .hero { grid-template-columns: 1fr; }
+    .hero-art { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="rail">
+    <div class="rail-head">
+      <h1>Builds</h1>
+      <p id="count"></p>
+      <input class="search" id="q" placeholder="Buscar Resonator" autocomplete="off">
+      <div class="els" id="els"></div>
+    </div>
+    <div class="list" id="list" role="listbox" aria-label="Resonators"></div>
+  </aside>
+  <main class="main"><div class="wrap" id="view"></div></main>
+</div>
+
+<script src="builds.data.js"></script>
+<script>
+const D = window.BUILDS;
+const ELC = { glacio: '#86CDEF', fusion: '#EE8A5E', electro: '#B99AF0', aero: '#6FDDB3', spectro: '#E9D27A', havoc: '#D86C96' };
+const RAR = { 5: ['#E8C26A', '#B7862E'], 4: ['#B59CEB', '#7C63D6'], 3: ['#7FB4E0', '#4B7FBF'], 2: ['#84C79C', '#4E8F66'], 1: ['#A1A1AA', '#52525B'] };
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const num = n => Number(n).toLocaleString('pt-BR');
+const stars = n => '★'.repeat(n || 0);
+const plural = (n, a, b) => `${num(n)} ${n === 1 ? a : b}`;
+
+const state = { q: '', els: new Set(), sel: null, alt: 0 };
+const all = D.resonators;
+const elements = [...new Map(all.map(r => [r.element.key, r.element])).values()].filter(e => e.key);
+
+function visible() {
+  const q = state.q.trim().toLowerCase();
+  return all.filter(r => (!q || r.name.toLowerCase().includes(q)) && (!state.els.size || state.els.has(r.element.key)));
+}
+
+function renderEls() {
+  document.getElementById('els').innerHTML = elements.map(e =>
+    `<button class="el-btn ${state.els.has(e.key) ? 'on' : ''}" data-el="${e.key}" title="${esc(e.name)}" aria-pressed="${state.els.has(e.key)}"><img src="${e.icon}" alt="${esc(e.name)}"></button>`).join('');
+}
+
+function renderList() {
+  const v = visible();
+  const withBuild = all.filter(r => r.guide && r.guide.builds.length).length;
+  document.getElementById('count').textContent = `${withBuild} de ${all.length} Resonators com build nos guias oficiais da Kuro`;
+  const el = document.getElementById('list');
+  if (!v.length) { el.innerHTML = `<div class="empty-list">Nenhum Resonator com esse nome${state.els.size ? ' nesse elemento' : ''}.</div>`; return; }
+  el.innerHTML = v.map(r => {
+    const b = r.guide && r.guide.builds[0];
+    const set = b && b.sets[0];
+    const setTxt = b ? b.sets.map(s => `${s.name} ${s.pieces}`).join(' + ') : 'sem build';
+    return `<div class="row ${r.id === state.sel ? 'sel' : ''} ${b ? '' : 'none'}" data-id="${r.id}" role="option" aria-selected="${r.id === state.sel}" title="${esc(setTxt)}">
+      <img class="pt" src="${r.portrait}" alt="" loading="lazy">
+      <div style="min-width:0">
+        <div class="nm">${esc(r.name)}</div>
+        <div class="sub"><span class="dot" style="background:${ELC[r.element.key] || '#A1A1AA'}"></span>${esc(r.element.name)} · <span style="color:${(RAR[r.rarity] || RAR[1])[0]}">${stars(r.rarity)}</span></div>
+      </div>
+      ${set ? `<img class="rset" src="${set.icon}" alt="${esc(set.name)}">` : ''}
+    </div>`;
+  }).join('');
+}
+
+function slotsHtml(b, ref) {
+  return b.slots.map((s, i) => {
+    const other = ref && ref.slots[i];
+    const diff = other && other.stat && s.stat && other.stat.name !== s.stat.name;
+    return `<div class="slot ${diff ? 'diff' : ''}" title="${diff ? `Na outra build: ${esc(other.stat.name)}` : ''}">
+      <div class="c"><b>Custo ${s.cost}</b>${diff ? '<span class="chg">muda</span>' : ''}</div>
+      <div class="st">${esc(s.stat ? s.stat.name : '—')}</div>
+      ${s.fixed ? `<div class="fx">fixo: ${esc(s.fixed.name)}</div>` : ''}
+    </div>`;
+  }).join('');
+}
+
+function setsHtml(b) {
+  return b.sets.map(s => `<div class="set">
+    <img src="${s.icon}" alt="">
+    <div>
+      <div class="nm">${esc(s.name)} <span>${plural(s.pieces, 'peça', 'peças')}</span></div>
+      ${s.effects.map(e => `<div class="eff"><b>${e.pieces} peças:</b> ${esc(e.text)}</div>`).join('')}
+    </div>
+  </div>`).join('');
+}
+
+function renderView() {
+  const r = all.find(x => x.id === state.sel);
+  const v = document.getElementById('view');
+  if (!r) { v.innerHTML = ''; return; }
+  const g = r.guide;
+  const elc = ELC[r.element.key] || '#A1A1AA';
+  const hero = (summary) => `<section class="hero">
+    <div class="hero-txt">
+      <h2>${esc(r.name)}</h2>
+      <div class="meta"><span><img src="${r.element.icon}" alt=""> <span style="color:${elc}">${esc(r.element.name)}</span></span><span class="stars" style="color:${(RAR[r.rarity] || RAR[1])[0]}">${stars(r.rarity)}</span></div>
+      ${summary}
+    </div>
+    <div class="hero-art">${r.card ? `<img src="${r.card}" alt="">` : ''}</div>
+  </section>`;
+
+  if (!g || !g.builds.length) {
+    v.innerHTML = hero('') + `<div class="empty"><b>Sem build para ${esc(r.name)}.</b> ${g ? 'Os guias deste Resonator na plataforma oficial da Kuro não trazem ecos.' : 'Nenhum guia deste Resonator veio da plataforma oficial da Kuro no último sync.'} O TETHYS não monta build por conta própria.</div>`;
+    return;
+  }
+  const alt = Math.min(state.alt, g.builds.length - 1);
+  const b = g.builds[alt];
+  const other = g.builds.length > 1 ? g.builds[1 - alt] : null;
+  const w0 = g.weapons[0];
+  const summary = `<div class="summary">
+    <div class="kv"><span class="k">Sonata</span><span class="v">${b.sets.map(s => `<img src="${s.icon}" alt="">${esc(s.name)} <span style="color:var(--faint);font-weight:400">${s.pieces}</span>`).join('<span style="color:var(--faint)">+</span>')}</span></div>
+    <div class="kv"><span class="k">Eco principal</span><span class="v">${esc(b.main ? b.main.name : '—')}</span></div>
+    ${w0 ? `<div class="kv"><span class="k">Arma</span><span class="v">${esc(w0.name)}</span></div>` : ''}
+  </div>`;
+  const changed = other ? b.slots.filter((s, i) => other.slots[i] && s.stat && other.slots[i].stat && s.stat.name !== other.slots[i].stat.name).length : 0;
+  const updated = g.modified ? new Date(g.modified * 1000).toLocaleDateString('pt-BR') : null;
+
+  v.innerHTML = hero(summary) + `
+  <section class="panel">
+    <div class="ph">
+      <h3>Ecos</h3>
+      ${g.builds.length > 1 ? `<div class="seg" role="tablist">
+        <button class="${alt === 0 ? 'on' : ''}" data-alt="0" role="tab" aria-selected="${alt === 0}">Principal</button>
+        <button class="${alt === 1 ? 'on' : ''}" data-alt="1" role="tab" aria-selected="${alt === 1}">Alternativa</button>
+      </div>` : ''}
+    </div>
+    <div class="echo-grid">
+      ${b.main ? `<div class="main-echo">
+        <img class="art" src="${b.main.icon || b.main.art}" alt="">
+        <div style="min-width:0">
+          <div class="lbl">Eco principal · custo ${b.main.cost ?? '—'}</div>
+          <div class="nm">${esc(b.main.name)}</div>
+          <div class="msk">${esc(b.main.skill || '')}</div>
+        </div>
+      </div>` : ''}
+      <div style="min-width:0;display:flex;flex-direction:column;gap:var(--s2)">
+        <div class="ph" style="margin:0"><span class="hint">Atributo principal de cada eco, do custo 4 ao 1${other ? ` · ${changed ? plural(changed, 'atributo muda', 'atributos mudam') + ' na outra build' : 'mesmos atributos da outra build'}` : ''}</span></div>
+        <div class="slots">${slotsHtml(b, other)}</div>
+      </div>
+    </div>
+    <div class="sets">${setsHtml(b)}</div>
+  </section>
+
+  <div class="two">
+    <section class="panel">
+      <div class="ph"><h3>Arma</h3><span class="hint">na ordem do guia</span></div>
+      <div class="weapons">${g.weapons.map((w, i) => {
+        const [a, c] = RAR[w.rarity] || RAR[1];
+        return `<div class="wp">
+          <div class="fr" style="background:linear-gradient(160deg, ${a}, ${c})"><img src="${w.icon}" alt=""></div>
+          <div style="min-width:0"><div class="nm">${esc(w.name)}</div><div class="sub" style="color:${a}">${stars(w.rarity)}</div></div>
+          ${i === 0 ? '<span class="tag">1ª escolha</span>' : `<span class="sub">${i + 1}ª</span>`}
+        </div>`;
+      }).join('')}</div>
+    </section>
+    <section class="panel">
+      <div class="ph"><h3>Metas de atributo</h3><span class="hint">com a build completa</span></div>
+      <div class="targets">${g.targets.map(t => `<div class="tg"><span class="n">${esc(t.name)}</span><span class="a">${esc(t.amount)}</span></div>`).join('')}</div>
+    </section>
+  </div>
+
+  <section class="panel">
+    <div class="ph"><h3>Ordem das habilidades</h3><span class="hint">da primeira a subir à última, com o nível sugerido</span></div>
+    <div class="skills">${g.skills.map((s, i) => `<div class="sk">
+        <div class="ix"><span>${i + 1}º</span><span class="lv">Nv. ${s.level ?? '—'}</span></div>
+        <div class="ty">${esc(s.type)}</div>
+        <div class="nm">${esc(s.name || 'sem ficha de habilidades')}</div>
+      </div>${i < g.skills.length - 1 ? '<span class="sep">›</span>' : ''}`).join('')}</div>
+  </section>
+
+  <div class="credit">Build do guia mais curtido entre ${plural(g.count, 'guia', 'guias')} de ${esc(r.name)} na plataforma oficial da Kuro${g.author ? ` · por <b>${esc(g.author)}</b>` : ''} · ${plural(g.likes, 'curtida', 'curtidas')}${updated ? ` · atualizado em ${updated}` : ''}.</div>`;
+}
+
+function select(id) {
+  state.sel = id; state.alt = 0;
+  history.replaceState(null, '', '#' + id);
+  renderList(); renderView();
+  document.querySelector('.main').scrollTop = 0;
+  document.querySelector(`.row[data-id="${id}"]`)?.scrollIntoView({ block: 'nearest' });
+}
+
+document.getElementById('list').addEventListener('click', e => { const row = e.target.closest('.row'); if (row) select(Number(row.dataset.id)); });
+document.getElementById('els').addEventListener('click', e => {
+  const b = e.target.closest('.el-btn'); if (!b) return;
+  state.els.has(b.dataset.el) ? state.els.delete(b.dataset.el) : state.els.add(b.dataset.el);
+  renderEls(); renderList();
+});
+document.getElementById('q').addEventListener('input', e => { state.q = e.target.value; renderList(); });
+document.getElementById('view').addEventListener('click', e => { const b = e.target.closest('[data-alt]'); if (b) { state.alt = Number(b.dataset.alt); renderView(); } });
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' && e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  const v = visible(); const i = v.findIndex(r => r.id === state.sel);
+  if (e.key === 'ArrowDown' && v.length) { e.preventDefault(); select(v[Math.min(v.length - 1, i + 1)].id); }
+  if (e.key === 'ArrowUp' && v.length) { e.preventDefault(); select(v[Math.max(0, i - 1)].id); }
+  if (e.key === '/' && e.target.tagName !== 'INPUT') { e.preventDefault(); document.getElementById('q').focus(); }
+});
+
+const fromHash = Number(location.hash.slice(1));
+state.sel = all.some(r => r.id === fromHash) ? fromHash : (all.find(r => r.guide && r.guide.builds.length) || all[0]).id;
+renderEls(); renderList(); renderView();
+</script>
+</body>
+</html>
