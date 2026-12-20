@@ -102,6 +102,76 @@ pt_by_id = {s["SkillId"]: s["SkillType"] for s in pt_1205["Skills"]}
 SKILL_TYPE = {s["SkillType"]: pt_by_id[s["SkillId"]] for s in en_1205["Skills"] if s["SkillId"] in pt_by_id}
 
 
+# --- Ecos: custo, classe e região. --------------------------------------------------------------
+# Custo pela classe do eco: nos 254 ecos que trazem `MainProp.RandGroupId` (501 = custo 4,
+# 502 = 3, 503 = 1), classe e custo batem sempre; os outros 65 não trazem o campo.
+COST_OF_CLASS = {0: 1, 1: 3, 2: 4, 3: 4}
+CLASS_PT = {0: "Comum", 1: "Elite", 2: "Soberano", 3: "Calamidade"}  # "Classe …" do Handbook PT
+
+
+def place_of(eid):
+    """Região do Handbook PT; só 47 dos 319 ecos trazem — o resto fica sem região."""
+    path = os.path.join(APP, "raw", "encore", "echo", f"{eid}.pt.json.gz")
+    if not os.path.exists(path):
+        return None
+    return ((json.load(gzip.open(path)).get("Handbook") or {}).get("Place") or "").strip() or None
+
+
+by_sonata_cost = {}
+for eid, e in echoes.items():
+    for sid in e.get("sonatas", []):
+        by_sonata_cost.setdefault((sid, COST_OF_CLASS.get(e["class"])), []).append(eid)
+used_echoes, used_sonatas = set(), set()
+
+
+def candidates(sid, cost, main_id=None):
+    """Ecos dessa sonata com esse custo; o eco principal do guia primeiro, depois classe e nome.
+    Nomes repetidos (variantes) entram uma vez só."""
+    ids = sorted(by_sonata_cost.get((sid, cost), []), key=lambda i: (i != main_id, -echoes[i]["class"], pt(echoes[i]["name"])))
+    seen, out = set(), []
+    for i in ids:
+        n = pt(echoes[i]["name"])
+        if n not in seen:
+            seen.add(n)
+            out.append(i)
+    used_echoes.update(out)
+    return out
+
+
+def assign(sets, main, slots):
+    """Distribui os sets pelos encaixes. O guia diz quantas peças de cada set e qual o eco
+    principal, mas não diz qual eco vai em qual encaixe: o eco principal fica no encaixe do seu
+    custo e conta para o set dele; os outros encaixes recebem o set que ainda falta, desde que
+    exista eco daquele set naquele custo. É um arranjo válido, não o do autor do guia."""
+    need = {s["id"]: s["pieces"] for s in sets}
+    order = [s["id"] for s in sets]
+    out = [{"set": None, "cands": [], "main": False} for _ in slots]
+    mi = None
+    if main:
+        mi = next((i for i, s in enumerate(slots) if s["cost"] == main["cost"]), None)
+    if mi is not None:
+        e = echoes[main["id"]]
+        own = [sid for sid in e.get("sonatas", []) if sid in need]
+        sid = own[0] if own else (e.get("sonatas") or [None])[0]
+        if own:
+            need[sid] -= 1
+        out[mi] = {"set": sid, "cands": candidates(sid, slots[mi]["cost"], main["id"]) if sid else [main["id"]], "main": True, "off": not own}
+        used_echoes.add(main["id"])
+        if sid:
+            used_sonatas.add(sid)
+    for i, s in enumerate(slots):
+        if i == mi:
+            continue
+        opts = [sid for sid in order if need[sid] > 0 and by_sonata_cost.get((sid, s["cost"]))]
+        if not opts:
+            continue
+        sid = max(opts, key=lambda x: (need[x], -order.index(x)))
+        need[sid] -= 1
+        out[i] = {"set": sid, "cands": candidates(sid, s["cost"]), "main": False}
+    short = {str(k): v for k, v in need.items() if v > 0}
+    return out, short
+
+
 def amount(s):
     """'65.0%' → '65%'; '7.5%' → '7,5%'."""
     s = (s or "").strip()
@@ -123,6 +193,7 @@ def build_of(block):
         so = sonatas.get(gid)
         if not so:
             continue
+        used_sonatas.add(gid)
         out_sets.append({
             "id": gid,
             "name": pt(so["name"]),
@@ -141,7 +212,8 @@ def build_of(block):
             "icon": url(e.get("icon")),
             "art": url(det.get("art")),
             "skill": det.get("skill_short") or det.get("skill"),
-            "cost": props.get("cost"),
+            "cost": props.get("cost") or COST_OF_CLASS.get(e["class"]),
+            "class": CLASS_PT.get(e["class"]),
             "sonatas": [pt(sonatas[s]["name"]) for s in e.get("sonatas", []) if s in sonatas],
         }
     slots = []
@@ -151,14 +223,17 @@ def build_of(block):
         slots.append({"cost": a.get("cost"), "stat": stat_name(main_stat) if main_stat else None, "fixed": stat_name(sub) if sub else None})
     if not out_sets and not main and not slots:
         return None
-    return {"sets": out_sets, "main": main, "slots": slots}
+    placed, short = assign(out_sets, main, slots)
+    for s, p in zip(slots, placed):
+        s.update(p)
+    return {"sets": out_sets, "main": main, "slots": slots, "short": short}
 
 
 def skills_of(d, rd):
     rs = d.get("roleSkill") or {}
     by_kind = {}
     for s in (rd or {}).get("skills", []):
-        by_kind.setdefault(s["kind"], s["name"])
+        by_kind.setdefault(s["kind"], s)
     out = []
     for s in rs.get("addPointSequence") or []:
         t_en = en_text((s.get("skillType") or {}).get("texts"))
@@ -166,7 +241,8 @@ def skills_of(d, rd):
         out.append({
             "type": t_pt or t_en,
             "pt": t_pt is not None,
-            "name": by_kind.get(t_pt),
+            "name": (by_kind.get(t_pt) or {}).get("name"),
+            "icon": url((by_kind.get(t_pt) or {}).get("icon")),
             "level": s.get("recommendLevel"),
             "next": {4: "›", 0: ""}.get(s.get("linkNextType"), "·"),
         })
@@ -185,6 +261,7 @@ for r in resonators:
         "element": {"key": el.get("key"), "name": pt(el.get("name")), "icon": url(el.get("icon"))},
         "portrait": url(r.get("icon")),
         "card": url(((rd or {}).get("art") or {}).get("card")),
+        "banner": url(((rd or {}).get("art") or {}).get("banner")),
         "guide": None,
     }
     lst = os.path.join(APP, "raw", "kuro_guides", f"{r['id']}.json.gz")
@@ -229,6 +306,22 @@ out = {
     "source": "Guias da plataforma oficial da Kuro (o mais curtido de cada Resonator) + biblioteca do TETHYS",
     "untranslated": sorted(untranslated),
     "resonators": entries,
+    # Ecos e sonatas citados nos encaixes (candidatos de cada encaixe, eco principal).
+    "echoes": {
+        str(i): {
+            "name": pt(echoes[i]["name"]),
+            "icon": url(echoes[i].get("icon")),
+            "cost": COST_OF_CLASS.get(echoes[i]["class"]),
+            "class": CLASS_PT.get(echoes[i]["class"]),
+            "place": place_of(i),
+            "sonatas": [s for s in echoes[i].get("sonatas", []) if s in sonatas],
+        }
+        for i in sorted(used_echoes)
+    },
+    "sonatas": {
+        str(i): {"name": pt(sonatas[i]["name"]), "icon": url(sonatas[i].get("icon")), "effects": sonatas[i].get("effects", [])}
+        for i in sorted(used_sonatas) if i in sonatas
+    },
 }
 dest = os.path.join(ROOT, "prototype", "builds.data.js")
 with open(dest, "w", encoding="utf-8") as f:
