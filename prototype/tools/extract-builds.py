@@ -10,7 +10,7 @@ Uso: python prototype/tools/extract-builds.py
   tipos de habilidade pareados EN↔PT pela Encore (mesmo SkillId nas duas línguas); o resto vem
   da biblioteca. O que não tem termo em português na fonte fica marcado (`pt: false`).
 """
-import glob, gzip, json, os, sqlite3, sys, time, urllib.request
+import collections, glob, gzip, json, os, re, sqlite3, sys, time, urllib.request
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 APP = os.path.join(ROOT, "data", "app")
@@ -117,6 +117,8 @@ def place_of(eid):
     return ((json.load(gzip.open(path)).get("Handbook") or {}).get("Place") or "").strip() or None
 
 
+stats_by_cost = {}  # custo → {nome: [atributo, quantas vezes os guias usam]}
+fixed_by_cost = {}  # custo → atributo fixo que os guias trazem
 by_sonata_cost = {}
 for eid, e in echoes.items():
     for sid in e.get("sonatas", []):
@@ -221,6 +223,11 @@ def build_of(block):
         main_stat = en_text((a.get("attribute") or {}).get("texts"))
         sub = en_text((a.get("attribute2") or {}).get("texts"))
         slots.append({"cost": a.get("cost"), "stat": stat_name(main_stat) if main_stat else None, "fixed": stat_name(sub) if sub else None})
+        if main_stat and a.get("cost") in (1, 3, 4):
+            st = stat_name(main_stat)
+            stats_by_cost.setdefault(a["cost"], {}).setdefault(st["name"], [st, 0])[1] += 1
+            if sub:
+                fixed_by_cost.setdefault(a["cost"], collections.Counter())[json.dumps(stat_name(sub), ensure_ascii=False)] += 1
     if not out_sets and not main and not slots:
         return None
     placed, short = assign(out_sets, main, slots)
@@ -249,6 +256,34 @@ def skills_of(d, rd):
     return out
 
 
+weapon_details = {r[0]: json.loads(r[1]) for r in db.execute("select id, data from weapon_detail")}
+
+
+def clean_rich(t):
+    """Texto da passiva: '{Cus:Sap,S=acúmulo P=acúmulos ...}' vira o plural; '**' fica (negrito)."""
+    return re.sub(r"\{Cus:[^}]*?P=(\S+)[^}]*\}", r"\1", t or "").strip() or None
+
+
+def weapon_entry(w):
+    det = weapon_details.get(w["id"]) or {}
+    stats = []
+    for s in det.get("stats", []):
+        last = (s.get("levels") or [{}])[-1]
+        value = last.get("display") or (f"{last['value']:g}" if last.get("value") is not None else None)
+        stats.append({"name": s.get("name"), "value": value, "level": last.get("level")})
+    return {
+        "id": w["id"],
+        "name": pt(w["name"]),
+        "rarity": w.get("rarity"),
+        "type": w.get("weapon_type_id"),
+        "icon": url(w.get("icon")),
+        "art": url(det.get("art")),
+        "stats": stats,
+        "passive_name": det.get("passive_name"),
+        "passive": clean_rich(det.get("passive")),
+    }
+
+
 entries = []
 fetched = 0
 for r in resonators:
@@ -262,6 +297,7 @@ for r in resonators:
         "portrait": url(r.get("icon")),
         "card": url(((rd or {}).get("art") or {}).get("card")),
         "banner": url(((rd or {}).get("art") or {}).get("banner")),
+        "weapon_type": r.get("weapon_type_id"),
         "guide": None,
     }
     lst = os.path.join(APP, "raw", "kuro_guides", f"{r['id']}.json.gz")
@@ -306,7 +342,7 @@ out = {
     "source": "Guias da plataforma oficial da Kuro (o mais curtido de cada Resonator) + biblioteca do TETHYS",
     "untranslated": sorted(untranslated),
     "resonators": entries,
-    # Ecos e sonatas citados nos encaixes (candidatos de cada encaixe, eco principal).
+    # Catálogo para editar a build: todos os ecos, sonatas e armas da biblioteca.
     "echoes": {
         str(i): {
             "name": pt(echoes[i]["name"]),
@@ -315,13 +351,19 @@ out = {
             "class": CLASS_PT.get(echoes[i]["class"]),
             "place": place_of(i),
             "sonatas": [s for s in echoes[i].get("sonatas", []) if s in sonatas],
+            "skill": (echo_details.get(i) or {}).get("skill_short"),
         }
-        for i in sorted(used_echoes)
+        for i in sorted(echoes)
     },
     "sonatas": {
         str(i): {"name": pt(sonatas[i]["name"]), "icon": url(sonatas[i].get("icon")), "effects": sonatas[i].get("effects", [])}
-        for i in sorted(used_sonatas) if i in sonatas
+        for i in sorted(sonatas)
     },
+    "weapons": [weapon_entry(w) for w in sorted(weapons.values(), key=lambda w: (-(w.get("rarity") or 0), w.get("source_order") or 0))],
+    # Atributo principal por custo: os que os guias usam, do mais usado ao menos. Não é a lista
+    # completa do jogo (a fonte não traz uma confiável); é o que dá para escolher sem inventar.
+    "main_stats": {str(c): [v[0] for v in sorted(d.values(), key=lambda v: -v[1])] for c, d in sorted(stats_by_cost.items())},
+    "fixed_stats": {str(c): json.loads(cnt.most_common(1)[0][0]) for c, cnt in fixed_by_cost.items()},
 }
 dest = os.path.join(ROOT, "prototype", "builds.data.js")
 with open(dest, "w", encoding="utf-8") as f:
