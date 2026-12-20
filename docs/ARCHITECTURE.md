@@ -43,6 +43,10 @@
   - **Cimática de ressonância**: figura de Chladni por página, parada depois de assentar.
 - `Store::usage()` (em `app.rs`): índice reverso preguiçoso material → Resonators/armas que o usam (ascensão, habilidades, nós de atributo). Alimenta "Quem mais usa".
 - `views/sky.rs`: **Céu do Tethys**, o Início de fato. Arranjos, camadas, constelações (`sky_groups`), Sentinela, órbitas com singularidade central, buraco negro e convocação da ficha. Ver [SKY.md](SKY.md).
+  - `sky.rs` guarda o estado (`SkyState`, camadas, arranjos) e monta a tela. O resto mora em `views/sky/`, um arquivo por assunto:
+    - `canvas.rs` é o passe do quadro (câmera, projeção, camadas, estrelas, cliques).
+    - `synergy.rs` tem o grafo, as constelações e as figuras, com os testes.
+    - Os outros: `relations.rs`, `draw.rs`, `hud.rs`, `inspector.rs`, `footer.rs`, `summon.rs` (abrir e voltar da ficha), `ambience.rs`, mais os instrumentos que já existiam.
 - **Versão web** ([WEB.md](WEB.md)):
   - `tethys-sync/http.rs`: o trait `Http` e o paralelismo que vira sequência no navegador.
   - `tethys-sync/web.rs`: os bancos no `memvfs`.

@@ -1,6 +1,6 @@
 # Céu do Tethys
 
-O Início do app (`crates/tethys-app/src/views/sky.rs`). Cada Resonator é uma estrela. As posições, os grupos e as ligações saem dos dados sincronizados (perfil, guias oficiais da Kuro); nada está escrito à mão.
+O Início do app (`crates/tethys-app/src/views/sky.rs`, com os módulos em `views/sky/`). Cada Resonator é uma estrela. As posições, os grupos e as ligações saem dos dados sincronizados (perfil, guias oficiais da Kuro); nada está escrito à mão.
 
 ## Arranjos (teclas 1–4)
 

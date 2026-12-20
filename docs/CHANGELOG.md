@@ -4,6 +4,17 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ---
 
+## [Não lançado]
+
+### Alterado
+- **Céu dividido em módulos** (sem mudança de comportamento).
+  - O `views/sky.rs` caiu de 6.440 para 1.340 linhas e guarda o estado e a montagem da tela.
+  - O resto foi para `views/sky/`: grafo e constelações (`synergy.rs`, com os testes), relações, desenho, controles, inspetor, rodapé, convocação e volta da ficha (`summon.rs`) e o fundo vivo (`ambience.rs`).
+  - O `canvas()` perdeu os blocos soltos (rodapé, legenda, convocação, volta, poeira, Via Láctea e estrela cadente) e foi para `canvas.rs`.
+  - Uma conferência linha a linha contra a versão anterior confirmou que o código movido não mudou.
+
+---
+
 ## [0.1.7 · 2026-12-20] — Armas no plano de farm e habilidades inerentes
 
 ### Adicionado
