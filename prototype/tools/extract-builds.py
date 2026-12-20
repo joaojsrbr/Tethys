@@ -109,18 +109,30 @@ COST_OF_CLASS = {0: 1, 1: 3, 2: 4, 3: 4}
 CLASS_PT = {0: "Comum", 1: "Elite", 2: "Soberano", 3: "Calamidade"}  # "Classe …" do Handbook PT
 
 
+_raw = {}
+
+
+def raw_echo(eid):
+    if eid not in _raw:
+        path = os.path.join(APP, "raw", "encore", "echo", f"{eid}.pt.json.gz")
+        _raw[eid] = json.load(gzip.open(path)) if os.path.exists(path) else {}
+    return _raw[eid]
+
+
 def place_of(eid):
     """Região do Handbook PT; só 47 dos 319 ecos trazem — o resto fica sem região."""
-    path = os.path.join(APP, "raw", "encore", "echo", f"{eid}.pt.json.gz")
-    if not os.path.exists(path):
-        return None
-    return ((json.load(gzip.open(path)).get("Handbook") or {}).get("Place") or "").strip() or None
+    return ((raw_echo(eid).get("Handbook") or {}).get("Place") or "").strip() or None
 
+
+# Ecos que dá para equipar numa build 5★: PhantomType 1 (o eco normal; o 2 são cópias de evento
+# e de modo especial, com o mesmo nome) e QualityId 5 (pode sair dourado). 319 → ~227, sem nomes
+# repetidos.
+PLAYABLE = {eid for eid in echoes if raw_echo(eid).get("PhantomType") == 1 and raw_echo(eid).get("QualityId") == 5}
 
 stats_by_cost = {}  # custo → {nome: [atributo, quantas vezes os guias usam]}
 fixed_by_cost = {}  # custo → atributo fixo que os guias trazem
 by_sonata_cost = {}
-for eid, e in echoes.items():
+for eid, e in ((k, v) for k, v in echoes.items() if k in PLAYABLE):
     for sid in e.get("sonatas", []):
         by_sonata_cost.setdefault((sid, COST_OF_CLASS.get(e["class"])), []).append(eid)
 used_echoes, used_sonatas = set(), set()
@@ -443,7 +455,7 @@ out = {
             "sonatas": [s for s in echoes[i].get("sonatas", []) if s in sonatas],
             "skill": (echo_details.get(i) or {}).get("skill_short"),
         }
-        for i in sorted(echoes)
+        for i in sorted(echoes) if i in PLAYABLE or i in used_echoes
     },
     "sonatas": {
         str(i): {"name": pt(sonatas[i]["name"]), "icon": url(sonatas[i].get("icon")), "effects": sonatas[i].get("effects", [])}

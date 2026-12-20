@@ -223,20 +223,96 @@
   .chip:hover { border-color: var(--line-strong); color: var(--text); }
   .chip.on { border-color: var(--star); color: var(--star); background: var(--control); }
   .chip small { color: var(--faint); font-size: 11px; }
-  .filters { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); margin-bottom: var(--s2); }
-  .filters .search { height: 32px; grid-column: 1 / -1; }
   .dd { height: 32px; border-radius: var(--r-control); border: 1px solid var(--line-strong); background: var(--control); padding: 0 var(--s2); outline: none; min-width: 0; }
   .dd:focus { border-color: var(--muted); }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 6px; }
-  .tile { position: relative; text-align: left; display: flex; flex-direction: column; gap: 4px; padding: var(--s2); border-radius: var(--r-control); border: 1px solid var(--line); background: var(--base); min-width: 0; transition: border-color .15s, background-color .15s, transform .25s var(--ease); }
-  .tile:hover { border-color: var(--line-strong); transform: translateY(-1px); }
-  .tile.on { border-color: var(--star); background: var(--control); }
-  .tile img.e { width: 100%; height: 72px; object-fit: contain; }
-  .tile b { color: var(--star); font-size: var(--fs-label); font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
-  .tile span { color: var(--faint); font-size: 11px; }
-  .tile .sn { display: flex; gap: 2px; }
-  .tile .sn img { width: 14px; height: 14px; }
-  .tile em { position: absolute; top: 6px; left: 6px; font-style: normal; font-size: 10px; color: var(--text); background: var(--active); border-radius: 3px; padding: 0 4px; }
+  .btn.primary { background: var(--star); color: var(--base); border-color: var(--star); font-weight: 600; }
+  .btn.primary:hover:not(:disabled) { background: var(--text); border-color: var(--text); }
+  .btn.primary .num { font-size: 11px; opacity: .6; font-weight: 500; }
+  .btn kbd { font-family: var(--mono); font-size: 10px; color: var(--faint); border: 1px solid var(--line-strong); border-radius: 3px; padding: 0 4px; }
+  .eh-act { margin-top: var(--s3); }
+  .sn-row { display: flex; }
+  .sn-row img { width: 18px; height: 18px; }
+  .sn-row img + img { margin-left: -4px; }
+  .lnk.more { margin-top: var(--s2); font-size: var(--fs-label); }
+
+  /* ---- Biblioteca (folha sobre o compositor) ------------------------------------------- */
+  .composer { grid-column: 1; grid-row: 1; }
+  .sheet { grid-column: 1; grid-row: 1; z-index: 3; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; background: var(--base); display: flex; flex-direction: column; animation: sheetIn .12s linear both; }
+  .sheet[hidden] { display: none; }
+  .sheet > * { animation: rise .32s var(--ease) both; }
+  .sheet > .sh-res { animation-delay: .04s; }
+  .sheet.out { animation: sheetOut .19s var(--ease) both; pointer-events: none; }
+  /* o fundo entra quase de vez (sem ver o compositor por trás); o conteúdo sobe */
+  @keyframes sheetIn { from { opacity: 0; } }
+  @keyframes sheetOut { to { opacity: 0; transform: translate3d(0, 8px, 0); } }
+  .sh-top { position: sticky; top: 0; z-index: 2; background: var(--base); border-bottom: 1px solid var(--line); padding: var(--s5) var(--s5) var(--s3); display: flex; flex-direction: column; gap: var(--s3); }
+  .sh-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--s4); }
+  .sh-head h2 { margin: 4px 0 4px; font-size: var(--fs-page); line-height: 1.1; color: var(--star); font-weight: 650; letter-spacing: -0.015em; }
+  .sh-head p { margin: 0; color: var(--faint); font-size: var(--fs-label); max-width: 62ch; }
+  .sh-ctl { display: flex; gap: var(--s3); flex-wrap: wrap; align-items: center; }
+  .sh-ctl .search { flex: 1 1 260px; width: auto; }
+  .sh-ctl .seg button .num { font-size: 11px; color: var(--faint); margin-left: 2px; }
+  .sh-sons { display: flex; gap: 6px; flex-wrap: wrap; }
+  .sc { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px 0 6px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--muted); font-size: var(--fs-label); transition: border-color .15s, color .15s, background-color .15s; }
+  .sc:first-child { padding-left: 10px; }
+  .sc.ic { width: 34px; padding: 0; justify-content: center; }
+  .sc.ic img { opacity: .8; transition: opacity .15s, transform .2s var(--ease); }
+  .sc.ic:hover img { opacity: 1; transform: scale(1.1); }
+  .sc img { width: 20px; height: 20px; }
+  .sc small { font-size: 10px; color: var(--faint); }
+  .sc:hover { border-color: var(--line-strong); color: var(--text); }
+  .sc.on { border-color: var(--star); color: var(--star); background: var(--control); }
+  .sh-res { padding: var(--s4) var(--s5) var(--s5); display: flex; flex-direction: column; gap: var(--s5); flex: 1; }
+  .sh-group > .label { display: flex; gap: var(--s2); align-items: baseline; margin: 0 0 var(--s2); }
+  .sh-group > .label span { letter-spacing: 0; text-transform: none; font-weight: 400; font-size: var(--fs-label); }
+  .sh-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: var(--s2); }
+  .sh-grid.wide { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+  .et { position: relative; text-align: left; display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: var(--s3); border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--panel); transition: border-color .15s, background-color .15s, transform .25s var(--ease), opacity .15s; }
+  .et:hover { border-color: var(--line-strong); transform: translateY(-2px); }
+  .et.on { border-color: var(--star); background: var(--control); }
+  .et.over { opacity: .5; }
+  .et.over:hover { opacity: .85; }
+  .et .art { width: 100%; height: 104px; object-fit: contain; margin-bottom: var(--s2); transition: transform .3s var(--ease); }
+  .et:hover .art { transform: scale(1.05); }
+  .et b { color: var(--star); font-size: var(--fs-control); font-weight: 600; line-height: 1.25; overflow-wrap: break-word; }
+  .et .meta { color: var(--faint); font-size: 11px; }
+  .et .sons { display: flex; gap: 3px; margin-top: 2px; }
+  .et .sons img { width: 18px; height: 18px; }
+  .et .ov { color: var(--muted); font-size: 10px; }
+  .tags { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; gap: 4px; flex-wrap: wrap; z-index: 1; }
+  .tags em { font-style: normal; font-size: 10px; color: var(--text); background: var(--active); border-radius: 3px; padding: 0 5px; }
+  .tags em.eq { background: var(--star); color: var(--base); }
+  .wt { position: relative; text-align: left; display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: var(--s3); align-items: center; padding: var(--s3); border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--panel); transition: border-color .15s, background-color .15s, transform .25s var(--ease); }
+  .wt:hover { border-color: var(--line-strong); transform: translateY(-2px); }
+  .wt.on { border-color: var(--star); background: var(--control); }
+  .wt .art { width: 72px; height: 72px; }
+  .wt .tags { position: static; margin-bottom: 4px; min-height: 0; }
+  .wt b { display: block; color: var(--star); font-size: var(--fs-control); font-weight: 600; line-height: 1.25; }
+  .wt .st { display: block; font-size: 11px; }
+  .wt .meta { display: block; color: var(--faint); font-size: 11px; margin-top: 2px; }
+  .sh-empty { color: var(--faint); font-size: var(--fs-control); padding: var(--s6) 0; text-align: center; }
+  .sh-peek { position: sticky; bottom: 0; z-index: 2; display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: var(--s4); align-items: start; padding: var(--s3) var(--s5); background: var(--panel); border-top: 1px solid var(--line-strong); min-height: 88px; }
+  .sh-peek > img { width: 64px; height: 64px; object-fit: contain; }
+  .sh-peek .pkf { width: 64px; height: 64px; }
+  .sh-peek .pk-hint { grid-column: 1 / -1; color: var(--faint); font-size: var(--fs-label); align-self: center; }
+  .pk-top { display: flex; gap: var(--s3); align-items: baseline; flex-wrap: wrap; }
+  .pk-top b { color: var(--star); font-size: var(--fs-control); font-weight: 600; }
+  .pk-top span { color: var(--faint); font-size: 11px; }
+  .sh-peek p { margin: 4px 0 0; color: var(--muted); font-size: var(--fs-label); line-height: 1.5; max-width: 96ch; }
+  .sh-peek p b { color: var(--text); }
+  .pk-sons { display: flex; gap: var(--s3); flex-wrap: wrap; margin-top: 6px; }
+  .pk-sons span { display: inline-flex; align-items: center; gap: 4px; color: var(--text); font-size: 11px; }
+  .pk-sons img { width: 16px; height: 16px; }
+  .sheet .et, .sheet .wt { animation: rise .35s var(--ease) both; animation-delay: calc(var(--i) * .012s); }
+  @media (max-width: 1160px) { .sheet { position: fixed; inset: 0; z-index: 50; } }
+  @media (max-width: 760px) {
+    .sh-top, .sh-res { padding-left: var(--s4); padding-right: var(--s4); }
+    .sh-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .sh-grid.wide { grid-template-columns: 1fr; }
+    .sh-top { position: static; }
+    .sh-group > .label { flex-wrap: wrap; }
+  }
+  @media (hover: none) { .sh-peek { display: none; } } /* sem mouse não há prévia por cima */
   .opts { display: flex; flex-direction: column; gap: 6px; }
   .opt { position: relative; text-align: left; display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; gap: var(--s3); align-items: center; padding: var(--s2); border: 1px solid var(--line); border-radius: var(--r-control); background: var(--base); transition: border-color .15s, background-color .15s, transform .25s var(--ease); }
   button.opt:hover { border-color: var(--line-strong); transform: translateX(2px); }
@@ -344,7 +420,7 @@
   .insp.enter .insp-body > :nth-child(3) { animation-delay: .1s; }
   .insp.enter .insp-body > :nth-child(4) { animation-delay: .15s; }
   .insp.enter .insp-body > :nth-child(5) { animation-delay: .2s; }
-  .insp.enter .grid .tile, .insp.enter .opts .opt { animation: rise .4s var(--ease) both; animation-delay: calc(.15s + var(--i) * .02s); }
+  .insp.enter .opts .opt { animation: rise .4s var(--ease) both; animation-delay: calc(.15s + var(--i) * .02s); }
   .insp .bump { animation: art .35s var(--ease); }
 
   @media (max-width: 1320px) { .slot { min-height: 244px; } }
@@ -383,6 +459,7 @@
   <div class="bench">
     <main class="composer" id="composer"></main>
     <aside class="inspector" id="inspector" aria-live="polite"></aside>
+    <section class="sheet" id="sheet" role="dialog" aria-modal="false" aria-label="Biblioteca" hidden></section>
   </div>
 </div>
 
@@ -462,7 +539,7 @@ function diffCount(r, d) {
 const edited = r => !!saved[r.id] && diffCount(r, saved[r.id]) > 0;
 
 // target: 'char' | 'weapon' | número do encaixe
-const state = { q: '', els: new Set(), sel: null, target: 'char', focusSet: null, confirmBase: null, pick: { cost: null, sonata: '', q: '' }, wq: '' };
+const state = { q: '', els: new Set(), sel: null, target: 'char', focusSet: null, confirmBase: null, pick: { cost: null, sonata: '', q: '' }, wpick: { rar: null, q: '' }, sheet: null };
 const elements = [...new Map(all.map(r => [r.element.key, r.element])).values()].filter(e => e.key);
 let lastSlots = null; // para animar só os encaixes que mudam
 const current = () => all.find(x => x.id === state.sel);
@@ -715,27 +792,18 @@ function weaponPanel(r, d) {
   const g = r.guide;
   const w = W.get(d.weapon);
   const guideIds = g ? g.weapons.map(x => x.id) : [];
-  const q = state.wq.trim().toLowerCase();
-  const list = D.weapons.filter(x => x.type === r.weapon_type && (!q || x.name.toLowerCase().includes(q)))
-    .sort((a, b) => {
-      const ga = guideIds.indexOf(a.id), gb = guideIds.indexOf(b.id);
-      if ((ga >= 0) !== (gb >= 0)) return ga >= 0 ? -1 : 1;
-      if (ga >= 0) return ga - gb;
-      return (b.rarity || 0) - (a.rarity || 0);
-    });
+  const list = D.weapons.filter(x => x.type === r.weapon_type);
+  const guideList = guideIds.map(id => W.get(id)).filter(Boolean);
   const [a, c] = w ? (RAR[w.rarity] || RAR[1]) : ['#27272A', '#18181B'];
   return `<div class="insp-art" style="background:linear-gradient(160deg, ${a}38, ${c}1f), var(--control)"><div class="big">${w ? `<img src="${w.art || w.icon}" alt="">` : '<div class="ph">Nenhuma arma escolhida</div>'}</div></div>
   <div class="insp-body">
-    <div class="insp-title"><div><span class="label">Arma</span><h4>${w ? esc(w.name) : 'Escolher arma'}</h4><p>${w ? `<span style="color:${a}">${stars(w.rarity)}</span>` : 'Escolha na lista abaixo'}</p></div>
+    <div class="insp-title"><div><span class="label">Arma</span><h4>${w ? esc(w.name) : 'Escolher arma'}</h4><p>${w ? `<span style="color:${a}">${stars(w.rarity)}</span>` : 'Nenhuma arma escolhida'}</p></div>
       ${w ? `<button class="btn ghost" data-act="weapon-clear">Remover</button>` : ''}</div>
     ${w ? `<div class="sec"><div class="label">Atributos <span>Nv. ${w.stats[0] ? w.stats[0].level : '—'}</span></div><div class="kvs">${w.stats.map((s, i) => `<div class="kvr"><span>${esc(s.name)}${i === 0 ? ' base' : ''}</span><strong class="num">${statVal(s)}</strong></div>`).join('')}</div></div>
       ${w.passive ? `<div class="sec"><div class="label">${esc(w.passive_name || 'Passiva')} <span>refinamento 1 a 5</span></div><div class="passive">${rich(w.passive)}</div></div>` : ''}` : ''}
-    <div class="sec"><div class="label">Trocar arma <span>${plural(list.length, 'arma', 'armas')} do tipo</span></div>
-      <div class="filters"><input class="search" data-wq placeholder="Buscar arma" value="${esc(state.wq)}" aria-label="Buscar arma"></div>
-      <div class="opts">${list.length ? list.map((x, i) => {
-        const gi = guideIds.indexOf(x.id);
-        return `<button class="opt ${x.id === d.weapon ? 'on' : ''}" data-weapon="${x.id}" style="--i:${Math.min(i, 14)}">${frame(x)}<div style="min-width:0"><b>${esc(x.name)} <span style="display:inline;color:${rar(x.rarity)}">${stars(x.rarity)}</span></b><span>ATQ ${statVal(x.stats[0])}${x.stats[1] ? ` · ${esc(x.stats[1].name)} ${statVal(x.stats[1])}` : ''}</span></div>${gi >= 0 ? `<em>${gi + 1}ª do guia</em>` : ''}</button>`;
-      }).join('') : '<div class="empty-pick">Nenhuma arma com esse nome.</div>'}</div>
+    <div class="sec"><div class="label">${w ? 'Trocar arma' : 'Escolher arma'} <span>${plural(list.length, 'arma', 'armas')} do tipo</span></div>
+      <button class="btn primary" data-act="open-weapons">Abrir arsenal <span class="num">${list.length}</span></button>
+      ${guideList.length ? `<div class="label" style="margin-top:var(--s4)">Armas do guia</div><div class="opts">${guideList.map((x, i) => `<button class="opt ${x.id === d.weapon ? 'on' : ''}" data-weapon="${x.id}" style="--i:${i}">${frame(x)}<div style="min-width:0"><b>${esc(x.name)} <span style="display:inline;color:${rar(x.rarity)}">${stars(x.rarity)}</span></b><span>ATQ ${statVal(x.stats[0])}${x.stats[1] ? ` · ${esc(x.stats[1].name)} ${statVal(x.stats[1])}` : ''}</span></div><em>${i + 1}ª</em></button>`).join('')}</div>` : ''}
     </div>
   </div>`;
 }
@@ -777,21 +845,21 @@ function slotPanel(r, d, i) {
   const guideEcho = base && base.echo;
   // Sonata desta peça: as do eco escolhido; sem eco, as da formação + a do guia para o encaixe.
   const sonOpts = e ? e.sonatas : [...new Set([base && base.sonata, ...d.slots.map(x => x.sonata)].filter(x => x != null))];
-  const p = state.pick;
-  const q = p.q.trim().toLowerCase();
-  const pool = Object.entries(D.echoes).filter(([, x]) => (p.cost == null || x.cost === p.cost) && (!p.sonata || x.sonatas.includes(Number(p.sonata))) && (!q || x.name.toLowerCase().includes(q)))
-    .sort((a, b) => (Number(a[0]) !== guideEcho) - (Number(b[0]) !== guideEcho)
-      || !a[1].sonatas.includes(s.sonata) - !b[1].sonatas.includes(s.sonata)
-      || b[1].cost - a[1].cost || a[1].name.localeCompare(b[1].name, 'pt'));
-  const sonList = Object.entries(D.sonatas).sort((a, b) => a[1].name.localeCompare(b[1].name, 'pt'));
+  // Sugestões rápidas: o do guia e os da sonata da peça no mesmo custo (a lista toda fica na biblioteca).
+  const sugs = Object.entries(D.echoes)
+    .filter(([id, x]) => Number(id) !== s.echo && (Number(id) === guideEcho || (s.sonata != null && x.sonatas.includes(s.sonata) && x.cost === cost)))
+    .sort((a, b) => (Number(a[0]) !== guideEcho) - (Number(b[0]) !== guideEcho) || (b[1].class === 'Calamidade') - (a[1].class === 'Calamidade') || a[1].name.localeCompare(b[1].name, 'pt'))
+    .slice(0, 4);
   const pctLv = lv / ES.max_level * 100;
+  const openBtn = `<button class="btn primary" data-act="open-echoes">${e ? 'Trocar eco' : 'Escolher eco'} <span class="num">${ECHO_N}</span></button>`;
   return `<div class="eh">
     <div class="eh-art">${e ? `<img src="${e.icon}" alt="">` : `<div class="ph">${so ? `<img src="${so.icon}" alt="">` : '+'}</div>`}</div>
     <div class="eh-info">
       <span class="label">Encaixe ${two(i + 1)} · custo ${cost}</span>
       <h4>${e ? esc(e.name) : 'Sem eco'}</h4>
-      <p>${e ? `Classe ${esc(e.class)}${e.place ? ' · ' + esc(e.place) : ''}` : (so ? `O guia pede uma peça de ${esc(so.name)}` : 'Escolha um eco na lista abaixo')}</p>
+      <p>${e ? `Classe ${esc(e.class)}${e.place ? ' · ' + esc(e.place) : ''}` : (so ? `O guia pede uma peça de ${esc(so.name)}` : 'Nenhum eco neste encaixe')}</p>
       ${so ? `<div class="eh-so"><img src="${so.icon}" alt="">${esc(so.name)}</div>` : ''}
+      <div class="eh-act">${openBtn}</div>
     </div>
     ${e ? `<button class="btn ghost eh-x" data-act="echo-clear">Remover</button>` : ''}
   </div>
@@ -825,21 +893,169 @@ function slotPanel(r, d, i) {
       <div class="chips">${sonOpts.length ? sonOpts.map(id => { const x = sonata(id); return x ? `<button class="chip ${s.sonata === id ? 'on' : ''}" data-sonata="${id}"><img src="${x.icon}" alt="">${esc(x.name)}</button>` : ''; }).join('') : '<span class="empty-pick">Escolha um eco para ver as sonatas dele.</span>'}
       ${!e && s.sonata != null ? '<button class="chip" data-sonata="">Nenhuma</button>' : ''}</div>
     </div>
-    <div class="sec"><div class="label">${e ? 'Trocar eco' : 'Escolher eco'} <span>${plural(pool.length, 'eco', 'ecos')} do jogo</span></div>
-      <p class="note" style="margin:0 0 var(--s2)">Qualquer eco serve em qualquer encaixe; o limite é o custo total de ${ES.total_cost}. O do guia e os da sonata desta peça vêm primeiro.</p>
-      <div class="filters">
-        <select class="dd"data-pick="cost" aria-label="Custo">${[null, 4, 3, 1].map(c => `<option value="${c ?? ''}" ${p.cost === c ? 'selected' : ''}>${c == null ? 'Qualquer custo' : `Custo ${c}`}</option>`).join('')}</select>
-        <select class="dd"data-pick="sonata" aria-label="Sonata"><option value="">Todas as sonatas</option>${sonList.map(([id, x]) => `<option value="${id}" ${String(p.sonata) === id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
-        <input class="search" data-pick="q" placeholder="Buscar eco" value="${esc(p.q)}" aria-label="Buscar eco">
-      </div>
-      <div class="grid">${pool.length ? pool.map(([id, x], k) => `<button class="tile ${Number(id) === s.echo ? 'on' : ''}" data-echo="${id}" style="--i:${Math.min(k, 18)}" title="${esc(x.name)}">
-        ${Number(id) === guideEcho ? '<em>guia</em>' : ''}
-        <img class="e" src="${x.icon}" alt="" loading="lazy">
-        <b>${esc(x.name)}</b><span>${esc(x.class)} · C${x.cost}</span>
-        <div class="sn">${x.sonatas.map(sid => sonata(sid) ? `<img src="${sonata(sid).icon}" alt="" title="${esc(sonata(sid).name)}">` : '').join('')}</div>
-      </button>`).join('') : '<div class="empty-pick">Nenhum eco com esses filtros.</div>'}</div>
-    </div>
+    ${sugs.length ? `<div class="sec"><div class="label">Sugestões rápidas <span>${guideEcho && guideEcho !== s.echo ? 'o do guia e ' : ''}os da sonata no custo ${cost}</span></div>
+      <div class="opts">${sugs.map(([id, x], k) => `<button class="opt" data-echo="${id}" style="--i:${k}"><img src="${x.icon}" alt="" loading="lazy"><div style="min-width:0"><b>${esc(x.name)}</b><span>${esc(x.class)} · custo ${x.cost}</span></div>${Number(id) === guideEcho ? '<em>guia</em>' : `<span class="sn-row">${sonIcons(x.sonatas)}</span>`}</button>`).join('')}</div>
+      <button class="lnk more" data-act="open-echoes">Ver os ${ECHO_N} ecos na biblioteca</button>
+    </div>` : ''}
   </div>`;
+}
+
+/* ---- Biblioteca: folha larga sobre o compositor (ecos e armas) ------------------------- */
+const sheetEl = document.getElementById('sheet');
+const ECHO_N = Object.keys(D.echoes).length;
+const costFree = (d, i) => ES.total_cost - d.slots.reduce((a, s, j) => a + (j === i ? 0 : (slotCost(s) || 0)), 0);
+function assignEcho(d, i, id) {
+  const s = d.slots[i], x = D.echoes[String(id)];
+  s.echo = Number(id);
+  if (!x.sonatas.includes(s.sonata)) s.sonata = x.sonatas[0] ?? null;
+  s.cost = x.cost;
+  const opts = mainPool(x.cost);
+  if (!opts.some(o => sameStat(o, s.stat))) s.stat = opts[0] || null;
+}
+const sonIcons = ids => ids.map(sid => sonata(sid) ? `<img src="${sonata(sid).icon}" alt="" title="${esc(sonata(sid).name)}">` : '').join('');
+
+function echoTile(id, x, d, i, guideEcho, free, k) {
+  const others = d.slots.map((s, j) => j !== i && s.echo === Number(id) ? two(j + 1) : null).filter(Boolean);
+  const on = d.slots[i].echo === Number(id);
+  const over = x.cost > free && !on;
+  return `<button class="et ${on ? 'on' : ''} ${over ? 'over' : ''}" data-pick-echo="${id}" data-peek="${id}" style="--i:${Math.min(k, 24)}" aria-pressed="${on}">
+    <span class="tags">${Number(id) === guideEcho ? '<em>guia</em>' : ''}${on ? '<em class="eq">equipado</em>' : ''}${others.length ? `<em>no ${others.join(', ')}</em>` : ''}</span>
+    <img class="art" src="${x.icon}" alt="" loading="lazy">
+    <b>${esc(x.name)}</b>
+    <span class="meta">${esc(x.class)} · <span class="num">C${x.cost}</span></span>
+    <span class="sons">${sonIcons(x.sonatas)}</span>
+    ${over ? `<span class="ov">passa do custo livre (${free})</span>` : ''}
+  </button>`;
+}
+
+function echoResults(r, d, i) {
+  const s = d.slots[i], p = state.pick, free = costFree(d, i);
+  const base = baseOf(r, d).slots[i], guideEcho = base && base.echo;
+  const q = p.q.trim().toLowerCase();
+  const all = Object.entries(D.echoes);
+  const hit = all.filter(([, x]) => (p.cost == null || x.cost === p.cost) && (!p.sonata || x.sonatas.includes(Number(p.sonata))) && (!q || x.name.toLowerCase().includes(q)));
+  const rank = ([id, x]) => [Number(id) !== guideEcho, !x.sonatas.includes(s.sonata), x.cost > free, -x.cost, x.class !== 'Calamidade'];
+  const cmp = (a, b) => { const ra = rank(a), rb = rank(b); for (let k = 0; k < ra.length; k++) if (ra[k] !== rb[k]) return ra[k] > rb[k] ? 1 : -1; return a[1].name.localeCompare(b[1].name, 'pt'); };
+  if (!hit.length) return `<div class="sh-empty">Nenhum eco com esses filtros. <button class="lnk" data-sh="reset">Limpar filtros</button></div>`;
+  let k = 0;
+  const grid = list => `<div class="sh-grid">${list.map(([id, x]) => echoTile(id, x, d, i, guideEcho, free, k++)).join('')}</div>`;
+  const filtered = p.cost != null || p.sonata || q;
+  if (filtered) return `<div class="sh-group"><h3 class="label">${plural(hit.length, 'resultado', 'resultados')}</h3>${grid(hit.sort(cmp))}</div>`;
+  // Sem filtro: sugeridos para a peça (o do guia + os da sonata dela), depois todos por custo.
+  const sug = hit.filter(([id, x]) => Number(id) === guideEcho || (s.sonata != null && x.sonatas.includes(s.sonata))).sort(cmp).slice(0, 12);
+  const sugIds = new Set(sug.map(([id]) => id));
+  const so = sonata(s.sonata);
+  return (sug.length ? `<div class="sh-group"><h3 class="label">Sugeridos para esta peça <span>${so ? `o do guia e os de ${esc(so.name)}` : 'o do guia'}</span></h3>${grid(sug)}</div>` : '')
+    + [4, 3, 1].map(c => {
+      const list = hit.filter(([id, x]) => x.cost === c && !sugIds.has(id)).sort(cmp);
+      return list.length ? `<div class="sh-group"><h3 class="label">Custo ${c} <span>${plural(list.length, 'eco', 'ecos')}${c > free ? ` · passa do custo livre (${free})` : ''}</span></h3>${grid(list)}</div>` : '';
+    }).join('');
+}
+
+function echoPeek(id) {
+  const x = D.echoes[String(id)];
+  if (!x) return '<div class="pk-hint">Passe o mouse num eco para ver a habilidade e as sonatas.</div>';
+  return `<img src="${x.icon}" alt="">
+    <div style="min-width:0">
+      <div class="pk-top"><b>${esc(x.name)}</b><span>${esc(x.class)} · custo ${x.cost}${x.place ? ' · ' + esc(x.place) : ''}</span></div>
+      <p>${x.skill ? esc(x.skill) : 'A biblioteca não traz o texto da habilidade deste eco.'}</p>
+      <div class="pk-sons">${x.sonatas.map(sid => sonata(sid) ? `<span><img src="${sonata(sid).icon}" alt="">${esc(sonata(sid).name)}</span>` : '').join('')}</div>
+    </div>`;
+}
+
+function echoSheet(r, d, i) {
+  const s = d.slots[i], p = state.pick, free = costFree(d, i);
+  const counts = c => Object.values(D.echoes).filter(x => c == null || x.cost === c).length;
+  const used = new Map();
+  Object.values(D.echoes).forEach(x => x.sonatas.forEach(sid => used.set(sid, (used.get(sid) || 0) + 1)));
+  const sons = [...used.keys()].filter(sonata).sort((a, b) => (b === s.sonata) - (a === s.sonata) || sonata(a).name.localeCompare(sonata(b).name, 'pt'));
+  return `<div class="sh-top">
+    <div class="sh-head">
+      <div><span class="label">Encaixe ${two(i + 1)} · custo livre ${free} de ${ES.total_cost}</span><h2>Biblioteca de ecos</h2>
+        <p>${ECHO_N} ecos que podem sair dourados (5★). Qualquer um serve em qualquer encaixe; o custo total não passa de ${ES.total_cost}.</p></div>
+      <button class="btn" data-sh="close">Fechar <kbd>Esc</kbd></button>
+    </div>
+    <div class="sh-ctl">
+      <input class="search" data-sq placeholder="Buscar eco pelo nome" value="${esc(p.q)}" aria-label="Buscar eco" autocomplete="off">
+      <div class="seg" role="group" aria-label="Custo">${[null, 4, 3, 1].map(c => `<button class="${p.cost === c ? 'on' : ''}" data-scost="${c ?? ''}">${c == null ? 'Todos' : `Custo ${c}`} <span class="num">${counts(c)}</span></button>`).join('')}</div>
+    </div>
+    <div class="sh-sons" role="group" aria-label="Sonata">
+      <button class="sc ${!p.sonata ? 'on' : ''}" data-sson="">Todas as sonatas</button>
+      ${sons.map(sid => { const on = String(p.sonata) === String(sid), mine = sid === s.sonata;
+        return `<button class="sc ${on || mine ? 'named' : 'ic'} ${on ? 'on' : ''}" data-sson="${sid}" title="${esc(sonata(sid).name)} · ${used.get(sid)} ecos" aria-label="${esc(sonata(sid).name)}" aria-pressed="${on}"><img src="${sonata(sid).icon}" alt="">${on || mine ? `${esc(sonata(sid).name)}${mine ? '<small>desta peça</small>' : ''}` : ''}</button>`; }).join('')}
+    </div>
+  </div>
+  <div class="sh-res" id="sh-res">${echoResults(r, d, i)}</div>
+  <div class="sh-peek" id="sh-peek">${echoPeek(s.echo)}</div>`;
+}
+
+/* Arsenal: armas do tipo do Resonator */
+function weaponResults(r, d) {
+  const g = r.guide, ids = g ? g.weapons.map(x => x.id) : [];
+  const q = state.wpick.q.trim().toLowerCase(), rr = state.wpick.rar;
+  const list = D.weapons.filter(x => x.type === r.weapon_type && (rr == null || x.rarity === rr) && (!q || x.name.toLowerCase().includes(q)))
+    .sort((a, b) => { const ga = ids.indexOf(a.id), gb = ids.indexOf(b.id); if ((ga >= 0) !== (gb >= 0)) return ga >= 0 ? -1 : 1; if (ga >= 0) return ga - gb; return (b.rarity || 0) - (a.rarity || 0) || a.name.localeCompare(b.name, 'pt'); });
+  if (!list.length) return `<div class="sh-empty">Nenhuma arma com esses filtros. <button class="lnk" data-sh="reset">Limpar filtros</button></div>`;
+  return `<div class="sh-group"><h3 class="label">${plural(list.length, 'arma', 'armas')}</h3><div class="sh-grid wide">${list.map((x, k) => {
+    const gi = ids.indexOf(x.id), on = x.id === d.weapon;
+    return `<button class="wt ${on ? 'on' : ''}" data-pick-weapon="${x.id}" data-peekw="${x.id}" style="--i:${Math.min(k, 24)}" aria-pressed="${on}">
+      ${frame(x, 'frame art')}
+      <div style="min-width:0"><span class="tags">${gi >= 0 ? `<em>${gi + 1}ª do guia</em>` : ''}${on ? '<em class="eq">equipada</em>' : ''}</span>
+        <b>${esc(x.name)}</b><span class="st" style="color:${rar(x.rarity)}">${stars(x.rarity)}</span>
+        <span class="meta num">ATQ ${statVal(x.stats[0])}${x.stats[1] ? ` · ${esc(x.stats[1].name)} ${statVal(x.stats[1])}` : ''}</span></div>
+    </button>`;
+  }).join('')}</div></div>`;
+}
+function weaponPeek(id) {
+  const w = W.get(Number(id));
+  if (!w) return '<div class="pk-hint">Passe o mouse numa arma para ver a passiva.</div>';
+  return `${frame(w, 'frame pkf')}<div style="min-width:0"><div class="pk-top"><b>${esc(w.name)}</b><span>${stars(w.rarity)} · Nv. ${w.stats[0] ? w.stats[0].level : '—'}</span></div>
+    ${w.passive ? `<p><b>${esc(w.passive_name || 'Passiva')}</b> · ${rich(w.passive)}</p>` : '<p>Sem passiva na biblioteca.</p>'}</div>`;
+}
+function weaponSheet(r, d) {
+  const n = rr => D.weapons.filter(x => x.type === r.weapon_type && (rr == null || x.rarity === rr)).length;
+  return `<div class="sh-top">
+    <div class="sh-head">
+      <div><span class="label">Arma de ${esc(r.name)}</span><h2>Arsenal</h2><p>${plural(n(null), 'arma', 'armas')} do mesmo tipo. As do guia vêm primeiro.</p></div>
+      <button class="btn" data-sh="close">Fechar <kbd>Esc</kbd></button>
+    </div>
+    <div class="sh-ctl">
+      <input class="search" data-sq placeholder="Buscar arma pelo nome" value="${esc(state.wpick.q)}" aria-label="Buscar arma" autocomplete="off">
+      <div class="seg" role="group" aria-label="Raridade">${[null, 5, 4, 3].filter(x => x == null || n(x)).map(x => `<button class="${state.wpick.rar === x ? 'on' : ''}" data-srar="${x ?? ''}">${x == null ? 'Todas' : stars(x)} <span class="num">${n(x)}</span></button>`).join('')}</div>
+    </div>
+  </div>
+  <div class="sh-res" id="sh-res">${weaponResults(r, d)}</div>
+  <div class="sh-peek" id="sh-peek">${weaponPeek(d.weapon)}</div>`;
+}
+
+function renderSheet(results = false) {
+  const r = current(), sh = state.sheet;
+  if (!sh || !r) return;
+  const d = draftOf(r);
+  if (results) { document.getElementById('sh-res').innerHTML = sh.kind === 'echo' ? echoResults(r, d, sh.slot) : weaponResults(r, d); return; }
+  const top = sheetEl.scrollTop;
+  sheetEl.innerHTML = sh.kind === 'echo' ? echoSheet(r, d, sh.slot) : weaponSheet(r, d);
+  sheetEl.scrollTop = top;
+}
+function openSheet(kind, slot, from) {
+  state.sheet = { kind, slot, from };
+  if (kind === 'echo') state.pick = { cost: null, sonata: '', q: '' };
+  else state.wpick = { rar: null, q: '' };
+  sheetEl.classList.remove('out');
+  sheetEl.hidden = false;
+  sheetEl.setAttribute('aria-label', kind === 'echo' ? 'Biblioteca de ecos' : 'Arsenal');
+  renderSheet();
+  sheetEl.scrollTop = 0;
+  sheetEl.querySelector('[data-sq]')?.focus({ preventScroll: true });
+}
+function closeSheet(instant = false) {
+  if (!state.sheet) return;
+  const from = state.sheet.from;
+  state.sheet = null;
+  const done = () => { sheetEl.hidden = true; sheetEl.classList.remove('out'); sheetEl.innerHTML = ''; };
+  if (instant || matchMedia('(prefers-reduced-motion: reduce)').matches) done();
+  else { sheetEl.classList.add('out'); setTimeout(done, 190); }
+  if (from) document.querySelector(from)?.focus({ preventScroll: true });
 }
 
 function renderInspector(enter = false) {
@@ -868,6 +1084,7 @@ function mutate(fn, focusSel) {
   persist();
   renderComposer(false);
   renderInspector(false);
+  if (state.sheet) renderSheet(); // custo livre e "equipado" mudam com a edição
   refreshRow(r);
   if (focusSel) document.querySelector(focusSel)?.focus({ preventScroll: true });
 }
@@ -890,7 +1107,8 @@ function pickDefaults(d, i) {
 function render(enter = false) { renderComposer(enter); renderInspector(enter); }
 
 function select(id) {
-  state.sel = id; state.target = 'char'; state.confirmBase = null; state.wq = ''; lastSlots = null;
+  closeSheet(true);
+  state.sel = id; state.target = 'char'; state.confirmBase = null; lastSlots = null;
   history.replaceState(null, '', '#' + id);
   markList(true); render(true);
   document.getElementById('composer').scrollTop = 0;
@@ -953,7 +1171,13 @@ comp.addEventListener('click', e => {
   const c = e.target.closest('[data-target]');
   if (c) { setTarget(c.dataset.target, `[data-target="${c.dataset.target}"]`); return; }
   const p = e.target.closest('.slot');
-  if (p) { const i = Number(p.dataset.slot); setTarget(i, `.slot[data-slot="${i}"]`); }
+  if (p) {
+    const i = Number(p.dataset.slot), empty = draftOf(r).slots[i].echo == null;
+    // Encaixe vazio: abre o painel e já a biblioteca, que é o que se quer fazer ali.
+    if (empty && state.target === i) { openSheet('echo', i, `.slot[data-slot="${i}"]`); return; }
+    setTarget(i, `.slot[data-slot="${i}"]`);
+    if (empty) openSheet('echo', i, `.slot[data-slot="${i}"]`);
+  }
 });
 // Prévia do nível ao passar o mouse na trilha.
 comp.addEventListener('mouseover', e => {
@@ -981,6 +1205,8 @@ insp.addEventListener('click', e => {
     if (act.dataset.act === 'weapon-clear') mutate(d => { d.weapon = null; });
     if (act.dataset.act === 'echo-clear') mutate(d => { d.slots[t].echo = null; });
     if (act.dataset.act === 'subs-clear') mutate(d => { d.slots[t].subs = []; }, '[data-sub-stat="0"]');
+    if (act.dataset.act === 'open-echoes') openSheet('echo', t, '[data-act="open-echoes"]');
+    if (act.dataset.act === 'open-weapons') openSheet('weapon', null, '[data-act="open-weapons"]');
     return;
   }
   const step = e.target.closest('[data-lvstep]');
@@ -1000,15 +1226,8 @@ insp.addEventListener('click', e => {
   }
   const ec = e.target.closest('[data-echo]');
   if (ec) {
-    mutate(d => {
-      const s = d.slots[t], x = D.echoes[ec.dataset.echo];
-      s.echo = Number(ec.dataset.echo);
-      if (!x.sonatas.includes(s.sonata)) s.sonata = x.sonatas[0] ?? null;
-      s.cost = x.cost;
-      const opts = mainPool(x.cost);
-      if (!opts.some(o => sameStat(o, s.stat))) s.stat = opts[0] || null;
-    });
-    insp.querySelector('.insp-art .big')?.classList.add('bump');
+    mutate(d => assignEcho(d, t, ec.dataset.echo));
+    insp.querySelector('.eh-art')?.classList.add('bump');
   }
 });
 insp.addEventListener('change', e => {
@@ -1042,18 +1261,62 @@ insp.addEventListener('input', e => {
     insp.querySelector('[data-lvout]').textContent = `+${lv}`;
     return;
   }
-  if (e.target.matches('[data-wq]')) { state.wq = e.target.value; renderInspector(false); const f = insp.querySelector('[data-wq]'); f.focus(); f.setSelectionRange(f.value.length, f.value.length); return; }
-  const k = e.target.dataset.pick;
-  if (!k) return;
-  state.pick[k] = k === 'cost' ? (e.target.value === '' ? null : Number(e.target.value)) : e.target.value;
-  renderInspector(false);
-  const f = insp.querySelector(`[data-pick="${k}"]`);
-  f?.focus();
-  if (k === 'q') f.setSelectionRange(f.value.length, f.value.length);
 });
+
+/* Biblioteca */
+sheetEl.addEventListener('click', e => {
+  const r = current(), sh = state.sheet;
+  if (!sh) return;
+  const c = e.target.closest('[data-sh]');
+  if (c) {
+    if (c.dataset.sh === 'close') closeSheet();
+    if (c.dataset.sh === 'reset') { if (sh.kind === 'echo') state.pick = { cost: null, sonata: '', q: '' }; else state.wpick = { rar: null, q: '' }; renderSheet(); }
+    return;
+  }
+  const sc = e.target.closest('[data-scost]');
+  if (sc) { state.pick.cost = sc.dataset.scost === '' ? null : Number(sc.dataset.scost); renderSheet(); return; }
+  const ss = e.target.closest('[data-sson]');
+  if (ss) { state.pick.sonata = state.pick.sonata === ss.dataset.sson ? '' : ss.dataset.sson; renderSheet(); return; }
+  const sr = e.target.closest('[data-srar]');
+  if (sr) { state.wpick.rar = sr.dataset.srar === '' ? null : Number(sr.dataset.srar); renderSheet(); return; }
+  const pe = e.target.closest('[data-pick-echo]');
+  if (pe) {
+    const i = sh.slot;
+    closeSheet(true);
+    mutate(d => assignEcho(d, i, pe.dataset.pickEcho), `.slot[data-slot="${i}"]`);
+    document.querySelector('.eh-art')?.classList.add('bump');
+    return;
+  }
+  const pw = e.target.closest('[data-pick-weapon]');
+  if (pw) {
+    closeSheet(true);
+    mutate(d => { d.weapon = Number(pw.dataset.pickWeapon); }, '[data-target="weapon"]');
+    insp.querySelector('.insp-art .big')?.classList.add('bump');
+  }
+});
+sheetEl.addEventListener('input', e => {
+  if (!e.target.matches('[data-sq]') || !state.sheet) return;
+  if (state.sheet.kind === 'echo') state.pick.q = e.target.value; else state.wpick.q = e.target.value;
+  renderSheet(true); // só os resultados: o campo continua com o foco
+});
+// Prévia: o eco (ou a arma) sob o mouse ou com o foco aparece na barra de baixo.
+const peek = e => {
+  const sh = state.sheet; if (!sh) return;
+  const t = e.target.closest(sh.kind === 'echo' ? '[data-peek]' : '[data-peekw]');
+  if (!t) return;
+  const id = sh.kind === 'echo' ? t.dataset.peek : t.dataset.peekw;
+  const box = document.getElementById('sh-peek');
+  if (box.dataset.id === id) return;
+  box.dataset.id = id;
+  box.innerHTML = sh.kind === 'echo' ? echoPeek(id) : weaponPeek(id);
+};
+sheetEl.addEventListener('mouseover', peek);
+sheetEl.addEventListener('focusin', peek);
 
 document.addEventListener('keydown', e => {
   const typing = e.target.matches && e.target.matches('input, select');
+  if (e.key === 'Escape' && state.sheet) { e.preventDefault(); closeSheet(); return; }
+  if (state.sheet) { if (e.key === '/' && !typing) { e.preventDefault(); sheetEl.querySelector('[data-sq]')?.focus(); } return; }
   if (e.key === 'Escape' && !typing) {
     if (state.confirmBase != null) { state.confirmBase = null; renderComposer(false); return; }
     if (state.target !== 'char') { setTarget('char'); return; }
