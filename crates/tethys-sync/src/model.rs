@@ -317,6 +317,11 @@ pub struct Skill {
     pub description: Rich,
     pub icon: Option<AssetPath>,
     pub attributes: Vec<SkillAttribute>,
+    /// Custo único de desbloqueio, quando a habilidade não sobe de nível (as inerentes). Vazio nas
+    /// ativas (o custo delas por nível está em `ResonatorDetail::skill_costs`) e nas que a fonte
+    /// não cobra (a inerente de culinária, por exemplo).
+    #[serde(default)]
+    pub cost: Vec<ItemCost>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -368,7 +373,7 @@ impl ResonatorDetail {
         let mut v: Vec<&mut Option<AssetPath>> = vec![&mut self.art.banner, &mut self.art.portrait, &mut self.art.card];
         v.extend(self.tags.iter_mut().map(|t| &mut t.icon));
         v.extend(self.stats.iter_mut().map(|t| &mut t.icon));
-        v.extend(self.skills.iter_mut().map(|t| &mut t.icon));
+        v.extend(self.skills.iter_mut().flat_map(|t| std::iter::once(&mut t.icon).chain(t.cost.iter_mut().map(|i| &mut i.icon))));
         v.extend(self.chain.iter_mut().map(|t| &mut t.icon));
         v.extend(self.stat_nodes.iter_mut().map(|t| &mut t.icon));
         if let Some(d) = &mut self.special_dish {

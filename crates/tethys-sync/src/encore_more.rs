@@ -81,6 +81,9 @@ impl Encore {
             d.stat_nodes.iter().flat_map(|n| &n.cost).for_each(|i| {
                 wanted.insert(i.id);
             });
+            d.skills.iter().flat_map(|s| &s.cost).for_each(|i| {
+                wanted.insert(i.id);
+            });
         }
         for d in &batch.weapon_details {
             d.ascension.iter().flat_map(|a| &a.items).for_each(|i| {

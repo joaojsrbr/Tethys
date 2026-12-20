@@ -545,6 +545,13 @@ pub fn page(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut WeaponPage, id: u32) {
                         row(ui, &users, &mut acts);
                     });
                     cx.actions.extend(acts);
+                    ui.add_space(S3);
+                    // Mesa de farm: o mesmo desenho da página do Resonator (nível → o que falta),
+                    // com o botão que soma a arma ao Plano de farm.
+                    theme::panel_frame().show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        super::farm::weapon_mesa(ui, cx, wp.id, d, false, top);
+                    });
                 },
             );
             ui.add_space(S4);

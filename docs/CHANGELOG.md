@@ -4,6 +4,20 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ---
 
+## [0.1.7 · 2026-12-20] — Armas no plano de farm e habilidades inerentes
+
+### Adicionado
+- **Farm de armas** (`views/farm.rs`, `views/weapons.rs`).
+  - **Mesa de farm na página da arma:** marcos de nível (1, cada ascensão e o máximo), o que falta farmar com os ícones dos itens e os créditos, e "+ Plano de farm".
+  - **Armas no Plano de farm:** entram ao lado dos Resonators, com moldura quadrada da raridade, edição no próprio card e "Abrir" indo para a página da arma. O resumo conta "x Resonators · y armas".
+  - **Honesto:** soma a ascensão e os créditos. O EXP de nível da arma fica fora, porque nenhuma fonte traz a tabela de EXP por nível das armas, e a nota diz isso.
+- **Habilidades inerentes no farm.**
+  - O custo único de cada inerente de combate vem da Encore (`Skill.cost`). A inerente de culinária não tem custo e fica fora.
+  - Na Mesa, uma linha por inerente com os itens, para marcar o que ainda falta. O Plano soma junto das habilidades e dos nós.
+  - Fichas antigas leem o custo do JSON bruto local: não precisa sincronizar de novo.
+
+---
+
 ## [0.1.6 · 2026-12-14] — Céu em profundidade, zoom infinito e máquina do tempo
 
 ### Adicionado

@@ -313,6 +313,7 @@ impl Encore {
                 description: rich(&s(&k["SkillDescribe"]).unwrap_or_default()),
                 icon: asset(&k["Icon"]),
                 attributes,
+                cost: vec![],
             });
         }
 
@@ -341,6 +342,15 @@ impl Encore {
                 })
                 .collect()
         };
+        // Custo único de uma habilidade que não sobe de nível (as inerentes): a fonte manda uma
+        // tabela de uma linha só. As ativas têm uma linha por nível e ficam em `skill_costs`.
+        let all_skills = arr(&v["Skills"]);
+        for (sk, k) in skills.iter_mut().zip(all_skills.iter().filter(|k| s(&k["SkillName"]).is_some())) {
+            let consumes = arr(&k["Consumes"]);
+            if let [one] = consumes.as_slice() {
+                sk.cost = cost_of(&one["Consume"]);
+            }
+        }
         let mut stat_nodes = vec![];
         for n in arr(&v["SkillTree"]) {
             if let Some(title) = s(&n["PropertyNodeTitle"]) {
@@ -416,6 +426,29 @@ impl Encore {
 
 /// Preenche `kind`/`hint` das falas e limpa `{PlayerName}` em fichas gravadas antes desses campos,
 /// lendo o cache bruto local (`raw/encore/character/{id}.{lang}.json`) sem acesso à rede.
+/// Ficha sincronizada antes do custo das habilidades inerentes (`Skill::cost`): lê o custo do
+/// JSON bruto guardado na pasta do app, sem esperar o próximo sync. O ícone fica vazio (a tela
+/// usa o do item no catálogo).
+fn enrich_skill_costs(detail: &mut ResonatorDetail, data_dir: &std::path::Path) {
+    if detail.skills.is_empty() || detail.skills.iter().any(|s| !s.cost.is_empty()) {
+        return;
+    }
+    let lang = if detail.lang.is_empty() { "pt" } else { &detail.lang };
+    let Some(bytes) = crate::raw::read(data_dir, &format!("raw/encore/character/{}.{lang}.json", detail.id)) else { return };
+    let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) else { return };
+    let Some(raw) = v["Skills"].as_array() else { return };
+    let named = raw.iter().filter(|k| k["SkillName"].as_str().is_some_and(|s| !s.trim().is_empty()));
+    for (sk, k) in detail.skills.iter_mut().zip(named) {
+        let Some([one]) = k["Consumes"].as_array().map(Vec::as_slice) else { continue };
+        sk.cost = one["Consume"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|i| Some(ItemCost { id: i["Key"].as_u64()? as u32, count: i["Value"].as_u64().unwrap_or(0) as u32, rarity: i["QualityId"].as_u64().unwrap_or(0) as u8, icon: None }))
+            .collect();
+    }
+}
+
 pub fn enrich_detail_from_raw(detail: &mut ResonatorDetail, data_dir: &std::path::Path) {
     use crate::text::plain;
     let fix = |s: &mut String| {
@@ -432,6 +465,7 @@ pub fn enrich_detail_from_raw(detail: &mut ResonatorDetail, data_dir: &std::path
             fix(&mut e.content);
         }
     }
+    enrich_skill_costs(detail, data_dir);
     if detail.voice_lines.is_empty() || detail.voice_lines.iter().any(|v| v.kind.is_some()) {
         return;
     }
@@ -703,5 +737,45 @@ mod tests {
         assert_eq!(legacy.voice_lines[0].hint.as_deref(), Some("Desbloqueado em Intimidade Nv. 1"));
         assert_eq!(legacy.voice_lines[0].content, "Olá, Rover.");
         assert_eq!(legacy.voice_lines[1].kind, Some(2));
+    }
+
+    #[test]
+    fn habilidade_inerente_traz_o_custo_unico() {
+        let item = |k: u64, n: u64| serde_json::json!({ "Key": k, "Value": n, "QualityId": 3 });
+        let raw = serde_json::json!({
+            "Skills": [
+                // Ativa: uma linha por nível (vai para `skill_costs`, não para `cost`).
+                { "SkillName": "Golpe", "SkillType": "ATQ Normal", "Consumes": [
+                    { "SkillId": 1, "Consume": [] },
+                    { "SkillId": 2, "Consume": [item(43020011, 2), item(2, 1500)] }
+                ]},
+                // Inerente de combate: uma linha só.
+                { "SkillName": "Estratégia", "SkillType": "Habilidade Inerente", "Consumes": [
+                    { "SkillId": 1, "Consume": [item(43020012, 3), item(41400144, 1), item(2, 10000)] }
+                ]},
+                // Inerente de exploração: sem custo.
+                { "SkillName": "Culinária", "SkillType": "Habilidade Inerente", "Consumes": [{ "SkillId": 1, "Consume": [] }] }
+            ]
+        });
+        let mut assets = vec![];
+        let d = Encore::default().normalize_detail(1205, "pt", &raw, &mut assets);
+        assert_eq!(d.skills.len(), 3);
+        assert!(d.skills[0].cost.is_empty(), "ativa não tem custo único");
+        let ids: Vec<(u32, u32)> = d.skills[1].cost.iter().map(|c| (c.id, c.count)).collect();
+        assert_eq!(ids, vec![(43020012, 3), (41400144, 1), (2, 10000)]);
+        assert!(d.skills[2].cost.is_empty());
+        assert_eq!(d.skill_costs.len(), 1);
+
+        // Ficha antiga (sem `cost`): o custo vem do JSON bruto da pasta do app.
+        let dir = std::env::temp_dir().join(format!("tethys_raw_inh_{}", std::process::id()));
+        let raw_dir = dir.join("raw/encore/character");
+        std::fs::create_dir_all(&raw_dir).unwrap();
+        std::fs::write(raw_dir.join("1205.pt.json"), serde_json::to_vec(&raw).unwrap()).unwrap();
+        let mut legacy = d.clone();
+        legacy.skills.iter_mut().for_each(|s| s.cost.clear());
+        enrich_detail_from_raw(&mut legacy, &dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(legacy.skills[1].cost.len(), 3);
+        assert!(legacy.skills[0].cost.is_empty() && legacy.skills[2].cost.is_empty());
     }
 }
