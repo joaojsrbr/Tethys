@@ -249,24 +249,76 @@
   .passive { color: var(--muted); font-size: var(--fs-label); line-height: 1.55; }
   .passive b { color: var(--text); font-weight: 600; }
   .empty-pick { color: var(--faint); font-size: var(--fs-control); padding: var(--s3) 0; }
-  .lv-segs { gap: 2px; }
-  .ticks { position: relative; height: 14px; }
-  .ticks span { position: absolute; top: 0; transform: translateX(-50%); font-size: 10px; color: var(--faint); }
-  .ticks span.on { color: var(--text); }
-  .chip .cv { color: var(--text); font-size: var(--fs-label); }
-  .chip.on .cv { color: inherit; }
-  .fx { color: var(--faint); font-size: 11px; margin-left: 4px; }
+  /* Encaixe: cabeçalho do eco */
+  .eh { position: relative; display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: var(--s4); align-items: center; padding: var(--s5) var(--s5) var(--s4); border-bottom: 1px solid var(--line); }
+  .eh-art { width: 128px; height: 128px; border-radius: var(--r-panel); background: var(--base); border: 1px solid var(--line); display: grid; place-items: center; overflow: hidden; }
+  .eh-art > img { width: 116px; height: 116px; object-fit: contain; }
+  .eh-art .ph { width: 72px; height: 72px; border-radius: 50%; border: 1px dashed var(--line-strong); display: grid; place-items: center; color: var(--faint); font-size: 24px; }
+  .eh-art .ph img { width: 34px; height: 34px; opacity: .6; }
+  .eh-info { min-width: 0; padding-right: 72px; } /* espaço do "Remover" no canto */
+  @media (max-width: 760px) {
+    .eh { grid-template-columns: 96px minmax(0, 1fr); gap: var(--s3); padding: var(--s4); }
+    .eh-art { width: 96px; height: 96px; }
+    .eh-art > img { width: 86px; height: 86px; }
+  }
+  .eh-info h4 { margin: 4px 0 2px; font-size: var(--fs-readout); color: var(--star); font-weight: 650; line-height: 1.2; overflow-wrap: break-word; }
+  .eh-info p { margin: 0; color: var(--muted); font-size: var(--fs-label); line-height: 1.4; }
+  .eh-so { display: inline-flex; align-items: center; gap: 6px; margin-top: var(--s2); color: var(--text); font-size: var(--fs-label); }
+  .eh-so img { width: 18px; height: 18px; }
+  .eh-x { position: absolute; top: var(--s4); right: var(--s4); height: 26px; padding: 0 var(--s2); font-size: var(--fs-label); }
+  /* Nível: régua com as cinco marcas de sub-atributo */
+  .lvbox { padding: var(--s3) var(--s4) var(--s2); border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--base); }
+  .lv-top { display: flex; justify-content: space-between; align-items: center; }
+  .lv-ctl { display: flex; align-items: center; gap: var(--s2); }
+  .lv-ctl strong { min-width: 44px; text-align: center; color: var(--star); font-size: var(--fs-readout); font-weight: 600; line-height: 1; }
+  .step { width: 28px; height: 28px; border-radius: var(--r-control); border: 1px solid var(--line-strong); background: transparent; color: var(--text); font-size: 16px; line-height: 1; transition: background-color .15s, border-color .15s; }
+  .step:hover:not(:disabled) { background: var(--control); border-color: var(--muted); }
+  .step:disabled { opacity: .35; }
+  .lvr { --thumb: 16px; position: relative; height: 46px; margin-top: var(--s2); }
+  .lvr input { position: absolute; inset: 0 0 auto; width: 100%; height: 24px; margin: 0; background: transparent; -webkit-appearance: none; appearance: none; cursor: pointer; z-index: 2; }
+  .lvr input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--star) var(--p), var(--active) var(--p)); }
+  .lvr input::-moz-range-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--star) var(--p), var(--active) var(--p)); }
+  .lvr input::-webkit-slider-thumb { -webkit-appearance: none; width: var(--thumb); height: var(--thumb); margin-top: -6px; border-radius: 50%; background: var(--star); border: 3px solid var(--base); box-shadow: 0 0 0 1px var(--muted); transition: transform .15s var(--ease); }
+  .lvr input::-moz-range-thumb { width: var(--thumb); height: var(--thumb); border-radius: 50%; background: var(--star); border: 3px solid var(--base); box-shadow: 0 0 0 1px var(--muted); }
+  .lvr input:active::-webkit-slider-thumb { transform: scale(1.15); }
+  .lvr input:focus-visible { outline: none; }
+  .lvr input:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--star); }
+  /* a marca acompanha o centro do botão: vai de thumb/2 até 100% - thumb/2 */
+  .node { position: absolute; top: 0; left: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--x)); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; pointer-events: none; }
+  .node i { width: 8px; height: 8px; margin-top: 8px; transform: rotate(45deg); background: var(--panel); border: 1px solid var(--muted); z-index: 1; }
+  .node.on i { background: var(--star); border-color: var(--star); }
+  .node em { font-style: normal; font-size: 10px; color: var(--faint); margin-top: 8px; }
+  .node.on em { color: var(--text); }
+  .lv-hint { margin: 0; color: var(--faint); font-size: 11px; }
+  /* Principal: um tile por opção, com o valor no nível */
+  .mts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .mt { position: relative; text-align: left; display: flex; flex-direction: column; gap: 2px; padding: var(--s2) var(--s3); border: 1px solid var(--line); border-radius: var(--r-control); background: var(--base); transition: border-color .15s, background-color .15s; }
+  .mt:hover { border-color: var(--line-strong); }
+  .mt.on { border-color: var(--star); background: var(--control); }
+  .mt .n { color: var(--muted); font-size: var(--fs-label); line-height: 1.3; padding-right: 30px; overflow-wrap: break-word; }
+  .mt.on .n { color: var(--text); }
+  .mt strong { color: var(--star); font-size: var(--fs-panel-title); font-weight: 600; }
+  .mt:not(.on) strong { color: var(--text); }
+  .mt em { position: absolute; top: 6px; right: 6px; font-style: normal; font-size: 10px; color: var(--text); background: var(--active); border-radius: 3px; padding: 0 4px; }
+  .fixed { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s3); margin-top: var(--s2); padding: var(--s2) var(--s3); border-radius: var(--r-control); border: 1px dashed var(--line-strong); }
+  .fixed span { color: var(--text); font-size: var(--fs-control); }
+  .fixed small { color: var(--faint); font-size: 11px; margin-left: 4px; }
+  .fixed strong { color: var(--star); font-size: var(--fs-panel-title); font-weight: 600; }
+  /* Sub-atributos: tipo, valor fixo do sorteio e a faixa dele */
   .subs { display: flex; flex-direction: column; gap: 6px; }
-  .subr { display: grid; grid-template-columns: 24px minmax(0, 1fr) 96px; gap: var(--s2); align-items: center; min-height: 34px; }
-  .subr .ix { color: var(--faint); font-size: var(--fs-label); }
-  .subr .dd { width: 100%; }
-  .subr.locked { grid-template-columns: 24px minmax(0, 1fr); }
-  .subr .lk { color: var(--faint); font-size: var(--fs-label); padding: 0 var(--s2); height: 32px; display: flex; align-items: center; border: 1px dashed var(--line-strong); border-radius: var(--r-control); }
-  .val { position: relative; display: block; }
-  .val input { padding-right: 22px; text-align: right; -moz-appearance: textfield; appearance: textfield; }
-  .val input::-webkit-inner-spin-button, .val input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-  .val input:disabled { opacity: .45; }
-  .val i { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); font-style: normal; color: var(--faint); font-size: var(--fs-label); pointer-events: none; }
+  .subr { display: grid; grid-template-columns: 22px minmax(0, 1fr) 92px; gap: 6px var(--s2); align-items: center; padding: var(--s2); border: 1px solid var(--line); border-radius: var(--r-control); background: var(--base); }
+  .subr.set { border-color: var(--line-strong); }
+  .subr .ix { color: var(--faint); font-size: var(--fs-label); text-align: center; }
+  .subr .dd { width: 100%; height: 30px; }
+  .subr .rv { text-align: right; }
+  .subr .dd:disabled { opacity: .4; }
+  .subr.locked { grid-template-columns: 22px minmax(0, 1fr); background: transparent; border-style: dashed; }
+  .subr .lk { color: var(--faint); font-size: var(--fs-label); }
+  .subr .lk b { color: var(--muted); font-weight: 600; }
+  .tier { grid-column: 2 / -1; display: flex; align-items: center; gap: 3px; }
+  .tier i { flex: 1; height: 4px; border-radius: 1px; background: var(--active); }
+  .tier i.f { background: var(--text); }
+  .tier em { font-style: normal; font-size: 10px; color: var(--faint); min-width: 26px; text-align: right; }
   .insp .note { color: var(--faint); font-size: 11px; line-height: 1.5; margin-top: var(--s2); }
   .lnk { border: 0; background: none; padding: 0; color: var(--text); font-size: 11px; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-strong); }
   .lnk:hover { text-decoration-color: var(--text); }
@@ -285,6 +337,8 @@
   .enter .sg.f::before, .pip.f i { transform-origin: left center; animation: fill .6s var(--ease) both; animation-delay: calc(.2s + var(--k) * .03s); }
   .insp.enter .insp-art > * { animation: art .7s var(--ease) both; }
   .insp.enter .insp-art .pile { animation-name: pileIn; }
+  .insp.enter .eh-art { animation: art .6s var(--ease) both; }
+  .insp.enter .eh-info { animation: slideIn .45s var(--ease) both; }
   .insp.enter .insp-body > * { animation: slideIn .45s var(--ease) both; }
   .insp.enter .insp-body > :nth-child(2) { animation-delay: .05s; }
   .insp.enter .insp-body > :nth-child(3) { animation-delay: .1s; }
@@ -686,6 +740,31 @@ function weaponPanel(r, d) {
   </div>`;
 }
 
+// Sub-atributos: o tipo e um dos valores fixos do sorteio; a régua mostra a faixa (1 = menor).
+function subsSec(s, lv) {
+  const subs = subsOf(s);
+  const tiers = subs.slice(0, open(s)).map(x => { const st = x && SUB.get(x.key); return st && x.value != null ? [st.rolls.indexOf(x.value) + 1, st.rolls.length] : null; }).filter(t => t && t[0] > 0);
+  const quality = tiers.length ? Math.round(tiers.reduce((a, [t, n]) => a + (t - 1) / (n - 1), 0) / tiers.length * 100) : null;
+  return `<div class="sec"><div class="label">Sub-atributos <span>${quality != null ? `qualidade média ${quality}%` : `${open(s)} de ${ES.sub_unlock.length} liberados`}</span></div>
+    <div class="subs">${ES.sub_unlock.map((ul, k) => {
+      const x = subs[k] || {};
+      const st = SUB.get(x.key);
+      if (ul > lv) return `<div class="subr locked"><span class="ix num">${SUB_LABEL[k]}</span><span class="lk">Libera no <b class="num">+${ul}</b>${st ? ` · guardado: ${esc(st.name)}` : ''}</span></div>`;
+      const used = new Set(subs.map((y, j) => j !== k && y && y.key).filter(Boolean));
+      const rolls = st ? st.rolls : [];
+      const t = st && x.value != null ? rolls.indexOf(x.value) + 1 : 0;
+      const extra = st && x.value != null && !t ? x.value : null; // valor salvo fora da lista (versão antiga)
+      return `<div class="subr ${st ? 'set' : ''}">
+        <span class="ix num">${SUB_LABEL[k]}</span>
+        <select class="dd" data-sub-stat="${k}" aria-label="${SUB_LABEL[k]} sub-atributo"><option value="">Escolher atributo</option>${ES.subs.map(o => `<option value="${o.key}" ${o.key === x.key ? 'selected' : ''} ${used.has(o.key) ? 'disabled' : ''}>${esc(o.name)}</option>`).join('')}</select>
+        <select class="dd num rv" data-sub-val="${k}" ${st ? '' : 'disabled'} aria-label="Valor do ${SUB_LABEL[k]} sub-atributo"><option value="">${st ? 'Valor' : '—'}</option>${extra != null ? `<option value="${extra}" selected>${fmt(extra, st.pct)} ?</option>` : ''}${rolls.map(v => `<option value="${v}" ${v === x.value ? 'selected' : ''}>${fmt(v, st.pct)}</option>`).join('')}</select>
+        ${st ? `<div class="tier" title="${t ? `Faixa ${t} de ${rolls.length}` : 'Escolha o valor'}">${rolls.map((_, j) => `<i class="${j < t ? 'f' : ''}"></i>`).join('')}<em class="num">${t ? `${t}/${rolls.length}` : ''}</em></div>` : ''}
+      </div>`;
+    }).join('')}</div>
+    <div class="note">Valores fixos do sorteio: 8 por tipo (ATQ e DEF fixos têm 4). Lista da comunidade (${esc(ES.rolls_source)}), porque o cliente do jogo não traz essa tabela.${subs.some(x => x && x.key) ? ' <button class="lnk" data-act="subs-clear">Limpar sub-atributos</button>' : ''}</div>
+  </div>`;
+}
+
 function slotPanel(r, d, i) {
   const s = d.slots[i];
   const e = echo(s.echo);
@@ -701,48 +780,59 @@ function slotPanel(r, d, i) {
   const p = state.pick;
   const q = p.q.trim().toLowerCase();
   const pool = Object.entries(D.echoes).filter(([, x]) => (p.cost == null || x.cost === p.cost) && (!p.sonata || x.sonatas.includes(Number(p.sonata))) && (!q || x.name.toLowerCase().includes(q)))
-    .sort((a, b) => (Number(a[0]) !== guideEcho) - (Number(b[0]) !== guideEcho) || (b[1].class === 'Calamidade') - (a[1].class === 'Calamidade') || a[1].name.localeCompare(b[1].name, 'pt'));
+    .sort((a, b) => (Number(a[0]) !== guideEcho) - (Number(b[0]) !== guideEcho)
+      || !a[1].sonatas.includes(s.sonata) - !b[1].sonatas.includes(s.sonata)
+      || b[1].cost - a[1].cost || a[1].name.localeCompare(b[1].name, 'pt'));
   const sonList = Object.entries(D.sonatas).sort((a, b) => a[1].name.localeCompare(b[1].name, 'pt'));
-  return `<div class="insp-art"><div class="big">${e ? `<img src="${e.icon}" alt="" style="width:210px;height:210px">` : `<div class="ph">${so ? `Escolha um eco de ${esc(so.name)}` : 'Escolha um eco'}<br>custo ${cost}</div>`}</div></div>
+  const pctLv = lv / ES.max_level * 100;
+  return `<div class="eh">
+    <div class="eh-art">${e ? `<img src="${e.icon}" alt="">` : `<div class="ph">${so ? `<img src="${so.icon}" alt="">` : '+'}</div>`}</div>
+    <div class="eh-info">
+      <span class="label">Encaixe ${two(i + 1)} · custo ${cost}</span>
+      <h4>${e ? esc(e.name) : 'Sem eco'}</h4>
+      <p>${e ? `Classe ${esc(e.class)}${e.place ? ' · ' + esc(e.place) : ''}` : (so ? `O guia pede uma peça de ${esc(so.name)}` : 'Escolha um eco na lista abaixo')}</p>
+      ${so ? `<div class="eh-so"><img src="${so.icon}" alt="">${esc(so.name)}</div>` : ''}
+    </div>
+    ${e ? `<button class="btn ghost eh-x" data-act="echo-clear">Remover</button>` : ''}
+  </div>
   <div class="insp-body">
-    <div class="insp-title"><div><span class="label">Encaixe ${two(i + 1)} · custo ${cost}</span><h4>${e ? esc(e.name) : 'Sem eco'}</h4><p>${e ? `Classe ${esc(e.class)}${e.place ? ' · ' + esc(e.place) : ''}` : (so ? `O guia pede uma peça de ${esc(so.name)}` : 'O guia não fixa sonata aqui')}</p></div>
-      ${e ? `<button class="btn ghost" data-act="echo-clear">Remover</button>` : ''}</div>
-    <div class="sec"><div class="label">Nível do eco <span class="num">+${lv} de ${ES.max_level}</span></div>
-      <div class="segs lv-segs" role="slider" tabindex="0" aria-label="Nível do eco" aria-valuemin="0" aria-valuemax="${ES.max_level}" aria-valuenow="${lv}" data-elv>${Array.from({ length: ES.max_level }, (_, k) =>
-        `<button class="sg ${k < lv ? 'f' : ''}" tabindex="-1" data-lv="${k + 1}" aria-label="Nível ${k + 1}${ES.sub_unlock.includes(k + 1) ? ', libera sub-atributo' : ''}"></button>`).join('')}</div>
-      <div class="ticks num">${ES.sub_unlock.map(l => `<span style="left:${(l - .5) / ES.max_level * 100}%" class="${l <= lv ? 'on' : ''}">${l}</span>`).join('')}</div>
+    <div class="sec lvbox">
+      <div class="lv-top"><span class="label">Nível</span><div class="lv-ctl">
+        <button class="step" data-lvstep="-1" aria-label="Baixar um nível" ${lv <= 0 ? 'disabled' : ''}>−</button>
+        <strong class="num" data-lvout>+${lv}</strong>
+        <button class="step" data-lvstep="1" aria-label="Subir um nível" ${lv >= ES.max_level ? 'disabled' : ''}>+</button>
+      </div></div>
+      <div class="lvr" style="--p:${pctLv}%">
+        <input type="range" min="0" max="${ES.max_level}" step="1" value="${lv}" data-elv aria-label="Nível do eco" aria-valuetext="Nível ${lv}">
+        ${ES.sub_unlock.map(l => `<span class="node ${l <= lv ? 'on' : ''}" data-node="${l}" style="--x:${l / ES.max_level}"><i></i><em class="num">+${l}</em></span>`).join('')}
+      </div>
+      <p class="lv-hint">Cada marca libera um sub-atributo · ${plural(open(s), 'liberado', 'liberados')} de ${ES.sub_unlock.length}</p>
     </div>
-    <div class="sec"><div class="label">Atributo principal <span>${stats.length && stats[0].base != null ? `no Nv. ${lv}` : ''}</span></div>
-      <div class="chips">${stats.length ? stats.map((x, k) => `<button class="chip ${sameStat(s.stat, x) ? 'on' : ''}" data-stat="${k}" ${x.element && sameStat(s.stat, x) ? `style="color:${ELC[x.element]};border-color:${ELC[x.element]}"` : ''}>${esc(x.name)}${x.base != null ? ` <span class="num cv">${fmt(atLv(x, lv), x.pct)}</span>` : ''}${base && sameStat(base.stat, x) ? '<small>guia</small>' : ''}</button>`).join('') : `<span class="empty-pick">O jogo não tem eco de custo ${cost}.</span>`}</div>
-      ${fixed ? `<div class="kvs" style="margin-top:var(--s2)"><div class="kvr"><span>${esc(fixed.name)} <small class="fx">fixo do custo ${cost}</small></span><strong class="num">${fmt(atLv(fixed, lv), false)}</strong></div></div>` : ''}
+    <div class="sec"><div class="label">Atributo principal <span>valor no +${lv}</span></div>
+      ${stats.length ? `<div class="mts">${stats.map((x, k) => {
+        const on = sameStat(s.stat, x);
+        return `<button class="mt ${on ? 'on' : ''}" data-stat="${k}" aria-pressed="${on}">
+          <span class="n" ${x.element ? `style="color:${ELC[x.element]}"` : ''}>${esc(x.name)}</span>
+          <strong class="num">${x.base != null ? fmt(atLv(x, lv), x.pct) : '—'}</strong>
+          ${base && sameStat(base.stat, x) ? '<em>guia</em>' : ''}
+        </button>`;
+      }).join('')}</div>` : `<span class="empty-pick">O jogo não tem eco de custo ${cost}: escolha um eco abaixo.</span>`}
+      ${fixed ? `<div class="fixed"><span>${esc(fixed.name)} <small>fixo do custo ${cost}, sempre junto</small></span><strong class="num">${fmt(atLv(fixed, lv), false)}</strong></div>` : ''}
     </div>
-    <div class="sec"><div class="label">Sub-atributos <span>um a cada 5 níveis</span></div>
-      <div class="subs">${ES.sub_unlock.map((ul, k) => {
-        const x = subsOf(s)[k] || {};
-        const locked = ul > lv;
-        const used = new Set(subsOf(s).map((y, j) => j !== k && y && y.key).filter(Boolean));
-        const st = SUB.get(x.key);
-        return `<div class="subr ${locked ? 'locked' : ''}">
-          <span class="ix num">${SUB_LABEL[k]}</span>
-          ${locked ? `<span class="lk">Libera no Nv. ${ul}${x.key ? ` · ${esc(st ? st.name : '')}` : ''}</span>` : `
-          <select class="dd" data-sub-stat="${k}" aria-label="${SUB_LABEL[k]} sub-atributo"><option value="">Escolher</option>${ES.subs.map(o => `<option value="${o.key}" ${o.key === x.key ? 'selected' : ''} ${used.has(o.key) ? 'disabled' : ''}>${esc(o.name)}</option>`).join('')}</select>
-          <label class="val"><input class="dd num" data-sub-val="${k}" type="number" inputmode="decimal" min="0" step="${st && st.pct ? '0.1' : '1'}" value="${x.value ?? ''}" ${st ? '' : 'disabled'} aria-label="Valor do ${SUB_LABEL[k]} sub-atributo" placeholder="—"><i>${st && st.pct ? '%' : ''}</i></label>`}
-        </div>`;
-      }).join('')}</div>
-      <div class="note">As faixas de sorteio dos sub-atributos não vêm nos dados do jogo: digite o valor que aparece no seu eco.${subsOf(s).some(x => x && x.key) ? ' <button class="lnk" data-act="subs-clear">Limpar sub-atributos</button>' : ''}</div>
-    </div>
+    ${subsSec(s, lv)}
     ${e && e.skill ? `<div class="sec"><div class="label">Habilidade do eco</div><p class="txt">${esc(e.skill)}</p></div>` : ''}
     <div class="sec"><div class="label">Sonata desta peça ${e && e.sonatas.length > 1 ? '<span>o eco sai com uma delas</span>' : ''}</div>
       <div class="chips">${sonOpts.length ? sonOpts.map(id => { const x = sonata(id); return x ? `<button class="chip ${s.sonata === id ? 'on' : ''}" data-sonata="${id}"><img src="${x.icon}" alt="">${esc(x.name)}</button>` : ''; }).join('') : '<span class="empty-pick">Escolha um eco para ver as sonatas dele.</span>'}
       ${!e && s.sonata != null ? '<button class="chip" data-sonata="">Nenhuma</button>' : ''}</div>
     </div>
-    <div class="sec"><div class="label">${e ? 'Trocar eco' : 'Escolher eco'} <span>${plural(pool.length, 'eco', 'ecos')}</span></div>
+    <div class="sec"><div class="label">${e ? 'Trocar eco' : 'Escolher eco'} <span>${plural(pool.length, 'eco', 'ecos')} do jogo</span></div>
+      <p class="note" style="margin:0 0 var(--s2)">Qualquer eco serve em qualquer encaixe; o limite é o custo total de ${ES.total_cost}. O do guia e os da sonata desta peça vêm primeiro.</p>
       <div class="filters">
         <select class="dd"data-pick="cost" aria-label="Custo">${[null, 4, 3, 1].map(c => `<option value="${c ?? ''}" ${p.cost === c ? 'selected' : ''}>${c == null ? 'Qualquer custo' : `Custo ${c}`}</option>`).join('')}</select>
         <select class="dd"data-pick="sonata" aria-label="Sonata"><option value="">Todas as sonatas</option>${sonList.map(([id, x]) => `<option value="${id}" ${String(p.sonata) === id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
         <input class="search" data-pick="q" placeholder="Buscar eco" value="${esc(p.q)}" aria-label="Buscar eco">
       </div>
-      <div class="grid">${pool.length ? pool.slice(0, 120).map(([id, x], k) => `<button class="tile ${Number(id) === s.echo ? 'on' : ''}" data-echo="${id}" style="--i:${Math.min(k, 18)}" title="${esc(x.name)}">
+      <div class="grid">${pool.length ? pool.map(([id, x], k) => `<button class="tile ${Number(id) === s.echo ? 'on' : ''}" data-echo="${id}" style="--i:${Math.min(k, 18)}" title="${esc(x.name)}">
         ${Number(id) === guideEcho ? '<em>guia</em>' : ''}
         <img class="e" src="${x.icon}" alt="" loading="lazy">
         <b>${esc(x.name)}</b><span>${esc(x.class)} · C${x.cost}</span>
@@ -792,7 +882,9 @@ function refreshRow(r) {
 
 function pickDefaults(d, i) {
   const s = d.slots[i];
-  state.pick = { cost: slotCost(s), sonata: s.sonata != null ? String(s.sonata) : '', q: '' };
+  // Qualquer eco do jogo serve em qualquer encaixe (o limite é o custo total): abre sem filtro,
+  // com o do guia e os da sonata da peça primeiro.
+  state.pick = { cost: null, sonata: '', q: '' };
 }
 
 function render(enter = false) { renderComposer(enter); renderInspector(enter); }
@@ -891,10 +983,10 @@ insp.addEventListener('click', e => {
     if (act.dataset.act === 'subs-clear') mutate(d => { d.slots[t].subs = []; }, '[data-sub-stat="0"]');
     return;
   }
-  const lvb = e.target.closest('[data-elv] .sg');
-  if (lvb) {
-    const lv = Number(lvb.dataset.lv);
-    mutate(d => { const s = d.slots[t]; s.level = lvOf(s) === lv ? lv - 1 : lv; }, '[data-elv]');
+  const step = e.target.closest('[data-lvstep]');
+  if (step) {
+    const dir = Number(step.dataset.lvstep);
+    mutate(d => { const s = d.slots[t]; s.level = Math.max(0, Math.min(ES.max_level, lvOf(s) + dir)); }, `[data-lvstep="${dir}"]:not(:disabled), [data-elv]`);
     return;
   }
   const w = e.target.closest('[data-weapon]');
@@ -920,36 +1012,34 @@ insp.addEventListener('click', e => {
   }
 });
 insp.addEventListener('change', e => {
+  const t = state.target;
+  if (e.target.matches('[data-elv]')) { mutate(d => { d.slots[t].level = Number(e.target.value); }, '[data-elv]'); return; }
   const k = e.target.dataset.subStat;
-  if (k == null) return;
-  // Trocar o tipo zera o valor: cada sub-atributo tem a sua escala.
-  mutate(d => {
-    const s = d.slots[state.target];
-    const subs = subsOf(s).slice();
-    subs[Number(k)] = e.target.value ? { key: e.target.value, value: null } : null;
-    s.subs = subs;
-  }, e.target.value ? `[data-sub-val="${k}"]` : `[data-sub-stat="${k}"]`);
-});
-insp.addEventListener('mouseover', e => {
-  const sg = e.target.closest('[data-elv] .sg');
-  if (sg) { const lv = Number(sg.dataset.lv); sg.parentElement.querySelectorAll('.sg').forEach(x => x.classList.toggle('h', Number(x.dataset.lv) <= lv)); }
-});
-insp.addEventListener('keydown', e => {
-  if (!e.target.matches('[data-elv]') || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
-  e.preventDefault();
-  mutate(d => { const s = d.slots[state.target]; s.level = Math.max(0, Math.min(ES.max_level, lvOf(s) + (e.key === 'ArrowRight' ? 1 : -1))); }, '[data-elv]');
+  if (k != null) {
+    // Trocar o tipo zera o valor: cada sub-atributo tem a sua lista.
+    mutate(d => {
+      const s = d.slots[t], subs = subsOf(s).slice();
+      subs[Number(k)] = e.target.value ? { key: e.target.value, value: null } : null;
+      s.subs = subs;
+    }, e.target.value ? `[data-sub-val="${k}"]` : `[data-sub-stat="${k}"]`);
+    return;
+  }
+  const v = e.target.dataset.subVal;
+  if (v != null) {
+    mutate(d => {
+      const s = d.slots[t], subs = subsOf(s).slice(), x = subs[Number(v)];
+      if (x) subs[Number(v)] = { ...x, value: e.target.value === '' ? null : Number(e.target.value) };
+      s.subs = subs;
+    }, `[data-sub-val="${v}"]`);
+  }
 });
 insp.addEventListener('input', e => {
-  const sv = e.target.dataset.subVal;
-  if (sv != null) {
-    // Digitar não redesenha o painel (o campo não perde o foco): só o compositor e a lista.
-    const r = current(), s = draftOf(r).slots[state.target];
-    const subs = subsOf(s).slice(), x = subs[Number(sv)];
-    if (!x) return;
-    const v = parseFloat(String(e.target.value).replace(',', '.'));
-    subs[Number(sv)] = { ...x, value: Number.isFinite(v) && v >= 0 ? v : null };
-    s.subs = subs;
-    persist(); renderComposer(false); refreshRow(r);
+  if (e.target.matches('[data-elv]')) {
+    // Arrastando: só o número, o preenchimento e as marcas; o resto atualiza ao soltar (change).
+    const lv = Number(e.target.value), box = e.target.closest('.lvr');
+    box.style.setProperty('--p', `${lv / ES.max_level * 100}%`);
+    box.querySelectorAll('[data-node]').forEach(n => n.classList.toggle('on', Number(n.dataset.node) <= lv));
+    insp.querySelector('[data-lvout]').textContent = `+${lv}`;
     return;
   }
   if (e.target.matches('[data-wq]')) { state.wq = e.target.value; renderInspector(false); const f = insp.querySelector('[data-wq]'); f.focus(); f.setSelectionRange(f.value.length, f.value.length); return; }

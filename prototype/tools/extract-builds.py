@@ -398,6 +398,23 @@ for s in ww_sub:
     if st["key"] not in seen_sub:
         seen_sub.add(st["key"])
         echo_subs.append(st)
+# Valores possíveis de cada sub-atributo (o sorteio é de uma lista fixa; o cliente não traz a
+# lista). Fonte: tabela da comunidade em wuwa.uk/articles/echo-substat-math, conferida com
+# wutheringwaves.party (mínimos, máximos e degraus fixos) e a wiki da comunidade (12/2026).
+DMG_ROLLS = [6.4, 7.1, 7.9, 8.6, 9.4, 10.1, 10.9, 11.6]
+SUB_ROLLS = {
+    "8%": [6.3, 6.9, 7.5, 8.1, 8.7, 9.3, 9.9, 10.5],
+    "9%": [12.6, 13.8, 15.0, 16.2, 17.4, 18.6, 19.8, 21.0],
+    "10007%": DMG_ROLLS, "10002%": DMG_ROLLS,
+    "10010%": [8.1, 9.0, 10.0, 10.9, 11.8, 12.8, 13.8, 14.7],
+    "11%": [6.8, 7.6, 8.4, 9.2, 10.0, 10.8, 11.6, 12.4],
+    "14%": DMG_ROLLS, "17%": DMG_ROLLS, "18%": DMG_ROLLS, "19%": DMG_ROLLS,
+    "10007": [30, 40, 50, 60],
+    "10010": [40, 50, 60, 70],
+    "10002": [320, 360, 390, 430, 470, 510, 540, 580],
+}
+for st in echo_subs:
+    st["rolls"] = SUB_ROLLS[st["key"]]
 gold = ww_quality[5]
 echo_system = {
     "total_cost": ww_param["PhantomTotalCost"],
@@ -407,6 +424,7 @@ echo_system = {
     "main": echo_main,
     "fixed": echo_fixed,
     "subs": echo_subs,
+    "rolls_source": "wuwa.uk, conferida com wutheringwaves.party",
 }
 
 out = {
