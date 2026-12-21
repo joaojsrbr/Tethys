@@ -6,6 +6,13 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ## [Não lançado]
 
+### Adicionado
+- **Aviso de atualização pronta:** quando a versão nova termina de baixar, um cartão no canto de baixo à direita oferece "Atualizar agora" (reinicia na mesma tela) e "Depois". Antes só havia o card no rodapé da barra lateral, fácil de não ver, e a versão entrava calada ao fechar o app.
+
+### Corrigido
+- **Novidades:** o separador entre versões (`---`) aparecia no fim do último item de cada versão.
+- **Builds:** um eco que aparecia em "Sugeridos" e no grupo do custo dele repetia o id do card (aviso vermelho do egui no build de desenvolvimento).
+
 ---
 
 ## [0.1.8 · 2026-12-20] — Builds

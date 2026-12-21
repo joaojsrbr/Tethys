@@ -462,6 +462,9 @@ pub struct TethysApp {
     update_auto: bool,
     /// Falha ao aplicar a atualização (mostrada em Configurações).
     update_error: Option<String>,
+    /// Aviso "versão pronta": (versão, quando apareceu) e a versão que você mandou para depois.
+    update_prompt: Option<(String, f64)>,
+    update_later: Option<String>,
     /// Endereço da tela na barra do navegador (`route`).
     route: crate::route::Sync,
     /// "Link copiado": quando e o texto do aviso.
@@ -777,6 +780,8 @@ impl TethysApp {
             updater,
             update_auto: !p.update_auto_off,
             update_error: None,
+            update_prompt: None,
+            update_later: None,
             route: Default::default(),
             link_t0: (-10.0, String::new()),
             sources: SourcesState::new(&store.data_dir),
@@ -1273,6 +1278,64 @@ impl TethysApp {
         let text = format!("Interface {:.0}%  ·  ajuste da tela {:.0}%  ·  Ctrl 0 volta ao padrão (100%)", scale_pct(self.ui_scale), self.auto.0 * 100.0);
         Self::toast(ctx, self.scale_t0, &text);
         Self::toast(ctx, self.link_t0.0, &self.link_t0.1);
+    }
+
+    /// Aviso "versão pronta" no canto de baixo à direita: aparece quando o download termina, com
+    /// "Atualizar agora" (reinicia na mesma tela) e "Depois" (some nesta sessão; o card do rodapé
+    /// da barra lateral continua, e fechar o app aplica a versão).
+    fn update_card(&mut self, ctx: &egui::Context) {
+        let crate::updater::Status::Ready(v) = self.updater.status() else {
+            self.update_prompt = None;
+            return;
+        };
+        if self.update_later.as_deref() == Some(v.as_str()) {
+            return;
+        }
+        let now = ctx.input(|i| i.time);
+        if self.update_prompt.as_ref().is_none_or(|(pv, _)| *pv != v) {
+            self.update_prompt = Some((v.clone(), now));
+        }
+        let t0 = self.update_prompt.as_ref().map_or(now, |p| p.1);
+        let k = if theme::reduced(ctx) { 1.0 } else { crate::motion::ease_out(crate::motion::progress(ctx, t0, crate::motion::SETTLE)) };
+        if k < 1.0 {
+            ctx.request_repaint();
+        }
+        let screen = ctx.content_rect();
+        let w = 340.0;
+        let pos = egui::pos2(screen.right() - w - S5, screen.bottom() - S5 + 12.0 * (1.0 - k));
+        let mut act: Option<bool> = None;
+        egui::Area::new(egui::Id::unique("update_card")).order(egui::Order::Foreground).pivot(egui::Align2::LEFT_BOTTOM).fixed_pos(pos).show(ctx, |ui| {
+            ui.multiply_opacity(k);
+            egui::Frame::new()
+                .fill(PANEL)
+                .stroke(Stroke::new(1.0, theme::with_alpha(STAR, 0.3)))
+                .corner_radius(R_PANEL)
+                .inner_margin(egui::Margin::same(S4 as i8))
+                .shadow(egui::epaint::Shadow { offset: [0, 8], blur: 28, spread: 0, color: Color32::from_black_alpha(120) })
+                .show(ui, |ui| {
+                    ui.set_width(w - 2.0 * S4);
+                    ui.label(egui::RichText::new("ATUALIZAÇÃO").size(FS_LABEL - 1.0).color(MUTED));
+                    ui.label(theme::title(format!("Versão {v} pronta"), FS_CONTROL + 3.0));
+                    ui.add_space(S1);
+                    ui.label(egui::RichText::new("Já baixada. O app fecha e abre de novo na mesma tela, em cerca de um segundo; sua conta é copiada antes.").size(FS_LABEL).color(MUTED));
+                    ui.add_space(S3);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = S2;
+                        if views::teams::pill(ui, "Atualizar agora", views::teams::Btn::Primary, true).clicked() {
+                            act = Some(true);
+                        }
+                        let later = views::teams::pill(ui, "Depois", views::teams::Btn::Ghost, true);
+                        if views::action_tip(later, "Some até a próxima abertura. Ao fechar o app, a versão nova entra sozinha.", None).clicked() {
+                            act = Some(false);
+                        }
+                    });
+                });
+        });
+        match act {
+            Some(true) => self.actions.push(Action::ApplyUpdate),
+            Some(false) => self.update_later = Some(v),
+            None => {}
+        }
     }
 
     /// Aviso de 1,6 s no topo da janela (mesmo desenho para escala e "link copiado").
@@ -2006,6 +2069,7 @@ impl eframe::App for TethysApp {
         views::sky::handoff::paint(&ctx);
         self.palette(&ctx);
         self.scale_toast(&ctx);
+        self.update_card(&ctx);
         self.resize_edges(&ctx);
         self.window_edge(&ctx);
         self.sync_route();

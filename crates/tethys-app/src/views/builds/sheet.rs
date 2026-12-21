@@ -169,7 +169,8 @@ fn echo_grid(ui: &mut egui::Ui, cx: &Ctx, env: &Env, d: &Draft, i: usize, list: 
             if !ui.is_rect_visible(rect) {
                 continue;
             }
-            let resp = ui.interact(rect, egui::Id::unique(("builds_tile", e.id)), Sense::click());
+            // Id da grade + eco: o mesmo eco aparece em "Sugeridos" e no grupo do custo dele.
+            let resp = ui.interact(rect, ui.scope_id().with(("builds_tile", e.id)), Sense::click());
             let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
             let a = if over { 0.5 } else { 1.0 };
             let r = rect.translate(vec2(0.0, -2.0 * hov));
@@ -306,7 +307,7 @@ fn weapon_results(ui: &mut egui::Ui, cx: &Ctx, st: &mut BuildsState, env: &Env, 
             if !ui.is_rect_visible(rect) {
                 continue;
             }
-            let resp = ui.interact(rect, egui::Id::unique(("builds_wtile", wp.id)), Sense::click());
+            let resp = ui.interact(rect, ui.scope_id().with(("builds_wtile", wp.id)), Sense::click());
             let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
             let current = d.weapon == Some(wp.id);
             let r = rect.translate(vec2(0.0, -2.0 * hov));

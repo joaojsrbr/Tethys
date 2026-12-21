@@ -90,6 +90,10 @@ pub fn parse(md: &str) -> Vec<Release> {
         }
         let indent = line.len() - line.trim_start().len();
         let t = line.trim();
+        // Separador entre versões (`---`) não é texto de item.
+        if t.len() >= 3 && (t.chars().all(|c| c == '-') || t.chars().all(|c| c == '*') || t.chars().all(|c| c == '_')) {
+            continue;
+        }
         let Some(text) = t.strip_prefix("- ") else {
             // Linha de continuação de um item (texto quebrado à mão): junta ao último.
             if !t.is_empty() {
@@ -472,6 +476,19 @@ mod tests {
         assert_eq!(x.sections[0].items[0].children, vec![(1, "sub um".to_string()), (2, "sub dois".to_string())]);
         assert_eq!(x.sections[0].items[1].text, "Dois continua aqui.");
         assert_eq!(x.count(), 3);
+    }
+
+    #[test]
+    fn separador_entre_versoes_nao_vira_texto() {
+        let r = parse("## [0.1.7 · 2026-12-20] — X\n\n### Adicionado\n- Um\n  - sub\n\n---\n\n## [0.1.6 · 2026-12-14] — Y\n\n### Adicionado\n- Dois\n\n***\n");
+        assert_eq!(r[0].sections[0].items[0].children, vec![(1, "sub".to_string())]);
+        assert_eq!(r[1].sections[0].items[0].text, "Dois");
+        // No changelog de verdade, nenhum texto termina com o separador.
+        for rel in releases() {
+            for it in rel.sections.iter().flat_map(|s| &s.items) {
+                assert!(!it.text.ends_with("---") && it.children.iter().all(|(_, c)| !c.ends_with("---")), "{:?}", rel.version);
+            }
+        }
     }
 
     #[test]
