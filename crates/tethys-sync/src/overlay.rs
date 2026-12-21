@@ -4,7 +4,7 @@
 //! fechá-lo nem perguntar a ele direto. A conversa é por arquivos em `<pasta>/overlay/`:
 //! - `.ativo`: o batimento do overlay (`{pid, beat, game}`), regravado a cada segundo;
 //! - `.parar`: o app pede para fechar;
-//! - `config.json` ([`Config`]): o que aparece e como. O app escreve (aba Overlay no jogo) e o
+//! - `config.json` ([`Config`]): o que aparece e como. O app escreve (aba Rotação ao vivo) e o
 //!   overlay também (modo Ajustar: estilo, duração, Pronto). Os dois releem quando muda;
 //! - `lugar.json` ([`Place`]): posição e tamanho. Só o overlay escreve (você arrasta e puxa o
 //!   canto no modo Ajustar); o app só apaga para restaurar;
@@ -51,6 +51,24 @@ pub enum Style {
     List,
 }
 
+/// De onde vem a cor do que acende.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Tint {
+    /// O elemento de quem está em campo.
+    #[default]
+    Element,
+    /// Branco para todos.
+    White,
+}
+
+/// Como os botões do controle se chamam.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum PadLabels {
+    #[default]
+    Xbox,
+    PlayStation,
+}
+
 /// O que o overlay mostra.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
 #[serde(default)]
@@ -62,19 +80,453 @@ pub struct Config {
     pub mouse: bool,
     /// Legenda: o nome da última ação e de quem está em campo ("Changli · Ataque ×4").
     pub words: bool,
+    /// Tempo entre um comando e o próximo ("0,32 s").
+    pub gaps: bool,
+    /// Retrato e ícone da habilidade dentro das teclas.
+    pub key_icons: bool,
+    pub tint: Tint,
+    pub pad_labels: PadLabels,
+    /// Sem comando por alguns segundos, o overlay recua.
+    pub fade_idle: bool,
+    /// Quanto o fundo atrás da linha do tempo escurece (0–1).
+    pub back: f32,
     /// Quanto tempo a linha do tempo mostra (s).
     pub timeline_secs: f32,
     /// Opacidade de tudo (0,3–1).
     pub opacity: f32,
     /// Modo Ajustar: o overlay pega o mouse e aparece fora do jogo também.
     pub adjust: bool,
-    /// Até quando (Unix ms) o overlay mostra a dica "Ctrl+Shift+O para ajustar".
+    /// Escondido pelo atalho ou pelo app (volta a aparecer ao abrir de novo).
+    pub hidden: bool,
+    /// Até quando (Unix ms) o overlay mostra a dica do atalho de ajustar.
     pub hint_until: i64,
+    /// Teclas e botões acompanham o esquema do jogo ([`crate::game_input`]); trocar uma à mão
+    /// desliga.
+    pub follow_game: bool,
+    pub binds: Binds,
+    pub pad: PadBinds,
+    pub hotkeys: Hotkeys,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { layout: Layout::Full, style: Style::Rail, device: Device::Auto, mouse: true, words: true, timeline_secs: 6.0, opacity: 1.0, adjust: false, hint_until: 0 }
+        Config {
+            layout: Layout::Full,
+            style: Style::Rail,
+            device: Device::Auto,
+            mouse: true,
+            words: true,
+            gaps: true,
+            key_icons: true,
+            tint: Tint::Element,
+            pad_labels: PadLabels::Xbox,
+            fade_idle: true,
+            back: 0.5,
+            timeline_secs: 6.0,
+            opacity: 1.0,
+            adjust: false,
+            hidden: false,
+            hint_until: 0,
+            follow_game: true,
+            binds: Binds::default(),
+            pad: PadBinds::default(),
+            hotkeys: Hotkeys::default(),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Teclas de cada comando
+// ---------------------------------------------------------------------------
+
+/// Um comando do jogo que o overlay mostra.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Cmd {
+    Slot1,
+    Slot2,
+    Slot3,
+    Echo,
+    Resonance,
+    Liberation,
+    /// Ruptura de Sintonia (Tune Break).
+    Break,
+    Attack,
+    Evade,
+    /// A segunda tecla da esquiva (o jogo aceita Shift e o botão direito).
+    Evade2,
+    Jump,
+    Lock,
+    /// A ferramenta de exploração equipada (gancho, levitador…).
+    Tool,
+    /// Uma tecla a mais, à escolha de quem usa.
+    Extra,
+    Up,
+    Left,
+    Down,
+    Right,
+}
+
+impl Cmd {
+    pub const N: usize = 18;
+    pub const ALL: [Cmd; Cmd::N] = [
+        Cmd::Slot1,
+        Cmd::Slot2,
+        Cmd::Slot3,
+        Cmd::Echo,
+        Cmd::Resonance,
+        Cmd::Liberation,
+        Cmd::Break,
+        Cmd::Attack,
+        Cmd::Evade,
+        Cmd::Evade2,
+        Cmd::Jump,
+        Cmd::Lock,
+        Cmd::Tool,
+        Cmd::Extra,
+        Cmd::Up,
+        Cmd::Left,
+        Cmd::Down,
+        Cmd::Right,
+    ];
+
+    /// O nome no `config.json`.
+    fn key(self) -> &'static str {
+        match self {
+            Cmd::Slot1 => "slot1",
+            Cmd::Slot2 => "slot2",
+            Cmd::Slot3 => "slot3",
+            Cmd::Echo => "echo",
+            Cmd::Resonance => "resonance",
+            Cmd::Liberation => "liberation",
+            Cmd::Attack => "attack",
+            Cmd::Evade => "evade",
+            Cmd::Evade2 => "evade2",
+            Cmd::Jump => "jump",
+            Cmd::Lock => "lock",
+            Cmd::Break => "break",
+            Cmd::Tool => "tool",
+            Cmd::Extra => "extra",
+            Cmd::Up => "up",
+            Cmd::Left => "left",
+            Cmd::Down => "down",
+            Cmd::Right => "right",
+        }
+    }
+}
+
+type Map<T> = std::collections::BTreeMap<String, T>;
+
+/// A tecla de cada comando (código virtual do Windows; 0 = sem tecla). No arquivo é um mapa pelo
+/// nome do comando: o que faltar fica no padrão, o que sobrar é ignorado.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(from = "Map<u16>", into = "Map<u16>")]
+pub struct Binds([u16; Cmd::N]);
+
+impl Default for Binds {
+    /// O esquema padrão do jogo no PC.
+    fn default() -> Self {
+        Binds([0x31, 0x32, 0x33, 0x51, 0x45, 0x52, 0x46, 0x01, 0xA0, 0x02, 0x20, 0x04, 0x54, 0, 0x57, 0x41, 0x53, 0x44])
+    }
+}
+
+impl From<Map<u16>> for Binds {
+    fn from(m: Map<u16>) -> Self {
+        let mut b = Binds::default();
+        for (i, c) in Cmd::ALL.iter().enumerate() {
+            if let Some(vk) = m.get(c.key()) {
+                b.0[i] = if *vk < 0xFF { *vk } else { 0 };
+            }
+        }
+        b
+    }
+}
+
+impl From<Binds> for Map<u16> {
+    fn from(b: Binds) -> Self {
+        Cmd::ALL.iter().map(|c| (c.key().to_string(), b.get(*c))).collect()
+    }
+}
+
+impl Binds {
+    pub fn get(&self, c: Cmd) -> u16 {
+        self.0[c as usize]
+    }
+
+    /// Troca a tecla. Se outro comando já usava essa, os dois trocam (devolve quem trocou).
+    pub fn set(&mut self, c: Cmd, vk: u16) -> Option<Cmd> {
+        let old = self.get(c);
+        let other = Cmd::ALL.into_iter().find(|o| *o != c && vk != 0 && self.get(*o) == vk);
+        if let Some(o) = other {
+            self.0[o as usize] = old;
+        }
+        self.0[c as usize] = vk;
+        other
+    }
+
+    /// Põe a tecla sem trocar com ninguém (o esquema do jogo repete teclas de propósito).
+    pub fn put(&mut self, c: Cmd, vk: u16) {
+        self.0[c as usize] = vk;
+    }
+}
+
+/// Botões do controle, na ordem que o overlay usa: nome Xbox e PlayStation.
+pub const PAD_BUTTONS: [(&str, &str); 16] = [
+    ("A", "Cruz"),
+    ("B", "Círculo"),
+    ("X", "Quadrado"),
+    ("Y", "Triângulo"),
+    ("LB", "L1"),
+    ("RB", "R1"),
+    ("L3", "L3"),
+    ("R3", "R3"),
+    ("Cima", "Cima"),
+    ("Baixo", "Baixo"),
+    ("Esquerda", "Esquerda"),
+    ("Direita", "Direita"),
+    ("Exibir", "Create"),
+    ("Menu", "Options"),
+    ("LT", "L2"),
+    ("RT", "R2"),
+];
+
+pub fn pad_name(i: usize, labels: PadLabels) -> &'static str {
+    let (x, p) = PAD_BUTTONS[i.min(PAD_BUTTONS.len() - 1)];
+    if labels == PadLabels::Xbox {
+        x
+    } else {
+        p
+    }
+}
+
+/// O botão do controle de cada comando. Começa vazio e vem do esquema do jogo
+/// ([`crate::game_input`]) ou da escolha na aba. No arquivo é o nome (Xbox) do botão.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[serde(from = "Map<String>", into = "Map<String>")]
+pub struct PadBinds([Option<u8>; Cmd::N]);
+
+impl From<Map<String>> for PadBinds {
+    fn from(m: Map<String>) -> Self {
+        let mut b = PadBinds::default();
+        for (i, c) in Cmd::ALL.iter().enumerate() {
+            b.0[i] = m.get(c.key()).and_then(|n| PAD_BUTTONS.iter().position(|p| p.0 == n)).map(|k| k as u8);
+        }
+        b
+    }
+}
+
+impl From<PadBinds> for Map<String> {
+    fn from(b: PadBinds) -> Self {
+        Cmd::ALL.iter().filter_map(|c| Some((c.key().to_string(), PAD_BUTTONS[b.get(*c)?].0.to_string()))).collect()
+    }
+}
+
+impl PadBinds {
+    pub fn get(&self, c: Cmd) -> Option<usize> {
+        self.0[c as usize].map(usize::from)
+    }
+
+    pub fn put(&mut self, c: Cmd, button: Option<usize>) {
+        self.0[c as usize] = button.map(|b| b as u8);
+    }
+
+    /// O comando desse botão.
+    pub fn cmd(&self, button: usize) -> Option<Cmd> {
+        Cmd::ALL.into_iter().find(|c| self.get(*c) == Some(button))
+    }
+
+    /// Troca o botão; se outro comando já usava esse, os dois trocam (devolve quem trocou).
+    pub fn set(&mut self, c: Cmd, button: Option<usize>) -> Option<Cmd> {
+        let old = self.0[c as usize];
+        let other = button.and_then(|b| self.cmd(b)).filter(|o| *o != c);
+        if let Some(o) = other {
+            self.0[o as usize] = old;
+        }
+        self.0[c as usize] = button.map(|b| b as u8);
+        other
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Atalhos do overlay
+// ---------------------------------------------------------------------------
+
+/// O que os atalhos fazem.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Shortcut {
+    Adjust,
+    Hide,
+    /// Para a linha do tempo, para ler com calma.
+    Freeze,
+    Style,
+    Keys,
+}
+
+impl Shortcut {
+    pub const N: usize = 5;
+    pub const ALL: [Shortcut; Shortcut::N] = [Shortcut::Adjust, Shortcut::Hide, Shortcut::Freeze, Shortcut::Style, Shortcut::Keys];
+
+    fn key(self) -> &'static str {
+        match self {
+            Shortcut::Adjust => "adjust",
+            Shortcut::Hide => "hide",
+            Shortcut::Freeze => "freeze",
+            Shortcut::Style => "style",
+            Shortcut::Keys => "keys",
+        }
+    }
+}
+
+/// Uma combinação de teclas; `vk` 0 = sem atalho.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[serde(default)]
+pub struct Hotkey {
+    pub ctrl: bool,
+    pub shift: bool,
+    pub alt: bool,
+    pub vk: u16,
+}
+
+impl Hotkey {
+    /// Serve de atalho: com Ctrl, Shift ou Alt, ou uma tecla F (as outras sozinhas são do jogo).
+    pub fn valid(&self) -> bool {
+        self.vk != 0 && (self.ctrl || self.shift || self.alt || (0x70..=0x87).contains(&self.vk))
+    }
+
+    /// As teclas, na ordem em que se escrevem ("Ctrl", "Shift", "O").
+    pub fn parts(&self) -> Vec<&'static str> {
+        if self.vk == 0 {
+            return Vec::new();
+        }
+        [(self.ctrl, "Ctrl"), (self.shift, "Shift"), (self.alt, "Alt"), (true, vk_name(self.vk))].into_iter().filter(|x| x.0).map(|x| x.1).collect()
+    }
+
+    pub fn text(&self) -> String {
+        self.parts().join("+")
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(from = "Map<Hotkey>", into = "Map<Hotkey>")]
+pub struct Hotkeys([Hotkey; Shortcut::N]);
+
+impl Default for Hotkeys {
+    fn default() -> Self {
+        // Ctrl + F9 (ajustar), F10 (esconder), F11 (congelar), F7 (estilo), F8 (teclas). Nada de
+        // Ctrl+Shift+letra: são os atalhos do overlay da AMD (Ctrl+Shift+O abre o dela).
+        Hotkeys([0x78, 0x79, 0x7A, 0x76, 0x77].map(|vk| Hotkey { ctrl: true, shift: false, alt: false, vk }))
+    }
+}
+
+impl From<Map<Hotkey>> for Hotkeys {
+    fn from(m: Map<Hotkey>) -> Self {
+        let mut h = Hotkeys::default();
+        for (i, s) in Shortcut::ALL.iter().enumerate() {
+            if let Some(k) = m.get(s.key()) {
+                h.0[i] = if k.valid() { *k } else { Hotkey::default() };
+            }
+        }
+        h
+    }
+}
+
+impl From<Hotkeys> for Map<Hotkey> {
+    fn from(h: Hotkeys) -> Self {
+        Shortcut::ALL.iter().map(|s| (s.key().to_string(), h.get(*s))).collect()
+    }
+}
+
+impl Hotkeys {
+    pub fn get(&self, s: Shortcut) -> Hotkey {
+        self.0[s as usize]
+    }
+
+    /// Troca a combinação; se outro atalho já usava essa, os dois trocam (devolve quem trocou).
+    pub fn set(&mut self, s: Shortcut, k: Hotkey) -> Option<Shortcut> {
+        let old = self.get(s);
+        let other = Shortcut::ALL.into_iter().find(|o| *o != s && k.vk != 0 && self.get(*o) == k);
+        if let Some(o) = other {
+            self.0[o as usize] = old;
+        }
+        self.0[s as usize] = k;
+        other
+    }
+}
+
+/// O nome curto de uma tecla (código virtual do Windows), como sai no desenho dela.
+pub fn vk_name(vk: u16) -> &'static str {
+    const DIGITS: &str = "0123456789";
+    const LETTERS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    const NUM: [&str; 16] = ["Num 0", "Num 1", "Num 2", "Num 3", "Num 4", "Num 5", "Num 6", "Num 7", "Num 8", "Num 9", "Num *", "Num +", "Num .", "Num -", "Num ,", "Num /"];
+    const F: [&str; 24] = [
+        "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "F13", "F14", "F15", "F16", "F17", "F18", "F19", "F20", "F21", "F22", "F23", "F24",
+    ];
+    let at = |base: u16| (vk - base) as usize;
+    match vk {
+        0 => "",
+        0x01 => "ESQ",
+        0x02 => "DIR",
+        0x04 => "MEIO",
+        0x05 => "M4",
+        0x06 => "M5",
+        0x08 => "Backspace",
+        0x09 => "Tab",
+        0x0D => "Enter",
+        0x10 | 0xA0 => "Shift",
+        0x11 | 0xA2 => "Ctrl",
+        0x12 | 0xA4 => "Alt",
+        0xA1 => "Shift D",
+        0xA3 => "Ctrl D",
+        0xA5 => "AltGr",
+        0x13 => "Pause",
+        0x14 => "Caps",
+        0x20 => "Espaço",
+        0x21 => "PgUp",
+        0x22 => "PgDn",
+        0x23 => "End",
+        0x24 => "Home",
+        0x25 => "Esquerda",
+        0x26 => "Cima",
+        0x27 => "Direita",
+        0x28 => "Baixo",
+        0x2C => "PrtSc",
+        0x2D => "Insert",
+        0x2E => "Delete",
+        0x30..=0x39 => &DIGITS[at(0x30)..at(0x30) + 1],
+        0x41..=0x5A => &LETTERS[at(0x41)..at(0x41) + 1],
+        0x60..=0x6F => NUM[at(0x60)],
+        0x70..=0x87 => F[at(0x70)],
+        0x90 => "NumLk",
+        0x91 => "ScrLk",
+        _ => symbol_name(vk),
+    }
+}
+
+/// Teclas de símbolo: o que está escrito nelas depende do teclado (a mesma é "Ç" no brasileiro e
+/// ";" no americano), então quem responde é o Windows.
+fn symbol_name(vk: u16) -> &'static str {
+    #[cfg(windows)]
+    {
+        use std::sync::Mutex;
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn MapVirtualKeyW(code: u32, kind: u32) -> u32;
+        }
+        static SEEN: Mutex<Vec<(u16, &'static str)>> = Mutex::new(Vec::new());
+        let mut seen = SEEN.lock().unwrap();
+        if let Some(n) = seen.iter().find(|s| s.0 == vk) {
+            return n.1;
+        }
+        // SAFETY: só consulta o layout do teclado; 2 = MAPVK_VK_TO_CHAR (o bit alto marca acento).
+        let ch = char::from_u32(unsafe { MapVirtualKeyW(vk as u32, 2) } & 0xFFFF).filter(|c| !c.is_control() && *c != ' ');
+        // Uma vez por tecla (são menos de 255): o nome fica para sempre.
+        let name: &'static str = ch.map_or("Tecla", |c| Box::leak(c.to_uppercase().to_string().into_boxed_str()));
+        seen.push((vk, name));
+        name
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = vk;
+        "Tecla"
     }
 }
 
@@ -86,6 +538,7 @@ impl Config {
     pub fn clamped(mut self) -> Self {
         self.timeline_secs = self.timeline_secs.clamp(*Self::SECS.start(), *Self::SECS.end());
         self.opacity = self.opacity.clamp(*Self::OPACITY.start(), *Self::OPACITY.end());
+        self.back = self.back.clamp(0.0, 1.0);
         self
     }
 }
@@ -158,10 +611,12 @@ pub enum Skill {
     Liberation,
     /// Habilidade Intro (entra ao trocar).
     Intro,
+    /// Ruptura de Sintonia (Tune Break).
+    Break,
 }
 
 impl Skill {
-    pub const ALL: [Skill; 4] = [Skill::Attack, Skill::Resonance, Skill::Liberation, Skill::Intro];
+    pub const ALL: [Skill; 5] = [Skill::Attack, Skill::Resonance, Skill::Liberation, Skill::Intro, Skill::Break];
 
     /// O tipo da habilidade como as fontes escrevem (português ou inglês).
     pub fn from_kind(kind: &str) -> Option<Skill> {
@@ -174,6 +629,8 @@ impl Skill {
             Some(Skill::Resonance)
         } else if k.contains("intro") {
             Some(Skill::Intro)
+        } else if k.contains("ruptura de sintonia") || k == "tune break" {
+            Some(Skill::Break)
         } else {
             None
         }
@@ -185,6 +642,7 @@ impl Skill {
             Skill::Resonance => "resonance",
             Skill::Liberation => "liberation",
             Skill::Intro => "intro",
+            Skill::Break => "break",
         }
     }
 }
@@ -270,7 +728,7 @@ pub fn element_rgb(key: &str) -> [u8; 3] {
 
 /// Monta o time do overlay a partir do banco do app: nome, cor do elemento, retrato e os ícones
 /// das habilidades com tecla própria de cada vaga (na ordem 1, 2, 3 do jogo).
-/// `db_dir` é a pasta do `tethys.db`; `out_dir`, a pasta onde fica `overlay/`.
+/// Id 0 é vaga vazia. `db_dir` é a pasta do `tethys.db`; `out_dir`, a pasta onde fica `overlay/`.
 pub fn team_from_db(db_dir: &Path, out_dir: &Path, ids: &[u32]) -> Result<()> {
     let conn = crate::db::open_read(db_dir)?.ok_or_else(|| anyhow::anyhow!("banco do app não encontrado"))?;
     let lib = crate::db::load_library(&conn)?.ok_or_else(|| anyhow::anyhow!("biblioteca vazia"))?;
@@ -283,7 +741,11 @@ pub fn team_from_db(db_dir: &Path, out_dir: &Path, ids: &[u32]) -> Result<()> {
     };
     let mut slots = Vec::new();
     for &id in ids.iter().take(3) {
-        let Some(r) = lib.resonator(id) else { continue };
+        // Vaga vazia guarda o lugar dela: a 3 não pode virar a 2.
+        let Some(r) = lib.resonator(id) else {
+            slots.push((TeamSlot::default(), Vec::new()));
+            continue;
+        };
         let name = ["pt", "en"].iter().find_map(|k| r.name.get(*k)).or_else(|| r.name.values().next()).cloned().unwrap_or_default();
         let key = lib.element(r.element_id).map(|e| e.key.clone()).unwrap_or_default();
         let mut images = Vec::new();
@@ -302,9 +764,28 @@ pub fn team_from_db(db_dir: &Path, out_dir: &Path, ids: &[u32]) -> Result<()> {
                 }
             }
         }
+        // A ficha de quem saiu antes da Ruptura de Sintonia não a traz: o ícone é o da arma.
+        if !images.iter().any(|i| i.name == Skill::Break.key()) {
+            if let Some((ext, bytes)) = break_icon(r.weapon_type_id).as_deref().and_then(blob) {
+                images.push(TeamImage { name: Skill::Break.key(), ext, bytes });
+            }
+        }
         slots.push((TeamSlot { id, name, color: element_rgb(&key), ..Default::default() }, images));
     }
     save_team(out_dir, slots)
+}
+
+/// O ícone da Ruptura de Sintonia de cada tipo de arma (é o mesmo para todos que usam a arma).
+pub fn break_icon(weapon_type_id: u32) -> Option<String> {
+    let arm = match weapon_type_id {
+        1 => "Sword",
+        2 => "Knife",
+        3 => "Gun",
+        4 => "Fist",
+        5 => "Magic",
+        _ => return None,
+    };
+    Some(format!("assets/encore/Game/Aki/UI/UIResources/Common/Atlas/SkillIcon/SkillIconNor/SP_IconWeakPointBreak{arm}.webp"))
 }
 
 /// Tira o time do overlay.
@@ -402,11 +883,35 @@ mod tests {
         let old = load_config(&tmp);
         assert_eq!(old.style, Style::List);
         assert_eq!(old.layout, Layout::Full);
+        assert_eq!((old.binds, old.hotkeys, old.pad), Default::default());
         save_place(&tmp, &Place { x: 0.1, y: 0.7, scale: 9.0 }).unwrap();
         assert_eq!(load_place(&tmp).map(|p| p.scale), Some(2.5));
         reset_place(&tmp);
         assert!(load_place(&tmp).is_none());
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn teclas_e_atalhos_trocados() {
+        let mut c = Config::default();
+        // Tecla que já é de outro comando: os dois trocam, nada fica sem tecla.
+        assert_eq!(c.binds.set(Cmd::Echo, 0x45), Some(Cmd::Resonance));
+        assert_eq!((c.binds.get(Cmd::Echo), c.binds.get(Cmd::Resonance)), (0x45, 0x51));
+        assert_eq!(c.binds.set(Cmd::Liberation, 0x05), None);
+        assert_eq!(c.pad.set(Cmd::Attack, Some(2)), None);
+        assert_eq!(c.pad.set(Cmd::Echo, Some(2)), Some(Cmd::Attack));
+        assert_eq!((c.pad.get(Cmd::Attack), c.pad.cmd(2)), (None, Some(Cmd::Echo)));
+        let f9 = Hotkey { vk: 0x78, ..Default::default() };
+        assert_eq!(c.hotkeys.set(Shortcut::Hide, f9), None);
+        // Vai e volta pelo arquivo.
+        let back: Config = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
+        assert_eq!(back, c);
+        // Uma tecla sozinha não vira atalho (é do jogo); o resto do arquivo vale.
+        let odd: Config = serde_json::from_str(r#"{"hotkeys": {"hide": {"vk": 72}, "nada": {}}, "binds": {"echo": 9999, "jump": 86}, "pad": {"jump": "Z"}}"#).unwrap();
+        assert_eq!(odd.hotkeys.get(Shortcut::Hide), Hotkey::default());
+        assert_eq!(odd.hotkeys.get(Shortcut::Adjust).text(), "Ctrl+F9");
+        assert_eq!((odd.binds.get(Cmd::Echo), odd.binds.get(Cmd::Jump), odd.pad.get(Cmd::Jump)), (0, 86, None));
+        assert_eq!([vk_name(0x37), vk_name(0x5A), vk_name(0x7B), vk_name(0x05)], ["7", "Z", "F12", "M4"]);
     }
 
     #[test]
@@ -416,6 +921,7 @@ mod tests {
         assert_eq!(Skill::from_kind("Liberação de Ressonância"), Some(Skill::Liberation));
         assert_eq!(Skill::from_kind("Resonance Liberation"), Some(Skill::Liberation));
         assert_eq!(Skill::from_kind("Habilidade Intro"), Some(Skill::Intro));
+        assert_eq!(Skill::from_kind("Ruptura de Sintonia"), Some(Skill::Break));
         assert_eq!(Skill::from_kind("Habilidade Inerente"), None);
         assert_eq!(Skill::from_kind("Circuito Ressonante"), None);
         let tmp = std::env::temp_dir().join(format!("tethys_overlay_team_{}", std::process::id()));

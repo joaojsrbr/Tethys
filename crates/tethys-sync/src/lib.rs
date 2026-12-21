@@ -15,6 +15,7 @@ pub mod account;
 pub mod convene;
 pub mod db;
 pub mod encore;
+pub mod game_input;
 mod encore_more;
 pub mod http;
 pub mod echo_tables;

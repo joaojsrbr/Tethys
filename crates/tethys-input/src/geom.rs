@@ -38,7 +38,6 @@ pub fn layout(c: &Config) -> Layout {
     let y0 = bar::CHROME_H + GAP;
     let full = c.layout == Pieces::Full;
     let dw = if full { draw::diagram_w(shown, c.mouse) } else { 0.0 };
-    let diagram = full.then_some(vec2(0.0, y0));
     let (timeline, secs, caption, w, h) = match c.style {
         // Trilho: embaixo das teclas, a legenda encostada no "agora".
         Style::Rail => {
@@ -57,6 +56,9 @@ pub fn layout(c: &Config) -> Layout {
             (r, timeline::list_secs(r.height()), None, r.right(), r.bottom())
         }
     };
+    // No meio do trilho; ao lado da lista.
+    let x = if c.style == Style::Rail { (w - dw) / 2.0 } else { 0.0 };
+    let diagram = full.then_some(vec2(x, y0));
     Layout { shown, diagram, timeline, secs, caption, size: vec2(w, h) + Vec2::splat(2.0 * MARGIN) }
 }
 

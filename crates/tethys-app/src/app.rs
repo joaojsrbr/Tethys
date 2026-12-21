@@ -46,7 +46,7 @@ impl Section {
             Section::Regions => "Regiões",
             Section::Timeline => "Linha do tempo",
             Section::Glossary => "Glossário",
-            Section::Overlay => "Overlay no jogo",
+            Section::Overlay => "Rotação ao vivo",
         }
     }
     pub fn icon(self) -> &'static str {
@@ -1055,6 +1055,11 @@ impl TethysApp {
     }
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
+        // A aba do overlay está esperando uma tecla: ela não é um atalho do app.
+        #[cfg(not(target_arch = "wasm32"))]
+        if ctx.data(|d| d.get_temp::<u64>(egui::Id::unique(views::overlay::CAPTURING))).is_some_and(|p| p + 2 >= ctx.cumulative_pass_nr()) {
+            return;
+        }
         let ctrl = |k| KeyboardShortcut::new(Modifiers::COMMAND, k);
         let alt = |k| KeyboardShortcut::new(Modifiers::ALT, k);
         ctx.input_mut(|i| {
@@ -1598,7 +1603,7 @@ impl TethysApp {
             entry(Kind::Command, "Plano de farm", "Ir para · materiais que faltam".into(), Action::Go(View::Farm)),
             entry(Kind::Command, "Equipes", "Ir para · times com quem você tem".into(), Action::Go(View::Section(Section::Teams))),
             #[cfg(not(target_arch = "wasm32"))]
-            entry(Kind::Command, "Overlay no jogo", "Ir para · botões que você aperta, por cima do jogo".into(), Action::Go(View::Section(Section::Overlay))),
+            entry(Kind::Command, "Rotação ao vivo", "Ir para · overlay com os botões que você aperta no jogo".into(), Action::Go(View::Section(Section::Overlay))),
             entry(Kind::Command, "Sincronizar agora", "Ctrl+Shift+S".into(), Action::Sync { force_assets: false }),
             entry(
                 Kind::Command,

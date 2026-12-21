@@ -6,6 +6,18 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ## [Não lançado]
 
+### Adicionado
+- **Rotação ao vivo** (Ferramentas; só no Windows): um overlay por cima do jogo com os botões que você aperta, no teclado e mouse ou no controle, e a habilidade de quem está em campo.
+  - **Linha do tempo** em trilho ou em lista, com o tempo entre um comando e o próximo e o tempo segurado. Apertando rápido, nenhum comando cobre o outro. Com o mouse em cima (na prévia ou no modo Ajustar), um balão conta os tempos de cada um.
+  - **Teclado, mouse e controle** desenhados, com o ícone da habilidade e o retrato de quem entra em cada tecla.
+  - **Teclas do jogo** lidas do arquivo de configuração dele, no teclado e no controle, e trocáveis à mão. A Ruptura de Sintonia (Tune Break) entra como comando.
+  - **Prévia ao vivo** na tela, com o mesmo desenho que aparece no jogo. Time, aparência e atalhos mudam na hora.
+  - Mover e redimensionar por todos os lados, esconder, congelar e trocar o formato por atalho.
+  - Pede permissão de administrador, porque o jogo roda elevado. Só lê os comandos do jogo, e só com ele na frente. Nada é gravado.
+
+### Desenvolvimento
+- A depuração do perfil `dev` guarda só arquivo e linha, e nada das dependências: a `target/` passava de 20 GB em uma semana.
+
 ---
 
 ## [0.1.9 · 2026-12-21] — Celular, metas do guia e ícones

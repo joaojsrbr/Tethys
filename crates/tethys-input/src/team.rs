@@ -6,7 +6,7 @@ use std::path::Path;
 use tethys_sync::overlay::{self, Skill};
 
 /// Ícones maiores que isso são reduzidos (o overlay desenha a 16–20 pt, até 2,5×).
-const ICON_PX: u32 = 64;
+const ICON_PX: u32 = 128;
 
 pub struct Slot {
     pub name: String,
@@ -17,12 +17,13 @@ pub struct Slot {
 
 #[derive(Default)]
 pub struct Team {
-    pub slots: Vec<Slot>,
+    /// As vagas 1, 2 e 3; `None` = ninguém escolhido nela.
+    pub slots: Vec<Option<Slot>>,
 }
 
 impl Team {
     pub fn slot(&self, n: Option<u8>) -> Option<&Slot> {
-        n.and_then(|n| self.slots.get(n as usize))
+        n.and_then(|n| self.slots.get(n as usize)?.as_ref())
     }
 
     pub fn icon(&self, n: Option<u8>, s: Option<Skill>) -> Option<&TextureHandle> {
@@ -50,11 +51,13 @@ pub fn load(ctx: &egui::Context, data: &Path) -> Team {
         .slots
         .iter()
         .take(3)
-        .map(|s| Slot {
-            name: s.name.clone(),
-            color: Color32::from_rgb(s.color[0], s.color[1], s.color[2]),
-            avatar: s.avatar.as_deref().and_then(|f| texture(ctx, &dir, f)),
-            icons: Skill::ALL.iter().filter_map(|k| Some((*k, texture(ctx, &dir, s.icon(*k)?)?))).collect(),
+        .map(|s| {
+            (s.id != 0).then(|| Slot {
+                name: s.name.clone(),
+                color: Color32::from_rgb(s.color[0], s.color[1], s.color[2]),
+                avatar: s.avatar.as_deref().and_then(|f| texture(ctx, &dir, f)),
+                icons: Skill::ALL.iter().filter_map(|k| Some((*k, texture(ctx, &dir, s.icon(*k)?)?))).collect(),
+            })
         })
         .collect();
     Team { slots }

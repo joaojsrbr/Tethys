@@ -84,7 +84,7 @@ function stop() {
 function start() {
   fs.mkdirSync(RUN_DIR, { recursive: true });
   fs.copyFileSync(BUILT, RUN_EXE);
-  // O overlay de botões (aba Overlay no jogo) mora ao lado do app. Aberto, o arquivo está em
+  // O overlay de botões (aba Rotação ao vivo) mora ao lado do app. Aberto, o arquivo está em
   // uso: fica o anterior até fechar.
   const overlay = path.join(path.dirname(BUILT), WIN ? 'tethys-input.exe' : 'tethys-input');
   if (fs.existsSync(overlay)) {

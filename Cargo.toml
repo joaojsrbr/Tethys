@@ -21,11 +21,15 @@ tethys-sync = { path = "crates/tethys-sync" }
 
 # Dev fluido: o app (egui, decodificação de imagens, layout) fica lento sem otimização.
 # Nosso código compila com opt-level 1 (rápido de compilar); as dependências, com 3.
+# Depuração só com arquivo e linha (o que um panic mostra), e nada nas dependências: completa, ela
+# fazia a target/ passar de 20 GB em uma semana.
 [profile.dev]
 opt-level = 1
+debug = "line-tables-only"
 
 [profile.dev.package."*"]
 opt-level = 3
+debug = false
 
 # Release (instalador e web): uma unidade de código e LTO deixam o binário menor e o quadro mais
 # barato (o compilador enxerga o egui e o nosso código juntos). Compila mais devagar, mas só no

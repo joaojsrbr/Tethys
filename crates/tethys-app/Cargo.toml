@@ -27,6 +27,8 @@ web-time = "1"
 # Desktop: janelas "Salvar como" e "Abrir" do sistema (exportar/importar a conta).
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rfd = "0.15"
+# O desenho do overlay de botões, para a prévia da aba (o executável dele é à parte).
+tethys-input = { path = "../tethys-input" }
 
 # Versão web (WebAssembly): página, Web Worker do sync e armazenamento do navegador.
 [target.'cfg(target_arch = "wasm32")'.dependencies]

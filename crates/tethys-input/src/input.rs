@@ -1,16 +1,11 @@
-//! Os comandos do jogo e a leitura deles (teclado, mouse e controle), a cada 4 ms.
-//!
-//! Só os comandos do esquema padrão entram, e só com a janela do jogo na frente.
+//! Os comandos do jogo e o estado deles. Quem lê as teclas de verdade é [`crate::reader`]; aqui
+//! fica o que acontece com cada aperto (marcas, trocas, palavras) e a sequência de demonstração,
+//! que a aba do app usa na prévia.
 
-use crate::win;
+use crate::draw::icon;
 use std::collections::VecDeque;
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
-use tethys_sync::overlay::{self, Skill};
+use tethys_sync::overlay::{pad_name, vk_name, Binds, Cmd, Config, PadBinds, PadLabels, Shortcut, Skill, PAD_BUTTONS};
 
-/// Intervalo de leitura: 4 ms pega até toque rápido de 30 ms.
-const POLL: Duration = Duration::from_millis(4);
 /// Segurado a partir disso (ms) vira a ação de segurar (ataque pesado, corrida).
 pub const HOLD_MS: i64 = 300;
 /// Quanto cada ação fica na linha de palavras (ms).
@@ -25,112 +20,80 @@ pub fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
 
-/// Grupo do comando (a sequência mostra os do esquema em uso: teclado e mouse ou controle).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Lane {
-    Attack,
-    Resonance,
-    Liberation,
-    Echo,
-    Evade,
-    PadFace,
-    PadShoulder,
-    PadDpad,
-    PadStick,
-}
-
-impl Lane {
-    pub const KEYS: [Lane; 5] = [Lane::Attack, Lane::Resonance, Lane::Liberation, Lane::Echo, Lane::Evade];
-    pub const PAD: [Lane; 4] = [Lane::PadFace, Lane::PadShoulder, Lane::PadDpad, Lane::PadStick];
-}
-
-/// Uma tecla do teclado no lugar dela: coluna e linha em unidades de tecla, largura idem.
-pub struct KeyDef {
-    pub vk: i32,
-    pub cap: &'static str,
-    pub col: f32,
-    pub row: f32,
-    pub w: f32,
+/// O que um comando é: a ação ao tocar e ao segurar, a habilidade que ele manda e a troca que faz.
+#[derive(Clone, Copy)]
+pub struct CmdDef {
+    /// O nome na aba do app.
+    pub name: &'static str,
     /// Ação ao tocar (`None`: movimento, que não entra na linha de palavras).
     pub tap: Option<&'static str>,
     /// Ação ao segurar, quando muda.
     pub hold: Option<&'static str>,
-    pub lane: Option<Lane>,
+    /// Entra na linha do tempo como nó (a troca entra como retrato; o movimento, não).
+    pub mark: bool,
     /// Habilidade do personagem em campo que a tecla manda (para o ícone).
     pub skill: Option<Skill>,
     /// Troca para a vaga (0–2).
     pub switch: Option<u8>,
+    /// O ícone da ação, quando ela não é uma habilidade do personagem.
+    pub icon: Option<&'static str>,
 }
 
-#[allow(clippy::too_many_arguments)]
-const fn k(vk: i32, cap: &'static str, col: f32, row: f32, w: f32, tap: Option<&'static str>, hold: Option<&'static str>, lane: Option<Lane>, skill: Option<Skill>, switch: Option<u8>) -> KeyDef {
-    KeyDef { vk, cap, col, row, w, tap, hold, lane, skill, switch }
-}
-
-/// O esquema padrão do PC, nas posições de um teclado de verdade (cada fileira deslocada como no
-/// teclado). Só as teclas que o jogo usa em combate.
-pub const KEYS: [KeyDef; 12] = [
-    k(0x31, "1", 0.0, 0.0, 1.0, Some("Troca 1"), None, None, None, Some(0)),
-    k(0x32, "2", 1.0, 0.0, 1.0, Some("Troca 2"), None, None, None, Some(1)),
-    k(0x33, "3", 2.0, 0.0, 1.0, Some("Troca 3"), None, None, None, Some(2)),
-    k(0x51, "Q", 0.5, 1.0, 1.0, Some("Eco"), Some("Eco segurado"), Some(Lane::Echo), None, None),
-    k(0x57, "W", 1.5, 1.0, 1.0, None, None, None, None, None),
-    k(0x45, "E", 2.5, 1.0, 1.0, Some("Habilidade"), Some("Habilidade segurada"), Some(Lane::Resonance), Some(Skill::Resonance), None),
-    k(0x52, "R", 3.5, 1.0, 1.0, Some("Libertação"), None, Some(Lane::Liberation), Some(Skill::Liberation), None),
-    k(0x41, "A", 0.75, 2.0, 1.0, None, None, None, None, None),
-    k(0x53, "S", 1.75, 2.0, 1.0, None, None, None, None, None),
-    k(0x44, "D", 2.75, 2.0, 1.0, None, None, None, None, None),
-    k(0xA0, "Shift", 0.0, 3.0, 1.9, Some("Esquiva"), Some("Corrida"), Some(Lane::Evade), None, None),
-    k(0x20, "Espaço", 1.9, 3.0, 3.1, Some("Pulo"), None, Some(Lane::Evade), None, None),
-];
-
-/// Mouse: esquerdo, direito, meio. A legenda é a da linha do tempo.
-pub const MOUSE: [KeyDef; 3] = [
-    k(0x01, "ESQ", 0.0, 0.0, 0.0, Some("Ataque"), Some("Ataque pesado"), Some(Lane::Attack), Some(Skill::Attack), None),
-    k(0x02, "DIR", 0.0, 0.0, 0.0, Some("Esquiva"), None, Some(Lane::Evade), None, None),
-    k(0x04, "MEIO", 0.0, 0.0, 0.0, Some("Mirar alvo"), None, None, None, None),
-];
-
-/// Botões do controle (bits do XInput) e o nome escrito neles. O controle não leva nome de ação
-/// nem ícone: o esquema do controle muda por opção do jogo, e o nome do botão nunca erra.
-pub struct PadDef {
-    pub bit: u16,
-    pub name: &'static str,
-    pub lane: Lane,
-}
-
-pub const PAD: [PadDef; 14] = [
-    PadDef { bit: 0x1000, name: "A", lane: Lane::PadFace },
-    PadDef { bit: 0x2000, name: "B", lane: Lane::PadFace },
-    PadDef { bit: 0x4000, name: "X", lane: Lane::PadFace },
-    PadDef { bit: 0x8000, name: "Y", lane: Lane::PadFace },
-    PadDef { bit: 0x0100, name: "LB", lane: Lane::PadShoulder },
-    PadDef { bit: 0x0200, name: "RB", lane: Lane::PadShoulder },
-    PadDef { bit: 0x0040, name: "L3", lane: Lane::PadStick },
-    PadDef { bit: 0x0080, name: "R3", lane: Lane::PadStick },
-    PadDef { bit: 0x0001, name: "Cima", lane: Lane::PadDpad },
-    PadDef { bit: 0x0002, name: "Baixo", lane: Lane::PadDpad },
-    PadDef { bit: 0x0004, name: "Esquerda", lane: Lane::PadDpad },
-    PadDef { bit: 0x0008, name: "Direita", lane: Lane::PadDpad },
-    PadDef { bit: 0x0020, name: "Exibir", lane: Lane::PadDpad },
-    PadDef { bit: 0x0010, name: "Menu", lane: Lane::PadDpad },
-];
-/// Gatilhos (LT, RT) contam como botão a partir disso (0–255), como o XInput sugere.
-const TRIGGER_ON: u8 = 30;
-pub const PAD_LT: usize = PAD.len();
-pub const PAD_RT: usize = PAD.len() + 1;
-pub const PAD_N: usize = PAD.len() + 2;
-
-pub fn pad_name(i: usize) -> &'static str {
-    match i {
-        PAD_LT => "LT",
-        PAD_RT => "RT",
-        _ => PAD[i].name,
+pub const fn def(c: Cmd) -> CmdDef {
+    const fn d(name: &'static str, tap: Option<&'static str>, hold: Option<&'static str>, mark: bool, skill: Option<Skill>, switch: Option<u8>, icon: Option<&'static str>) -> CmdDef {
+        CmdDef { name, tap, hold, mark, skill, switch, icon }
+    }
+    match c {
+        Cmd::Slot1 => d("Trocar para o 1", Some("Troca 1"), None, false, None, Some(0), None),
+        Cmd::Slot2 => d("Trocar para o 2", Some("Troca 2"), None, false, None, Some(1), None),
+        Cmd::Slot3 => d("Trocar para o 3", Some("Troca 3"), None, false, None, Some(2), None),
+        Cmd::Echo => d("Eco", Some("Eco"), Some("Eco segurado"), true, None, None, Some(icon::ECHO)),
+        Cmd::Resonance => d("Habilidade de Ressonância", Some("Habilidade"), Some("Habilidade segurada"), true, Some(Skill::Resonance), None, None),
+        Cmd::Liberation => d("Liberação de Ressonância", Some("Liberação"), None, true, Some(Skill::Liberation), None, None),
+        Cmd::Attack => d("Ataque", Some("Ataque"), Some("Ataque pesado"), true, Some(Skill::Attack), None, None),
+        Cmd::Evade => d("Esquiva e corrida", Some("Esquiva"), Some("Corrida"), true, None, None, Some(icon::WIND)),
+        Cmd::Evade2 => d("Esquiva (segunda tecla)", Some("Esquiva"), None, true, None, None, Some(icon::WIND)),
+        Cmd::Jump => d("Pulo", Some("Pulo"), None, true, None, None, Some(icon::JUMP)),
+        Cmd::Lock => d("Mirar alvo", Some("Mirar alvo"), None, false, None, None, Some(icon::AIM)),
+        Cmd::Break => d("Ruptura de Sintonia (Tune Break)", Some("Ruptura"), None, true, Some(Skill::Break), None, Some(icon::BREAK)),
+        Cmd::Tool => d("Ferramenta de exploração", Some("Ferramenta"), None, true, None, None, Some(icon::TOOL)),
+        Cmd::Extra => d("Tecla extra", None, None, true, None, None, None),
+        Cmd::Up => d("Andar para a frente", None, None, false, None, None, None),
+        Cmd::Left => d("Andar para a esquerda", None, None, false, None, None, None),
+        Cmd::Down => d("Andar para trás", None, None, false, None, None, None),
+        Cmd::Right => d("Andar para a direita", None, None, false, None, None, None),
     }
 }
 
-pub fn pad_index(name: &str) -> usize {
-    (0..PAD_N).find(|i| pad_name(*i) == name).unwrap_or(0)
+/// Bits do XInput, na ordem de [`PAD_BUTTONS`] (LT e RT são analógicos e vêm depois).
+const PAD_BITS: [u16; 14] = [0x1000, 0x2000, 0x4000, 0x8000, 0x0100, 0x0200, 0x0040, 0x0080, 0x0001, 0x0002, 0x0004, 0x0008, 0x0020, 0x0010];
+/// Gatilhos (LT, RT) contam como botão a partir disso (0–255), como o XInput sugere.
+const TRIGGER_ON: u8 = 30;
+pub const PAD_N: usize = PAD_BUTTONS.len();
+pub const PAD_LT: usize = 14;
+pub const PAD_RT: usize = 15;
+
+/// O estado do controle, como o XInput entrega.
+#[repr(C)]
+#[derive(Default, Clone, Copy, PartialEq)]
+pub struct Gamepad {
+    pub buttons: u16,
+    pub lt: u8,
+    pub rt: u8,
+    pub lx: i16,
+    pub ly: i16,
+    pub rx: i16,
+    pub ry: i16,
+}
+
+impl Gamepad {
+    pub fn down(&self, i: usize) -> bool {
+        match i {
+            PAD_LT => self.lt >= TRIGGER_ON,
+            PAD_RT => self.rt >= TRIGGER_ON,
+            _ => self.buttons & PAD_BITS[i] != 0,
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -157,10 +120,13 @@ pub struct Trail {
 /// Uma marca na linha do tempo: o comando, quando desceu e quando subiu.
 #[derive(Clone, Debug)]
 pub struct Mark {
-    pub lane: Lane,
+    /// Teclado e mouse ou controle.
+    pub device: Device,
     pub cap: &'static str,
     pub skill: Option<Skill>,
-    /// A ação, como a lista mostra ("Ataque", "Ataque pesado"; no controle, o botão).
+    pub icon: Option<&'static str>,
+    /// A ação, como a lista mostra ("Ataque", "Ataque pesado"; botão do controle sem comando
+    /// escolhido, o nome dele).
     pub label: &'static str,
     /// Vaga em campo quando apertou (`None` = ainda não se sabe quem está em campo).
     pub slot: Option<u8>,
@@ -179,24 +145,33 @@ pub struct Btn {
 
 /// O que a leitura publica para o desenho.
 pub struct Live {
-    pub keys: [Btn; KEYS.len()],
-    pub mouse: [Btn; MOUSE.len()],
+    /// Os comandos no teclado e no mouse, na ordem de [`Cmd::ALL`].
+    pub cmds: [Btn; Cmd::N],
     pub pad: [Btn; PAD_N],
-    pub pad_state: win::Gamepad,
+    pub pad_state: Gamepad,
     pub trail: VecDeque<Trail>,
     pub marks: VecDeque<Mark>,
     /// Trocas de personagem: quando e para qual vaga.
     pub switches: VecDeque<(i64, u8)>,
-    /// Quem está em campo (só se sabe depois da primeira troca).
+    /// Quem está em campo (só se sabe de verdade depois da primeira troca).
     pub active: Option<u8>,
+    /// `active` é palpite: ainda não houve troca.
+    assumed: bool,
     pub device: Device,
     pub last_input: i64,
+    /// Teclas, botões e nomes escolhidos na aba (vêm do `config.json`).
+    pub binds: Binds,
+    pub pad_binds: PadBinds,
+    pub pad_labels: PadLabels,
+    pub hotkeys: tethys_sync::overlay::Hotkeys,
     pub game: bool,
     pub stop: bool,
     /// Config, time ou lugar mudaram no disco.
     pub reload: bool,
-    /// Ctrl+Shift+O: liga ou desliga o modo Ajustar.
-    pub toggle_adjust: bool,
+    /// Atalhos apertados desde o último quadro.
+    pub fired: [bool; Shortcut::N],
+    /// Linha do tempo parada neste instante (atalho Congelar): nada novo entra.
+    pub frozen: Option<i64>,
     /// Modo Ajustar ligado (quem desenha avisa): com o próprio overlay na frente, os comandos
     /// também aparecem, para testar sem o jogo.
     pub adjust: bool,
@@ -209,20 +184,25 @@ pub struct Live {
 impl Default for Live {
     fn default() -> Self {
         Live {
-            keys: [Btn::default(); KEYS.len()],
-            mouse: [Btn::default(); MOUSE.len()],
+            cmds: [Btn::default(); Cmd::N],
             pad: [Btn::default(); PAD_N],
-            pad_state: win::Gamepad::default(),
+            pad_state: Gamepad::default(),
             trail: VecDeque::new(),
             marks: VecDeque::new(),
             switches: VecDeque::new(),
             active: None,
+            assumed: false,
             device: Device::Keys,
             last_input: 0,
+            binds: Binds::default(),
+            pad_binds: PadBinds::default(),
+            pad_labels: PadLabels::default(),
+            hotkeys: Default::default(),
             game: false,
             stop: false,
             reload: true,
-            toggle_adjust: false,
+            fired: [false; Shortcut::N],
+            frozen: None,
             adjust: false,
             mouse_busy: false,
             behind: 0,
@@ -230,7 +210,26 @@ impl Default for Live {
     }
 }
 
+/// Fonte de cada comando: teclado e mouse 0.., controle 100..
+const SRC_PAD: usize = 100;
+
 impl Live {
+    pub fn set_config(&mut self, c: &Config) {
+        self.binds = c.binds;
+        self.pad_binds = c.pad;
+        self.pad_labels = c.pad_labels;
+        self.hotkeys = c.hotkeys;
+    }
+
+    pub fn cmd(&self, c: Cmd) -> &Btn {
+        &self.cmds[c as usize]
+    }
+
+    /// O que está escrito na tecla do comando ("" sem tecla).
+    pub fn cap(&self, c: Cmd) -> &'static str {
+        vk_name(self.binds.get(c))
+    }
+
     fn push_word(&mut self, label: &'static str, src: usize, t: i64) {
         match self.trail.back_mut() {
             Some(last) if last.label == label && t - last.last < TRAIL_MERGE => {
@@ -259,10 +258,6 @@ impl Live {
         }
     }
 
-    fn mark_down(&mut self, lane: Lane, cap: &'static str, skill: Option<Skill>, label: &'static str, src: usize, t: i64) {
-        self.marks.push_back(Mark { lane, cap, skill, label, slot: self.active, t0: t, t1: None, src });
-    }
-
     /// Soltou; `held` troca o nome da ação quando segurar muda o que ela é.
     fn mark_up(&mut self, src: usize, t: i64, held: Option<&'static str>) {
         if let Some(m) = self.marks.iter_mut().rev().find(|m| m.src == src && m.t1.is_none()) {
@@ -273,14 +268,104 @@ impl Live {
         }
     }
 
+    /// Com um time escolhido, supõe a vaga 1 em campo até a primeira troca dizer quem é: os ícones
+    /// aparecem desde o primeiro comando.
+    pub fn assume(&mut self, team: bool) {
+        if team && self.active.is_none() {
+            (self.active, self.assumed) = (Some(0), true);
+        } else if !team && self.assumed {
+            (self.active, self.assumed) = (None, false);
+        }
+    }
+
     fn switch_to(&mut self, slot: u8, t: i64) {
-        if self.active != Some(slot) {
+        // A primeira troca aparece mesmo que confirme o palpite.
+        if self.active != Some(slot) || std::mem::take(&mut self.assumed) {
+            self.assumed = false;
             self.active = Some(slot);
             self.switches.push_back((t, slot));
         }
     }
 
+    /// Um comando com o estado lido agora: desceu, subiu (com palavras, marcas e trocas) ou nada
+    /// mudou (`false`).
+    fn event(&mut self, src: usize, d: CmdDef, cap: &'static str, down: bool, t: i64) -> bool {
+        let pad = src >= SRC_PAD;
+        let b = if pad { &mut self.pad[src - SRC_PAD] } else { &mut self.cmds[src] };
+        match (b.since, down) {
+            (None, true) => {
+                b.since = Some(t);
+                b.hit = t;
+                let device = if pad { Device::Pad } else { Device::Keys };
+                if let Some(s) = d.switch {
+                    self.switch_to(s, t);
+                }
+                if let Some(a) = d.tap {
+                    self.push_word(a, src, t);
+                }
+                if d.mark {
+                    self.marks.push_back(Mark { device, cap, skill: d.skill, icon: d.icon, label: d.tap.unwrap_or(cap), slot: self.active, t0: t, t1: None, src });
+                }
+                self.device = device;
+                self.last_input = t;
+                true
+            }
+            (Some(s), false) => {
+                b.since = None;
+                b.up = t;
+                let held = d.hold.filter(|_| t - s >= HOLD_MS);
+                if let Some(a) = held {
+                    self.held_word(a, src, t);
+                }
+                self.mark_up(src, t, held);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Uma leitura inteira: o que está apertado no teclado e no mouse e o estado do controle.
+    /// `true` se algo mudou.
+    pub fn feed(&mut self, down: impl Fn(Cmd) -> bool, pad: Gamepad, t: i64) -> bool {
+        let mut changed = false;
+        for (i, c) in Cmd::ALL.into_iter().enumerate() {
+            changed |= self.event(i, def(c), self.cap(c), down(c), t);
+        }
+        for i in 0..PAD_N {
+            let name = pad_name(i, self.pad_labels);
+            // Botão sem comando escolhido: aparece com o nome dele, que nunca erra.
+            let d = match self.pad_binds.cmd(i) {
+                Some(c) => def(c),
+                None => CmdDef { name, tap: Some(name), hold: None, mark: true, skill: None, switch: None, icon: None },
+            };
+            changed |= self.event(SRC_PAD + i, d, name, pad.down(i), t);
+        }
+        // Analógicos: redesenha quando mexem de verdade (passos de ~3%). Só contam como "usando o
+        // controle" ao sair do repouso para bem longe dele: controle com drift (analógico ou
+        // gatilho que nunca volta a zero) não rouba o lugar do teclado.
+        let q = |v: i16| v / 1024;
+        let old = self.pad_state;
+        if (q(old.lx), q(old.ly), q(old.rx), q(old.ry), old.lt / 8, old.rt / 8) != (q(pad.lx), q(pad.ly), q(pad.rx), q(pad.ry), pad.lt / 8, pad.rt / 8) {
+            let far = |p: &Gamepad| {
+                let s = |x: i16, y: i16| ((x as f32).hypot(y as f32)) > 24_000.0;
+                s(p.lx, p.ly) || s(p.rx, p.ry)
+            };
+            if far(&pad) && !far(&old) {
+                self.device = Device::Pad;
+                self.last_input = t;
+            }
+            self.pad_state = pad;
+            changed = true;
+        }
+        self.prune(t);
+        changed
+    }
+
     fn prune(&mut self, t: i64) {
+        // Parada para ler, a linha do tempo não perde nada por mais que demore.
+        if self.frozen.is_some() {
+            return;
+        }
         while self.marks.front().is_some_and(|m| m.t1.is_some_and(|e| t - e > HISTORY_MS)) {
             self.marks.pop_front();
         }
@@ -292,318 +377,201 @@ impl Live {
 
     /// Algum comando apertado agora.
     pub fn busy(&self) -> bool {
-        self.keys.iter().chain(&self.mouse).chain(&self.pad).any(|b| b.since.is_some())
+        self.cmds.iter().chain(&self.pad).any(|b| b.since.is_some())
+    }
+
+    /// Algum toque dentro de `ms` (o pulso ainda está saindo).
+    pub fn pulsing(&self, now: i64, ms: i64) -> bool {
+        self.cmds.iter().chain(&self.pad).any(|b| now - b.hit < ms)
     }
 }
 
-/// Atualiza um comando com o estado lido: `Some(true)` desceu, `Some(false)` subiu.
-fn step(b: &mut Btn, down: bool, t: i64) -> Option<bool> {
-    match (b.since, down) {
-        (None, true) => {
-            b.since = Some(t);
-            b.hit = t;
-            Some(true)
-        }
-        (Some(_), false) => {
-            b.since = None;
-            b.up = t;
-            Some(false)
-        }
-        _ => None,
-    }
-}
+// ---------------------------------------------------------------------------
+// Demonstração
+// ---------------------------------------------------------------------------
 
-/// Fonte de cada comando: teclado 0.., mouse 100.., controle 200..
-const SRC_MOUSE: usize = 100;
-const SRC_PAD: usize = 200;
+/// Uma rotação de mentira, em ciclos: 9 s de teclado e mouse e, com `pad`, mais 7 s de controle.
+pub const DEMO_KEYS_MS: i64 = 9_000;
+pub const DEMO_MS: i64 = 16_000;
 
-/// Tecla ou botão do mouse: desceu/subiu, com palavras, marcas e trocas.
-fn key_event(l: &mut Live, d: &KeyDef, src: usize, ev: Option<bool>, held_for: Option<i64>, t: i64) -> bool {
-    match ev {
-        Some(true) => {
-            if let Some(s) = d.switch {
-                l.switch_to(s, t);
-            }
-            if let Some(a) = d.tap {
-                l.push_word(a, src, t);
-            }
-            if let Some(lane) = d.lane {
-                l.mark_down(lane, d.cap, d.skill, d.tap.unwrap_or(d.cap), src, t);
-            }
-            l.device = Device::Keys;
-            l.last_input = t;
-            true
-        }
-        Some(false) => {
-            let held = d.hold.filter(|_| held_for.is_some_and(|h| h >= HOLD_MS));
-            if let Some(a) = held {
-                l.held_word(a, src, t);
-            }
-            l.mark_up(src, t, held);
-            true
-        }
-        None => false,
-    }
-}
-
-fn mtime(p: &Path) -> Option<std::time::SystemTime> {
-    std::fs::metadata(p).and_then(|m| m.modified()).ok()
-}
-
-pub fn read(data: PathBuf, parent: Option<u32>, live: Arc<Mutex<Live>>, ctx: egui::Context, demo_mode: bool) {
-    let parent = parent.and_then(win::Process::open);
-    let (mut fg, mut game, mut own) = (0isize, false, false);
-    let mut pad_user: Option<u32> = None;
-    let mut last_scan = i64::MIN;
-    let mut last_beat = i64::MIN;
-    let mut last_files = i64::MIN;
-    let watched = [overlay::CONFIG, overlay::TEAM, overlay::PLACE].map(|f| overlay::dir(&data).join(f));
-    let mut stamps = watched.clone().map(|p| mtime(&p));
-    // Atalho do modo Ajustar. Funciona fora do jogo também (para trazer a barra de volta na área
-    // de trabalho); lê só essas três teclas.
-    let mut hotkey = false;
-    loop {
-        let t = now_ms();
-        let h = win::foreground();
-        if h != fg {
-            fg = h;
-            own = win::is_own(h);
-            game = win::is_game(h);
-        } else if !game && !own && t.saturating_sub(last_beat) >= 1_000 {
-            // O jogo cria a janela antes de pôr o título: confere de novo a cada segundo.
-            game = win::is_game(h);
-        }
-        #[cfg(debug_assertions)]
-        let fake = demo_mode.then(|| demo(t));
-        #[cfg(not(debug_assertions))]
-        let fake: Option<(Vec<i32>, Option<win::Gamepad>)> = {
-            let _ = demo_mode;
-            None
-        };
-        let game = game || fake.is_some();
-        let key_down = |vk: i32| match &fake {
-            Some((keys, _)) => keys.contains(&vk),
-            None => win::down(vk),
-        };
-        // Controle: procurar um ligado custa (o XInput demora com porta vazia), então só a cada 1 s.
-        let real_pad = match pad_user {
-            Some(u) => win::pad(u).or_else(|| {
-                pad_user = None;
-                None
-            }),
-            None if t.saturating_sub(last_scan) > 1_000 => {
-                last_scan = t;
-                (0..4).find_map(|u| win::pad(u).map(|p| (u, p))).map(|(u, p)| {
-                    pad_user = Some(u);
-                    p
-                })
-            }
-            None => None,
-        };
-        let mut l = live.lock().unwrap();
-        if h != 0 && !own {
-            l.behind = h;
-        }
-        // Lê com o jogo na frente ou, no modo Ajustar, com o overlay na frente (para testar).
-        let reading = game || (own && l.adjust);
-        let pad = match &fake {
-            Some((_, p)) => p.unwrap_or_default(),
-            None => real_pad.filter(|_| reading).unwrap_or_default(),
-        };
-        let mut changed = l.game != game;
-        l.game = game;
-        let combo = win::down(0x11) && win::down(0x10) && win::down(0x4F);
-        if combo && !hotkey {
-            l.toggle_adjust = true;
-            changed = true;
-        }
-        hotkey = combo;
-        for (i, d) in KEYS.iter().enumerate() {
-            let held_for = l.keys[i].since.map(|s| t - s);
-            // Shift com Ctrl é o atalho do modo Ajustar, não esquiva.
-            let shortcut = d.vk == 0xA0 && key_down(0x11);
-            let ev = step(&mut l.keys[i], reading && key_down(d.vk) && !shortcut, t);
-            changed |= key_event(&mut l, d, i, ev, held_for, t);
-        }
-        for (i, d) in MOUSE.iter().enumerate() {
-            let held_for = l.mouse[i].since.map(|s| t - s);
-            // No teste, os cliques na moldura e na barra são de ajuste, não comandos.
-            let on = reading && key_down(d.vk) && (game || !l.mouse_busy);
-            let ev = step(&mut l.mouse[i], on, t);
-            changed |= key_event(&mut l, d, SRC_MOUSE + i, ev, held_for, t);
-        }
-        let pad_down = |i: usize| match i {
-            PAD_LT => pad.lt >= TRIGGER_ON,
-            PAD_RT => pad.rt >= TRIGGER_ON,
-            _ => pad.buttons & PAD[i].bit != 0,
-        };
-        for i in 0..PAD_N {
-            match step(&mut l.pad[i], pad_down(i), t) {
-                Some(true) => {
-                    l.push_word(pad_name(i), SRC_PAD + i, t);
-                    let lane = if i >= PAD.len() { Lane::PadShoulder } else { PAD[i].lane };
-                    l.mark_down(lane, pad_name(i), None, pad_name(i), SRC_PAD + i, t);
-                    l.device = Device::Pad;
-                    l.last_input = t;
-                    changed = true;
-                }
-                Some(false) => {
-                    l.mark_up(SRC_PAD + i, t, None);
-                    changed = true;
-                }
-                None => {}
-            }
-        }
-        // Analógicos: redesenha quando mexem de verdade (passos de ~3%). Só contam como "usando o
-        // controle" ao sair do repouso para bem longe dele: controle com drift (analógico ou
-        // gatilho que nunca volta a zero) não rouba o lugar do teclado.
-        let q = |v: i16| v / 1024;
-        let old = l.pad_state;
-        if (q(old.lx), q(old.ly), q(old.rx), q(old.ry), old.lt / 8, old.rt / 8) != (q(pad.lx), q(pad.ly), q(pad.rx), q(pad.ry), pad.lt / 8, pad.rt / 8) {
-            let far = |p: &win::Gamepad| {
-                let s = |x: i16, y: i16| ((x as f32).hypot(y as f32)) > 24_000.0;
-                s(p.lx, p.ly) || s(p.rx, p.ry)
-            };
-            if far(&pad) && !far(&old) {
-                l.device = Device::Pad;
-                l.last_input = t;
-            }
-            l.pad_state = pad;
-            changed = true;
-        }
-        l.prune(t);
-        // Arquivos que o app escreve: relidos quando mudam (4×/s, barato).
-        if t.saturating_sub(last_files) >= 250 {
-            last_files = t;
-            let now_stamps = watched.clone().map(|p| mtime(&p));
-            if now_stamps != stamps {
-                stamps = now_stamps;
-                l.reload = true;
-                changed = true;
-            }
-        }
-        if t.saturating_sub(last_beat) >= 1_000 {
-            last_beat = t;
-            if overlay::take_stop(&data) || parent.as_ref().is_some_and(win::Process::exited) {
-                overlay::clear(&data);
-                l.stop = true;
-                drop(l);
-                ctx.request_repaint();
-                return;
-            }
-            let _ = overlay::write_alive(&data, &overlay::Alive { pid: std::process::id(), beat: t, game });
-        }
-        drop(l);
-        if changed {
-            ctx.request_repaint();
-        }
-        std::thread::sleep(POLL);
-    }
-}
-
-/// Só no build de desenvolvimento: uma sequência fixa de Torre (teclado, depois controle), para
-/// conferir o desenho sem o jogo aberto.
-#[cfg(debug_assertions)]
-fn demo(t: i64) -> (Vec<i32>, Option<win::Gamepad>) {
-    // (início em ms no ciclo, duração, tecla)
-    const SEQ: [(i64, i64, i32); 21] = [
-        (200, 70, 0x31),
-        (300, 90, 0x45),
-        (700, 60, 0x01),
-        (950, 60, 0x01),
-        (1_200, 60, 0x01),
-        (1_450, 60, 0x01),
-        (1_800, 700, 0x01),
-        (2_800, 80, 0xA0),
-        (3_300, 90, 0x52),
-        (3_900, 70, 0x51),
-        (4_500, 80, 0x32),
-        (4_900, 650, 0x45),
-        (5_000, 1_400, 0x57),
-        (5_200, 900, 0x41),
-        (6_000, 80, 0x20),
-        (6_300, 60, 0x02),
-        (6_700, 60, 0x01),
-        (6_950, 60, 0x01),
-        (7_300, 80, 0x33),
-        (7_500, 90, 0x45),
-        (7_800, 120, 0x52),
+/// O que está apertado no instante `t` do ciclo.
+pub fn demo(t: i64) -> (Vec<Cmd>, Gamepad) {
+    // (início em ms no ciclo, duração, comando)
+    const SEQ: [(i64, i64, Cmd); 22] = [
+        (6_420, 80, Cmd::Break),
+        (200, 70, Cmd::Slot1),
+        (600, 90, Cmd::Resonance),
+        (1_150, 60, Cmd::Attack),
+        (1_400, 60, Cmd::Attack),
+        (1_650, 60, Cmd::Attack),
+        (1_900, 60, Cmd::Attack),
+        (2_450, 700, Cmd::Attack),
+        (3_550, 80, Cmd::Evade),
+        (4_050, 90, Cmd::Liberation),
+        (4_650, 70, Cmd::Echo),
+        (5_200, 80, Cmd::Slot2),
+        (5_600, 550, Cmd::Resonance),
+        (5_000, 1_400, Cmd::Up),
+        (5_200, 900, Cmd::Left),
+        (6_800, 80, Cmd::Jump),
+        (7_100, 60, Cmd::Attack),
+        (7_330, 60, Cmd::Attack),
+        (7_560, 60, Cmd::Attack),
+        (7_950, 80, Cmd::Slot3),
+        (8_300, 90, Cmd::Resonance),
+        (8_700, 120, Cmd::Liberation),
     ];
-    let c = t.rem_euclid(16_000);
+    let c = t.rem_euclid(DEMO_MS);
     let keys = SEQ.iter().filter(|(s, d, _)| c >= *s && c < s + d).map(|x| x.2).collect();
-    let pad = (c >= 10_000).then(|| {
-        let s = (c - 10_000) as f32 / 1_000.0;
-        let on = |a: f32, b: f32| s >= a && s < b;
-        let mut buttons = 0u16;
-        for (a, b, bit) in [(0.3, 0.4, 0x4000u16), (0.6, 0.7, 0x4000), (0.9, 1.0, 0x4000), (1.4, 1.5, 0x0200), (2.2, 2.3, 0x2000), (3.0, 3.1, 0x1000), (3.6, 3.7, 0x8000), (4.2, 4.3, 0x0001)] {
-            if on(a, b) {
-                buttons |= bit;
-            }
+    if c < DEMO_KEYS_MS + 300 {
+        return (keys, Gamepad::default());
+    }
+    let s = (c - DEMO_KEYS_MS) as f32 / 1_000.0;
+    let on = |a: f32, b: f32| s >= a && s < b;
+    let mut buttons = 0u16;
+    for (a, b, bit) in [(0.6, 0.7, 0x4000u16), (0.9, 1.0, 0x4000), (1.2, 1.3, 0x4000), (1.8, 1.9, 0x0200), (2.8, 2.9, 0x2000), (3.5, 3.6, 0x1000), (4.1, 4.2, 0x8000), (4.7, 4.8, 0x0001)] {
+        if on(a, b) {
+            buttons |= bit;
         }
-        let lt = if on(1.8, 2.6) { (((s - 1.8) / 0.8).min(1.0) * 255.0) as u8 } else { 0 };
-        let ang = s * 2.4;
-        let push = if on(0.0, 3.0) { 0.85 } else { 0.0 };
-        win::Gamepad { buttons, lt, rt: if on(4.6, 5.4) { 255 } else { 0 }, lx: (ang.cos() * push * 32_767.0) as i16, ly: (ang.sin() * push * 32_767.0) as i16, rx: if on(3.2, 4.0) { 20_000 } else { 0 }, ry: 0 }
-    });
-    (keys, pad)
+    }
+    let lt = if on(2.2, 2.7) { (((s - 2.2) / 0.4).min(1.0) * 255.0) as u8 } else { 0 };
+    let ang = s * 2.4;
+    let push = if on(0.4, 3.4) { 0.85 } else { 0.0 };
+    let rt = if on(5.2, 6.0) { 255 } else { 0 };
+    (keys, Gamepad { buttons, lt, rt, lx: (ang.cos() * push * 32_767.0) as i16, ly: (ang.sin() * push * 32_767.0) as i16, rx: if on(3.6, 4.4) { 20_000 } else { 0 }, ry: 0 })
+}
+
+/// A demonstração tocando sozinha, para a prévia do app: o mesmo caminho das teclas de verdade.
+#[derive(Default)]
+pub struct Sim {
+    pub live: Live,
+    /// O instante até onde já tocou (ms do ciclo sem fim).
+    pub t: i64,
+}
+
+impl Sim {
+    /// Passo da simulação (ms): menor que o toque mais curto da sequência.
+    const STEP: i64 = 16;
+
+    /// Toca até `t`. Pulo grande (tela que ficou fechada) recomeça só com o que ainda aparece.
+    pub fn advance(&mut self, t: i64, c: &Config) {
+        use tethys_sync::overlay::Device as Want;
+        self.live.set_config(c);
+        if t < self.t || t - self.t > HISTORY_MS {
+            self.live = Live::default();
+            self.live.set_config(c);
+            self.t = t - HISTORY_MS;
+        }
+        while self.t < t {
+            self.t = (self.t + Self::STEP).min(t);
+            // Só teclado ou só controle: o ciclo é só daquela parte.
+            let at = match c.device {
+                Want::Auto => self.t,
+                Want::Keyboard => self.t.rem_euclid(DEMO_KEYS_MS),
+                Want::Gamepad => DEMO_KEYS_MS + self.t.rem_euclid(DEMO_MS - DEMO_KEYS_MS),
+            };
+            let (keys, pad) = demo(at);
+            self.live.feed(|c| keys.contains(&c), pad, self.t);
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn press(l: &mut Live, d: &KeyDef, src: usize, t0: i64, t1: i64) {
-        let mut b = Btn::default();
-        let ev = step(&mut b, true, t0);
-        key_event(l, d, src, ev, None, t0);
-        let held = b.since.map(|s| t1 - s);
-        let ev = step(&mut b, false, t1);
-        key_event(l, d, src, ev, held, t1);
+    fn press(l: &mut Live, c: Cmd, t0: i64, t1: i64) {
+        l.event(c as usize, def(c), l.cap(c), true, t0);
+        l.event(c as usize, def(c), l.cap(c), false, t1);
+    }
+
+    #[test]
+    fn a_ordem_dos_comandos_e_a_do_indice() {
+        for (i, c) in Cmd::ALL.into_iter().enumerate() {
+            assert_eq!(c as usize, i);
+        }
     }
 
     #[test]
     fn troca_define_quem_esta_em_campo() {
         let mut l = Live::default();
-        let e = &KEYS[5];
-        press(&mut l, e, 5, 0, 80);
+        press(&mut l, Cmd::Resonance, 0, 80);
         // Antes da primeira troca não se sabe quem está em campo.
         assert_eq!(l.marks[0].slot, None);
-        press(&mut l, &KEYS[1], 1, 100, 160);
-        press(&mut l, e, 5, 200, 300);
+        press(&mut l, Cmd::Slot2, 100, 160);
+        press(&mut l, Cmd::Resonance, 200, 300);
         assert_eq!(l.active, Some(1));
         assert_eq!(l.marks[1].slot, Some(1));
         assert_eq!(l.marks[1].skill, Some(Skill::Resonance));
         assert_eq!(l.marks[1].t1, Some(300));
         // Apertar a vaga que já está em campo não é troca.
-        press(&mut l, &KEYS[1], 1, 400, 450);
+        press(&mut l, Cmd::Slot2, 400, 450);
         assert_eq!(l.switches.len(), 1);
     }
 
     #[test]
     fn segurar_vira_outra_palavra_e_repeticao_soma() {
         let mut l = Live::default();
-        let lmb = &MOUSE[0];
-        press(&mut l, lmb, SRC_MOUSE, 0, 60);
-        press(&mut l, lmb, SRC_MOUSE, 200, 260);
-        press(&mut l, lmb, SRC_MOUSE, 400, 1_000);
+        press(&mut l, Cmd::Attack, 0, 60);
+        press(&mut l, Cmd::Attack, 200, 260);
+        press(&mut l, Cmd::Attack, 400, 1_000);
         let words: Vec<(&str, u32)> = l.trail.iter().map(|t| (t.label, t.n)).collect();
         assert_eq!(words, vec![("Ataque", 2), ("Ataque pesado", 1)]);
         // O movimento não entra nem nas palavras nem na linha do tempo.
-        press(&mut l, &KEYS[4], 4, 1_100, 1_500);
+        press(&mut l, Cmd::Up, 1_100, 1_500);
         assert_eq!(l.trail.len(), 2);
         assert_eq!(l.marks.len(), 3);
     }
 
     #[test]
-    fn historico_antigo_sai() {
+    fn historico_antigo_sai_mas_nao_congelado() {
         let mut l = Live::default();
-        press(&mut l, &KEYS[0], 0, 0, 50);
-        press(&mut l, &KEYS[5], 5, 100, 150);
-        press(&mut l, &KEYS[1], 1, 20_000, 20_050);
+        press(&mut l, Cmd::Slot1, 0, 50);
+        press(&mut l, Cmd::Resonance, 100, 150);
+        press(&mut l, Cmd::Slot2, 20_000, 20_050);
+        l.frozen = Some(20_100);
+        l.prune(40_000);
+        assert_eq!(l.marks.len(), 1);
+        l.frozen = None;
         l.prune(40_000);
         assert!(l.marks.is_empty());
         // A troca mais recente fica (diz quem está em campo no começo da janela).
         assert_eq!(l.switches.len(), 1);
         assert_eq!(l.switches[0].1, 1);
+    }
+
+    #[test]
+    fn controle_com_comando_escolhido_ganha_nome_e_habilidade() {
+        let mut l = Live::default();
+        let x = Gamepad { buttons: 0x4000, ..Default::default() };
+        l.feed(|_| false, x, 0);
+        l.feed(|_| false, Gamepad::default(), 50);
+        assert_eq!((l.marks[0].label, l.marks[0].skill), ("X", None));
+        l.pad_binds.set(Cmd::Attack, Some(2));
+        l.pad_binds.set(Cmd::Slot3, Some(PAD_RT));
+        l.pad_labels = PadLabels::PlayStation;
+        l.feed(|_| false, Gamepad { rt: 255, ..Default::default() }, 100);
+        l.feed(|_| false, x, 150);
+        assert_eq!(l.active, Some(2));
+        let m = l.marks.back().unwrap();
+        assert_eq!((m.label, m.cap, m.skill, m.slot), ("Ataque", "Quadrado", Some(Skill::Attack), Some(2)));
+    }
+
+    #[test]
+    fn tecla_trocada_sai_com_o_nome_novo() {
+        let mut l = Live::default();
+        l.binds.set(Cmd::Echo, 0x05);
+        press(&mut l, Cmd::Echo, 0, 50);
+        assert_eq!((l.marks[0].cap, l.marks[0].label), ("M4", "Eco"));
+    }
+
+    #[test]
+    fn a_previa_toca_nos_tres_aparelhos() {
+        use tethys_sync::overlay::Device as Want;
+        for (device, want) in [(Want::Keyboard, Device::Keys), (Want::Gamepad, Device::Pad)] {
+            let mut s = Sim::default();
+            s.advance(1_000_000, &Config { device, ..Default::default() });
+            assert!(s.live.marks.len() > 5 && s.live.marks.iter().all(|m| m.device == want));
+        }
     }
 }

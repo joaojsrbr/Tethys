@@ -248,21 +248,25 @@ pub(crate) fn row_with(ui: &mut egui::Ui, title: &str, sub: &str, small: bool, a
 /// Linha com interruptor; devolve true se mudou.
 pub(crate) fn toggle_row(ui: &mut egui::Ui, on: &mut bool, title: &str, sub: &str) -> bool {
     let mut changed = false;
-    row_with(ui, title, sub, true, |ui| {
-        let (r, resp) = ui.allocate_exact_size(vec2(38.0, 22.0), Sense::click());
-        let k = ui.ctx().animate_bool_with_time(resp.id, *on, 0.15);
-        let p = ui.painter();
-        p.rect(r, 11.0, mix(CONTROL, STAR, k), Stroke::new(1.0, LINE_STRONG), egui::StrokeKind::Inside);
-        p.circle_filled(pos2(egui::lerp((r.left() + 11.0)..=(r.right() - 11.0), k), r.center().y), 8.0, mix(MUTED, ON_SKY, k));
-        if resp.hovered() {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
-        if resp.clicked() {
-            *on = !*on;
-            changed = true;
-        }
-    });
+    row_with(ui, title, sub, true, |ui| changed = switch(ui, on));
     changed
+}
+
+/// O interruptor; devolve true se mudou.
+pub(crate) fn switch(ui: &mut egui::Ui, on: &mut bool) -> bool {
+    let (r, resp) = ui.allocate_exact_size(vec2(38.0, 22.0), Sense::click());
+    let k = ui.ctx().animate_bool_with_time(resp.id, *on, 0.15);
+    let a = if ui.is_enabled() { 1.0 } else { 0.4 };
+    let p = ui.painter();
+    p.rect(r, 11.0, with_alpha(mix(CONTROL, STAR, k), a), Stroke::new(1.0, LINE_STRONG), egui::StrokeKind::Inside);
+    p.circle_filled(pos2(egui::lerp((r.left() + 11.0)..=(r.right() - 11.0), k), r.center().y), 8.0, with_alpha(mix(MUTED, ON_SKY, k), a));
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    if resp.clicked() {
+        *on = !*on;
+    }
+    resp.clicked()
 }
 
 /// Seletor segmentado Modulação | Lamento. Cada opção leva uma amostra das duas cores do tom

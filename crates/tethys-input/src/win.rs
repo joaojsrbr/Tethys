@@ -1,5 +1,7 @@
 //! Chamadas do Windows: teclado, controle (XInput), janela em primeiro plano e a janela do overlay.
 
+use crate::input::Gamepad;
+
 type Hwnd = isize;
 
 #[link(name = "user32")]
@@ -8,7 +10,7 @@ unsafe extern "system" {
     fn GetForegroundWindow() -> Hwnd;
     fn GetClassNameW(h: Hwnd, buf: *mut u16, max: i32) -> i32;
     fn GetWindowTextW(h: Hwnd, buf: *mut u16, max: i32) -> i32;
-    fn FindWindowW(class: *const u16, title: *const u16) -> Hwnd;
+    fn FindWindowExW(parent: Hwnd, after: Hwnd, class: *const u16, title: *const u16) -> Hwnd;
     fn GetWindowThreadProcessId(h: Hwnd, pid: *mut u32) -> u32;
     fn SetLayeredWindowAttributes(h: Hwnd, key: u32, alpha: u8, flags: u32) -> i32;
     fn GetWindowLongPtrW(h: Hwnd, i: i32) -> isize;
@@ -66,18 +68,6 @@ pub fn elevate(args: &[String]) -> bool {
 }
 
 #[repr(C)]
-#[derive(Default, Clone, Copy, PartialEq)]
-pub struct Gamepad {
-    pub buttons: u16,
-    pub lt: u8,
-    pub rt: u8,
-    pub lx: i16,
-    pub ly: i16,
-    pub rx: i16,
-    pub ry: i16,
-}
-
-#[repr(C)]
 #[derive(Default)]
 struct State {
     packet: u32,
@@ -92,6 +82,12 @@ unsafe extern "system" {
 pub fn down(vk: i32) -> bool {
     // SAFETY: só lê o estado da tecla.
     unsafe { GetAsyncKeyState(vk) as u16 & 0x8000 != 0 }
+}
+
+/// Tudo o que está apertado agora (teclado e mouse), para a aba do app trocar uma tecla. Shift,
+/// Ctrl e Alt saem com o lado (0xA0–0xA5), sem o código genérico repetido.
+pub fn pressed() -> Vec<u16> {
+    (1u16..0xFF).filter(|vk| !matches!(vk, 0x10..=0x12) && down(*vk as i32)).collect()
 }
 
 pub fn foreground() -> isize {
@@ -140,6 +136,25 @@ pub fn is_game(h: Hwnd) -> bool {
     h != 0 && text(h, GetClassNameW) == "UnrealWindow" && ["Wuthering", "鸣潮"].iter().any(|t| text(h, GetWindowTextW).contains(t))
 }
 
+/// As janelas do sistema com essa classe e esse título (`None` = qualquer).
+fn windows(class: Option<&str>, title: Option<&str>) -> impl Iterator<Item = Hwnd> {
+    let (class, title) = (class.map(wide), title.map(wide));
+    let mut after = 0;
+    std::iter::from_fn(move || {
+        let p = |s: &Option<Vec<u16>>| s.as_ref().map_or(std::ptr::null(), |v| v.as_ptr());
+        // SAFETY: textos terminados em zero, vivos durante a chamada; 0 = janelas de topo.
+        after = unsafe { FindWindowExW(0, after, p(&class), p(&title)) };
+        (after != 0).then_some(after)
+    })
+    // Uma janela que some no meio da busca recomeça a lista: sem limite, ela não teria fim.
+    .take(64)
+}
+
+/// O jogo está aberto (na frente ou não).
+pub fn game_open() -> bool {
+    windows(Some("UnrealWindow"), None).any(is_game)
+}
+
 /// Estado do controle `user` (0–3), ou `None` se não está ligado.
 pub fn pad(user: u32) -> Option<Gamepad> {
     let mut s = State::default();
@@ -159,14 +174,8 @@ pub fn pad(user: u32) -> Option<Gamepad> {
 /// `rect` = `[x, y, largura, altura]` na tela, em pixels: a janela vai para lá na mesma chamada
 /// (e o recorte acompanha), sem passar pelos comandos do egui, que chegam um quadro depois.
 pub fn fix_overlay_window(title: &str, rect: [i32; 4]) -> bool {
-    let wide: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
-    // SAFETY: título terminado em zero; classe nula = qualquer classe.
-    let h = unsafe { FindWindowW(std::ptr::null(), wide.as_ptr()) };
-    let mut pid = 0u32;
-    // SAFETY: só lê o dono da janela.
-    if h == 0 || unsafe { GetWindowThreadProcessId(h, &mut pid) } == 0 || pid != std::process::id() {
-        return false;
-    }
+    // Outro overlay ainda fechando tem o mesmo título: procura entre todas até achar a deste.
+    let Some(h) = windows(None, Some(title)).find(|h| is_own(*h)) else { return false };
     const GWL_EXSTYLE: i32 = -20;
     const WS_EX_LAYERED: isize = 0x0008_0000;
     const LWA_ALPHA: u32 = 0x2;
@@ -197,6 +206,9 @@ pub fn fix_overlay_window(title: &str, rect: [i32; 4]) -> bool {
         // A "sombra" de janela sem borda do winit estende a moldura 1 px para dentro: é a linha
         // clara no alto. Margem zero tira.
         DwmExtendFrameIntoClientArea(h, &[0, 0, 0, 0]);
+        // Por cima de tudo (-1 = HWND_TOPMOST): o jogo pode ter passado na frente. NOSIZE NOMOVE
+        // NOACTIVATE.
+        SetWindowPos(h, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
         let mut at = [0i32; 4];
         if GetWindowRect(h, &mut at) != 0 && at != [rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3]] {
             SetWindowPos(h, 0, rect[0], rect[1], rect[2], rect[3], 0x0004 | 0x0010); // NOZORDER NOACTIVATE

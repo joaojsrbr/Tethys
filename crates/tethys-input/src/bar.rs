@@ -1,15 +1,15 @@
 //! A barra do modo Ajustar (mover, estilo, só a linha do tempo, restaurar, pronto, fechar) e o
-//! balão do valor; fora do modo Ajustar, a alça discreta e a dica do atalho Ctrl+Shift+O.
+//! balão do valor; fora do modo Ajustar, a alça discreta e os avisos com o atalho de verdade.
 //!
 //! A barra não acompanha o tamanho do overlay: `k` desfaz a escala (ela é sempre legível).
 
-use crate::draw::{alpha, icon, mix, paint_icon, strong, BASE, LINE, MUTED, STAR, TEXT};
+use crate::draw::{alpha, cap_width, icon, mix, paint_cap, paint_icon, strong, BASE, LINE, MUTED, STAR, TEXT};
 use egui::{pos2, vec2, Align2, Color32, FontFamily, FontId, Painter, Pos2, Rect, Sense, Stroke, Ui, Vec2};
-use tethys_sync::overlay::{Config, Layout, Style};
+use tethys_sync::overlay::{Config, Hotkey, Layout, Style};
 
 /// Largura da barra: cabe tudo sem nada se encostar.
 pub const BAR_W: f32 = 624.0;
-pub const BAR_H: f32 = 40.0;
+pub const BAR_H: f32 = 44.0;
 /// Faixa de cima do overlay: a alça discreta e a dica.
 pub const CHROME_H: f32 = 24.0;
 
@@ -42,7 +42,7 @@ fn icon_btn(ui: &Ui, p: &Painter, r: Rect, k: f32, glyph: &str, id: &str) -> boo
 fn pair(ui: &Ui, p: &Painter, left: Pos2, k: f32, labels: [&str; 2], sel: usize, id: &str) -> (Option<usize>, f32) {
     let font = FontId::new(12.0 * k, strong());
     let ws: Vec<f32> = labels.iter().map(|l| p.layout_no_wrap((*l).into(), font.clone(), TEXT).size().x + 22.0 * k).collect();
-    let (h, pad) = (28.0 * k, 2.0 * k);
+    let (h, pad) = (30.0 * k, 2.0 * k);
     let all = Rect::from_min_size(pos2(left.x, left.y - h / 2.0), vec2(ws[0] + ws[1] + 2.0 * pad, h));
     p.rect(all, 8.0 * k, alpha(STAR, 0.04), Stroke::new(k, alpha(STAR, 0.1)), egui::StrokeKind::Inside);
     let mut x = all.left() + pad;
@@ -68,7 +68,7 @@ pub fn show(ui: &Ui, top_left: Pos2, k: f32, c: &Config) -> Vec<Action> {
     let bar = Rect::from_min_size(top_left, vec2(BAR_W, BAR_H) * k);
     // O fundo segura o clique: apertar a barra não arrasta o que está atrás dela.
     ui.interact(bar, ui.scope_id().with("barra"), Sense::click_and_drag());
-    p.rect(bar, 12.0 * k, alpha(BASE, 0.94), Stroke::new(k, alpha(STAR, 0.1)), egui::StrokeKind::Inside);
+    p.rect(bar, 12.0 * k, alpha(BASE, 0.96), Stroke::new(k, alpha(STAR, 0.14)), egui::StrokeKind::Inside);
     let cy = bar.center().y;
     // Mover: a moldura toda arrasta, a barra só diz como.
     paint_icon(p, pos2(bar.left() + 20.0 * k, cy), icon::MOVE, 15.0 * k, STAR);
@@ -84,9 +84,9 @@ pub fn show(ui: &Ui, top_left: Pos2, k: f32, c: &Config) -> Vec<Action> {
         out.push(Action::Layout(if i == 0 { Layout::Full } else { Layout::TimelineOnly }));
     }
 
-    let btn = 30.0 * k;
+    let btn = 32.0 * k;
     let sq = |right: f32| Rect::from_min_size(pos2(right - btn, cy - btn / 2.0), Vec2::splat(btn));
-    let mut x = bar.right() - 5.0 * k;
+    let mut x = bar.right() - 6.0 * k;
     if icon_btn(ui, p, sq(x), k, icon::X, "fechar") {
         out.push(Action::Close);
     }
@@ -116,32 +116,42 @@ pub fn bubble(p: &Painter, at: Pos2, k: f32, text: &str) {
     p.galley(r.center() - g.size() / 2.0, g, BASE);
 }
 
-/// Fora do modo Ajustar: a alça discreta (o clique atravessa; ela só lembra que dá para mover) e,
-/// quando é hora, a dica do atalho.
-pub fn chrome(p: &Painter, left: Pos2, hint: f32, a: f32) {
-    let cy = left.y + CHROME_H / 2.0;
-    paint_icon(p, pos2(left.x + 9.0, cy), icon::MOVE, 12.0, alpha(STAR, 0.35 * a.max(hint)));
-    if hint <= 0.01 {
+/// Fora do modo Ajustar: a alça discreta (o clique atravessa; ela só lembra que dá para mover).
+pub fn chrome(p: &Painter, left: Pos2, a: f32) {
+    paint_icon(p, left + vec2(9.0, CHROME_H / 2.0), icon::MOVE, 12.0, alpha(STAR, 0.35 * a));
+}
+
+/// Aviso na faixa de cima: um ícone, as teclas do atalho e o que ele faz ("Ctrl Shift O para
+/// ajustar"). Sem atalho escolhido, só o texto do que está acontecendo.
+pub fn notice(p: &Painter, left: Pos2, glyph: &str, state: &str, key: Hotkey, verb: &str, a: f32) {
+    if a <= 0.01 {
         return;
     }
-    // "Ctrl + Shift + O  para ajustar", com as teclas desenhadas como teclas.
-    let font = FontId::new(10.5, strong());
-    let mut x = left.x + 24.0;
-    let chip_h = 18.0;
-    let total = {
-        let mut w = 0.0;
-        for k in ["Ctrl", "Shift", "O"] {
-            w += p.layout_no_wrap(k.into(), font.clone(), TEXT).size().x + 12.0 + 4.0;
-        }
-        w + p.layout_no_wrap("para ajustar".into(), FontId::new(11.5, FontFamily::Proportional), TEXT).size().x + 22.0
-    };
-    p.rect(Rect::from_min_size(pos2(x - 6.0, cy - 12.0), vec2(total, 24.0)), 12.0, alpha(BASE, 0.9 * hint), Stroke::new(1.0, alpha(STAR, 0.12 * hint)), egui::StrokeKind::Inside);
-    for k in ["Ctrl", "Shift", "O"] {
-        let g = p.layout_no_wrap(k.into(), font.clone(), Color32::PLACEHOLDER);
-        let r = Rect::from_min_size(pos2(x, cy - chip_h / 2.0), vec2(g.size().x + 12.0, chip_h));
-        p.rect(r, 4.0, alpha(LINE, 0.6 * hint), Stroke::new(1.0, alpha(STAR, 0.25 * hint)), egui::StrokeKind::Inside);
-        p.galley(r.center() - g.size() / 2.0, g, alpha(STAR, hint));
+    let cy = left.y + CHROME_H / 2.0;
+    let body = |s: &str| p.layout_no_wrap(s.into(), FontId::new(11.5, FontFamily::Proportional), Color32::PLACEHOLDER);
+    let parts = key.parts();
+    let state = (!state.is_empty()).then(|| p.layout_no_wrap(state.into(), FontId::new(11.5, strong()), Color32::PLACEHOLDER));
+    let verb = (!parts.is_empty()).then(|| body(verb));
+    let caps: Vec<f32> = parts.iter().map(|k| (cap_width(p, k, 10.5) + 12.0).max(18.0)).collect();
+    let mut w = 28.0;
+    w += state.as_ref().map_or(0.0, |g| g.size().x + 8.0);
+    w += caps.iter().map(|c| c + 4.0).sum::<f32>();
+    w += verb.as_ref().map_or(0.0, |g| g.size().x + 12.0);
+    p.rect(Rect::from_min_size(pos2(left.x, cy - 12.0), vec2(w, 24.0)), 8.0, alpha(BASE, 0.92 * a), Stroke::new(1.0, alpha(STAR, 0.14 * a)), egui::StrokeKind::Inside);
+    paint_icon(p, pos2(left.x + 14.0, cy), glyph, 12.0, alpha(STAR, a));
+    let mut x = left.x + 26.0;
+    if let Some(g) = state {
+        let gw = g.size().x;
+        p.galley(pos2(x, cy - g.size().y / 2.0), g, alpha(STAR, a));
+        x += gw + 8.0;
+    }
+    for (cap, w) in parts.iter().zip(caps) {
+        let r = Rect::from_min_size(pos2(x, cy - 9.0), vec2(w, 18.0));
+        p.rect(r, 4.0, alpha(LINE, 0.6 * a), Stroke::new(1.0, alpha(STAR, 0.25 * a)), egui::StrokeKind::Inside);
+        paint_cap(p, r.center(), cap, 10.5, alpha(STAR, a), alpha(STAR, a));
         x = r.right() + 4.0;
     }
-    p.text(pos2(x + 4.0, cy), Align2::LEFT_CENTER, "para ajustar", FontId::new(11.5, FontFamily::Proportional), alpha(TEXT, hint));
+    if let Some(g) = verb {
+        p.galley(pos2(x + 2.0, cy - g.size().y / 2.0), g, alpha(TEXT, a));
+    }
 }
