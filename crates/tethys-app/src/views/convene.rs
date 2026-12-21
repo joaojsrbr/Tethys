@@ -1972,7 +1972,7 @@ fn banner_tile(ui: &mut egui::Ui, cx: &mut Ctx, s: &ConveneState, acc: &Account,
             text(&p, pos2(v.right() + 6.0, info_y), Align2::LEFT_BOTTOM, &format!("· {} Astrite", fmt_thousands((need * ASTRITE) as u64)), FontId::proportional(11.0), MUTED);
             // À direita: com planejamento, se cobre; sem, o estado do 50/50.
             let (state, scol) = match ps.next {
-                _ if planned && have >= need => ("✓ cobre".to_string(), rarity_color(5)),
+                _ if planned && have >= need => ("cobre".to_string(), rarity_color(5)),
                 _ if planned => (format!("faltam {}", need - have), MUTED),
                 NextFive::Guaranteed => ("garantido".to_string(), rarity_color(5)),
                 NextFive::FiftyFifty => ("50/50".to_string(), TEXT),
@@ -3018,8 +3018,8 @@ fn segs_view(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Accoun
         ui.add_space(6.0);
     }
     if more > 0 {
-        let label = format!("Ver as outras {more} 5★ no Histórico →");
-        if ui.add_sized([ui.available_width(), 32.0], egui::Button::new(RichText::new(label).size(FS_LABEL).color(MUTED)).corner_radius(R_CONTROL)).clicked() {
+        let label = theme::ic_after(&format!("Ver as outras {more} 5★ no Histórico"), theme::icon::ARROW_RIGHT, FS_LABEL, Some(MUTED));
+        if ui.add_sized([ui.available_width(), 32.0], egui::Button::new(label).corner_radius(R_CONTROL)).clicked() {
             s.go(Sec::History);
         }
     }

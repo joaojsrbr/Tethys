@@ -207,15 +207,25 @@ pub fn ic_after(label: &str, glyph: &str, size: f32, color: Option<Color32>) -> 
 
 /// Só o ícone, pintado centrado em `center` (botões desenhados à mão).
 pub fn paint_icon(p: &egui::Painter, center: egui::Pos2, glyph: &str, size: f32, color: Color32) -> egui::Rect {
-    p.text(center, egui::Align2::CENTER_CENTER, glyph, egui::FontId::new(size, icons()), color)
+    icon_rotated(p, center, glyph, size, color, 0.0);
+    egui::Rect::from_center_size(center, egui::Vec2::splat(size))
+}
+
+/// O meio do quadrado de 1 em do ícone, em coordenadas da galley. É nele que o Lucide centra a
+/// tinta; o meio da galley não serve (ela tem a altura da linha, 1 px a mais que o em).
+fn em_center(g: &egui::Galley, size: f32) -> egui::Vec2 {
+    match g.rows.first().and_then(|r| r.row.glyphs.first()) {
+        Some(gl) => egui::vec2(gl.pos.x + gl.advance_width / 2.0, gl.pos.y - size / 2.0),
+        None => g.size() / 2.0,
+    }
 }
 
 /// Ícone Lucide girado em volta do próprio centro (`angle` em radianos): uma seta serve para os
 /// quatro sentidos e a troca entre eles pode ser animada.
 pub fn icon_rotated(p: &egui::Painter, center: egui::Pos2, glyph: &str, size: f32, color: Color32, angle: f32) {
     let g = p.layout_no_wrap(glyph.to_owned(), egui::FontId::new(size, icons()), color);
-    let half = g.size() / 2.0;
-    // Gira o canto de cima à esquerda em volta do centro.
+    let half = em_center(&g, size);
+    // Gira o canto de cima à esquerda em volta do centro do em.
     let rot = egui::emath::Rot2::from_angle(angle);
     let mut pos = center - rot * half;
     // Parado (0° ou 180°): no grid de pixels, como o texto comum. Sem isso o ícone cai meio pixel
@@ -454,4 +464,35 @@ pub const COMPACT_W: f32 = 720.0;
 /// tela, para que todas as partes concordem no mesmo quadro.
 pub fn compact(ctx: &egui::Context) -> bool {
     ctx.content_rect().width() < COMPACT_W
+}
+#[cfg(test)]
+mod tests {
+    /// Todo ícone tem a tinta no meio da própria caixa. O Lucide de origem traz
+    /// `lsb = 0` no `hmtx` com a tinta começando em x=334, e o egui confia no
+    /// `hmtx`: cada ícone saía grudado à esquerda (o chevron do HUD, 5 px fora).
+    /// O subset em `assets/icons` foi corrigido (lsb = xMin); este teste segura.
+    #[test]
+    fn icones_centrados_na_caixa() {
+        let ctx = egui::Context::default();
+        super::install_fonts(&ctx);
+        let mut out = ctx.run_ui(Default::default(), |ui| {
+            let size = 16.0;
+            let id = egui::FontId::new(size, super::icons());
+            let mut vistos = 0;
+            for c in (0xE000u32..0xE700).filter_map(char::from_u32) {
+                let gal = ui.painter().layout_no_wrap(c.to_string(), id.clone(), egui::Color32::WHITE);
+                let g = &gal.rows[0].row.glyphs[0];
+                // Só os ícones do Lucide: avanço de 1 em e tinta desenhada.
+                if (g.advance_width - size).abs() > 0.01 || g.uv_rect.size.x == 0.0 {
+                    continue;
+                }
+                vistos += 1;
+                let meio = g.uv_rect.offset.x + g.uv_rect.size.x / 2.0;
+                assert!((meio - size / 2.0).abs() <= 1.0, "U+{:04X}: tinta centrada em {meio}, caixa em {}", c as u32, size / 2.0);
+            }
+            assert!(vistos > 30, "só {vistos} ícones achados no subset");
+        });
+        // Sem GPU no teste: o atlas que a rodada gerou não vai a lugar nenhum.
+        out.textures_delta.clear();
+    }
 }

@@ -52,13 +52,15 @@ pub struct Figure {
     pub(super) at: HashMap<u32, Pos2>,
 }
 
-/// Emblemas que vêm com o app, para constelações sem emblema no dado sincronizado: (nome da
-/// constelação, PNG branco com transparência, quadrado). Imagens fornecidas pelo usuário. O
-/// `Figure.logo` delas é `BUNDLED_PREFIX` + nome.
+/// Emblemas que vêm com o app: (nome da constelação, PNG branco com transparência, quadrado).
+/// Imagens fornecidas pelo usuário. Valem para constelações sem emblema no dado sincronizado e
+/// ganham do emblema sincronizado quando a fonte erra (a Encore dá o `T_Logo_18` genérico para
+/// Nova Federação, Roya e Lahai-Roi). O `Figure.logo` delas é `BUNDLED_PREFIX` + nome.
 const BUNDLED: &[(&str, &[u8])] = &[
     ("Fractiverso", include_bytes!("../../../assets/emblems/fractiverso.png")),
     ("Colaboração", include_bytes!("../../../assets/emblems/colaboracao.png")),
     ("Mengzhou", include_bytes!("../../../assets/emblems/mengzhou.png")),
+    ("Nova Federação", include_bytes!("../../../assets/emblems/nova-federacao.png")),
 ];
 pub(super) const BUNDLED_PREFIX: &str = "app:";
 
@@ -107,8 +109,8 @@ pub fn constellations(ctx: &egui::Context, store: &Store, lib: &Arc<Library>) ->
     // web os bytes do emblema não estão à mão para montar a figura, mas a textura carrega.
     let logo_of = |kind: &str, name: &str| {
         let key = name.to_lowercase();
-        let synced = lib.regions.iter().filter(|_| kind == "região").find(|r| r.name.values().any(|v| v.to_lowercase() == key)).and_then(|r| r.logo.clone());
-        synced.or_else(|| bundled(name).map(|_| format!("{BUNDLED_PREFIX}{name}")))
+        let synced = || lib.regions.iter().filter(|_| kind == "região").find(|r| r.name.values().any(|v| v.to_lowercase() == key)).and_then(|r| r.logo.clone());
+        bundled(name).map(|_| format!("{BUNDLED_PREFIX}{name}")).or_else(synced)
     };
     let v: Arc<Vec<Constellation>> = Arc::new(
         g.groups
@@ -527,12 +529,13 @@ pub(super) fn build_synergy(store: &Store, lib: &Library) -> Synergy {
             }
             let key = name.to_lowercase();
             let synced = lib.regions.iter().filter(|_| kinds[g] == "região").find(|r| r.name.values().any(|v| v.to_lowercase() == key)).and_then(|r| r.logo.clone());
-            let (logo, bytes) = match synced {
-                Some(logo) => {
+            let (logo, bytes) = match (bundled(name), synced) {
+                (Some(b), _) => (format!("{BUNDLED_PREFIX}{name}"), b.to_vec()),
+                (None, Some(logo)) => {
                     let b = store.asset_bytes(&logo)?;
                     (logo, b)
                 }
-                None => (format!("{BUNDLED_PREFIX}{name}"), bundled(name)?.to_vec()),
+                (None, None) => return None,
             };
             let (pts, center) = emblem_points(&bytes, members.len())?;
             Some((logo, pts, center))

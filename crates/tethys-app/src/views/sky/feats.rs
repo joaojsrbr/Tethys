@@ -1166,7 +1166,7 @@ fn compare_rows(ui: &mut egui::Ui, cx: &Ctx, lib: &Library, d: &Data, a: &Resona
     let wcommon: Vec<u32> = wa.intersection(&wb).copied().collect();
     let el = |r: &Resonator| element(lib, r.element_id).map(|e| loc(&e.name).to_string()).unwrap_or_default();
     let wt = |r: &Resonator| weapon(lib, r.weapon_type_id).map(|w| loc(&w.name).to_string()).unwrap_or_default();
-    let have = |r: &Resonator| if d.roster.has(r.id) { "✓ você tem".to_string() } else { "não tem".to_string() };
+    let have = |r: &Resonator| if d.roster.has(r.id) { "você tem".to_string() } else { "não tem".to_string() };
     let rows: Vec<(&str, String, String)> = vec![
         ("", loc(&a.name).to_string(), loc(&b.name).to_string()),
         ("Elemento · arma", format!("{} · {}", el(a), wt(a)), format!("{} · {}", el(b), wt(b))),

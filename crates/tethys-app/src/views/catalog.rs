@@ -148,8 +148,8 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CatalogState) {
             hdr.title_row(ui, "Resonators", count_label(items.len(), lib.resonators.len()), active, |ui| {
                     grid_toggle(ui, &mut st.grid);
                     ui.add_space(S2);
-                    let arrow = if st.descending { "↓" } else { "↑" };
-                    if super::action_tip(ui.button(arrow), "Inverter ordem", None).clicked() {
+                    let arrow = if st.descending { crate::theme::icon::ARROW_DOWN } else { crate::theme::icon::ARROW_UP };
+                    if super::action_tip(ui.button(crate::theme::ic_ui(ui, arrow, "", None)), "Inverter ordem", None).clicked() {
                         st.descending = !st.descending;
                     }
                     egui::ComboBox::from_id_salt("sort")

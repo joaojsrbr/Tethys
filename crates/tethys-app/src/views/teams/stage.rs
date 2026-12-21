@@ -298,7 +298,7 @@ pub(super) fn stage(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &
                     }
                 }
                 let status = match roster.source(r.id) {
-                    Some(src) => (format!("✓ você tem · {}", src.label()), CALM),
+                    Some(src) => (format!("você tem · {}", src.label()), CALM),
                     None => (format!("não tenho · {}", when_text(sch, r, now)), MUTED),
                 };
                 let g = text_elided(&p, pos2(tx, y - 16.0), &status.0, FontId::proportional(FS_LABEL), with_alpha(status.1, ta), maxw);

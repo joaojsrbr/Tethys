@@ -65,6 +65,20 @@ Se um item não puder ser cumprido, o motivo vai num comentário no código.
     da letra.
   - Ao criar um enum novo (camada, aba, filtro), procure **todo** lugar que conta os itens à mão.
   *Caso:* "Meus times" cortado no menu Camadas e no fim do Observatório.
+- **Ícone desalinhado é defeito, não detalhe.** Quem usa o app nota na hora, e é o que mais
+  incomoda. Regra dura:
+  - Ícone de interface é **só Lucide** (`theme::icon`). Caractere de texto usado como ícone
+    (`✦ ■ ▶ ✕ ← → ⋯ ♥ ✓`) não entra: cada fonte põe o desenho num lugar diferente da caixa.
+  - Ícone sozinho é desenhado com `theme::paint_icon` ou `theme::icon_rotated`, que centram no
+    quadrado de 1 em, já alinhado ao pixel. Não use `painter.text(…, CENTER_CENTER, …)`: ele centra
+    a galley, que tem a altura da linha e não a do em.
+  - Ícone com texto usa `theme::ic`, `ic_ui` e `ic_after` (alinhados ao meio da linha), nunca
+    `format!("{ícone} rótulo")` com espaços.
+  - Glifo novo no recorte passa pelo `assets/icons/README.md` inteiro, inclusive a correção do
+    `lsb`. O teste `theme::tests::icones_centrados_na_caixa` falha se a tinta sair do meio.
+  - Antes de entregar, confira com zoom (5×) nos dois estados de um ícone que gira ou troca.
+  *Caso:* a seta do HUD do Céu saía 5 px à esquerda. O Lucide traz `lsb = 0` com a tinta
+  começando em x=334, e o egui confia no `lsb`, então todo ícone ficava grudado à esquerda.
 - **Galley com cor da pintura:** texto que muda de cor ou de opacidade (hover, fade, botão claro)
   é montado com `layout_no_wrap(…, Color32::PLACEHOLDER)`; a cor passada em `painter.galley` só
   vale para `PLACEHOLDER`. *Caso:* botão primário branco com o texto branco embutido.

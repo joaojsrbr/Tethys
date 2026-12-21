@@ -37,6 +37,11 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 - A lista de Builds não copia mais a build do guia de cada linha a cada quadro.
 
 ### Corrigido
+- **Ícones fora do centro.** A seta do HUD do Céu saía 5 px à esquerda, e girada, 4 px à direita. O mesmo valia, menos visível, para todo ícone do app.
+  - Causa: a fonte do Lucide traz `lsb = 0` com a tinta começando em x=334, e o egui confia no `lsb`. O recorte foi corrigido (lsb = xMin), e `paint_icon` / `icon_rotated` passaram a centrar no quadrado de 1 em, não na galley.
+  - O teste `icones_centrados_na_caixa` cobre todos os ícones do recorte. A regra entrou no DESIGN_QUALITY §5.
+  - Os últimos caracteres de texto usados como ícone (✦ e ■ no HUD, ↑↓ na ordem do catálogo, ✓ e →) viraram Lucide ou saíram.
+- **Emblema da Nova Federação.** A fonte entrega o logo genérico `T_Logo_18` para Nova Federação, Roya e Lahai-Roi. O emblema certo da Nova Federação agora vem embutido no app e tem precedência sobre o do sync.
 - **Ícones de um conjunto só (Lucide).** Cerca de 60 lugares usavam caracteres de texto como ícone (✕ ⌕ ⟳ ▶ ❚❚ ⚠ 🔒 ⋯ ✓ ▾ ⏶ ↗ e os símbolos do trilho do Céu), cada um com espessura, tamanho e altura de linha diferentes.
   - Agora são todos Lucide, com `theme::ic` / `ic_after` (ícone e texto centrados na mesma linha), `paint_icon` e o recorte da fonte ampliado de 29 para 67 ícones.
   - Ícone parado vai para o grid de pixels, como o texto, e não fica meio pixel fora da linha.

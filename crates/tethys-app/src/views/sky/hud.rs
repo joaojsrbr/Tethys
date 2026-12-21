@@ -40,7 +40,7 @@ pub(super) fn hud(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkySt
                                 // Satélite no anel da marca.
                                 let a = -0.8f32;
                                 ui.painter().circle_filled(d.center() + vec2(a.cos(), a.sin()) * 12.0, 1.6, STAR);
-                                ui.painter().text(d.center(), Align2::CENTER_CENTER, "✦", FontId::proportional(13.0), STAR);
+                                theme::paint_icon(ui.painter(), d.center(), theme::icon::SPARKLES, 13.0, STAR);
                                 ui.vertical(|ui| {
                                     ui.spacing_mut().item_spacing.y = 0.0;
                                     ui.label(RichText::new("Céu do Tethys").family(theme::strong()).size(FS_BODY + 1.0).color(STAR));
@@ -255,7 +255,7 @@ pub(super) fn hud(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkySt
                     let (ir, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
                     // Não é a busca do app (barra de título, Ctrl+K): esta leva a câmera até a
                     // estrela. Ícone e texto próprios para as duas não parecerem a mesma coisa.
-                    ui.painter().text(ir.center(), Align2::CENTER_CENTER, "✦", FontId::proportional(13.0), MUTED);
+                    theme::paint_icon(ui.painter(), ir.center(), theme::icon::STAR, 14.0, MUTED);
                     let before = st.query.clone();
                     let search = ui.add(egui::TextEdit::singleline(&mut st.query).id(egui::Id::unique("sky_search")).hint_text("Achar no céu: estrela, região, 5★  ( / )").frame(egui::Frame::NONE).desired_width(if compact { (ui.available_width() - 100.0).max(120.0) } else { 168.0 }));
                     if st.game.is_none() && ui.input(|i| i.key_pressed(egui::Key::Slash)) && ui.memory(|m| m.focused().is_none()) {
@@ -296,7 +296,7 @@ pub(super) fn hud(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkySt
                     let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
                     let touring = st.tour.is_some();
                     ui.painter().rect_filled(tr, 8.0, with_alpha(STAR, if touring { 0.12 } else { 0.04 * hov }));
-                    ui.painter().text(tr.center(), Align2::CENTER_CENTER, if touring { "■" } else { "✦" }, FontId::proportional(13.0), if touring { STAR } else { MUTED });
+                    theme::paint_icon(ui.painter(), tr.center(), if touring { theme::icon::SQUARE } else { theme::icon::PLAY }, 15.0, if touring { STAR } else { MUTED });
                     if super::action_tip(resp, if touring { "Parar o passeio" } else { "Passeio pelas constelações" }, Some("T")).clicked() || (st.game.is_none() && ui.input(|i| i.key_pressed(egui::Key::T)) && !ui.ctx().text_edit_focused()) {
                         if touring {
                             st.tour = None;
