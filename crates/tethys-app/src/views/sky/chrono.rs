@@ -72,9 +72,19 @@ impl Line {
         self.t1 - self.t0 >= 2 * DAY
     }
 
-    /// Quem estreou na versão atual do jogo: o 1º banner dele é da versão do banner mais recente
-    /// que já começou. Vem da agenda de banners (dado do jogo), não do que o último sync trouxe.
-    pub fn debut(&self) -> Vec<u32> {
+    /// Quem está chegando ao jogo agora. `lib`: (id, ordem na fonte, raridade) de cada Resonator.
+    /// 1. A agenda costuma atrasar: um 5★ que já está na biblioteca, ainda sem banner na agenda e
+    ///    mais novo (na ordem da fonte) que todos os que têm banner, está chegando agora.
+    /// 2. Sem nenhum assim, quem estreou na versão do banner mais recente que já começou.
+    ///
+    /// Reprise não é estreia.
+    pub fn debut(&self, lib: &[(u32, u32, u8)]) -> Vec<u32> {
+        if let Some(dated) = lib.iter().filter(|r| self.arrival.contains_key(&r.0)).map(|r| r.1).max() {
+            let pending: Vec<u32> = lib.iter().filter(|r| r.2 >= 5 && r.1 > dated && !self.arrival.contains_key(&r.0)).map(|r| r.0).collect();
+            if !pending.is_empty() {
+                return pending;
+            }
+        }
         let Some(cur) = self.bands.iter().filter(|b| b.start <= self.t1).max_by_key(|b| b.start).map(|b| b.version.as_str()) else { return vec![] };
         self.bands.iter().filter(|b| b.version == cur).filter_map(|b| b.id.filter(|id| self.arrival.get(id) == Some(&b.start))).collect()
     }
@@ -422,8 +432,13 @@ mod tests {
         // Jiyan estreou na 1.0 e volta em reprise na 2.0; Camellya estreia na 2.0; a 3.0 ainda não começou.
         let sch = Schedule { banners: vec![v("Jiyan", 100 * DAY, "1.0"), v("Camellya", 300 * DAY, "2.0"), v("Jiyan", 310 * DAY, "2.0"), v("Chixia", 900 * DAY, "3.0")], ..Default::default() };
         let l = build(&lib(), Some(&sch), &HashMap::new(), &[], &[], 500 * DAY);
-        assert_eq!(l.debut(), vec![3], "reprise não é estreia; versão futura não conta");
-        assert!(build(&lib(), None, &HashMap::new(), &[], &[], 500 * DAY).debut().is_empty());
+        // (id, ordem na fonte, raridade): Jiyan 1, Chixia 2 (4★), Camellya 3.
+        let order = [(1, 1, 5), (2, 2, 4), (3, 3, 5)];
+        assert_eq!(l.debut(&order), vec![3], "reprise não é estreia; versão futura não conta");
+        assert!(build(&lib(), None, &HashMap::new(), &[], &[], 500 * DAY).debut(&order).is_empty());
+        // A agenda ainda não tem a versão nova: o 5★ mais novo que todos os datados é quem chega.
+        let order = [(1, 1, 5), (2, 2, 4), (3, 3, 5), (4, 4, 5), (5, 5, 4)];
+        assert_eq!(l.debut(&order), vec![4], "Camellya (versão anterior) e o 4★ sem banner não");
     }
 
     #[test]

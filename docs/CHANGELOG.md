@@ -38,7 +38,9 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ### Corrigido
 - **A volta ao Céu só animava uma vez.** A animação de volta só era armada quando a ficha tinha sido aberta pela convocação (duplo clique na estrela). Agora vale sempre que o Céu abre saindo da ficha de alguém, seja voltando, pelo menu ou por um link (`Ctx::came_from`). Sem convocação antes, a câmera volta para onde o céu estava.
-- **Personagens novos perdiam a etiqueta "novo" no Céu.** A marca dependia só do que o último sync trouxe: sincronizar de novo apagava a de quem acabou de chegar ao jogo. Agora é novo também quem estreou na versão atual, pelo 1º banner da agenda (`chrono::Line::debut`). Uma reprise não conta como estreia.
+- **Personagens novos perdiam a etiqueta "novo" no Céu.** A marca dependia só do que o último sync trouxe: sincronizar de novo apagava a de quem acabou de chegar ao jogo. Agora é novo também quem está chegando ao jogo (`chrono::Line::debut`):
+  - A agenda de banners costuma atrasar. Um 5★ que já está na biblioteca, ainda sem banner na agenda e mais novo que todos os que têm banner, está chegando (Anna e Lucielle, com a agenda ainda na 3.8).
+  - Quando a agenda alcança, vale quem estreou na versão do banner mais recente. Uma reprise não conta como estreia.
 - **Resonators sem constelação no Céu (Phoebe, Roccia, Jinhsi e outros).**
   - **Causa:** no sync, o pedido da ficha de 7 Resonators à Encore estourou o tempo (30 s). Sem ficha não há Origem nem Afiliação, e a estrela ficava solta. Pior: a gravação trocava o banco inteiro, então a ficha boa do sync anterior também sumia.
   - **Correção:** um GET que falha por rede (tempo esgotado, conexão, 5xx, 429) tenta mais duas vezes, com 1,5 s e 4 s de espera (`http::native`). Se mesmo assim a ficha não vier, fica a do sync anterior, com as imagens dela, e o aviso continua no resumo da Fontes. No Céu, a estrela solta por falta de ficha diz "a ficha não veio no último sync", em vez de parecer sozinha no jogo.

@@ -1953,7 +1953,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     // último sync trouxe. Brilho de nascimento ao entrar no céu e, até serem vistas (focadas ou
     // abertas), um anel pulsando com a etiqueta "novo". A lista de vistas é por sync. Antes só
     // valia o sync: sincronizar de novo apagava a marca de quem acabou de chegar ao jogo.
-    let debut = tl.debut();
+    let debut = tl.debut(&lib.resonators.iter().map(|r| (r.id, r.source_order, r.rarity)).collect::<Vec<_>>());
     if let Some(last) = cx.store.manifest.as_ref().and_then(|m| m.last_sync.as_ref()) {
         if st.new_sync != last.synced_at_unix {
             st.new_sync = last.synced_at_unix;
