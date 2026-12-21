@@ -13,6 +13,9 @@ pub(super) fn footer(ui: &mut egui::Ui, p: &egui::Painter, st: &mut SkyState, re
         vec![("", steps.as_str()), ("Esc", "limpa")]
     } else if st.tour.is_some() {
         vec![("← →", "constelação anterior / próxima"), ("T", "para"), ("Esc", "sai")]
+    } else if theme::compact(ui.ctx()) {
+        // Celular: gestos de toque (teclas e roda não existem lá).
+        vec![("pinça", "zoom"), ("arraste", "mover"), ("toque duplo", "abre a ficha")]
     } else if hovered.is_some() {
         vec![("clique", "seleciona"), ("duplo clique", "abre a ficha"), ("Shift+clique", "rota até a selecionada")]
     } else if !st.hints_pin && t_now - st.hints_t0 > 10.0 {

@@ -500,6 +500,9 @@ pub struct TethysApp {
     sidebar_before_sky: Option<bool>,
     /// Céu do Tethys: barra lateral aberta por cima do mapa (no Céu ela não ocupa espaço).
     sky_menu: bool,
+    /// Tela estreita (celular): a barra lateral é uma gaveta por cima da tela, aberta pelo botão
+    /// de menu do cabeçalho. No Céu a gaveta é o próprio `sky_menu`.
+    drawer: bool,
     /// Cantos arredondados já pedidos ao Windows (DWM).
     native_edge: bool,
     sidebar_width: f32,
@@ -561,6 +564,11 @@ fn auto_scale(ctx: &egui::Context) -> f32 {
     let w = ctx.content_rect().width() * ctx.pixels_per_point() / native;
     if !w.is_finite() || w <= 0.0 {
         return 1.0;
+    }
+    // Celular: texto e alvos de toque um pouco maiores (a escala padrão de 80% é pensada para
+    // monitor a meio metro, não para a mão).
+    if w < 600.0 {
+        return 1.15;
     }
     ((w / 1560.0).clamp(1.0, 1.3) * 20.0).round() / 20.0
 }
@@ -815,6 +823,7 @@ impl TethysApp {
             sidebar_collapsed,
             sidebar_before_sky,
             sky_menu: false,
+            drawer: false,
             native_edge: false,
             sidebar_width: p.sidebar_width.unwrap_or(232.0).clamp(crate::sidebar::MIN_W, crate::sidebar::MAX_W),
             sidebar_dragging: false,
@@ -916,6 +925,10 @@ impl TethysApp {
 
     fn apply_actions(&mut self, ctx: &egui::Context) {
         for a in std::mem::take(&mut self.actions) {
+            // A gaveta (celular) fecha em qualquer navegação; abrir/fechar é o ToggleSidebar.
+            if !matches!(a, Action::ToggleSidebar | Action::ToggleReduceMotion | Action::ToggleFavorite(_)) {
+                self.drawer = false;
+            }
             match a {
                 Action::Go(v) => {
                     self.sky_menu = false;
@@ -972,6 +985,7 @@ impl TethysApp {
                 }
                 // No Céu a barra só existe por cima do mapa: o atalho abre/fecha esse menu.
                 Action::ToggleSidebar if is_sky(&self.view) => self.sky_menu = !self.sky_menu,
+                Action::ToggleSidebar if theme::compact(ctx) => self.drawer = !self.drawer,
                 Action::ToggleSidebar => self.sidebar_collapsed = !self.sidebar_collapsed,
                 Action::OpenPalette => {
                     // Reabre no último escopo usado; a busca começa vazia.
@@ -1076,7 +1090,8 @@ impl TethysApp {
     fn sidebar(&mut self, ui: &mut egui::Ui, st: &SyncStatus, sky: Option<f32>) {
         let mut expanded = false;
         let state = crate::sidebar::SidebarState {
-            collapsed: if sky.is_some() { &mut expanded } else { &mut self.sidebar_collapsed },
+            // Menu do Céu e gaveta do celular abrem sempre expandidos.
+            collapsed: if sky.is_some() || theme::compact(ui.ctx()) { &mut expanded } else { &mut self.sidebar_collapsed },
             width: &mut self.sidebar_width,
             closed_groups: &mut self.closed_groups,
             dragging: &mut self.sidebar_dragging,
@@ -1161,6 +1176,55 @@ impl TethysApp {
         }
     }
 
+    /// Celular: a barra lateral como gaveta. Desliza da borda esquerda por cima da tela, com um
+    /// véu escuro no resto; tocar no véu, Esc ou navegar fecham. No Céu ela é o menu do Céu.
+    fn drawer_overlay(&mut self, ctx: &egui::Context, st: &SyncStatus, on_sky: bool) {
+        let open = if on_sky { self.sky_menu } else { self.drawer };
+        let k = ctx.animate_bool_with_time(egui::Id::unique("drawer_k"), open, if self.reduce_motion { 0.0 } else { 0.26 });
+        if k <= 0.0 {
+            return;
+        }
+        let screen = ctx.content_rect();
+        let close = |s: &mut Self| {
+            s.drawer = false;
+            s.sky_menu = false;
+        };
+        if open && ctx.input(|i| i.key_pressed(Key::Escape)) {
+            close(self);
+        }
+        let mut hit_scrim = false;
+        egui::Area::new(egui::Id::unique("drawer")).order(egui::Order::Foreground).fixed_pos(screen.min).constrain(false).show(ctx, |ui| {
+            ui.set_min_size(screen.size());
+            ui.set_max_size(screen.size());
+            ui.painter().rect_filled(screen, 0.0, Color32::from_black_alpha((150.0 * k) as u8));
+            // A gaveta entra pela animação de entrada da barra fixa (fundo e conteúdo juntos).
+            let enter = crate::motion::ease_out(k);
+            ctx.data_mut(|d| d.insert_temp(egui::Id::unique(crate::sidebar::ENTER_K), if self.reduce_motion { 1.0 } else { enter }));
+            ui.multiply_opacity(if self.reduce_motion { k } else { 1.0 });
+            // A gaveta deixa sempre uma faixa do véu à vista (para fechar com um toque).
+            let keep = self.sidebar_width;
+            self.sidebar_width = keep.min((screen.width() * 0.84).max(crate::sidebar::MIN_W));
+            self.sidebar(ui, st, None);
+            if !self.sidebar_dragging {
+                self.sidebar_width = keep;
+            }
+            // O resto da tela é o véu: tocar fecha.
+            let rest = ui.available_rect_before_wrap();
+            hit_scrim = ui.interact(rest, egui::Id::unique("drawer_scrim"), Sense::click()).clicked();
+        });
+        // A gaveta não é lugar de pouso do avatar nem do "Aberto agora".
+        ctx.data_mut(|d| {
+            d.remove::<egui::Rect>(egui::Id::unique(crate::views::resonator::DOCK_SLOT));
+            d.remove::<egui::Rect>(egui::Id::unique(crate::motion::OPEN_SLOT));
+        });
+        if hit_scrim {
+            close(self);
+        }
+        if k < 1.0 {
+            ctx.request_repaint();
+        }
+    }
+
     // -----------------------------------------------------------------------
     // Cabeçalho da view: voltar/avançar, breadcrumb, busca global
     // -----------------------------------------------------------------------
@@ -1201,10 +1265,21 @@ impl TethysApp {
                         };
                         enabled && views::action_tip(resp, text, keys).clicked()
                     };
+                    let compact = theme::compact(&ctx);
+                    if compact {
+                        // Celular: o menu (gaveta) no lugar da barra lateral.
+                        let (r, resp) = ui.allocate_exact_size(Vec2::new(36.0, 36.0), Sense::click());
+                        let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered() || self.drawer, 0.12);
+                        ui.painter().rect_filled(r, R_CONTROL, theme::with_alpha(STAR, 0.06 * hov));
+                        ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, theme::icon::PANEL_LEFT_OPEN, egui::FontId::new(18.0, theme::icons()), theme::mix(MUTED, STAR, hov));
+                        if views::action_tip(resp, "Menu", Some("Ctrl+B")).clicked() {
+                            self.actions.push(Action::ToggleSidebar);
+                        }
+                    }
                     if nav(ui, "←", !self.back.is_empty(), "Voltar (Alt+←)") {
                         self.actions.push(Action::Back);
                     }
-                    if nav(ui, "→", !self.forward.is_empty(), "Avançar (Alt+→)") {
+                    if !compact && nav(ui, "→", !self.forward.is_empty(), "Avançar (Alt+→)") {
                         self.actions.push(Action::Forward);
                     }
                     ui.add_space(S2);
@@ -1233,7 +1308,16 @@ impl TethysApp {
                         View::Sky => vec![("Céu do Tethys".into(), None)],
                         View::Section(s) => vec![(s.title().into(), None)],
                     };
-                    for (i, (text, target)) in crumbs.into_iter().enumerate() {
+                    // Celular: só a última migalha (o voltar leva à anterior), cortada com "…" antes
+                    // da lupa.
+                    let crumbs = if compact { crumbs.into_iter().last().into_iter().collect() } else { crumbs };
+                    if compact {
+                        let text = crumbs.first().map(|c| c.0.clone()).unwrap_or_default();
+                        let w = (ui.available_width() - 36.0 - S4 - S3).max(40.0);
+                        let (r, _) = ui.allocate_exact_size(Vec2::new(w, 28.0), Sense::hover());
+                        views::text_elided(ui.painter(), egui::pos2(r.left(), r.center().y - 9.0), &text, egui::FontId::new(FS_CONTROL + 1.0, theme::strong()), STAR, w);
+                    }
+                    for (i, (text, target)) in crumbs.into_iter().enumerate().filter(|_| !compact) {
                         if i > 0 {
                             ui.label(RichText::new("/").color(FAINT));
                         }
@@ -1274,7 +1358,17 @@ impl TethysApp {
                             }
                             ui.add_space(S3);
                         }
-                        // Busca global
+                        // Busca global (no celular, só a lupa).
+                        if compact {
+                            let (r, resp) = ui.allocate_exact_size(Vec2::new(36.0, 36.0), Sense::click());
+                            let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.12);
+                            ui.painter().rect_filled(r, R_CONTROL, theme::with_alpha(STAR, 0.06 * hov));
+                            ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, theme::icon::SEARCH, egui::FontId::new(17.0, theme::icons()), theme::mix(MUTED, STAR, hov));
+                            if views::action_tip(resp, "Buscar Resonators, armas, Echoes", Some("Ctrl+K")).clicked() {
+                                self.actions.push(Action::OpenPalette);
+                            }
+                            return;
+                        }
                         let (r, resp) = ui.allocate_exact_size(Vec2::new(330.0, 30.0), Sense::click());
                         let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.12);
                         ui.painter().rect_filled(r, R_PANEL, theme::mix(BASE, PANEL, hov));
@@ -1972,7 +2066,14 @@ impl eframe::App for TethysApp {
         // No Céu do Tethys a barra não ocupa espaço: o céu vai até a borda da janela e a barra só
         // abre por cima dele (`sky_overlay`).
         let on_sky = is_sky(&self.view);
-        let menu_k = if on_sky { self.sky_menu_k(&ctx) } else { 0.0 };
+        // Celular: a barra vira gaveta por cima da tela (`drawer_overlay`), inclusive no Céu.
+        let compact = theme::compact(&ctx);
+        let menu_k = if on_sky && !compact {
+            self.sky_menu_k(&ctx)
+        } else {
+            ctx.data_mut(|d| d.insert_temp(egui::Id::unique(crate::sidebar::MENU_K), 0.0f32));
+            0.0
+        };
         // Saindo do Céu, a barra lateral fixa entra deslizando da borda (a largura já é a dela
         // desde o 1º quadro: a grade não reflui no meio do voo das estrelas).
         if !on_sky && self.shown_view.as_ref().is_some_and(is_sky) && self.shown_view.as_ref() != Some(&self.view) {
@@ -1980,7 +2081,16 @@ impl eframe::App for TethysApp {
         }
         let side_k = if self.reduce_motion { 1.0 } else { crate::motion::ease_out(crate::motion::progress(&ctx, self.side_t0, 0.42)) };
         ctx.data_mut(|d| d.insert_temp(egui::Id::unique(crate::sidebar::ENTER_K), side_k));
-        if on_sky {
+        if compact {
+            // Sem barra fixa: o avatar do Resonator e o "Aberto agora" não têm onde pousar.
+            ctx.data_mut(|d| {
+                d.remove::<egui::Rect>(egui::Id::unique(crate::views::resonator::DOCK_SLOT));
+                d.remove::<egui::Rect>(egui::Id::unique(crate::motion::OPEN_SLOT));
+            });
+            if !on_sky {
+                self.sky_menu = false;
+            }
+        } else if on_sky {
             ctx.data_mut(|d| d.remove::<egui::Rect>(egui::Id::unique(crate::views::resonator::DOCK_SLOT)));
             if menu_k > 0.0 {
                 self.sidebar(ui, &st, Some(menu_k));
@@ -2080,7 +2190,11 @@ impl eframe::App for TethysApp {
             });
             });
         });
-        if on_sky && !views::sky::cinema::active(&ctx) {
+        if on_sky && compact {
+            // Celular: o menu está no cabeçalho e o Observatório vai dentro da gaveta; flutuando,
+            // os dois cobririam metade do mapa.
+            ctx.data_mut(|d| d.remove::<egui::Rect>(egui::Id::unique(crate::sidebar::OBS_RECT)));
+        } else if on_sky && !views::sky::cinema::active(&ctx) {
             self.sky_chrome(&ctx, central.response.rect, &st, menu_k);
         } else if !on_sky {
             views::sky::link::leave();
@@ -2088,6 +2202,11 @@ impl eframe::App for TethysApp {
         }
         whole.lap("tela + fundo");
         views::sky::handoff::paint(&ctx);
+        if compact {
+            self.drawer_overlay(&ctx, &st, on_sky);
+        } else {
+            self.drawer = false;
+        }
         self.palette(&ctx);
         self.scale_toast(&ctx);
         self.update_card(&ctx);

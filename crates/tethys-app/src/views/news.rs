@@ -222,7 +222,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut NewsState) {
 
     let avail = ui.available_rect_before_wrap();
     let narrow = avail.width() < 760.0;
-    egui::Panel::top("news-head").frame(egui::Frame::new().inner_margin(egui::Margin { left: S5 as i8, right: S5 as i8, top: S5 as i8, bottom: S3 as i8 })).show(ui, |ui| {
+    egui::Panel::top("news-head").frame(egui::Frame::new().inner_margin(egui::Margin { left: side(ui), right: side(ui), top: S5 as i8, bottom: S3 as i8 })).show(ui, |ui| {
         ui.label(theme::title("Novidades", FS_PAGE));
         let newer = all.iter().filter(|r| is_new(r, st.since.as_deref())).count();
         let sub = match (&st.since, newer) {
@@ -244,7 +244,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut NewsState) {
         });
     }
 
-    egui::CentralPanel::default().frame(egui::Frame::new().inner_margin(egui::Margin { left: S5 as i8, right: S5 as i8, top: 0, bottom: 0 })).show(ui, |ui| {
+    egui::CentralPanel::default().frame(egui::Frame::new().inner_margin(egui::Margin { left: side(ui), right: side(ui), top: 0, bottom: 0 })).show(ui, |ui| {
         let r = &all[sel];
         let jump = st.jump.take();
         egui::ScrollArea::vertical().id_salt(("news-read", sel)).auto_shrink([false, false]).show(ui, |ui| {

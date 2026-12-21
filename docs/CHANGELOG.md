@@ -7,6 +7,16 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Adicionado
+- **Tela de celular e tablet** (web no Android; `theme::compact`, abaixo de 720 pt de largura).
+  - **Casca:** a barra lateral vira gaveta, que desliza por cima com véu e fecha num toque fora ou com Esc. O botão de menu fica no cabeçalho, que mostra só o título da tela, e a busca vira uma lupa. Em telas de menos de 600 px a interface cresce 15% para o dedo.
+  - **Páginas:** margens menores. O hero da arma, do Echo e do Resonator empilha arte e texto. As grades ficam com duas colunas. A busca e os controles das listas descem para uma linha própria.
+  - **Navegação de seções do Resonator:** a faixa desliza para manter a seção ativa no meio, com as bordas esmaecidas.
+  - **Builds:** personagem e arma ficam um por linha, e o custo dos ecos desce para baixo do título.
+  - **Equipes, Configurações, Fontes e Convene:** controles e números quebram linha em vez de passar da tela.
+  - **Céu:** a barra ocupa a largura e usa rótulos curtos ("Tempo", "Convene"), e a raridade ganha uma linha. A busca desce para baixo da barra. O Observatório flutuante sai: o menu fica no cabeçalho. O rodapé mostra os gestos de toque.
+  - **Pinça no Céu:** dois dedos dão zoom em volta do meio dos dedos, no celular e no trackpad.
+  - Desktop sem mudança.
+
 - **Aviso de atualização pronta:** quando a versão nova termina de baixar, um cartão no canto de baixo à direita oferece "Atualizar agora" (reinicia na mesma tela) e "Depois". Antes só havia o card no rodapé da barra lateral, fácil de não ver, e a versão entrava calada ao fechar o app.
 
 - **Os guias nas páginas da arma e do Echo** (`views/weapons.rs`, `views/echoes.rs`).

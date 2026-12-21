@@ -136,9 +136,11 @@ fn core_card(ui: &mut egui::Ui, id: egui::Id, w: f32, on: bool, paint: impl FnOn
 }
 
 fn core_cards(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState, env: &Env, d: &Draft) {
-    let w = ((ui.available_width() - S3) / 2.0).floor();
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = S3;
+    // Tela estreita: um cartão por linha, para o nome e os atributos da arma não sumirem no "…".
+    let compact = theme::compact(ui.ctx());
+    let w = if compact { ui.available_width() } else { ((ui.available_width() - S3) / 2.0).floor() };
+    let body = |ui: &mut egui::Ui| {
+        ui.spacing_mut().item_spacing = vec2(S3, S2);
         let r = env.r;
         let tint = env.tint();
         let el = env.lib.element(r.element_id).map(|e| loc(&e.name).to_string()).unwrap_or_default();
@@ -191,7 +193,12 @@ fn core_cards(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState, env: &Env, 
         if resp.clicked() {
             st.set_target(Target::Weapon, env.now);
         }
-    });
+    };
+    if compact {
+        ui.vertical(body);
+    } else {
+        ui.horizontal(body);
+    }
 }
 
 /// Texto em até `rows` linhas; o resto vira "…".

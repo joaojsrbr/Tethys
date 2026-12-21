@@ -123,7 +123,8 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut WeaponsState) {
                     ui.selectable_value(&mut st.sort, Sort::Kind, "Tipo");
                 });
             ui.add_space(S1);
-            ui.add(egui::TextEdit::singleline(&mut st.query).hint_text("⌕  Buscar arma (PT ou EN)").desired_width(260.0).margin(egui::Margin::symmetric(S2 as i8, 6)));
+            let sw = super::search_w(ui, 260.0);
+            ui.add(egui::TextEdit::singleline(&mut st.query).hint_text("⌕  Buscar arma (PT ou EN)").desired_width(sw).margin(egui::Margin::symmetric(S2 as i8, 6)));
             if (active > 0 || !st.query.is_empty()) && ui.add(egui::Button::new(RichText::new("✕ Limpar filtros").color(SKY)).frame(false)).clicked() {
                 *st = WeaponsState { grid: st.grid, sort: st.sort, ..Default::default() };
             }
@@ -156,7 +157,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut WeaponsState) {
         });
     });
 
-    egui::CentralPanel::default().frame(egui::Frame::new().inner_margin(egui::Margin { left: S5 as i8, right: S5 as i8, top: 0, bottom: 0 })).show(ui, |ui| {
+    egui::CentralPanel::default().frame(egui::Frame::new().inner_margin(egui::Margin { left: side(ui), right: side(ui), top: 0, bottom: 0 })).show(ui, |ui| {
         if items.is_empty() {
             ui.add_space(S2);
             empty_state(ui, "Nenhuma arma com esses filtros", "Tente remover um filtro ou buscar por outro nome.");
@@ -337,9 +338,9 @@ pub fn page(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut WeaponPage, id: u32) {
     tracked_scroll(ui, ("weapon", id), 200.0, |ui| {
         // --- hero: igual ao do Echo (arte num quadro com a cor da raridade, ficha ao lado) ---
         let wt = weapon(&lib, wp.weapon_type_id);
-        egui::Frame::new().inner_margin(egui::Margin { left: S5 as i8 + 8, right: S5 as i8 + 8, top: S5 as i8 + 8, bottom: S5 as i8 }).show(ui, |ui| {
-            ui.horizontal_top(|ui| {
-                let (art, _) = ui.allocate_exact_size(Vec2::splat(184.0), Sense::hover());
+        egui::Frame::new().inner_margin(egui::Margin { left: side_wide(ui), right: side_wide(ui), top: S5 as i8 + 8, bottom: S5 as i8 }).show(ui, |ui| {
+            ui.with_layout(hero_layout(ui), |ui| {
+                let (art, _) = ui.allocate_exact_size(Vec2::splat(hero_art(ui)), Sense::hover());
                 let p = ui.painter();
                 p.rect_filled(art, R_PANEL, PANEL);
                 theme::gradient_rounded(p, art, R_PANEL, with_alpha(top, 0.0), with_alpha(top, 0.22), false);
@@ -373,20 +374,21 @@ pub fn page(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut WeaponPage, id: u32) {
                     ui.add_space(S3);
                     // Atributos no nível escolhido, como fatos ao lado do nome.
                     if let Some(d) = d {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = S2;
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = vec2(S2, S2);
                             for s in &d.stats {
                                 let v = super::resonator::point_at(s, level).map(super::resonator::stat_text).unwrap_or_else(|| "—".into());
                                 hero_fact(ui, cx.store, s.icon.as_deref(), &s.name, &v, top);
                             }
-                            ui.label(RichText::new(format!("Nv. {level} · R{}", page.rank + 1)).monospace().size(FS_LABEL).color(FAINT));
+                            // Sem quebra no meio ("Nv. 90" numa linha, "· R1" na outra): desce inteiro.
+                            ui.add(egui::Label::new(RichText::new(format!("Nv. {level} · R{}", page.rank + 1)).monospace().size(FS_LABEL).color(FAINT)).extend());
                         });
                     }
                 });
             });
         });
 
-        egui::Frame::new().inner_margin(egui::Margin { left: S5 as i8 + 8, right: S5 as i8 + 8, top: 0, bottom: 64 }).show(ui, |ui| {
+        egui::Frame::new().inner_margin(egui::Margin { left: side_wide(ui), right: side_wide(ui), top: 0, bottom: 64 }).show(ui, |ui| {
             ui.set_width(ui.available_width());
             let Some(d) = d else {
                 theme::panel_frame().show(ui, |ui| {
@@ -399,18 +401,14 @@ pub fn page(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut WeaponPage, id: u32) {
             // --- barra de ajuste: nível e refinamento num lugar só (antes estavam em dois cards) ---
             egui::Frame::new().fill(PANEL).stroke(Stroke::new(1.0, LINE)).corner_radius(R_PANEL).inner_margin(egui::Margin::symmetric(S4 as i8, S3 as i8)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    ui.label(theme::label("Nível"));
-                    ui.label(theme::title(format!("{}", page.level.unwrap_or(max_level)), FS_PANEL_TITLE));
-                    let rank_w = 5.0 * 34.0 + 130.0;
-                    ui.spacing_mut().slider_width = (ui.available_width() - rank_w - 60.0).max(120.0);
-                    if let Some(lv) = page.level.as_mut() {
-                        ui.add(egui::Slider::new(lv, 1..=max_level).show_value(false));
-                    }
+                // Celular: nível numa linha, refinamento na de baixo.
+                let compact = theme::compact(ui.ctx());
+                // R1–R5 alinhados à direita, com o rótulo antes.
+                let ranks = |ui: &mut egui::Ui, sel: &mut usize| {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
                         for rank in (0..5).rev() {
-                            let on = page.rank == rank;
+                            let on = *sel == rank;
                             let (rr, resp) = ui.allocate_exact_size(vec2(30.0, 26.0), Sense::click());
                             let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.12);
                             if on {
@@ -423,14 +421,30 @@ pub fn page(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut WeaponPage, id: u32) {
                                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                             }
                             if resp.clicked() {
-                                page.rank = rank;
+                                *sel = rank;
                             }
                             super::rich_tip(resp, Some("Refinamento"), &format!("R{}", rank + 1), "Mostra a passiva com os valores deste refinamento.", None);
                         }
                         ui.add_space(S2);
                         ui.label(theme::label("Refinamento"));
                     });
+                };
+                ui.horizontal(|ui| {
+                    ui.label(theme::label("Nível"));
+                    ui.label(theme::title(format!("{}", page.level.unwrap_or(max_level)), FS_PANEL_TITLE));
+                    let rank_w = if compact { 0.0 } else { 5.0 * 34.0 + 130.0 };
+                    ui.spacing_mut().slider_width = (ui.available_width() - rank_w - if compact { 8.0 } else { 60.0 }).max(120.0);
+                    if let Some(lv) = page.level.as_mut() {
+                        ui.add(egui::Slider::new(lv, 1..=max_level).show_value(false));
+                    }
+                    if !compact {
+                        ranks(ui, &mut page.rank);
+                    }
                 });
+                if compact {
+                    ui.add_space(S2);
+                    ui.horizontal(|ui| ranks(ui, &mut page.rank));
+                }
             });
             ui.add_space(S4);
             two_cols(

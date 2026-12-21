@@ -10,7 +10,13 @@ pub(super) fn hud(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkySt
     let row2_key = egui::Id::unique("sky_hud_row2");
     let row2: Vec2 = ui.ctx().data(|d| d.get_temp(row2_key)).unwrap_or(vec2(640.0, 30.0));
     // --- Esquerda: título + arranjos; embaixo, camadas e filtros ---
-    let left = Rect::from_min_size(area.min + vec2(16.0, 14.0), vec2((area.width() - 32.0 - 300.0).max(300.0), 120.0));
+    // Celular: a barra ocupa a largura toda e a busca desce para baixo dela.
+    let compact = theme::compact(ui.ctx());
+    let left = if compact {
+        Rect::from_min_size(area.min + vec2(12.0, 10.0), vec2(area.width() - 24.0, 120.0))
+    } else {
+        Rect::from_min_size(area.min + vec2(16.0, 14.0), vec2((area.width() - 32.0 - 300.0).max(300.0), 120.0))
+    };
     let counts = card(ui.ctx()).map(|c| c.counts).unwrap_or_default();
     let shown = lib.resonators.iter().filter(|r| !st.hidden.contains(&r.element_id) && !st.absent.contains(&r.id) && (st.rarity == 0 || r.rarity == st.rarity)).count();
     let r = ui
@@ -25,21 +31,26 @@ pub(super) fn hud(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkySt
                     let row1 = ui
                         .horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 8.0;
-                            let (d, _) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::hover());
-                            ui.painter().circle_filled(d.center(), 12.0, with_alpha(SYN, 0.10));
-                            ui.painter().circle_stroke(d.center(), 12.0, Stroke::new(1.0, with_alpha(SYN, 0.45)));
-                            // Satélite no anel da marca.
-                            let a = -0.8f32;
-                            ui.painter().circle_filled(d.center() + vec2(a.cos(), a.sin()) * 12.0, 1.6, STAR);
-                            ui.painter().text(d.center(), Align2::CENTER_CENTER, "✦", FontId::proportional(13.0), STAR);
-                            ui.vertical(|ui| {
-                                ui.spacing_mut().item_spacing.y = 0.0;
-                                ui.label(RichText::new("Céu do Tethys").family(theme::strong()).size(FS_BODY + 1.0).color(STAR));
-                                let sub = if shown == lib.resonators.len() { format!("{shown} estrelas") } else { format!("{shown} de {} estrelas", lib.resonators.len()) };
-                                ui.label(RichText::new(sub).size(FS_LABEL - 1.0).color(FAINT));
-                            });
-                            ui.add_space(14.0);
-                            let labels: Vec<&str> = Mode::ALL.iter().map(|m| m.label()).collect();
+                            // Celular: o nome já está no cabeçalho do app; a linha fica só com os
+                            // arranjos (que sozinhos já ocupam a largura).
+                            if !compact {
+                                let (d, _) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::hover());
+                                ui.painter().circle_filled(d.center(), 12.0, with_alpha(SYN, 0.10));
+                                ui.painter().circle_stroke(d.center(), 12.0, Stroke::new(1.0, with_alpha(SYN, 0.45)));
+                                // Satélite no anel da marca.
+                                let a = -0.8f32;
+                                ui.painter().circle_filled(d.center() + vec2(a.cos(), a.sin()) * 12.0, 1.6, STAR);
+                                ui.painter().text(d.center(), Align2::CENTER_CENTER, "✦", FontId::proportional(13.0), STAR);
+                                ui.vertical(|ui| {
+                                    ui.spacing_mut().item_spacing.y = 0.0;
+                                    ui.label(RichText::new("Céu do Tethys").family(theme::strong()).size(FS_BODY + 1.0).color(STAR));
+                                    let sub = if shown == lib.resonators.len() { format!("{shown} estrelas") } else { format!("{shown} de {} estrelas", lib.resonators.len()) };
+                                    ui.label(RichText::new(sub).size(FS_LABEL - 1.0).color(FAINT));
+                                });
+                                ui.add_space(14.0);
+                            }
+                            // Celular: rótulos curtos para os quatro arranjos caberem numa linha.
+                            let labels: Vec<&str> = Mode::ALL.iter().map(|m| if compact { m.short_label() } else { m.label() }).collect();
                             let cur = Mode::ALL.iter().position(|m| *m == st.mode).unwrap_or(0);
                             if let Some(i) = segmented(ui, &labels, cur, &Mode::ALL.map(|m| m.hint())) {
                                 st.switch_mode(Mode::ALL[i], now);
@@ -103,7 +114,8 @@ pub(super) fn hud(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkySt
                         // Uma linha só: as camadas (o que o céu desenha e as relações da estrela
                         // em foco) num menu, e os filtros à vista. Antes eram três grupos de
                         // chips em duas linhas, mais pesados que o próprio céu.
-                        ui.horizontal(|ui| {
+                        // Celular: "Filtrar" desce para a linha de baixo quando não cabe.
+                        let body = |ui: &mut egui::Ui| {
                         ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                         let n_on = Layer::ALL.iter().filter(|l| st.available(**l) && st.on(**l)).count();
                         let n_ok = Layer::ALL.iter().filter(|l| st.available(**l)).count();
@@ -122,10 +134,10 @@ pub(super) fn hud(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkySt
                         if super::action_tip(b, if st.layers_open { "Fechar as camadas" } else { "O que o céu desenha e as relações da estrela em foco" }, Some("L")).clicked() {
                             st.layers_open = !st.layers_open;
                         }
-                        hud_group(ui, "Filtrar", |ui| {
-                            element_tray(ui, cx, lib, st);
-                            let (sep, _) = ui.allocate_exact_size(vec2(9.0, 30.0), Sense::hover());
-                            ui.painter().vline(sep.center().x, sep.y_range().shrink(8.0), Stroke::new(1.0, LINE));
+                        if compact {
+                            ui.end_row();
+                        }
+                        let rarity_and_clear = |ui: &mut egui::Ui, st: &mut SkyState| {
                             rarity_tray(ui, st);
                             if !st.hidden.is_empty() || st.rarity != 0 {
                                 let (b, resp) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
@@ -137,8 +149,26 @@ pub(super) fn hud(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkySt
                                     st.rarity = 0;
                                 }
                             }
+                        };
+                        hud_group(ui, "Filtrar", |ui| {
+                            element_tray(ui, cx, lib, st);
+                            if !compact {
+                                let (sep, _) = ui.allocate_exact_size(vec2(9.0, 30.0), Sense::hover());
+                                ui.painter().vline(sep.center().x, sep.y_range().shrink(8.0), Stroke::new(1.0, LINE));
+                                rarity_and_clear(ui, st);
+                            }
                         });
-                        });
+                        // Celular: a raridade ganha uma linha própria (os dois juntos passam da tela).
+                        if compact {
+                            ui.end_row();
+                            hud_group(ui, "Raridade", |ui| rarity_and_clear(ui, st));
+                        }
+                        };
+                        if compact {
+                            ui.horizontal_wrapped(body);
+                        } else {
+                            ui.horizontal(body);
+                        }
                     });
                     let sz = r2.response.rect.size();
                     ui.ctx().data_mut(|d| d.insert_temp(row2_key, sz));
@@ -213,7 +243,11 @@ pub(super) fn hud(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkySt
     st.blocked.push(r);
 
     // --- Direita: busca + painel ---
-    let right = Rect::from_min_size(pos2(area.right() - 16.0 - 300.0, area.top() + 14.0), vec2(300.0, 44.0));
+    let right = if compact {
+        Rect::from_min_size(pos2(left.left(), r.bottom() + 8.0), vec2(left.width(), 44.0))
+    } else {
+        Rect::from_min_size(pos2(area.right() - 16.0 - 300.0, area.top() + 14.0), vec2(300.0, 44.0))
+    };
     let r = ui
         .scope_builder(egui::UiBuilder::new().max_rect(right), |ui| {
             glass().inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
@@ -223,7 +257,7 @@ pub(super) fn hud(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkySt
                     // estrela. Ícone e texto próprios para as duas não parecerem a mesma coisa.
                     ui.painter().text(ir.center(), Align2::CENTER_CENTER, "✦", FontId::proportional(13.0), MUTED);
                     let before = st.query.clone();
-                    let search = ui.add(egui::TextEdit::singleline(&mut st.query).id(egui::Id::unique("sky_search")).hint_text("Achar no céu: estrela, região, 5★  ( / )").frame(egui::Frame::NONE).desired_width(168.0));
+                    let search = ui.add(egui::TextEdit::singleline(&mut st.query).id(egui::Id::unique("sky_search")).hint_text("Achar no céu: estrela, região, 5★  ( / )").frame(egui::Frame::NONE).desired_width(if compact { (ui.available_width() - 100.0).max(120.0) } else { 168.0 }));
                     if st.game.is_none() && ui.input(|i| i.key_pressed(egui::Key::Slash)) && ui.memory(|m| m.focused().is_none()) {
                         search.request_focus();
                     }

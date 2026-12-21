@@ -70,7 +70,7 @@ fn account_panel(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SourcesState) {
 
 pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SourcesState) {
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        egui::Frame::new().inner_margin(S5 as i8).show(ui, |ui| {
+        egui::Frame::new().inner_margin(egui::Margin { left: side(ui), right: side(ui), top: S5 as i8, bottom: S5 as i8 }).show(ui, |ui| {
             ui.label(theme::title("Fontes de dados", FS_PAGE));
             ui.label(RichText::new("Tudo o que o TETHYS mostra vem daqui: o motor busca nas fontes, guarda dados e assets na pasta do app e reaproveita o que já foi baixado.").color(MUTED));
             ui.add_space(S4);
@@ -118,16 +118,24 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SourcesState) {
             // Sincronização
             theme::panel_frame().show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
+                let mut controls = |ui: &mut egui::Ui, st: &mut SourcesState| {
+                    let btn = egui::Button::new(RichText::new("⟳ Sincronizar agora").color(ON_SKY)).fill(SKY);
+                    if ui.add_enabled(!cx.sync.running, btn).clicked() {
+                        cx.actions.push(Action::Sync { force_assets: st.force_assets });
+                    }
+                    ui.checkbox(&mut st.force_assets, "Baixar todos os assets de novo");
+                };
+                if theme::compact(ui.ctx()) {
+                    // Tela estreita: botão e opção numa linha própria, embaixo do título.
                     ui.label(theme::title("Sincronização", FS_PANEL_TITLE));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let btn = egui::Button::new(RichText::new("⟳ Sincronizar agora").color(ON_SKY)).fill(SKY);
-                        if ui.add_enabled(!cx.sync.running, btn).clicked() {
-                            cx.actions.push(Action::Sync { force_assets: st.force_assets });
-                        }
-                        ui.checkbox(&mut st.force_assets, "Baixar todos os assets de novo");
+                    ui.add_space(S2);
+                    ui.horizontal_wrapped(|ui| controls(ui, st));
+                } else {
+                    ui.horizontal(|ui| {
+                        ui.label(theme::title("Sincronização", FS_PANEL_TITLE));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| controls(ui, st));
                     });
-                });
+                }
                 ui.add_space(S2);
                 let s = cx.sync;
                 if s.running {
@@ -162,14 +170,23 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SourcesState) {
                 match cx.store.manifest.as_ref().and_then(|m| m.last_sync.as_ref()) {
                     Some(sum) => {
                         ui.add_space(S2);
-                        ui.horizontal(|ui| {
-                            readout(ui, "Resonators", sum.resonators.to_string());
-                            readout(ui, "Assets", sum.assets_total.to_string());
-                            readout(ui, "Baixados", sum.assets_downloaded.to_string());
-                            readout(ui, "Reaproveitados", sum.assets_reused.to_string());
-                            readout(ui, "No disco", human_bytes(cx.store.assets_bytes()));
-                            readout(ui, "Duração", format!("{:.1} s", sum.duration_ms as f64 / 1000.0).replace('.', ","));
-                        });
+                        let items = [
+                            ("Resonators", sum.resonators.to_string()),
+                            ("Assets", sum.assets_total.to_string()),
+                            ("Baixados", sum.assets_downloaded.to_string()),
+                            ("Reaproveitados", sum.assets_reused.to_string()),
+                            ("No disco", human_bytes(cx.store.assets_bytes())),
+                            ("Duração", format!("{:.1} s", sum.duration_ms as f64 / 1000.0).replace('.', ",")),
+                        ];
+                        // Tela estreita: duas linhas de três.
+                        let cols = if theme::compact(ui.ctx()) { 3 } else { items.len() };
+                        for row in items.chunks(cols) {
+                            ui.horizontal(|ui| {
+                                for (label, value) in row {
+                                    readout(ui, label, value.clone());
+                                }
+                            });
+                        }
                         ui.label(RichText::new(format!("Última sincronização {}", ago(sum.synced_at_unix))).color(FAINT).size(FS_LABEL));
                         if !sum.assets_failed.is_empty() {
                             egui::CollapsingHeader::new(RichText::new(format!("{} assets falharam", sum.assets_failed.len())).color(LAMENT)).show(ui, |ui| {
@@ -253,9 +270,10 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SourcesState) {
 }
 
 fn readout(ui: &mut egui::Ui, label: &str, value: String) {
+    // Sem quebra dentro do número: na tela estreita a linha inteira desce, não o "MB".
     ui.vertical(|ui| {
-        ui.label(theme::label(label));
-        ui.label(RichText::new(value).monospace().size(FS_READOUT).color(STAR));
+        ui.add(egui::Label::new(theme::label(label)).extend());
+        ui.add(egui::Label::new(RichText::new(value).monospace().size(FS_READOUT).color(STAR)).extend());
     });
     ui.add_space(S4);
 }

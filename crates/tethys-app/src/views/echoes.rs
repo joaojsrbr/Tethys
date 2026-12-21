@@ -105,7 +105,8 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut EchoesState) {
         hdr.title_row(ui, "Echoes e Sonatas", count_label(items.len(), lib.echoes.len()), active, |ui| {
             grid_toggle(ui, &mut st.grid);
             ui.add_space(S2);
-            ui.add(egui::TextEdit::singleline(&mut st.query).hint_text("⌕  Buscar Echo (PT ou EN)").desired_width(260.0).margin(egui::Margin::symmetric(S2 as i8, 6)));
+            let sw = super::search_w(ui, 260.0);
+            ui.add(egui::TextEdit::singleline(&mut st.query).hint_text("⌕  Buscar Echo (PT ou EN)").desired_width(sw).margin(egui::Margin::symmetric(S2 as i8, 6)));
             if (active > 0 || !st.query.is_empty()) && ui.add(egui::Button::new(RichText::new("✕ Limpar filtros").color(SKY)).frame(false)).clicked() {
                 *st = EchoesState { sonatas_open: st.sonatas_open, grid: st.grid, ..Default::default() };
             }
@@ -134,7 +135,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut EchoesState) {
 
     egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
     let out = hdr.scroll_area(ui.ctx(), "echoes-grid").show(ui, |ui| {
-        egui::Frame::new().inner_margin(egui::Margin { left: S5 as i8, right: S5 as i8, top: S1 as i8, bottom: 48 }).show(ui, |ui| {
+        egui::Frame::new().inner_margin(egui::Margin { left: side(ui), right: side(ui), top: S1 as i8, bottom: 48 }).show(ui, |ui| {
             // --- seletor de Sonata ---
             let mut go = None;
             sonata_picker(ui, cx.store, &lib, st, &mut go);
@@ -357,9 +358,9 @@ pub fn echo_page(ui: &mut egui::Ui, cx: &mut Ctx, id: u32) {
         // Hero: arte num quadro com a cor do elemento à esquerda, ficha ao lado.
         let el = e.element_id.and_then(|x| element(&lib, x));
         let cooldown = d.as_ref().and_then(|d| d.cooldown);
-        egui::Frame::new().inner_margin(egui::Margin { left: S5 as i8 + 8, right: S5 as i8 + 8, top: S5 as i8 + 8, bottom: S5 as i8 }).show(ui, |ui| {
-            ui.horizontal_top(|ui| {
-                let (art, _) = ui.allocate_exact_size(Vec2::splat(184.0), Sense::hover());
+        egui::Frame::new().inner_margin(egui::Margin { left: side_wide(ui), right: side_wide(ui), top: S5 as i8 + 8, bottom: S5 as i8 }).show(ui, |ui| {
+            ui.with_layout(hero_layout(ui), |ui| {
+                let (art, _) = ui.allocate_exact_size(Vec2::splat(hero_art(ui)), Sense::hover());
                 let p = ui.painter();
                 p.rect_filled(art, R_PANEL, PANEL);
                 theme::gradient_rounded(p, art, R_PANEL, with_alpha(tint, 0.0), with_alpha(tint, 0.22), false);
@@ -390,8 +391,8 @@ pub fn echo_page(ui: &mut egui::Ui, cx: &mut Ctx, id: u32) {
                         ui.label(RichText::new(en).color(MUTED).size(FS_BODY));
                     }
                     ui.add_space(S3);
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = S2;
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(S2, S2);
                         class_tip(fact(ui, &class_name(e.class), Some(cc)), e.class);
                         if let Some(cd) = cooldown {
                             fact(ui, &format!("Recarga {cd} s"), None);
@@ -400,7 +401,7 @@ pub fn echo_page(ui: &mut egui::Ui, cx: &mut Ctx, id: u32) {
                 });
             });
         });
-        egui::Frame::new().inner_margin(egui::Margin { left: S5 as i8 + 8, right: S5 as i8 + 8, top: 0, bottom: 48 }).show(ui, |ui| {
+        egui::Frame::new().inner_margin(egui::Margin { left: side_wide(ui), right: side_wide(ui), top: 0, bottom: 48 }).show(ui, |ui| {
             ui.set_width(ui.available_width());
             theme::panel_frame().inner_margin(S5 as i8).show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -569,7 +570,8 @@ pub fn monsters(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut MonstersState) {
         hdr.title_row(ui, "Inimigos", count_label(items.len(), lib.monsters.len()), active, |ui| {
             grid_toggle(ui, &mut st.grid);
             ui.add_space(S2);
-            ui.add(egui::TextEdit::singleline(&mut st.query).hint_text("⌕  Buscar inimigo").desired_width(260.0).margin(egui::Margin::symmetric(S2 as i8, 6)));
+            let sw = super::search_w(ui, 260.0);
+            ui.add(egui::TextEdit::singleline(&mut st.query).hint_text("⌕  Buscar inimigo").desired_width(sw).margin(egui::Margin::symmetric(S2 as i8, 6)));
             if (active > 0 || !st.query.is_empty()) && ui.add(egui::Button::new(RichText::new("✕ Limpar filtros").color(SKY)).frame(false)).clicked() {
                 st.query.clear();
                 st.elements.clear();
@@ -600,7 +602,7 @@ pub fn monsters(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut MonstersState) {
 
     egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
     let out = hdr.scroll_area(ui.ctx(), "monsters-grid").show(ui, |ui| {
-        egui::Frame::new().inner_margin(egui::Margin { left: S5 as i8, right: S5 as i8, top: 6, bottom: 48 }).show(ui, |ui| {
+        egui::Frame::new().inner_margin(egui::Margin { left: side(ui), right: side(ui), top: 6, bottom: 48 }).show(ui, |ui| {
             if items.is_empty() {
                 empty_state(ui, "Nenhum inimigo com esses filtros", "Tente remover um filtro ou buscar por outro nome.");
                 return;

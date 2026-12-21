@@ -803,7 +803,7 @@ impl Row {
 
 pub fn show_plan(ui: &mut egui::Ui, cx: &mut Ctx) {
     egui::ScrollArea::vertical().id_salt("farm_plan").auto_shrink([false, false]).show(ui, |ui| {
-        egui::Frame::new().inner_margin(egui::Margin { left: S5 as i8 + 8, right: S5 as i8 + 8, top: S5 as i8 + 4, bottom: 48 }).show(ui, |ui| {
+        egui::Frame::new().inner_margin(egui::Margin { left: side_wide(ui), right: side_wide(ui), top: S5 as i8 + 4, bottom: 48 }).show(ui, |ui| {
             ui.set_width(ui.available_width());
             let t = ui.label(theme::title("Plano de farm", FS_PAGE));
             theme::accent_bar(ui.painter(), Rect::from_min_size(t.rect.left_bottom() + vec2(0.0, 4.0), vec2(36.0, 3.0)), true);

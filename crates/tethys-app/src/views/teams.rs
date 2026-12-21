@@ -357,7 +357,8 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState) {
     let roster = roster::get(ui.ctx(), cx.store, cx.entered);
     let reduced = theme::reduced(ui.ctx());
     egui::ScrollArea::vertical().id_salt("teams_scroll").auto_shrink([false, false]).show(ui, |ui| {
-        egui::Frame::new().inner_margin(S5 as i8).show(ui, |ui| {
+        let m = super::side(ui);
+        egui::Frame::new().inner_margin(egui::Margin { left: m, right: m, top: S5 as i8, bottom: S5 as i8 }).show(ui, |ui| {
             header(ui, cx, st, &lib, &roster);
             ui.add_space(S4);
             // Troca de aba: o conteúdo sobe 10 px e acende.
@@ -378,28 +379,49 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState) {
 fn header(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Library, roster: &Roster) {
     let total = lib.resonators.len();
     let have = roster.owned.len();
-    ui.horizontal(|ui| {
+    let compact = theme::compact(ui.ctx());
+    let title = |ui: &mut egui::Ui| {
         ui.vertical(|ui| {
             ui.label(theme::title("Equipes", FS_PAGE));
             ui.label(RichText::new("Monte times com quem você já tem. Colegas e porcentagens vêm dos guias da comunidade (Kuro).").color(MUTED));
         });
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = S2;
-            let label = format!("Quem eu tenho · {have} de {total}");
-            let resp = chip(ui, cx.store, st.roster_open, None, Some(if have > 0 { CALM } else { FAINT }), &label, None);
-            if action_tip(resp, "Ver e ajustar quem você tem", None).clicked() {
-                st.roster_open = !st.roster_open;
-            }
-            let closing = st.teams.iter().filter(|t| t.full() && t.members().all(|m| roster.has(m))).count();
-            let when = if st.teams.is_empty() { "Quando cada time fecha".to_string() } else { format!("Quando fecha · {closing}/{}", st.teams.len()) };
-            let cur = if st.tab == Tab::Build { 0 } else { 1 };
-            if let Some(i) = segmented(ui, "tab", &["Montar", &when], cur) {
-                st.tab = if i == 0 { Tab::Build } else { Tab::When };
-                st.tab_t0 = ui.input(|i| i.time);
-                st.shown_sel = None;
-            }
+    };
+    let roster_chip = |ui: &mut egui::Ui, st: &mut TeamsState| {
+        let label = format!("Quem eu tenho · {have} de {total}");
+        let resp = chip(ui, cx.store, st.roster_open, None, Some(if have > 0 { CALM } else { FAINT }), &label, None);
+        if action_tip(resp, "Ver e ajustar quem você tem", None).clicked() {
+            st.roster_open = !st.roster_open;
+        }
+    };
+    let tabs = |ui: &mut egui::Ui, st: &mut TeamsState| {
+        let closing = st.teams.iter().filter(|t| t.full() && t.members().all(|m| roster.has(m))).count();
+        let when = if st.teams.is_empty() { "Quando cada time fecha".to_string() } else { format!("Quando fecha · {closing}/{}", st.teams.len()) };
+        let cur = if st.tab == Tab::Build { 0 } else { 1 };
+        if let Some(i) = segmented(ui, "tab", &["Montar", &when], cur) {
+            st.tab = if i == 0 { Tab::Build } else { Tab::When };
+            st.tab_t0 = ui.input(|i| i.time);
+            st.shown_sel = None;
+        }
+    };
+    if compact {
+        // Tela estreita: os controles descem para baixo do título e quebram linha se precisar.
+        title(ui);
+        ui.add_space(S3);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(S2, S2);
+            tabs(ui, st);
+            roster_chip(ui, st);
         });
-    });
+    } else {
+        ui.horizontal(|ui| {
+            title(ui);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = S2;
+                roster_chip(ui, st);
+                tabs(ui, st);
+            });
+        });
+    }
     // "Quem você tem" abre e fecha com fade (a altura acompanha o conteúdo).
     let k = ui.ctx().animate_bool_with_time(egui::Id::unique("teams_roster_open"), st.roster_open, crate::motion::SETTLE);
     if k > 0.0 {

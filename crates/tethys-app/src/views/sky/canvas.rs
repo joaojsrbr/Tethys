@@ -39,6 +39,19 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
             st.fling = Vec2::ZERO;
         }
     }
+    // Pinça (dois dedos no celular, ou no trackpad): zoom em volta do meio dos dedos. Com Ctrl é
+    // a escala da interface (tratada no app), não o céu.
+    let (zd, pinch_at, cmd) = ui.input(|i| (i.zoom_delta(), i.multi_touch().map(|m| m.center_pos), i.modifiers.command));
+    if (zd - 1.0).abs() > 1e-4 && !cmd && st.game.is_none() {
+        if let Some(q) = pinch_at.or(ptr).filter(|q| rect.contains(*q)) {
+            let z1 = (st.zoom_t * zd).clamp(0.5, system::MAX_ZOOM);
+            let world = c0 + (q - c0 - st.pan_t) / st.zoom_t;
+            st.pan_t = q - c0 - (world - c0) * z1;
+            st.zoom_t = z1;
+            st.follow = None;
+            st.fling = Vec2::ZERO;
+        }
+    }
     // Arrastando uma estrela (até o buraco negro) ou o laço (Shift) o céu não se move.
     let fd = feats::data(ui.ctx(), cx, lib);
     // Máquina do tempo: o céu como era na data (quem já tinha chegado, banners, a sua conta, o meta).
@@ -188,7 +201,9 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     }
     // No zoom infinito, a estrela da borda do céu também precisa chegar ao meio do quadro.
     let slack = if st.sys.id.is_some() && st.zoom_t >= system::PRELOCK { plot.size() * 0.6 } else { Vec2::ZERO };
-    let lim = plot.size() * (st.zoom_t - 1.0).max(0.0) / 2.0 + vec2(160.0, 120.0) + slack;
+    // Tela estreita (celular): o quadro, descontados os painéis, pode ficar com largura negativa;
+    // o limite nunca fica negativo (clamp com mínimo > máximo derrubava o app).
+    let lim = (plot.size().max(Vec2::ZERO) * (st.zoom_t - 1.0).max(0.0) / 2.0 + vec2(160.0, 120.0) + slack.max(Vec2::ZERO)).max(Vec2::ZERO);
     let free = st.pan_t;
     st.pan_t = vec2(st.pan_t.x.clamp(-lim.x, lim.x), st.pan_t.y.clamp(-lim.y, lim.y));
     // Bateu na borda: a inércia daquele eixo acaba ali (sem empurrar contra o limite).

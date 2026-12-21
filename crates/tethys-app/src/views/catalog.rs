@@ -168,10 +168,11 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CatalogState) {
                             ui.selectable_value(&mut st.sort, Sort::Region, "Região");
                         });
                     ui.add_space(S1);
+                    let sw = super::search_w(ui, 260.0);
                     let search = ui.add(
                         egui::TextEdit::singleline(&mut st.query)
                             .hint_text("⌕  Buscar por nome   /")
-                            .desired_width(260.0)
+                            .desired_width(sw)
                             .margin(egui::Margin::symmetric(S2 as i8, 6)),
                     );
                     if ui.input(|i| i.key_pressed(Key::Slash)) && !ui.ctx().egui_wants_keyboard_input() {
@@ -228,8 +229,8 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CatalogState) {
     // ----- teclado: setas navegam, Enter abre -----
     let card_w = CARD_W * grid_scale(st.grid);
     let columns = {
-        let avail = ui.available_width() - 2.0 * S5 - 14.0;
-        ((avail + GAP) / (card_w + GAP)).floor().max(1.0) as isize
+        let avail = ui.available_width() - 2.0 * super::page_margin_x(theme::compact(ui.ctx())) - 14.0;
+        super::fill_cols(avail, card_w, GAP) as isize
     };
     if !ui.ctx().egui_wants_keyboard_input() && !items.is_empty() {
         let pos = st.selected.and_then(|id| items.iter().position(|r| r.id == id));
@@ -256,7 +257,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CatalogState) {
     }
 
     // ----- resultados -----
-    egui::CentralPanel::default().frame(egui::Frame::new().inner_margin(egui::Margin { left: S5 as i8, right: S5 as i8, top: 0, bottom: 0 })).show(ui, |ui| {
+    egui::CentralPanel::default().frame(egui::Frame::new().inner_margin(egui::Margin { left: side(ui), right: side(ui), top: 0, bottom: 0 })).show(ui, |ui| {
         if items.is_empty() {
             ui.add_space(S2);
             empty_state(ui, "Nenhum Resonator com esses filtros", "Tente remover um filtro ou buscar por outro nome.");

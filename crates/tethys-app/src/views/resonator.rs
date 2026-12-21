@@ -396,7 +396,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
         let origin = ui.min_rect().top();
         page.skill_tops.clear();
         ui.add_space(HERO_MAX + NAV_H);
-        egui::Frame::new().inner_margin(egui::Margin { left: S5 as i8, right: S5 as i8, top: S2 as i8, bottom: 64 }).show(ui, |ui| {
+        egui::Frame::new().inner_margin(egui::Margin { left: side(ui), right: side(ui), top: S2 as i8, bottom: 64 }).show(ui, |ui| {
             ui.set_width(ui.available_width() - if rail_w > 0.0 { rail_w + S5 } else { 0.0 });
             let Some(d) = d else {
                 ui.add_space(S5);
@@ -637,21 +637,28 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
         }
         y += 4.0;
         let mut x = nx;
-        let row = |x: &mut f32, icon: Option<&str>, text: &str, color: Color32| {
+        // Sem espaço na linha (celular), o item desce para a linha de baixo.
+        let line_end = hero.right() - S4;
+        let row = |x: &mut f32, y: &mut f32, icon: Option<&str>, text: &str, color: Color32| {
+            let tw = p.layout_no_wrap(text.to_owned(), FontId::proportional(FS_CONTROL), color).size().x + if icon.is_some() { 22.0 } else { 0.0 };
+            if *x > nx && *x + tw > line_end {
+                *x = nx;
+                *y += 22.0;
+            }
             if let Some(i) = icon {
-                let ir = Rect::from_min_size(pos2(*x, y), Vec2::splat(18.0));
+                let ir = Rect::from_min_size(pos2(*x, *y), Vec2::splat(18.0));
                 super::paint_icon(ui, &cx.store.asset_uri(i), ir, with_alpha(Color32::WHITE, a));
                 *x += 22.0;
             }
-            let rr = p.text(pos2(*x, y + 9.0), Align2::LEFT_CENTER, text, FontId::proportional(FS_CONTROL), with_alpha(color, a));
+            let rr = p.text(pos2(*x, *y + 9.0), Align2::LEFT_CENTER, text, FontId::proportional(FS_CONTROL), with_alpha(color, a));
             *x = rr.right() + S4;
         };
-        row(&mut x, None, &"★".repeat(r.rarity as usize), rarity_color(r.rarity));
+        row(&mut x, &mut y, None, &"★".repeat(r.rarity as usize), rarity_color(r.rarity));
         if let Some(e) = element(&lib, r.element_id) {
-            row(&mut x, e.icon.as_deref(), loc(&e.name), element_color(&e.key));
+            row(&mut x, &mut y, e.icon.as_deref(), loc(&e.name), element_color(&e.key));
         }
         if let Some(w) = weapon(&lib, r.weapon_type_id) {
-            row(&mut x, w.icon.as_deref(), loc(&w.name), TEXT);
+            row(&mut x, &mut y, w.icon.as_deref(), loc(&w.name), TEXT);
         }
         // Funções (tags) como pílulas. Quebram em até duas linhas dentro da área livre à esquerda
         // da arte do personagem (antes iam numa linha só e passavam por cima da arte e para fora
@@ -688,7 +695,10 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
                     y += row_h + gap;
                 }
                 let c = tag.color.as_deref().and_then(hex_color).unwrap_or(MUTED);
-                let g = p.layout_no_wrap(tag.name.clone(), font.clone(), with_alpha(c, a));
+                // Pílula sozinha mais larga que a linha (celular): o texto termina em "…".
+                let mut job = egui::text::LayoutJob::simple_singleline(tag.name.clone(), font.clone(), with_alpha(c, a));
+                job.wrap = egui::text::TextWrapping { max_width: (max_x - x - 22.0).max(40.0), max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
+                let g = p.layout_job(job);
                 let pr = Rect::from_min_size(pos2(x, y), vec2(g.size().x + 22.0, row_h));
                 p.rect_filled(pr, 11.0, with_alpha(c, 0.10 * a));
                 p.rect_stroke(pr, 11.0, Stroke::new(1.0, with_alpha(c, 0.35 * a)), egui::StrokeKind::Inside);
@@ -757,12 +767,28 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
     // Escondida, a barra não recebe cliques (os itens ficariam atrás do hero).
     if d.is_some() && nav_h > 4.0 && hide < 0.5 {
         let active = page.active();
-        let mut x = nav.left() + S5 - S3;
+        // Tela estreita (celular): as abas não cabem; a faixa desliza para manter a seção ativa
+        // no meio, com as vizinhas à vista dos dois lados.
+        let x0 = nav.left() + S5 - S3;
+        let room = nav.right() - if pinned > 0.5 { S4 + 80.0 + S2 } else { S3 } - x0;
+        let widths: Vec<f32> = Sec::ALL.iter().map(|s| p.layout_no_wrap(s.title().to_string(), FontId::proportional(FS_CONTROL), TEXT).size().x + 2.0 * S3).collect();
+        let total = widths.iter().sum::<f32>() + S1 * (widths.len() as f32 - 1.0);
+        let ai = Sec::ALL.iter().position(|s| *s == active).unwrap_or(0);
+        let off_t = if total > room {
+            let left = widths[..ai].iter().sum::<f32>() + S1 * ai as f32;
+            (left + widths[ai] / 2.0 - room / 2.0).clamp(0.0, total - room)
+        } else {
+            0.0
+        };
+        let off = ui.ctx().animate_value_with_time(ui.scope_id().with("nav_off"), off_t, if reduced { 0.0 } else { 0.25 });
+        let strip = Rect::from_x_y_ranges((x0 - S2)..=(x0 + room), nav.y_range());
+        let p = p.with_clip_rect(p.clip_rect().intersect(strip));
+        let mut x = x0 - off;
         let mut under: Option<(f32, f32)> = None;
         for s in Sec::ALL {
             let g = p.layout_no_wrap(s.title().to_string(), FontId::proportional(FS_CONTROL), TEXT);
             let pr = Rect::from_min_size(pos2(x, nav.center().y - 14.0), vec2(g.size().x + 2.0 * S3, 28.0));
-            let resp = ui.interact(pr, ui.scope_id().with(("nav", s.title())), Sense::click());
+            let resp = ui.interact(pr.intersect(strip), ui.scope_id().with(("nav", s.title())), Sense::click());
             let hov = ui.ctx().animate_bool(resp.id, resp.hovered());
             if hov > 0.0 {
                 p.rect_filled(pr, R_CONTROL, with_alpha(STAR, 0.05 * hov));
@@ -796,13 +822,26 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
             // Sublinhado da seção ativa na cor do elemento.
             p.rect_filled(Rect::from_min_size(pos2(ux, nav.bottom() - 2.0), vec2(uw, 2.0)), 1.0, tint);
         }
+        if total > room {
+            // Bordas esmaecidas onde há mais abas.
+            let fade = mix(BASE, SHELL, pinned);
+            if off > 1.0 {
+                hgradient(&p, Rect::from_x_y_ranges(strip.left()..=(strip.left() + 28.0), (nav.top() + 1.0)..=(nav.bottom() - 1.0)), fade, with_alpha(fade, 0.0));
+            }
+            if off < total - room - 1.0 {
+                hgradient(&p, Rect::from_x_y_ranges((strip.right() - 28.0)..=strip.right(), (nav.top() + 1.0)..=(nav.bottom() - 1.0)), with_alpha(fade, 0.0), fade);
+            }
+        }
         // Voltar ao topo quando recolhido
         if pinned > 0.5 {
             let br = Rect::from_center_size(pos2(nav.right() - S4 - 40.0, nav.center().y), vec2(80.0, 26.0));
             let resp = ui.interact(br, ui.scope_id().with("to_top"), Sense::click());
             let hov = ui.ctx().animate_bool(resp.id, resp.hovered());
-            p.rect_filled(br, R_CONTROL, with_alpha(STAR, 0.03 + 0.05 * hov));
-            p.text(br.center(), Align2::CENTER_CENTER, "↑ Topo", FontId::proportional(FS_LABEL), with_alpha(mix(MUTED, STAR, hov), (pinned - 0.5) * 2.0));
+            // Fora da faixa das abas (que tem recorte próprio).
+            let mut bp = ui.painter_at(nav_clip);
+            bp.multiply_opacity(1.0 - dk);
+            bp.rect_filled(br, R_CONTROL, with_alpha(STAR, 0.03 + 0.05 * hov));
+            bp.text(br.center(), Align2::CENTER_CENTER, "↑ Topo", FontId::proportional(FS_LABEL), with_alpha(mix(MUTED, STAR, hov), (pinned - 0.5) * 2.0));
             if resp.clicked() {
                 page.scroll_to(0.0, now);
                 ui.ctx().request_repaint();
@@ -1055,7 +1094,7 @@ fn overview(ui: &mut egui::Ui, store: &Store, lib: &Library, r: &Resonator, d: &
 /// Introdução + funções em combate. Devolve a altura natural do conteúdo.
 fn overview_lead(ui: &mut egui::Ui, store: &Store, d: &ResonatorDetail, tint: Color32, min_h: f32) -> f32 {
     let mut h = 0.0;
-    theme::panel_frame().inner_margin(egui::Margin { left: S5 as i8, right: S5 as i8, top: S5 as i8, bottom: S5 as i8 }).show(ui, |ui| {
+    theme::panel_frame().inner_margin(egui::Margin { left: side(ui), right: side(ui), top: S5 as i8, bottom: S5 as i8 }).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.set_min_height(min_h);
         let top = ui.cursor().top();
@@ -1632,7 +1671,7 @@ fn profile(ui: &mut egui::Ui, store: &Store, page: &mut PageState, d: &Resonator
     let mut max_h = 0.0f32;
     let doc_panel = |ui: &mut egui::Ui, f: &tethys_sync::model::Fact, min_h: f32| -> f32 {
         let mut h = 0.0;
-        theme::panel_frame().inner_margin(egui::Margin { left: S5 as i8, right: S5 as i8, top: S4 as i8, bottom: S4 as i8 }).show(ui, |ui| {
+        theme::panel_frame().inner_margin(egui::Margin { left: side(ui), right: side(ui), top: S4 as i8, bottom: S4 as i8 }).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.set_min_height(min_h);
             let top = ui.cursor().top();
@@ -2526,7 +2565,7 @@ fn called_by_block(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, r: &Resonator
     let all_id = ui.make_persistent_id(("call_all", r.id));
     let all = ui.ctx().data(|m| m.get_temp::<bool>(all_id)).unwrap_or(false);
     const FEW: usize = 18;
-    theme::panel_frame().inner_margin(egui::Margin { left: S5 as i8, right: S5 as i8, top: S4 as i8, bottom: S4 as i8 }).show(ui, |ui| {
+    theme::panel_frame().inner_margin(egui::Margin { left: side(ui), right: side(ui), top: S4 as i8, bottom: S4 as i8 }).show(ui, |ui| {
         ui.set_width(ui.available_width());
         let w = ui.available_width();
         let side = if w >= 640.0 { 196.0 } else { w };

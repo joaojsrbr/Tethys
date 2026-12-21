@@ -12,7 +12,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, bg: &mut BgSettings, reduce_motion:
         bg.mode = Mode::Cymatics;
     }
     egui::ScrollArea::vertical().id_salt("settings").auto_shrink([false, false]).show(ui, |ui| {
-        egui::Frame::new().inner_margin(egui::Margin { left: S5 as i8 + 8, right: S5 as i8 + 8, top: S5 as i8 + 4, bottom: 48 }).show(ui, |ui| {
+        egui::Frame::new().inner_margin(egui::Margin { left: side_wide(ui), right: side_wide(ui), top: S5 as i8 + 4, bottom: 48 }).show(ui, |ui| {
             ui.set_width(ui.available_width());
             let t = ui.label(theme::title("Configurações", FS_PAGE));
             theme::accent_bar(ui.painter(), Rect::from_min_size(t.rect.left_bottom() + vec2(0.0, 4.0), vec2(36.0, 3.0)), true);
@@ -211,15 +211,35 @@ fn section(ui: &mut egui::Ui, title: &str, sub: &str) {
 }
 
 fn row(ui: &mut egui::Ui, title: &str, sub: &str, add: impl FnOnce(&mut egui::Ui)) {
+    row_with(ui, title, sub, false, add);
+}
+
+/// Linha de ajuste: título e explicação à esquerda, controle à direita. O controle entra
+/// primeiro e o texto quebra no que sobra (nunca passa por baixo dele). Em tela estreita, um
+/// controle largo (`small` falso) desce para uma linha própria.
+fn row_with(ui: &mut egui::Ui, title: &str, sub: &str, small: bool, add: impl FnOnce(&mut egui::Ui)) {
+    let text = |ui: &mut egui::Ui| {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        ui.label(RichText::new(title).color(STAR).size(FS_CONTROL));
+        ui.add(egui::Label::new(RichText::new(sub).color(MUTED).size(FS_LABEL)).wrap());
+    };
     theme::panel_frame().show(ui, |ui| {
         ui.set_width(ui.available_width());
+        if theme::compact(ui.ctx()) && !small {
+            text(ui);
+            ui.add_space(S2);
+            ui.horizontal_wrapped(add);
+            return;
+        }
         ui.horizontal(|ui| {
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 2.0;
-                ui.label(RichText::new(title).color(STAR).size(FS_CONTROL));
-                ui.label(RichText::new(sub).color(MUTED).size(FS_LABEL));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                add(ui);
+                ui.add_space(S3);
+                ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                    ui.set_width(ui.available_width());
+                    text(ui);
+                });
             });
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), add);
         });
     });
     ui.add_space(S2);
@@ -228,7 +248,7 @@ fn row(ui: &mut egui::Ui, title: &str, sub: &str, add: impl FnOnce(&mut egui::Ui
 /// Linha com interruptor; devolve true se mudou.
 fn toggle_row(ui: &mut egui::Ui, on: &mut bool, title: &str, sub: &str) -> bool {
     let mut changed = false;
-    row(ui, title, sub, |ui| {
+    row_with(ui, title, sub, true, |ui| {
         let (r, resp) = ui.allocate_exact_size(vec2(38.0, 22.0), Sense::click());
         let k = ui.ctx().animate_bool_with_time(resp.id, *on, 0.15);
         let p = ui.painter();

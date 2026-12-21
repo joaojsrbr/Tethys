@@ -252,6 +252,14 @@ impl Mode {
             Mode::Galaxy => "Convocações",
         }
     }
+    /// Rótulo curto (celular).
+    fn short_label(self) -> &'static str {
+        match self {
+            Mode::Timeline => "Tempo",
+            Mode::Galaxy => "Convene",
+            m => m.label(),
+        }
+    }
     fn hint(self) -> &'static str {
         match self {
             Mode::Synergy => "Cada facção do jogo ocupa uma região do céu (empacotamento de círculos), com quem anda junto nos guias mais perto. Ligue a camada Sinergia para ver a teia por trás. Arraste com o botão direito para inclinar: quem tem mais guias sobe.",
@@ -1045,9 +1053,16 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
     let reserve = (insp_w + 16.0) * pk * (1.0 - mn);
     // Observatório flutuante (canto de baixo à esquerda): as estrelas abrem espaço para ele.
     let obs = ui.ctx().data(|d| d.get_temp::<Rect>(egui::Id::unique(crate::sidebar::OBS_RECT))).filter(|r| area.intersects(*r));
-    let left = obs.map(|r| r.right() + 32.0).unwrap_or(area.left() + 56.0).max(area.left() + 56.0);
+    // Celular: não há largura para abrir espaço ao Observatório; o céu usa a tela toda e as
+    // estrelas passam por baixo dele.
+    let compact = theme::compact(ui.ctx());
+    let left = if compact { area.left() + 20.0 } else { obs.map(|r| r.right() + 32.0).unwrap_or(area.left() + 56.0).max(area.left() + 56.0) };
     let top = area.top() + egui::lerp(76.0..=128.0, ease_out(hk_raw));
-    let plot = Rect::from_min_max(pos2(left, top), pos2(area.right() - 64.0 - reserve, area.bottom() - 64.0));
+    let (rm, bm) = if compact { (20.0, 140.0) } else { (64.0 + reserve, 64.0) };
+    let mut plot = Rect::from_min_max(pos2(left, top), pos2(area.right() - rm, area.bottom() - bm));
+    if plot.width() < 120.0 || plot.height() < 120.0 {
+        plot = area.shrink(16.0);
+    }
 
     let (focus, why) = crate::perf::span("céu · canvas (total)", || canvas(ui, cx, &lib, st, area, plot, &matches));
 

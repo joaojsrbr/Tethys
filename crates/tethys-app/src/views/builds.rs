@@ -173,7 +173,7 @@ pub fn kicker(ui: &mut egui::Ui, text: &str) {
 
 /// Cabeçalho de bloco: rótulo + título à esquerda, `right` à direita.
 pub fn block_head(ui: &mut egui::Ui, label: &str, title: &str, note: Option<&str>, right: impl FnOnce(&mut egui::Ui)) {
-    ui.horizontal(|ui| {
+    let head = |ui: &mut egui::Ui| {
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
             kicker(ui, label);
@@ -182,6 +182,16 @@ pub fn block_head(ui: &mut egui::Ui, label: &str, title: &str, note: Option<&str
                 ui.label(RichText::new(n).size(FS_LABEL).color(MUTED));
             }
         });
+    };
+    // Tela estreita: o lado direito desce para uma linha própria em vez de espremer o título.
+    if theme::compact(ui.ctx()) {
+        head(ui);
+        ui.add_space(S2);
+        ui.horizontal(right);
+        return;
+    }
+    ui.horizontal(|ui| {
+        head(ui);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), right);
     });
 }
@@ -326,7 +336,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState) {
         } else {
             let k = if env.reduced { 1.0 } else { ease_out(progress(ui.ctx(), st.sel_t0, ENTER)) };
             egui::ScrollArea::vertical().id_salt(("builds_bench", r.id)).auto_shrink([false, false]).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
-                egui::Frame::new().inner_margin(egui::Margin { left: S5 as i8, right: S5 as i8, top: (S5 + 10.0 * (1.0 - k)) as i8, bottom: S5 as i8 }).show(ui, |ui| {
+                egui::Frame::new().inner_margin(egui::Margin { left: side(ui), right: side(ui), top: (S5 + 10.0 * (1.0 - k)) as i8, bottom: S5 as i8 }).show(ui, |ui| {
                     crate::motion::with_opacity(ui, k, |ui| {
                         bench::show(ui, cx, st, &env, &mut d, !wide);
                         if !two {

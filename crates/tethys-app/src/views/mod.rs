@@ -441,6 +441,8 @@ pub struct ListHeader {
     /// 0 = aberto, 1 = recolhido (já com easing).
     pub t: f32,
     mem: HeaderMem,
+    /// Celular: margens menores e os controles numa linha própria embaixo do título.
+    compact: bool,
 }
 
 impl ListHeader {
@@ -457,15 +459,16 @@ impl ListHeader {
         }
         let dur = if theme::reduced(ctx) { 0.0 } else { 0.24 };
         let t = ease_in_out_cubic(ctx.animate_bool_with_time(id.with("t"), mem.collapsed, dur));
-        Self { id, t, mem }
+        Self { id, t, mem, compact: theme::compact(ctx) }
     }
 
     /// Moldura do painel do cabeçalho: as margens encolhem junto.
     pub fn frame(&self) -> egui::Frame {
         let t = self.t;
+        let side = page_margin_x(self.compact);
         egui::Frame::new().inner_margin(egui::Margin {
-            left: S5 as i8,
-            right: S5 as i8,
+            left: side as i8,
+            right: side as i8,
             top: (S5 + (S3 - S5) * t) as i8,
             bottom: (S3 + (S2 - S3) * t) as i8,
         })
@@ -475,6 +478,7 @@ impl ListHeader {
     /// à direita, os controles da página (busca, ordenação, grade).
     pub fn title_row(&mut self, ui: &mut egui::Ui, title: &str, count: String, active: usize, right: impl FnOnce(&mut egui::Ui)) {
         let t = self.t;
+        let mut right = Some(right);
         ui.horizontal(|ui| {
             ui.set_min_height(32.0);
             let size = FS_PAGE + (19.0 - FS_PAGE) * t;
@@ -494,8 +498,15 @@ impl ListHeader {
                     self.mem.to_top = true;
                 }
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), right);
+            if let Some(f) = right.take_if(|_| !self.compact) {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), f);
+            }
         });
+        if let Some(f) = right {
+            // Celular: busca, ordenação e grade numa linha própria (a busca fica com o que sobra).
+            ui.add_space(S2);
+            ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), 32.0), egui::Layout::right_to_left(egui::Align::Center), f);
+        }
     }
 
     /// Filtros: somem deslizando para baixo da barra conforme o cabeçalho recolhe.
@@ -564,6 +575,38 @@ impl ListHeader {
         let (id, mem) = (self.id, self.mem);
         ui.ctx().data_mut(|d| d.insert_temp(id, mem));
     }
+}
+
+/// Margem lateral das páginas: 24 no desktop, 12 no celular (cada ponto de largura conta).
+pub fn page_margin_x(compact: bool) -> f32 {
+    if compact { S3 } else { S5 }
+}
+
+/// Margem lateral das páginas de detalhe (arma, Echo): 32 no desktop, 12 no celular.
+pub fn side_wide(ui: &egui::Ui) -> i8 {
+    if theme::compact(ui.ctx()) { S3 as i8 } else { S5 as i8 + 8 }
+}
+
+/// Hero de página de detalhe: arte ao lado da ficha no desktop; no celular, a arte em cima e a
+/// ficha embaixo, com a largura toda (o nome quebra linha em vez de sair da tela).
+pub fn hero_layout(ui: &egui::Ui) -> egui::Layout {
+    if theme::compact(ui.ctx()) { egui::Layout::top_down(egui::Align::Min) } else { egui::Layout::left_to_right(egui::Align::Min) }
+}
+
+/// Lado da arte do hero de detalhe.
+pub fn hero_art(ui: &egui::Ui) -> f32 {
+    if theme::compact(ui.ctx()) { 132.0 } else { 184.0 }
+}
+
+/// Margem lateral da página atual (para `egui::Margin`).
+pub fn side(ui: &egui::Ui) -> i8 {
+    page_margin_x(theme::compact(ui.ctx())) as i8
+}
+
+/// Largura do texto de um campo de busca: a desejada, ou o que sobra na linha (celular),
+/// descontada a margem interna de 8 + 8 do campo.
+pub fn search_w(ui: &egui::Ui, want: f32) -> f32 {
+    want.min(ui.available_width() - 2.0 * S2).max(80.0)
 }
 
 /// easeInOutCubic.
@@ -766,8 +809,20 @@ pub fn sum_costs<'a>(lists: impl IntoIterator<Item = &'a tethys_sync::model::Ite
 
 /// Largura de card que preenche a linha toda: quantas colunas de ~`base` cabem, e divide o espaço.
 pub fn fill_width(avail: f32, base: f32, gap: f32) -> f32 {
-    let cols = ((avail + gap) / (base + gap)).floor().max(1.0);
+    let cols = fill_cols(avail, base, gap);
     ((avail - gap * (cols - 1.0)) / cols).floor() - 0.5
+}
+
+/// Colunas da grade: quantas cabem na largura base. Numa tela estreita (celular) em que só uma
+/// caberia, vão duas se cada uma ficar com pelo menos 70% da base: um card esticado na largura
+/// toda fica gigante e mostra um item por tela.
+pub fn fill_cols(avail: f32, base: f32, gap: f32) -> f32 {
+    let cols = ((avail + gap) / (base + gap)).floor().max(1.0);
+    if cols == 1.0 && (avail - gap) / 2.0 >= base * 0.7 {
+        2.0
+    } else {
+        cols
+    }
 }
 
 /// Linha de filtros com rótulo fixo à esquerda ("Elemento", "Arma"…), chips à direita.

@@ -368,3 +368,13 @@ pub fn reduced(ctx: &egui::Context) -> bool {
 }
 
 pub const REDUCE_MOTION: &str = "reduce_motion";
+
+/// Largura (em pontos) abaixo da qual a casca vira a de celular: barra lateral em gaveta por cima
+/// da tela, cabeçalho enxuto e páginas numa coluna.
+pub const COMPACT_W: f32 = 720.0;
+
+/// Tela estreita (celular, janela fina): ver `COMPACT_W`. Mede a área da janela inteira, não a da
+/// tela, para que todas as partes concordem no mesmo quadro.
+pub fn compact(ctx: &egui::Context) -> bool {
+    ctx.content_rect().width() < COMPACT_W
+}

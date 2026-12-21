@@ -985,7 +985,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState) {
         ui.add_space(HERO_MAX + NAV_H + tool_h);
         let mut content = |ui: &mut egui::Ui| {
             // A régua de meses fica à esquerda da lista, fora da margem.
-            egui::Frame::new().inner_margin(egui::Margin { left: (S5 + mini_w) as i8, right: S5 as i8, top: S4 as i8, bottom: 64 }).show(ui, |ui| {
+            egui::Frame::new().inner_margin(egui::Margin { left: side(ui) + mini_w as i8, right: side(ui), top: S4 as i8, bottom: 64 }).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 if enter < 1.0 {
                     ui.multiply_opacity(0.15 + 0.85 * enter);
@@ -3654,7 +3654,7 @@ fn import_controls(ui: &mut egui::Ui, s: &mut ConveneState, st: &ImportStatus, d
 
 fn empty(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, st: &ImportStatus, area: Rect) {
     let dir = cx.store.data_dir.clone();
-    let w = 560.0_f32.min(area.width() - S5 * 2.0);
+    let w = 560.0_f32.min(area.width() - super::page_margin_x(theme::compact(ui.ctx())) * 2.0);
     let card = Rect::from_min_size(pos2(area.center().x - w / 2.0, area.top() + (area.height() * 0.16).max(S5)), vec2(w, area.height()));
     ui.scope_builder(egui::UiBuilder::new().max_rect(card), |ui| {
         ui.label(theme::title("Convene e pity", FS_PAGE));
@@ -3677,7 +3677,7 @@ fn empty(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, st: &ImportStatu
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::hover());
                     ui.painter().circle_stroke(r.center(), 10.0, Stroke::new(1.0, LINE_STRONG));
                     ui.painter().text(r.center(), Align2::CENTER_CENTER, (n + 1).to_string(), mono(11.0), TEXT);
-                    ui.label(RichText::new(*step).color(TEXT));
+                    ui.add(egui::Label::new(RichText::new(*step).color(TEXT)).wrap());
                 });
                 ui.add_space(S1);
             }

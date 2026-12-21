@@ -13,7 +13,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState, env: &Env, d:
     ui.painter().rect_filled(ui.max_rect(), 0.0, with_alpha(SHELL, 0.55 + 0.45 * k.min(1.0)));
     let mut close = false;
     let mut picked = false;
-    let top = egui::Frame::new().inner_margin(egui::Margin { left: S5 as i8, right: S5 as i8, top: (S5 + 10.0 * (1.0 - k)) as i8, bottom: S3 as i8 }).show(ui, |ui| {
+    let top = egui::Frame::new().inner_margin(egui::Margin { left: side(ui), right: side(ui), top: (S5 + 10.0 * (1.0 - k)) as i8, bottom: S3 as i8 }).show(ui, |ui| {
         ui.set_width(ui.available_width());
         crate::motion::with_opacity(ui, k, |ui| {
             let (label, title) = match sh.kind {
@@ -74,7 +74,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState, env: &Env, d:
     let line_y = top.response.rect.bottom();
     ui.painter().hline(ui.max_rect().x_range(), line_y, Stroke::new(1.0, LINE));
     egui::ScrollArea::vertical().id_salt(("builds_sheet", format!("{:?}", sh.kind))).auto_shrink([false, false]).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
-        egui::Frame::new().inner_margin(egui::Margin { left: S5 as i8, right: S5 as i8, top: S3 as i8, bottom: S5 as i8 }).show(ui, |ui| {
+        egui::Frame::new().inner_margin(egui::Margin { left: side(ui), right: side(ui), top: S3 as i8, bottom: S5 as i8 }).show(ui, |ui| {
             ui.set_width(ui.available_width());
             crate::motion::with_opacity(ui, k, |ui| match sh.kind {
                 SheetKind::Echo(i) => picked = echo_results(ui, cx, st, env, d, &sh, i),
