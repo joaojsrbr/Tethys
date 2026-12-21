@@ -394,7 +394,8 @@ pub fn show(
                 let hov = ctx.animate_bool_with_time(resp.id, resp.hovered(), 0.12);
                 let a = below * dim;
                 p.rect(pr, 10.0, with_alpha(mix(CONTROL, LINE_STRONG, hov * 0.5), a), Stroke::new(1.0, with_alpha(mix(LINE, LINE_STRONG, hov), a)), egui::StrokeKind::Inside);
-                p.text(pr.center(), Align2::CENTER_CENTER, "Mais ⌄", FontId::proportional(FS_LABEL), with_alpha(mix(MUTED, STAR, hov), a));
+                let g = p.layout_job(theme::ic_after("Mais", theme::icon::CHEVRON_DOWN, FS_LABEL, Some(with_alpha(mix(MUTED, STAR, hov), a))));
+                p.galley(pr.center() - g.size() / 2.0, g, STAR);
                 if resp.hovered() {
                     ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
                 }
@@ -674,7 +675,7 @@ fn sync_footer(ui: &mut egui::Ui, k: f32, store: &Store, st: &SyncStatus, action
         ("Falha no sync", "Clique para tentar de novo".to_string(), LAMENT)
     } else if let Some(sum) = last {
         p.circle_stroke(c, r, Stroke::new(2.0, with_alpha(CALM, 0.7)));
-        p.text(c, Align2::CENTER_CENTER, "✓", FontId::proportional(11.0), CALM);
+        theme::paint_icon(&p, c, theme::icon::CHECK, 12.0, CALM);
         ("Sincronizado", views::ago(sum.synced_at_unix), CALM)
     } else {
         p.circle_stroke(c, r, Stroke::new(2.0, SIGNAL));
@@ -1354,7 +1355,7 @@ fn sync_chip(ui: &mut egui::Ui, rect: Rect, store: &Store, st: &SyncStatus, acts
         ("Falha no sync", "erro".to_string(), LAMENT)
     } else if let Some(sum) = last {
         p.circle_stroke(c, 6.0, Stroke::new(1.5, with_alpha(CALM, 0.7)));
-        p.text(c, Align2::CENTER_CENTER, "✓", FontId::proportional(8.0), CALM);
+        theme::paint_icon(&p, c, theme::icon::CHECK, 8.0, CALM);
         ("Sincronizado", views::ago(sum.synced_at_unix), CALM)
     } else {
         p.circle_stroke(c, 6.0, Stroke::new(1.5, SIGNAL));
@@ -1450,7 +1451,7 @@ fn open_card(ui: &mut egui::Ui, store: &Store, k: f32, o: &OpenNow) {
             .collect();
         painter.add(egui::Shape::line(pts, Stroke::new(2.0, o.tint)));
     }
-    painter.text(rc, Align2::CENTER_CENTER, "↑", FontId::proportional(FS_LABEL), mix(FAINT, STAR, hov));
+    theme::paint_icon(&painter, rc, theme::icon::ARROW_UP, FS_LABEL, mix(FAINT, STAR, hov));
     let tx = ir.right() + S2 + 2.0;
     let maxw = rc.x - rr - S2 - tx;
     views::text_elided(&painter, pos2(tx, rect.center().y - 17.0), &o.title, FontId::new(FS_CONTROL, theme::strong()), STAR, maxw);
@@ -1530,7 +1531,7 @@ fn dock_card(ui: &mut egui::Ui, store: &Store, k: f32, dk: Dock, name: &str, tin
     let hov = ui.ctx().animate_bool_with_time(hresp.id, hresp.hovered() && live, 0.12);
     if hov > 0.0 {
         painter.rect_filled(head, R_PANEL, with_alpha(STAR, 0.04 * hov));
-        painter.text(pos2(head.right() - S3, head.center().y), Align2::RIGHT_CENTER, "↑", FontId::proportional(FS_CONTROL), with_alpha(STAR, hov));
+        painter.text(pos2(head.right() - S3, head.center().y), Align2::RIGHT_CENTER, theme::icon::ARROW_UP, FontId::new(FS_CONTROL, theme::icons()), with_alpha(STAR, hov));
     }
     let sr = Rect::from_center_size(pos2(head.left() + S3 + s / 2.0 - 2.0, head.center().y), Vec2::splat(s));
     ui.ctx().data_mut(|d| d.insert_temp(slot_key, sr));
@@ -1600,7 +1601,7 @@ fn dock_card(ui: &mut egui::Ui, store: &Store, k: f32, dk: Dock, name: &str, tin
         let c = if on { STAR } else { mix(MUTED, TEXT, h) };
         tp.text(pos2(bx + S2 + 2.0, rr.center().y), Align2::LEFT_CENTER, sections[i], FontId::proportional(FS_LABEL + 0.5), with_alpha(c, toc_a));
         if f >= 1.0 && !on {
-            tp.text(pos2(rr.right() - S2, rr.center().y), Align2::RIGHT_CENTER, "✓", FontId::proportional(FS_LABEL), with_alpha(FAINT, toc_a));
+            tp.text(pos2(rr.right() - S2, rr.center().y), Align2::RIGHT_CENTER, theme::icon::CHECK, FontId::new(FS_LABEL, theme::icons()), with_alpha(FAINT, toc_a));
         }
         if resp.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);

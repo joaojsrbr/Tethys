@@ -255,7 +255,7 @@ pub(super) fn panel(ui: &mut egui::Ui, st: &mut SkyState, lib: &Library, l: &Lin
     let cresp = ui.interact(cb, egui::Id::unique("sky_chrono_close"), Sense::click());
     let ch = ui.ctx().animate_bool_with_time(cresp.id, cresp.hovered(), crate::motion::QUICK);
     p.circle_filled(cb.center(), 10.0, with_alpha(STAR, 0.04 + 0.1 * ch));
-    p.text(cb.center(), Align2::CENTER_CENTER, "✕", FontId::proportional(FS_LABEL - 2.0), mix(MUTED, STAR, ch));
+    theme::paint_icon(&p, cb.center(), theme::icon::X, FS_LABEL - 1.0, mix(MUTED, STAR, ch));
     if action_tip(cresp, "Voltar para hoje", Some("Esc")).clicked() && live {
         st.chrono = None;
         return Some(r);
@@ -293,7 +293,7 @@ pub(super) fn panel(ui: &mut egui::Ui, st: &mut SkyState, lib: &Library, l: &Lin
     let bresp = ui.interact(b, egui::Id::unique("sky_chrono_play"), Sense::click());
     let hov = ui.ctx().animate_bool_with_time(bresp.id, bresp.hovered(), crate::motion::QUICK);
     p.circle_filled(b.center(), 14.0, with_alpha(STAR, 0.06 + 0.1 * hov));
-    p.text(b.center(), Align2::CENTER_CENTER, if c.playing { "❚❚" } else { "▶" }, FontId::proportional(12.0), mix(MUTED, STAR, hov));
+    theme::paint_icon(&p, b.center(), if c.playing { theme::icon::PAUSE } else { theme::icon::PLAY }, 13.0, mix(MUTED, STAR, hov));
     if action_tip(bresp, if c.playing { "Pausar" } else { "Tocar do começo até hoje" }, None).clicked() {
         if !c.playing && c.t >= t1 - 1.0 {
             c.t = t0;

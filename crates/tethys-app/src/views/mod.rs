@@ -216,8 +216,9 @@ pub fn tip_link(ui: &mut egui::Ui, kind: &str, name: &str, primary: bool) -> boo
     p.rect_filled(r, R_CONTROL, with_alpha(STAR, 0.03 + 0.06 * hov));
     p.text(egui::pos2(r.left() + 10.0, r.top() + 12.0), egui::Align2::LEFT_CENTER, kind.to_uppercase(), egui::FontId::proportional(FS_LABEL - 2.0), SKY);
     text_elided(p, egui::pos2(r.left() + 10.0, r.top() + 19.0), name, egui::FontId::proportional(FS_CONTROL), mix(TEXT, STAR, hov), r.width() - 90.0);
-    let tag = if primary { "próxima  →" } else { "→" };
-    p.text(egui::pos2(r.right() - 10.0, r.center().y), egui::Align2::RIGHT_CENTER, tag, egui::FontId::proportional(FS_LABEL), if primary { mix(MUTED, STAR, hov) } else { mix(FAINT, STAR, hov) });
+    let tc = if primary { mix(MUTED, STAR, hov) } else { mix(FAINT, STAR, hov) };
+    let tag = p.layout_job(theme::ic_after(if primary { "próxima" } else { "" }, theme::icon::ARROW_RIGHT, FS_LABEL, Some(tc)));
+    p.galley(egui::pos2(r.right() - 10.0 - tag.size().x + 2.0 * hov, r.center().y - tag.size().y / 2.0), tag, tc);
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
@@ -488,11 +489,11 @@ impl ListHeader {
             ui.label(RichText::new(count).color(FAINT).monospace());
             if t > 0.02 {
                 ui.add_space(S2);
-                let label = if active > 0 { format!("⏶ Filtros · {active}") } else { "⏶ Filtros".to_owned() };
+                let label = if active > 0 { format!("Filtros · {active}") } else { "Filtros".to_owned() };
                 let color = if active > 0 { SKY } else { MUTED };
                 let r = ui.scope(|ui| {
                     ui.set_opacity(t);
-                    ui.add(egui::Button::new(RichText::new(label).size(FS_LABEL).color(color)).corner_radius(255).stroke(Stroke::new(1.0, LINE_STRONG)))
+                    ui.add(egui::Button::new(theme::ic(theme::icon::LIST_FILTER, &label, FS_LABEL, Some(color))).corner_radius(255).stroke(Stroke::new(1.0, LINE_STRONG)))
                 });
                 if r.inner.on_hover_text("Voltar ao topo e mostrar os filtros").clicked() {
                     self.mem.to_top = true;

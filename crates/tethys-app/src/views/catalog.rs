@@ -83,7 +83,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CatalogState) {
                     });
                 } else {
                     empty_state(ui, "A biblioteca está vazia", "Sincronize para baixar os dados e os assets das fontes para a pasta do app.");
-                    if ui.button("⟳ Sincronizar agora").clicked() {
+                    if ui.button(crate::theme::ic_ui(ui, crate::theme::icon::REFRESH, "Sincronizar agora", None)).clicked() {
                         cx.actions.push(Action::Sync { force_assets: false });
                     }
                 }
@@ -171,7 +171,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CatalogState) {
                     let sw = super::search_w(ui, 260.0);
                     let search = ui.add(
                         egui::TextEdit::singleline(&mut st.query)
-                            .hint_text("⌕  Buscar por nome   /")
+                            .hint_text(crate::theme::ic_ui(ui, crate::theme::icon::SEARCH, "Buscar por nome   /", None))
                             .desired_width(sw)
                             .margin(egui::Margin::symmetric(S2 as i8, 6)),
                     );
@@ -182,7 +182,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CatalogState) {
                         st.query.clear();
                         search.surrender_focus();
                     }
-                    if st.has_filters() && ui.add(egui::Button::new(RichText::new("✕ Limpar filtros").color(SKY)).frame(false)).clicked() {
+                    if st.has_filters() && ui.add(egui::Button::new(crate::theme::ic_ui(ui, crate::theme::icon::X, "Limpar filtros", Some(SKY))).frame(false)).clicked() {
                         st.clear();
                     }
             });

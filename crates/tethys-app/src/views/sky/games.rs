@@ -544,8 +544,8 @@ fn quiz(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, q: &mut Quiz, rng: &mut 
         let name = lib.resonator(*id).map(|r| loc(&r.name).to_string()).unwrap_or_default();
         text_elided(&p, pos2(r.left() + 40.0, r.center().y - 9.0), &name, FontId::new(FS_BODY, theme::strong()), with_alpha(STAR, dim), r.width() - 70.0);
         if q.picked.is_some() && (right || mine) {
-            let mk = if right { "✓" } else { "✕" };
-            p.text(pos2(r.right() - 16.0, r.center().y), Align2::CENTER_CENTER, mk, FontId::new(FS_BODY, theme::strong()), with_alpha(if right { CALM } else { LAMENT }, reveal));
+            let mk = if right { theme::icon::CHECK } else { theme::icon::X };
+            theme::paint_icon(&p, pos2(r.right() - 16.0, r.center().y), mk, FS_BODY, with_alpha(if right { CALM } else { LAMENT }, reveal));
         }
         if resp.hovered() && q.picked.is_none() {
             ctx.set_cursor_icon(egui::CursorIcon::PointingHand);

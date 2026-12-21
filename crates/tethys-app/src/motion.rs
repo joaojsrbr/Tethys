@@ -231,6 +231,12 @@ pub fn launch(ctx: &egui::Context, from: Rect, radius: f32) {
     ctx.data_mut(|d| d.insert_temp(Id::unique(FLIGHT), Launch { from, radius, t0 }));
 }
 
+/// Algum card/estrela acabou de lançar um voo (neste quadro ou no anterior)?
+pub fn launched_now(ctx: &egui::Context) -> bool {
+    let now = ctx.input(|i| i.time);
+    ctx.data(|d| d.get_temp::<Launch>(Id::unique(FLIGHT))).is_some_and(|f| now - f.t0 < 0.1)
+}
+
 /// Pouso na página: pinta a imagem `uri` voando do card até `to` (420 ms, ease-in-out, arco
 /// de 24 px) numa camada acima dos painéis. Devolve a opacidade da imagem da própria página
 /// (0 enquanto voa). Com "Reduzir movimento" não há voo.

@@ -404,7 +404,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
                     ui.set_width(ui.available_width());
                     ui.label(theme::title("Dado indisponível nesta versão", FS_PANEL_TITLE));
                     ui.label(RichText::new("O detalhe deste Resonator ainda não está na pasta do app. Rode uma sincronização em Fontes de dados.").color(MUTED));
-                    if ui.button("⟳ Sincronizar agora").clicked() {
+                    if ui.button(crate::theme::ic_ui(ui, crate::theme::icon::REFRESH, "Sincronizar agora", None)).clicked() {
                         cx.actions.push(Action::Sync { force_assets: false });
                     }
                 });
@@ -749,7 +749,8 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
         let resp = ui.interact(br, ui.scope_id().with("to_top_compact"), Sense::click());
         let hov = ui.ctx().animate_bool(resp.id, resp.hovered());
         ui.painter().rect_filled(br, R_CONTROL, with_alpha(STAR, 0.03 + 0.05 * hov));
-        ui.painter().text(br.center(), Align2::CENTER_CENTER, "↑ Topo", FontId::proportional(FS_LABEL), with_alpha(mix(MUTED, STAR, hov), (pinned - 0.5) * 2.0));
+        let g = ui.painter().layout_job(theme::ic(theme::icon::ARROW_UP, "Topo", FS_LABEL, Some(with_alpha(mix(MUTED, STAR, hov), (pinned - 0.5) * 2.0))));
+        ui.painter().galley(br.center() - g.size() / 2.0, g, STAR);
         if resp.clicked() {
             page.scroll_to(0.0, now);
             ui.ctx().request_repaint();
@@ -841,7 +842,8 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
             let mut bp = ui.painter_at(nav_clip);
             bp.multiply_opacity(1.0 - dk);
             bp.rect_filled(br, R_CONTROL, with_alpha(STAR, 0.03 + 0.05 * hov));
-            bp.text(br.center(), Align2::CENTER_CENTER, "↑ Topo", FontId::proportional(FS_LABEL), with_alpha(mix(MUTED, STAR, hov), (pinned - 0.5) * 2.0));
+            let g = bp.layout_job(theme::ic(theme::icon::ARROW_UP, "Topo", FS_LABEL, Some(with_alpha(mix(MUTED, STAR, hov), (pinned - 0.5) * 2.0))));
+            bp.galley(br.center() - g.size() / 2.0, g, STAR);
             if resp.clicked() {
                 page.scroll_to(0.0, now);
                 ui.ctx().request_repaint();
@@ -2016,7 +2018,7 @@ fn story_reader(ui: &mut egui::Ui, page_state: &mut PageState, d: &ResonatorDeta
                             });
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 if !query.is_empty() {
-                                    let clr = ui.add(egui::Button::new(RichText::new("✕").size(FS_LABEL).color(MUTED)).frame(false));
+                                    let clr = ui.add(egui::Button::new(RichText::new(theme::icon::X).family(theme::icons()).size(FS_LABEL + 1.0).color(MUTED)).frame(false));
                                     if clr.hovered() {
                                         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                                     }
@@ -2027,7 +2029,7 @@ fn story_reader(ui: &mut egui::Ui, page_state: &mut PageState, d: &ResonatorDeta
                                 }
                                 let search = ui.add(
                                     egui::TextEdit::singleline(query)
-                                        .hint_text("⌕  Filtrar falas…")
+                                        .hint_text(crate::theme::ic_ui(ui, crate::theme::icon::SEARCH, "Filtrar falas…", None))
                                         .desired_width(filter_w)
                                         .margin(egui::Margin::symmetric(S2 as i8, 5)),
                                 );
@@ -2052,7 +2054,7 @@ fn story_reader(ui: &mut egui::Ui, page_state: &mut PageState, d: &ResonatorDeta
                         ui.horizontal(|ui| {
                             let search = ui.add(
                                 egui::TextEdit::singleline(query)
-                                    .hint_text("⌕  Filtrar falas…")
+                                    .hint_text(crate::theme::ic_ui(ui, crate::theme::icon::SEARCH, "Filtrar falas…", None))
                                     .desired_width((ui.available_width() - 28.0).max(120.0))
                                     .margin(egui::Margin::symmetric(S2 as i8, 5)),
                             );
@@ -2064,7 +2066,7 @@ fn story_reader(ui: &mut egui::Ui, page_state: &mut PageState, d: &ResonatorDeta
                                 *filter_changed = true;
                                 search.surrender_focus();
                             }
-                            if !query.is_empty() && super::action_tip(ui.add(egui::Button::new(RichText::new("✕").size(FS_LABEL).color(MUTED)).frame(false)), "Limpar filtro", Some("Esc")).clicked() {
+                            if !query.is_empty() && super::action_tip(ui.add(egui::Button::new(RichText::new(theme::icon::X).family(theme::icons()).size(FS_LABEL + 1.0).color(MUTED)).frame(false)), "Limpar filtro", Some("Esc")).clicked() {
                                 query.clear();
                                 *filter_changed = true;
                             }
@@ -2128,8 +2130,8 @@ fn story_reader(ui: &mut egui::Ui, page_state: &mut PageState, d: &ResonatorDeta
                                         ui.horizontal_wrapped(|ui| {
                                             ui.spacing_mut().item_spacing.x = S3;
                                             if let Some((ok, otitle, n)) = other {
-                                                let lbl = format!("Ver {n} em {otitle} →");
-                                                let b = ui.add(egui::Button::new(RichText::new(lbl).size(FS_CONTROL).color(STAR).family(theme::strong())).frame(false));
+                                                let lbl = format!("Ver {n} em {otitle}");
+                                                let b = ui.add(egui::Button::new(theme::ic_after(&lbl, theme::icon::ARROW_RIGHT, FS_CONTROL, Some(STAR))).frame(false));
                                                 if b.hovered() {
                                                     ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                                                 }
@@ -2259,8 +2261,8 @@ fn story_reader(ui: &mut egui::Ui, page_state: &mut PageState, d: &ResonatorDeta
             ui.horizontal(|ui| {
                 let nav = |ui: &mut egui::Ui, k: usize, back: bool| -> bool {
                     let t = all[k].nav_title();
-                    let text = if back { format!("← {t}") } else { format!("{t} →") };
-                    let b = ui.add(egui::Button::new(RichText::new(text).size(FS_LABEL + 0.5).color(TEXT)).frame(false));
+                    let text = if back { theme::ic(theme::icon::ARROW_LEFT, t, FS_LABEL + 0.5, Some(TEXT)) } else { theme::ic_after(t, theme::icon::ARROW_RIGHT, FS_LABEL + 0.5, Some(TEXT)) };
+                    let b = ui.add(egui::Button::new(text).frame(false));
                     if b.hovered() {
                         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                     }
@@ -2369,7 +2371,7 @@ fn weapons_sec(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, r: &Resonator, d:
                 small_icon(ui, cx.store, wt.and_then(|w| w.icon.as_deref()), 18.0);
                 let more = if sig.is_none() && recs.is_empty() { "" } else { "Outras " };
                 ui.label(RichText::new(format!("{more}{wt_name} 5★ e 4★ · {}", list.len())).color(TEXT).size(FS_CONTROL));
-                if ui.add(egui::Button::new(RichText::new("Ver todas as armas →").color(SKY).size(FS_LABEL)).frame(false)).clicked() {
+                if ui.add(egui::Button::new(theme::ic_after("Ver todas as armas", theme::icon::ARROW_RIGHT, FS_LABEL, Some(SKY))).frame(false)).clicked() {
                     cx.actions.push(Action::Go(View::Weapons));
                 }
                 if max_x > 1.0 {
@@ -2473,7 +2475,7 @@ fn team_block(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, r: &Resonator, t: 
             }
             ui.add_space(S3);
         }
-        let b = ui.add(egui::Button::new(RichText::new("Montar build →").color(SKY).size(FS_LABEL)).frame(false));
+        let b = ui.add(egui::Button::new(theme::ic_after("Montar build", theme::icon::ARROW_RIGHT, FS_LABEL, Some(SKY))).frame(false));
         if super::action_tip(b, &format!("Abre Builds com {}: ecos, sonatas, arma e habilidades do guia", loc(&r.name)), None).clicked() {
             cx.actions.push(Action::OpenBuild(r.id));
         }
@@ -3150,7 +3152,7 @@ fn signature_block(ui: &mut egui::Ui, store: &Store, lib: &Library, wp: &tethys_
                 }
             }
             ui.add_space(S1);
-            open |= ui.add(egui::Button::new(RichText::new("Abrir arma →").color(SKY).size(FS_LABEL)).frame(false)).clicked();
+            open |= ui.add(egui::Button::new(theme::ic_after("Abrir arma", theme::icon::ARROW_RIGHT, FS_LABEL, Some(SKY))).frame(false)).clicked();
         });
     });
     open.then_some(wp.id)

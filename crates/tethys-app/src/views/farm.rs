@@ -362,8 +362,8 @@ pub fn mesa(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, rid: u32, d: &Resona
         ui.horizontal(|ui| {
             ui.label(theme::label("Mesa de farm"));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let (txt, col, fill) = if plan.tracked { ("✓ No plano de farm", STAR, with_alpha(tint, 0.28)) } else { ("+ Plano de farm", TEXT, CONTROL) };
-                let b = ui.add(egui::Button::new(RichText::new(txt).size(FS_LABEL).color(col)).fill(fill).corner_radius(R_CONTROL));
+                let (glyph, txt, col, fill) = if plan.tracked { (theme::icon::CHECK, "No plano de farm", STAR, with_alpha(tint, 0.28)) } else { (theme::icon::PLUS, "Plano de farm", TEXT, CONTROL) };
+                let b = ui.add(egui::Button::new(theme::ic(glyph, txt, FS_LABEL, Some(col))).fill(fill).corner_radius(R_CONTROL));
                 if super::rich_tip(b, Some("Plano de farm"), "Somar ao plano", "Soma este Resonator na tela **Plano de farm**, junto com os outros marcados.", None).clicked() {
                     plan.tracked = !plan.tracked;
                 }
@@ -649,8 +649,8 @@ pub fn weapon_mesa(ui: &mut egui::Ui, cx: &mut Ctx, wid: u32, d: &WeaponDetail, 
         ui.horizontal(|ui| {
             ui.label(theme::label("Mesa de farm"));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let (txt, col, fill) = if plan.tracked { ("✓ No plano de farm", STAR, with_alpha(tint, 0.28)) } else { ("+ Plano de farm", TEXT, CONTROL) };
-                let b = ui.add(egui::Button::new(RichText::new(txt).size(FS_LABEL).color(col)).fill(fill).corner_radius(R_CONTROL));
+                let (glyph, txt, col, fill) = if plan.tracked { (theme::icon::CHECK, "No plano de farm", STAR, with_alpha(tint, 0.28)) } else { (theme::icon::PLUS, "Plano de farm", TEXT, CONTROL) };
+                let b = ui.add(egui::Button::new(theme::ic(glyph, txt, FS_LABEL, Some(col))).fill(fill).corner_radius(R_CONTROL));
                 if super::rich_tip(b, Some("Plano de farm"), "Somar ao plano", "Soma esta arma na tela **Plano de farm**, junto com os Resonators e as armas marcados.", None).clicked() {
                     plan.tracked = !plan.tracked;
                 }

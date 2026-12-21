@@ -383,7 +383,7 @@ fn reading(ui: &mut egui::Ui, r: &Release, current: &str, since: Option<&str>, j
     }
     if let Some(v) = &r.version {
         let url = format!("https://github.com/{}/releases/tag/v{v}", tethys_sync::update::REPO);
-        let resp = ui.add(egui::Label::new(RichText::new("Release desta versão no GitHub ↗").color(MUTED).size(FS_CONTROL)).sense(egui::Sense::click()));
+        let resp = ui.add(egui::Label::new(crate::theme::ic_after("Release desta versão no GitHub", crate::theme::icon::EXTERNAL_LINK, FS_CONTROL, Some(MUTED))).sense(egui::Sense::click()));
         if resp.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }

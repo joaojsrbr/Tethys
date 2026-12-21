@@ -1295,13 +1295,13 @@ fn paint_hero(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, st: &Import
     let by = hero.top() + (HERO_MIN - 30.0) / 2.0;
     let mr = Rect::from_min_size(pos2(hero.right() - S5 - 30.0, by), vec2(30.0, 30.0));
     let br = Rect::from_min_size(pos2(mr.left() - 6.0 - 128.0, by), vec2(128.0, 30.0));
-    let label = if st.running { "Importando…" } else { "⟳  Atualizar" };
-    let resp = ui.put(br, egui::Button::new(RichText::new(label).size(FS_LABEL).color(STAR)).fill(with_alpha(BASE, 0.6)).corner_radius(R_CONTROL));
+    let label = if st.running { egui::text::LayoutJob::simple_singleline("Importando…".into(), FontId::proportional(FS_LABEL), STAR) } else { theme::ic(theme::icon::REFRESH, "Atualizar", FS_LABEL, Some(STAR)) };
+    let resp = ui.put(br, egui::Button::new(label).fill(with_alpha(BASE, 0.6)).corner_radius(R_CONTROL));
     if resp.clicked() && !st.running {
         s.ctl.start(cx.store.data_dir.clone(), ImportFrom::Game, ui.ctx().clone());
     }
     action_tip(resp, "Importa os tiros novos do jogo (abra Convocar → Histórico no jogo antes)", None);
-    let more = ui.put(mr, egui::Button::new(RichText::new("⋯").size(FS_BODY).color(STAR)).fill(with_alpha(BASE, 0.6)).corner_radius(R_CONTROL));
+    let more = ui.put(mr, egui::Button::new(RichText::new(theme::icon::ELLIPSIS).family(theme::icons()).size(FS_BODY).color(STAR)).fill(with_alpha(BASE, 0.6)).corner_radius(R_CONTROL));
     let more = action_tip(more, "Importação, contas e privacidade", None);
     egui::Popup::menu(&more).width(340.0).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
         ui.set_width(340.0);
@@ -1311,8 +1311,8 @@ fn paint_hero(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, st: &Import
     let status = if st.running {
         Some((st.step.clone(), MUTED))
     } else if st.error.is_some() {
-        // Curto aqui; o texto inteiro fica no hover e no menu ⋯.
-        Some(("⚠  A importação não deu certo · detalhes no ⋯".to_string(), LAMENT))
+        // Curto aqui; o texto inteiro fica no hover e no menu de reticências.
+        Some(("A importação não deu certo · detalhes no menu ao lado".to_string(), LAMENT))
     } else {
         s.last_summary.as_ref().map(|sum| {
             let t = if sum.new_pulls == 0 { "Nada novo: tudo já estava guardado".to_string() } else { format!("{} tiros novos guardados", fmt_thousands(sum.new_pulls as u64)) };
@@ -1320,7 +1320,7 @@ fn paint_hero(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, st: &Import
         })
     };
     if let Some((txt, col)) = status {
-        let g = p.layout_no_wrap(txt, FontId::proportional(FS_LABEL), col);
+        let g = if st.error.is_some() && !st.running { p.layout_job(theme::ic(theme::icon::ALERT, &txt, FS_LABEL, Some(col))) } else { p.layout_no_wrap(txt, FontId::proportional(FS_LABEL), col) };
         let w = g.size().x.min(420.0);
         let tr = Rect::from_min_size(pos2(br.left() - S3 - w - 16.0, by), vec2(w + 16.0, 30.0));
         p.rect_filled(tr, R_CONTROL, with_alpha(BASE, 0.7));
@@ -2619,7 +2619,7 @@ fn coin_card(ui: &egui::Ui, cx: &mut Ctx, acc: &Account, coin: &[&Five], r: Rect
         p.circle_stroke(c.center(), d / 2.0, Stroke::new(1.5, ring));
         let b = pos2(c.right() - 3.0, c.bottom() - 3.0);
         p.circle_filled(b, 7.0, ring);
-        text(&p, b, Align2::CENTER_CENTER, if lost { "✕" } else { "✓" }, FontId::proportional(9.0), ON_SKY);
+        text(&p, b, Align2::CENTER_CENTER, if lost { theme::icon::X } else { theme::icon::CHECK }, FontId::new(9.0, theme::icons()), ON_SKY);
         let (dd, _) = date_br(&f.star.pull.obtained_at);
         let tip = format!("{} · {}\n{} · {dd}", art.name, if lost { "perdeu o 50/50" } else { "venceu o 50/50" }, f.pool_short);
         if ui.interact(c, ui.scope_id().with(("convene_coin", i)), Sense::click()).on_hover_text(tip).clicked() {
@@ -3096,7 +3096,7 @@ fn seg_row(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Account,
     // Custo à direita (o primeiro trecho de cada banner pode ter começado antes do histórico).
     let n = g.slots.len();
     let partial = g.key.1 == 0;
-    let chev = text(&p, pos2(r.right() - pad, hr.center().y), Align2::RIGHT_CENTER, if open { "▾" } else { "▸" }, FontId::proportional(14.0), if resp.hovered() { STAR } else { MUTED });
+    let chev = text(&p, pos2(r.right() - pad, hr.center().y), Align2::RIGHT_CENTER, if open { theme::icon::CHEVRON_DOWN } else { theme::icon::CHEVRON_RIGHT }, FontId::new(14.0, theme::icons()), if resp.hovered() { STAR } else { MUTED });
     let rx = chev.left() - S3;
     let hard = acc.pool(g.pool_type).map_or(80, |p| p.hard_pity).max(1) as usize;
     // Saiu antes da metade do pity máximo: o número fica dourado.
@@ -3449,10 +3449,10 @@ fn side_history(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Acc
     ui.horizontal(|ui| {
         ui.label(RichText::new(title).strong().color(STAR));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.add(egui::Button::new(RichText::new("Abrir a aba →").size(FS_LABEL)).corner_radius(R_CONTROL)).clicked() {
+            if ui.add(egui::Button::new(theme::ic_after("Abrir a aba", theme::icon::ARROW_RIGHT, FS_LABEL, None)).corner_radius(R_CONTROL)).clicked() {
                 s.go(Sec::History);
             }
-            if s.f_pool.is_some() && ui.add(egui::Button::new(RichText::new("✕").size(FS_LABEL)).corner_radius(R_CONTROL)).on_hover_text("Todos os banners").clicked() {
+            if s.f_pool.is_some() && ui.add(egui::Button::new(RichText::new(theme::icon::X).family(theme::icons()).size(FS_LABEL + 1.0)).corner_radius(R_CONTROL)).on_hover_text("Todos os banners").clicked() {
                 s.f_pool = None;
             }
         });
@@ -3480,7 +3480,7 @@ fn pool_strip(ui: &mut egui::Ui, s: &mut ConveneState, acc: &Account) {
         let avg = ps.avg5.map_or(String::new(), |a| format!(" · média {a:.0} por 5★"));
         text(&p, pos2(x, cy), Align2::LEFT_CENTER, &format!("{} tiros · {} 5★{avg}", fmt_thousands(ps.total as u64), ps.count5), FontId::proportional(FS_LABEL), MUTED);
         let br = Rect::from_min_size(pos2(strip.right() - S4 - 150.0, cy - 15.0), vec2(150.0, 30.0));
-        if ui.put(br, egui::Button::new(RichText::new("Todos os banners  ✕").size(FS_LABEL)).corner_radius(R_CONTROL)).clicked() {
+        if ui.put(br, egui::Button::new(theme::ic_after("Todos os banners", theme::icon::X, FS_LABEL, None)).corner_radius(R_CONTROL)).clicked() {
             s.f_pool = None;
         }
         ui.add_space(S3);
@@ -3554,11 +3554,10 @@ fn rail_cards(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, st: &Import
         }
     }
     menu_rule(ui, None);
-    ui.label(
-        RichText::new(format!("🔒  Fica só {WHERE}, no conta.db. Cada importação soma ao que já está guardado; o token da URL é usado e descartado."))
-            .size(11.0)
-            .color(FAINT),
-    );
+    ui.horizontal_top(|ui| {
+        ui.label(RichText::new(theme::icon::LOCK).family(theme::icons()).size(11.0).color(FAINT));
+        ui.add(egui::Label::new(RichText::new(format!("Fica só {WHERE}, no conta.db. Cada importação soma ao que já está guardado; o token da URL é usado e descartado.")).size(11.0).color(FAINT)).wrap());
+    });
 }
 
 /// Linha fina entre as partes do menu, com um rótulo opcional no meio ("ou").
@@ -3590,7 +3589,7 @@ fn callout(ui: &mut egui::Ui, icon: &str, msg: &str, col: Color32) {
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_top(|ui| {
-                ui.label(RichText::new(icon).color(col));
+                ui.label(RichText::new(icon).family(theme::icons()).color(col));
                 ui.add(egui::Label::new(RichText::new(msg).size(FS_LABEL).color(mix(TEXT, col, 0.35))).wrap());
             });
         });
@@ -3600,8 +3599,8 @@ fn callout(ui: &mut egui::Ui, icon: &str, msg: &str, col: Color32) {
 fn import_controls(ui: &mut egui::Ui, s: &mut ConveneState, st: &ImportStatus, dir: &Path) {
     let w = ui.available_width();
     // Na web o navegador não procura o log sozinho: a pessoa escolhe o arquivo.
-    let label = if WEB { "⟳  Escolher o log do jogo" } else { "⟳  Atualizar do jogo" };
-    let main = ui.add_enabled(!st.running, egui::Button::new(RichText::new(label).strong().color(ON_SKY)).fill(STAR).min_size(vec2(w, 34.0)).corner_radius(R_CONTROL));
+    let label = if WEB { "Escolher o log do jogo" } else { "Atualizar do jogo" };
+    let main = ui.add_enabled(!st.running, egui::Button::new(theme::ic_ui(ui, theme::icon::REFRESH, label, Some(ON_SKY))).fill(STAR).min_size(vec2(w, 34.0)).corner_radius(R_CONTROL));
     if main.clicked() {
         s.ctl.start(dir.to_path_buf(), ImportFrom::Game, ui.ctx().clone());
     }
@@ -3639,14 +3638,14 @@ fn import_controls(ui: &mut egui::Ui, s: &mut ConveneState, st: &ImportStatus, d
             ui.add(egui::ProgressBar::new(st.done as f32 / st.total as f32).desired_height(4.0).fill(STAR));
         }
     } else if let Some(e) = s.paste_error.clone().or_else(|| st.error.clone()) {
-        callout(ui, "⚠", &e, LAMENT);
+        callout(ui, theme::icon::ALERT, &e, LAMENT);
     } else if let Some(sum) = &s.last_summary {
         let msg = if sum.new_pulls == 0 {
             "Nada novo: todos os tiros já estavam guardados.".to_string()
         } else {
             format!("{} tiros novos guardados.", fmt_thousands(sum.new_pulls as u64))
         };
-        callout(ui, "✓", &msg, rarity_color(5));
+        callout(ui, theme::icon::CIRCLE_CHECK, &msg, rarity_color(5));
     }
 }
 

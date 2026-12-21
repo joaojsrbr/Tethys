@@ -83,7 +83,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut EchoesState) {
     if lib.echoes.is_empty() {
         egui::Frame::new().inner_margin(S5 as i8).show(ui, |ui| {
             empty_state(ui, "Nenhum Echo na pasta do app", "Sincronize de novo para baixar Echoes e Sonatas.");
-            if ui.button("⟳ Sincronizar agora").clicked() {
+            if ui.button(crate::theme::ic_ui(ui, crate::theme::icon::REFRESH, "Sincronizar agora", None)).clicked() {
                 cx.actions.push(Action::Sync { force_assets: false });
             }
         });
@@ -106,8 +106,8 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut EchoesState) {
             grid_toggle(ui, &mut st.grid);
             ui.add_space(S2);
             let sw = super::search_w(ui, 260.0);
-            ui.add(egui::TextEdit::singleline(&mut st.query).hint_text("⌕  Buscar Echo (PT ou EN)").desired_width(sw).margin(egui::Margin::symmetric(S2 as i8, 6)));
-            if (active > 0 || !st.query.is_empty()) && ui.add(egui::Button::new(RichText::new("✕ Limpar filtros").color(SKY)).frame(false)).clicked() {
+            ui.add(egui::TextEdit::singleline(&mut st.query).hint_text(crate::theme::ic_ui(ui, crate::theme::icon::SEARCH, "Buscar Echo (PT ou EN)", None)).desired_width(sw).margin(egui::Margin::symmetric(S2 as i8, 6)));
+            if (active > 0 || !st.query.is_empty()) && ui.add(egui::Button::new(crate::theme::ic_ui(ui, crate::theme::icon::X, "Limpar filtros", Some(SKY))).frame(false)).clicked() {
                 *st = EchoesState { sonatas_open: st.sonatas_open, grid: st.grid, ..Default::default() };
             }
         });
@@ -492,7 +492,7 @@ pub fn monsters(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut MonstersState) {
     if lib.monsters.is_empty() {
         egui::Frame::new().inner_margin(S5 as i8).show(ui, |ui| {
             empty_state(ui, "Nenhum inimigo na pasta do app", "Sincronize de novo para baixar os inimigos.");
-            if ui.button("⟳ Sincronizar agora").clicked() {
+            if ui.button(crate::theme::ic_ui(ui, crate::theme::icon::REFRESH, "Sincronizar agora", None)).clicked() {
                 cx.actions.push(Action::Sync { force_assets: false });
             }
         });
@@ -571,8 +571,8 @@ pub fn monsters(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut MonstersState) {
             grid_toggle(ui, &mut st.grid);
             ui.add_space(S2);
             let sw = super::search_w(ui, 260.0);
-            ui.add(egui::TextEdit::singleline(&mut st.query).hint_text("⌕  Buscar inimigo").desired_width(sw).margin(egui::Margin::symmetric(S2 as i8, 6)));
-            if (active > 0 || !st.query.is_empty()) && ui.add(egui::Button::new(RichText::new("✕ Limpar filtros").color(SKY)).frame(false)).clicked() {
+            ui.add(egui::TextEdit::singleline(&mut st.query).hint_text(crate::theme::ic_ui(ui, crate::theme::icon::SEARCH, "Buscar inimigo", None)).desired_width(sw).margin(egui::Margin::symmetric(S2 as i8, 6)));
+            if (active > 0 || !st.query.is_empty()) && ui.add(egui::Button::new(crate::theme::ic_ui(ui, crate::theme::icon::X, "Limpar filtros", Some(SKY))).frame(false)).clicked() {
                 st.query.clear();
                 st.elements.clear();
                 st.classes.clear();

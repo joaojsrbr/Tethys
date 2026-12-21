@@ -416,7 +416,7 @@ fn list_column(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState, lib: &Libr
         ui.label(theme::title("Builds", FS_PAGE - 4.0));
         note(ui, &format!("{with_build} de {} Resonators com build nos guias oficiais da Kuro", order.len()), MUTED);
         ui.add_space(S3);
-        let search = ui.add(egui::TextEdit::singleline(&mut st.query).hint_text("⌕  Buscar Resonator   /").desired_width(f32::INFINITY).margin(egui::Margin::symmetric(S2 as i8, 6)));
+        let search = ui.add(egui::TextEdit::singleline(&mut st.query).hint_text(crate::theme::ic_ui(ui, crate::theme::icon::SEARCH, "Buscar Resonator   /", None)).desired_width(f32::INFINITY).margin(egui::Margin::symmetric(S2 as i8, 6)));
         if st.sheet.is_none() && ui.input(|i| i.key_pressed(Key::Slash)) && !ui.ctx().egui_wants_keyboard_input() {
             search.request_focus();
         }

@@ -83,6 +83,11 @@ pub fn record_stars(ctx: &egui::Context, list: Vec<(u32, Pos2, Color32, f32)>) {
     ctx.data_mut(|d| d.insert_temp(key("stars"), Frame { nr, at }));
 }
 
+/// Onde a estrela `id` estava no último quadro do céu (tela), se estava visível.
+pub fn star_at(ctx: &egui::Context, id: u32) -> Option<egui::Pos2> {
+    ctx.data(|d| d.get_temp::<Frame>(key("stars"))).and_then(|f| f.at.get(&id).filter(|l| l.alpha > 0.05).map(|l| l.rect.center()))
+}
+
 /// Começa a passagem (chamado na troca de tela). Parte do último quadro da tela que saiu.
 pub fn start(ctx: &egui::Context, dir: Dir, reduced: bool) {
     let src = match dir {

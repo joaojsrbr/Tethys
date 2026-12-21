@@ -51,7 +51,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, bg: &mut BgSettings, reduce_motion:
                     if sel {
                         let c = pos2(prev.right() - 14.0, prev.top() + 14.0);
                         ui.painter().circle_filled(c, 9.0, STAR);
-                        ui.painter().text(c, Align2::CENTER_CENTER, "✓", FontId::proportional(11.0), ON_SKY);
+                        crate::theme::paint_icon(ui.painter(), c, crate::theme::icon::CHECK, 11.0, ON_SKY);
                     }
                     if resp.hovered() {
                         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);

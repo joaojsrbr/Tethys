@@ -1263,7 +1263,7 @@ impl TethysApp {
                         let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered() && enabled, 0.12);
                         ui.painter().rect_filled(r, R_CONTROL, theme::with_alpha(STAR, 0.06 * hov));
                         let color = if enabled { theme::mix(MUTED, STAR, hov) } else { theme::with_alpha(FAINT, 0.5) };
-                        ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, glyph, egui::FontId::proportional(15.0), color);
+                        theme::paint_icon(ui.painter(), r.center(), glyph, 16.0, color);
                         // "Voltar (Alt+←)" → texto + teclas.
                         let (text, keys) = match tip.split_once(" (") {
                             Some((t, k)) => (t, Some(k.trim_end_matches(')'))),
@@ -1282,10 +1282,10 @@ impl TethysApp {
                             self.actions.push(Action::ToggleSidebar);
                         }
                     }
-                    if nav(ui, "←", !self.back.is_empty(), "Voltar (Alt+←)") {
+                    if nav(ui, theme::icon::ARROW_LEFT, !self.back.is_empty(), "Voltar (Alt+←)") {
                         self.actions.push(Action::Back);
                     }
-                    if !compact && nav(ui, "→", !self.forward.is_empty(), "Avançar (Alt+→)") {
+                    if !compact && nav(ui, theme::icon::ARROW_RIGHT, !self.forward.is_empty(), "Avançar (Alt+→)") {
                         self.actions.push(Action::Forward);
                     }
                     ui.add_space(S2);
@@ -1346,20 +1346,20 @@ impl TethysApp {
                             let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.1);
                             let bg = if danger { Color32::from_rgb(196, 43, 28) } else { CONTROL };
                             ui.painter().rect_filled(r, 0.0, theme::with_alpha(bg, hov));
-                            ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, glyph, egui::FontId::proportional(13.0), theme::mix(MUTED, STAR, hov));
+                            theme::paint_icon(ui.painter(), r.center(), glyph, 15.0, theme::mix(MUTED, STAR, hov));
                             resp.clicked()
                         };
                         // Na web a janela é a aba do navegador: sem botões de janela.
                         if cfg!(target_arch = "wasm32") {
                             ui.add_space(S4);
                         } else {
-                            if wbtn(ui, "✕", true) {
+                            if wbtn(ui, theme::icon::X, true) {
                                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                             }
-                            if wbtn(ui, if maximized { "❐" } else { "☐" }, false) {
+                            if wbtn(ui, if maximized { theme::icon::COPY } else { theme::icon::SQUARE }, false) {
                                 ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
                             }
-                            if wbtn(ui, "—", false) {
+                            if wbtn(ui, theme::icon::MINUS, false) {
                                 ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                             }
                             ui.add_space(S3);
@@ -1379,7 +1379,8 @@ impl TethysApp {
                         let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.12);
                         ui.painter().rect_filled(r, R_PANEL, theme::mix(BASE, PANEL, hov));
                         ui.painter().rect_stroke(r, R_PANEL, Stroke::new(1.0, theme::mix(LINE_STRONG, theme::with_alpha(SKY, 0.5), hov)), egui::StrokeKind::Inside);
-                        ui.painter().text(r.left_center() + Vec2::new(S3, 0.0), egui::Align2::LEFT_CENTER, "⌕  Buscar Resonators, armas, Echoes…",egui::FontId::proportional(FS_CONTROL), theme::mix(FAINT, TEXT, hov));
+                        let g = ui.painter().layout_job(theme::ic(theme::icon::SEARCH, "Buscar Resonators, armas, Echoes…", FS_CONTROL, Some(theme::mix(FAINT, TEXT, hov))));
+                        ui.painter().galley(egui::pos2(r.left() + S3, r.center().y - g.size().y / 2.0), g, TEXT);
                         let kr = egui::Rect::from_center_size(r.right_center() - Vec2::new(30.0, 0.0), Vec2::new(44.0, 18.0));
                         ui.painter().rect_filled(kr, R_CONTROL, CONTROL);
                         ui.painter().text(kr.center(), egui::Align2::CENTER_CENTER, "Ctrl K", egui::FontId::monospace(10.0), MUTED);
@@ -1627,7 +1628,7 @@ impl TethysApp {
             for r in &lib.resonators {
                 let el = views::element(lib, r.element_id);
                 let wt = views::weapon(lib, r.weapon_type_id).map(|w| views::loc(&w.name)).unwrap_or("—");
-                let fav = if self.favorites.contains(&r.id) { " · ♥ favorito" } else { "" };
+                let fav = if self.favorites.contains(&r.id) { " · favorito" } else { "" };
                 entries.push(Entry {
                     alt: en(&r.name),
                     icon: r.icon.clone(),
@@ -1787,7 +1788,7 @@ impl TethysApp {
                 // --- campo ---
                 egui::Frame::new().inner_margin(egui::Margin { left: S4 as i8, right: S4 as i8, top: S3 as i8, bottom: S2 as i8 }).show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("⌕").size(20.0).color(SKY));
+                        ui.label(RichText::new(theme::icon::SEARCH).family(theme::icons()).size(19.0).color(SKY));
                         let te = ui.add(
                             egui::TextEdit::singleline(&mut self.palette.query)
                                 .hint_text("Buscar no arquivo…   r: a: e: s: i: >")
@@ -2147,6 +2148,17 @@ impl eframe::App for TethysApp {
             match &self.shown_view {
                 Some(old) if is_sky(old) && self.view == View::Catalog => start(&ctx, Dir::ToGrid, self.reduce_motion),
                 Some(View::Catalog) if is_sky(&self.view) => start(&ctx, Dir::ToSky, self.reduce_motion),
+                // Céu → ficha por qualquer caminho (painel da estrela, busca, Enter, recentes):
+                // sem convocação, o retrato sai da própria estrela e voa até o hero da ficha.
+                Some(old) if is_sky(old) => {
+                    if let View::Resonator(id) = self.view {
+                        if !crate::motion::launched_now(&ctx) {
+                            if let Some(at) = views::sky::handoff::star_at(&ctx, id) {
+                                crate::motion::launch(&ctx, egui::Rect::from_center_size(at, Vec2::splat(28.0)), 14.0);
+                            }
+                        }
+                    }
+                }
                 _ => {}
             }
             self.came_from = self.shown_view.replace(self.view.clone());

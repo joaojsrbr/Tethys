@@ -133,7 +133,7 @@ pub(super) fn draw(p: &egui::Painter, ui: &egui::Ui, sp: &mut Split, sc: &feats:
     p.rect(rr, 12.0, with_alpha(mix(panel, lens_col, 0.18 + 0.12 * lh), 0.92 * k), Stroke::new(1.0, with_alpha(lens_col, (0.45 + 0.3 * lh) * k)), egui::StrokeKind::Inside);
     p.circle_filled(pos2(rr.left() + 11.0, cy), 3.0, with_alpha(lens_col, k));
     p.galley(pos2(rr.left() + 20.0, cy - g.size().y / 2.0), g, with_alpha(mix(lens_col, STAR, 0.6 + 0.3 * lh), k));
-    p.text(pos2(rr.right() - 12.0, cy), Align2::CENTER_CENTER, "⟳", FontId::proportional(FS_LABEL), with_alpha(mix(MUTED, STAR, lh), k));
+    theme::paint_icon(p, pos2(rr.right() - 12.0, cy), theme::icon::REFRESH, FS_LABEL, with_alpha(mix(MUTED, STAR, lh), k));
     if lresp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }

@@ -119,7 +119,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SourcesState) {
             theme::panel_frame().show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 let mut controls = |ui: &mut egui::Ui, st: &mut SourcesState| {
-                    let btn = egui::Button::new(RichText::new("⟳ Sincronizar agora").color(ON_SKY)).fill(SKY);
+                    let btn = egui::Button::new(crate::theme::ic_ui(ui, crate::theme::icon::REFRESH, "Sincronizar agora", Some(ON_SKY))).fill(SKY);
                     if ui.add_enabled(!cx.sync.running, btn).clicked() {
                         cx.actions.push(Action::Sync { force_assets: st.force_assets });
                     }

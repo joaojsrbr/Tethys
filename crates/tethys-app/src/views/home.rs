@@ -13,7 +13,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx) {
             ui.set_width(ui.available_width());
             let Some(lib) = cx.store.library.clone() else {
                 empty_state(ui, "Arquivo vazio", "Sincronize em Fontes de dados para preencher a biblioteca.");
-                if ui.button("⟳ Sincronizar agora").clicked() {
+                if ui.button(crate::theme::ic_ui(ui, crate::theme::icon::REFRESH, "Sincronizar agora", None)).clicked() {
                     cx.actions.push(Action::Sync { force_assets: false });
                 }
                 return;
@@ -39,7 +39,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx) {
                 sky_map(ui, cx, &lib);
                 ui.add_space(S2);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let b = ui.add(egui::Button::new(RichText::new("Abrir o céu em tela cheia →").size(FS_LABEL + 1.0).color(STAR)).frame(false));
+                    let b = ui.add(egui::Button::new(crate::theme::ic_after("Abrir o céu em tela cheia", crate::theme::icon::ARROW_RIGHT, FS_LABEL + 1.0, Some(STAR))).frame(false));
                     if super::action_tip(b, "Céu do Tethys: zoom, busca e camadas de equipe, quem leva, farm e armas", None).clicked() {
                         cx.actions.push(Action::Go(View::Sky));
                     }

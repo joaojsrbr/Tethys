@@ -835,7 +835,7 @@ fn show_empty_sky(ui: &mut egui::Ui, cx: &mut Ctx, now: f64) {
             ui.add_space(S1);
             ui.horizontal(|ui| {
                 if !cx.sync.running {
-                    let btn = egui::Button::new(RichText::new("⟳ Sincronizar agora").color(ON_SKY)).fill(SKY);
+                    let btn = egui::Button::new(crate::theme::ic_ui(ui, crate::theme::icon::REFRESH, "Sincronizar agora", Some(ON_SKY))).fill(SKY);
                     if ui.add(btn).clicked() {
                         cx.actions.push(Action::Sync { force_assets: false });
                     }
@@ -1234,12 +1234,12 @@ fn tour_panel(ui: &mut egui::Ui, lib: &Library, st: &mut SkyState, plot: Rect, n
     } else {
         None
     };
-    for (j, (glyph, tip, code)) in [("◀", "Anterior (←)", -1), ("▶", "Próxima (→)", 1), ("✕", "Parar o passeio (Esc)", 0)].into_iter().enumerate() {
+    for (j, (glyph, tip, code)) in [(theme::icon::CHEVRON_LEFT, "Anterior (←)", -1), (theme::icon::CHEVRON_RIGHT, "Próxima (→)", 1), (theme::icon::X, "Parar o passeio (Esc)", 0)].into_iter().enumerate() {
         let b = Rect::from_center_size(pos2(r.right() - 90.0 + j as f32 * 32.0, r.center().y - 4.0), Vec2::splat(28.0));
         let resp = ui.interact(b, egui::Id::unique(("sky_tour_btn", j)), Sense::click());
         let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
         p.circle_filled(b.center(), 13.0, with_alpha(STAR, (0.05 + 0.10 * hov) * a));
-        p.text(b.center(), Align2::CENTER_CENTER, glyph, FontId::proportional(13.0), with_alpha(mix(MUTED, STAR, hov), a));
+        theme::paint_icon(&p, b.center(), glyph, 14.0, with_alpha(mix(MUTED, STAR, hov), a));
         if resp.on_hover_text(tip).clicked() {
             act = Some(code);
         }

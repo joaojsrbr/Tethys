@@ -915,23 +915,24 @@ pub(super) fn panels(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     let mut items: Vec<(&str, &str, bool)> = vec![];
     let timeline = st.mode == Mode::Timeline;
     if !d.meteors.is_empty() && st.on(Layer::Meteors) {
-        items.push(("☄  Reviver convocações", "Toca o seu histórico: um meteoro por 5★, na ordem em que vieram", st.feats.replay.is_some()));
+        // O começo de cada rótulo é o ícone Lucide (`theme::icon`), antes dos dois espaços.
+        items.push(("\u{e14a}  Reviver convocações", "Toca o seu histórico: um meteoro por 5★, na ordem em que vieram", st.feats.replay.is_some()));
     }
     if timeline {
-        items.push(("✦  Big Bang", "As estrelas nascem na ordem da fonte (aproxima o lançamento)", st.feats.bang.is_some()));
+        items.push(("\u{e416}  Big Bang", "As estrelas nascem na ordem da fonte (aproxima o lançamento)", st.feats.bang.is_some()));
     }
-    items.push(("◎  Poço dos desejos", "Quem você quer, a agenda e se o seu pity e Astrite dão conta", st.feats.well_open));
-    items.push(("▣  Cartão do céu", "Salva uma imagem do céu como está, sem os controles", false));
+    items.push(("\u{e35a}  Poço dos desejos", "Quem você quer, a agenda e se o seu pity e Astrite dão conta", st.feats.well_open));
+    items.push(("\u{e0f9}  Cartão do céu", "Salva uma imagem do céu como está, sem os controles", false));
     // Só com parceiros nos guias (sem eles, o instrumento não teria o que mostrar).
     if st.sel.is_some_and(|id| st.graph.as_ref().is_some_and(|g| g.neighbors(id).len() >= 2)) {
-        items.push(("✧  Astrolábio", "Os parceiros da estrela em foco voam para um anel em volta dela; clique em dois para montar o trio (tecla A)", st.astro.as_ref().is_some_and(super::astrolabe::active)));
+        items.push(("\u{e09f}  Astrolábio", "Os parceiros da estrela em foco voam para um anel em volta dela; clique em dois para montar o trio (tecla A)", st.astro.as_ref().is_some_and(super::astrolabe::active)));
     }
-    items.push(("◫  Céu dividido", "Uma lâmina arrastável divide o céu: à direita, a lente do que você tem (ou dos favoritos)", st.split.is_some_and(|s| s.closing.is_none())));
-    items.push(("⟲  Máquina do tempo", "Leva o céu para uma data: quem já tinha chegado, os banners abertos, a sua conta e o meta naquele dia (tecla P)", st.chrono.is_some()));
-    items.push(("◐  Cinema", "O céu sem controles: a câmera passeia pelas constelações (tecla C; liga sozinho depois de 2 min parado)", false));
+    items.push(("\u{e09c}  Céu dividido", "Uma lâmina arrastável divide o céu: à direita, a lente do que você tem (ou dos favoritos)", st.split.is_some_and(|s| s.closing.is_none())));
+    items.push(("\u{e1f4}  Máquina do tempo", "Leva o céu para uma data: quem já tinha chegado, os banners abertos, a sua conta e o meta naquele dia (tecla P)", st.chrono.is_some()));
+    items.push(("\u{e29a}  Cinema", "O céu sem controles: a câmera passeia pelas constelações (tecla C; liga sozinho depois de 2 min parado)", false));
     // Link só faz sentido na web (é um endereço do site); no app do Windows não aparece.
     if cfg!(target_arch = "wasm32") {
-        items.push(("↗  Copiar link", "Copia o endereço deste céu: arranjo, estrela em foco e camadas", false));
+        items.push(("\u{e107}  Copiar link", "Copia o endereço deste céu: arranjo, estrela em foco e camadas", false));
     }
     // --- Trilho de instrumentos: coluna de ícones na borda direita do céu (à esquerda do painel
     // da estrela). Fora do rodapé, que é das dicas e da Legenda. Passar o mouse abre uma
@@ -980,7 +981,7 @@ pub(super) fn panels(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
             radial(p, pos2(rail.left() + 1.5, r.center().y), Vec2::splat(9.0), with_alpha(SYN, 0.35 * onk));
         }
         let glyph = label.split("  ").next().unwrap_or(label);
-        p.text(r.center(), Align2::CENTER_CENTER, glyph, FontId::proportional(FS_CONTROL + 2.0), with_alpha(mix(mix(MUTED, STAR, hov), STAR, onk), enter));
+        p.text(r.center(), Align2::CENTER_CENTER, glyph, FontId::new(FS_CONTROL + 3.0, theme::icons()), with_alpha(mix(mix(MUTED, STAR, hov), STAR, onk), enter));
         if resp.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }

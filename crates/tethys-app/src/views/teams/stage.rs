@@ -563,7 +563,7 @@ fn actions(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Library, 
             }
         }
         if tracked {
-            if action_tip(pill(ui, "✓ No plano de farm", Btn::Ghost, true), "Abrir o plano de farm", None).clicked() {
+            if action_tip(pill(ui, &format!("{} No plano de farm", crate::theme::icon::CHECK), Btn::Ghost, true), "Abrir o plano de farm", None).clicked() {
                 cx.actions.push(Action::Go(View::Farm));
             }
         } else if action_tip(pill(ui, "Pôr no plano de farm", Btn::Ghost, !members.is_empty()), "Marca os três no plano de farm", None).clicked() {

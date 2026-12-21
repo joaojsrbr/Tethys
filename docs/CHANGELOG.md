@@ -37,6 +37,11 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 - A lista de Builds não copia mais a build do guia de cada linha a cada quadro.
 
 ### Corrigido
+- **Ícones de um conjunto só (Lucide).** Cerca de 60 lugares usavam caracteres de texto como ícone (✕ ⌕ ⟳ ▶ ❚❚ ⚠ 🔒 ⋯ ✓ ▾ ⏶ ↗ e os símbolos do trilho do Céu), cada um com espessura, tamanho e altura de linha diferentes.
+  - Agora são todos Lucide, com `theme::ic` / `ic_after` (ícone e texto centrados na mesma linha), `paint_icon` e o recorte da fonte ampliado de 29 para 67 ícones.
+  - Ícone parado vai para o grid de pixels, como o texto, e não fica meio pixel fora da linha.
+  - Setas dentro de frases ("Nv. 1 → 90") e teclas (↑↓, ↵) continuam como texto.
+- **Abrir a ficha pelo Céu sem a convocação não tinha o voo do retrato.** Pelo painel da estrela, pela busca ou pelo Enter, o retrato agora sai da própria estrela e voa até o hero da ficha (`handoff::star_at`).
 - **A volta ao Céu só animava uma vez.** A animação de volta só era armada quando a ficha tinha sido aberta pela convocação (duplo clique na estrela). Agora vale sempre que o Céu abre saindo da ficha de alguém, seja voltando, pelo menu ou por um link (`Ctx::came_from`). Sem convocação antes, a câmera volta para onde o céu estava.
 - **Personagens novos perdiam a etiqueta "novo" no Céu.** A marca dependia só do que o último sync trouxe: sincronizar de novo apagava a de quem acabou de chegar ao jogo. Agora é novo também quem está chegando ao jogo (`chrono::Line::debut`):
   - A agenda de banners costuma atrasar. Um 5★ que já está na biblioteca, ainda sem banner na agenda e mais novo que todos os que têm banner, está chegando (Anna e Lucielle, com a agenda ainda na 3.8).

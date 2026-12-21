@@ -44,11 +44,11 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState, env: &Env, d:
             note(ui, &sub, MUTED);
             ui.add_space(S3);
             let hint = match sh.kind {
-                SheetKind::Echo(_) => "⌕  Buscar eco pelo nome   /",
-                SheetKind::Weapon => "⌕  Buscar arma pelo nome   /",
-                SheetKind::Resonator => "⌕  Buscar Resonator   /",
+                SheetKind::Echo(_) => "Buscar eco pelo nome   /",
+                SheetKind::Weapon => "Buscar arma pelo nome   /",
+                SheetKind::Resonator => "Buscar Resonator   /",
             };
-            let search = ui.add(egui::TextEdit::singleline(&mut sh.q).hint_text(hint).desired_width(f32::INFINITY).margin(egui::Margin::symmetric(S2 as i8, 7)));
+            let search = ui.add(egui::TextEdit::singleline(&mut sh.q).hint_text(crate::theme::ic_ui(ui, crate::theme::icon::SEARCH, hint, None)).desired_width(f32::INFINITY).margin(egui::Margin::symmetric(S2 as i8, 7)));
             if sh.focus {
                 search.request_focus();
                 sh.focus = false;

@@ -137,6 +137,77 @@ pub mod icon {
     pub const LAYOUT_GRID: &str = "\u{e104}";
     pub const LIST: &str = "\u{e10b}";
     pub const SEARCH: &str = "\u{e154}";
+    pub const X: &str = "\u{e1b1}";
+    pub const PLAY: &str = "\u{e13f}";
+    pub const PAUSE: &str = "\u{e131}";
+    pub const ALERT: &str = "\u{e192}";
+    pub const LOCK: &str = "\u{e10e}";
+    pub const HEART: &str = "\u{e0f5}";
+    pub const SQUARE: &str = "\u{e16a}";
+    pub const COPY: &str = "\u{e0a2}";
+    pub const MINUS: &str = "\u{e11f}";
+    pub const ELLIPSIS: &str = "\u{e0ba}";
+    pub const CHECK: &str = "\u{e070}";
+    pub const CHEVRON_UP: &str = "\u{e074}";
+    pub const CHEVRON_LEFT: &str = "\u{e072}";
+    pub const LIST_FILTER: &str = "\u{e464}";
+    pub const SLIDERS: &str = "\u{e299}";
+    pub const EXTERNAL_LINK: &str = "\u{e0bd}";
+    pub const LINK: &str = "\u{e107}";
+    pub const PLUS: &str = "\u{e140}";
+    pub const ENTER: &str = "\u{e0a5}";
+    pub const ARROW_UP: &str = "\u{e04e}";
+    pub const ARROW_DOWN: &str = "\u{e046}";
+    pub const ARROW_UP_RIGHT: &str = "\u{e051}";
+    pub const INFO: &str = "\u{e0fe}";
+    pub const CIRCLE_CHECK: &str = "\u{e225}";
+    pub const CIRCLE_X: &str = "\u{e088}";
+    pub const MAXIMIZE: &str = "\u{e116}";
+    pub const MINIMIZE: &str = "\u{e11e}";
+    pub const FILTER: &str = "\u{e0d5}";
+    pub const PIN: &str = "\u{e258}";
+    pub const STAR_OFF: &str = "\u{e2af}";
+    pub const ROTATE: &str = "\u{e14b}";
+    pub const COMMAND: &str = "\u{e09e}";
+    pub const REWIND: &str = "\u{e14a}";
+    pub const WAND: &str = "\u{e35a}";
+    pub const IMAGE: &str = "\u{e0f9}";
+    pub const COMPASS: &str = "\u{e09f}";
+    pub const COLUMNS: &str = "\u{e09c}";
+    pub const CLAPPERBOARD: &str = "\u{e29a}";
+}
+
+/// Ícone Lucide e texto no mesmo rótulo, centrados na linha (botões, dicas de busca, avisos).
+/// `color` `None` usa a cor do widget (muda no hover como um texto comum).
+pub fn ic(glyph: &str, label: &str, size: f32, color: Option<Color32>) -> egui::text::LayoutJob {
+    let color = color.unwrap_or(Color32::PLACEHOLDER);
+    let fmt = |font_id: egui::FontId| egui::TextFormat { font_id, color, valign: egui::Align::Center, ..Default::default() };
+    let mut j = egui::text::LayoutJob::default();
+    j.append(glyph, 0.0, fmt(egui::FontId::new(size, icons())));
+    if !label.is_empty() {
+        j.append(label, (size * 0.45).round(), fmt(egui::FontId::proportional(size)));
+    }
+    j
+}
+
+/// [`ic`] no tamanho de texto dos botões do estilo atual (para `ui.button`, `hint_text`).
+pub fn ic_ui(ui: &egui::Ui, glyph: &str, label: &str, color: Option<Color32>) -> egui::text::LayoutJob {
+    ic(glyph, label, egui::TextStyle::Button.resolve(ui.style()).size, color)
+}
+
+/// Texto seguido de ícone ("Montar build →", "no GitHub ↗").
+pub fn ic_after(label: &str, glyph: &str, size: f32, color: Option<Color32>) -> egui::text::LayoutJob {
+    let color = color.unwrap_or(Color32::PLACEHOLDER);
+    let fmt = |font_id: egui::FontId| egui::TextFormat { font_id, color, valign: egui::Align::Center, ..Default::default() };
+    let mut j = egui::text::LayoutJob::default();
+    j.append(label, 0.0, fmt(egui::FontId::proportional(size)));
+    j.append(glyph, (size * 0.4).round(), fmt(egui::FontId::new(size, icons())));
+    j
+}
+
+/// Só o ícone, pintado centrado em `center` (botões desenhados à mão).
+pub fn paint_icon(p: &egui::Painter, center: egui::Pos2, glyph: &str, size: f32, color: Color32) -> egui::Rect {
+    p.text(center, egui::Align2::CENTER_CENTER, glyph, egui::FontId::new(size, icons()), color)
 }
 
 /// Ícone Lucide girado em volta do próprio centro (`angle` em radianos): uma seta serve para os
@@ -146,7 +217,13 @@ pub fn icon_rotated(p: &egui::Painter, center: egui::Pos2, glyph: &str, size: f3
     let half = g.size() / 2.0;
     // Gira o canto de cima à esquerda em volta do centro.
     let rot = egui::emath::Rot2::from_angle(angle);
-    let pos = center - rot * half;
+    let mut pos = center - rot * half;
+    // Parado (0° ou 180°): no grid de pixels, como o texto comum. Sem isso o ícone cai meio pixel
+    // fora da linha dos vizinhos (e fica borrado) no desktop.
+    if (angle / std::f32::consts::PI - (angle / std::f32::consts::PI).round()).abs() < 1e-3 {
+        let ppp = p.pixels_per_point();
+        pos = egui::pos2((pos.x * ppp).round() / ppp, (pos.y * ppp).round() / ppp);
+    }
     p.add(egui::epaint::TextShape::new(pos, g, color).with_angle(angle));
 }
 

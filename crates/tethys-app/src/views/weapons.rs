@@ -72,7 +72,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut WeaponsState) {
     if lib.weapons.is_empty() {
         egui::Frame::new().inner_margin(S5 as i8).show(ui, |ui| {
             empty_state(ui, "Nenhuma arma na pasta do app", "Esta biblioteca foi sincronizada antes das armas entrarem no motor. Sincronize de novo para baixá-las.");
-            if ui.button("⟳ Sincronizar agora").clicked() {
+            if ui.button(crate::theme::ic_ui(ui, crate::theme::icon::REFRESH, "Sincronizar agora", None)).clicked() {
                 cx.actions.push(Action::Sync { force_assets: false });
             }
         });
@@ -124,8 +124,8 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut WeaponsState) {
                 });
             ui.add_space(S1);
             let sw = super::search_w(ui, 260.0);
-            ui.add(egui::TextEdit::singleline(&mut st.query).hint_text("⌕  Buscar arma (PT ou EN)").desired_width(sw).margin(egui::Margin::symmetric(S2 as i8, 6)));
-            if (active > 0 || !st.query.is_empty()) && ui.add(egui::Button::new(RichText::new("✕ Limpar filtros").color(SKY)).frame(false)).clicked() {
+            ui.add(egui::TextEdit::singleline(&mut st.query).hint_text(crate::theme::ic_ui(ui, crate::theme::icon::SEARCH, "Buscar arma (PT ou EN)", None)).desired_width(sw).margin(egui::Margin::symmetric(S2 as i8, 6)));
+            if (active > 0 || !st.query.is_empty()) && ui.add(egui::Button::new(crate::theme::ic_ui(ui, crate::theme::icon::X, "Limpar filtros", Some(SKY))).frame(false)).clicked() {
                 *st = WeaponsState { grid: st.grid, sort: st.sort, ..Default::default() };
             }
         });

@@ -257,7 +257,18 @@ pub(crate) fn pill(ui: &mut egui::Ui, text: &str, kind: Btn, enabled: bool) -> R
     let kind = if enabled { kind } else { Btn::Ghost };
     let font = FontId::new(FS_CONTROL, if kind == Btn::Primary { theme::strong() } else { egui::FontFamily::Proportional });
     // PLACEHOLDER: a cor vem na pintura (layout com cor fixa ignora a cor do `galley`).
-    let g = ui.painter().layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER);
+    // Texto que começa com um ícone Lucide (área de uso privado) leva o ícone na fonte dele.
+    let lead = text.chars().next().filter(|c| ('\u{e000}'..='\u{f8ff}').contains(c));
+    let g = match lead {
+        Some(c) => {
+            let fmt = |font_id: FontId| egui::TextFormat { font_id, color: Color32::PLACEHOLDER, valign: egui::Align::Center, ..Default::default() };
+            let mut j = egui::text::LayoutJob::default();
+            j.append(&c.to_string(), 0.0, fmt(FontId::new(FS_CONTROL, theme::icons())));
+            j.append(text[c.len_utf8()..].trim_start(), (FS_CONTROL * 0.45).round(), fmt(font));
+            ui.painter().layout_job(j)
+        }
+        None => ui.painter().layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER),
+    };
     let (rect, resp) = ui.allocate_exact_size(vec2(g.size().x + 28.0, 34.0), if enabled { Sense::click() } else { Sense::hover() });
     let hov = ui.ctx().animate_bool_with_time(resp.id, enabled && resp.hovered(), crate::motion::QUICK);
     let press = ui.ctx().animate_bool_with_time(resp.id.with("p"), enabled && resp.is_pointer_button_down_on(), crate::motion::PRESS);
@@ -484,7 +495,7 @@ fn roster_panel(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, roster: &Roster)
                 if on > 0.01 {
                     let c = ar.right_bottom() - vec2(5.0, 5.0);
                     p.circle_filled(c, 6.5 * ease_out(on), CALM);
-                    p.text(c, Align2::CENTER_CENTER, "✓", FontId::proportional(9.0 * on), ON_SKY);
+                    crate::theme::paint_icon(p, c, crate::theme::icon::CHECK, (9.0 * on).max(1.0), ON_SKY);
                 }
                 text_elided(p, pos2(rect.left() + 4.0, rect.top() + 52.0), loc(&r.name), FontId::proportional(FS_LABEL - 1.0), mix(FAINT, TEXT, on), rect.width() - 8.0);
                 if let Some(s) = roster.source(r.id) {

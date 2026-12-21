@@ -95,7 +95,8 @@ pub(super) fn footer(ui: &mut egui::Ui, p: &egui::Painter, st: &mut SkyState, re
         let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
         let open = ui.ctx().animate_bool_with_time(egui::Id::unique("sky_legend_open"), st.legend_open, crate::motion::QUICK);
         p.rect(pill, 12.0, with_alpha(theme::hex_color("#0B0D14").unwrap_or(BASE), 0.85), Stroke::new(1.0, with_alpha(LINE_STRONG, 0.6 + 0.4 * hov)), egui::StrokeKind::Inside);
-        p.text(pill.center(), Align2::CENTER_CENTER, if st.legend_open { "Legenda  ⌃" } else { "Legenda  ⌄" }, FontId::proportional(FS_LABEL - 1.0), mix(MUTED, STAR, hov));
+        let g = p.layout_job(theme::ic_after("Legenda", if st.legend_open { theme::icon::CHEVRON_UP } else { theme::icon::CHEVRON_DOWN }, FS_LABEL - 1.0, Some(mix(MUTED, STAR, hov))));
+        p.galley(pill.center() - g.size() / 2.0, g, STAR);
         if resp.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
