@@ -37,6 +37,9 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 - A lista de Builds não copia mais a build do guia de cada linha a cada quadro.
 
 ### Corrigido
+- **Volta da ficha para o Céu travava.**
+  - **Causa:** cada entrada no Céu refazia os caches da conta (histórico de convocações, quem você tem, retratos do meta, linha do tempo), relendo o `conta.db` no mesmo quadro em que a animação de volta começava.
+  - **Correção:** durante a volta (1,15 s), o Céu segue com os dados da entrada anterior e se refaz uma vez no fim (`SkyState::data_stamp`). Um quadro lento no meio também não faz mais a animação pular: o relógio dela anda só um quadro.
 - **Web — barra de endereço:** colar um endereço ou usar o "voltar" do navegador só trocava a tela quando o mouse mexia. Agora o app acorda no `hashchange`/`popstate`.
 - **Equipes sem time:** mostrava dois "+ Novo time" (o tracejado da faixa e o do estado vazio). Fica só o do estado vazio.
 - **Novidades:** o separador entre versões (`---`) aparecia no fim do último item de cada versão.

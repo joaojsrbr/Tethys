@@ -141,7 +141,14 @@ pub(super) fn homecoming(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, p: 
     // grande, cercado pelas órbitas, e encolhe girando de volta para dentro da estrela; a noite
     // abre; no fim a estrela devolve a luz: onda de choque e faíscas na cor do elemento.
     const RET: f32 = 1.15;
-    if let Some((rid, t0, init)) = st.ret {
+    if let Some((rid, mut t0, init)) = st.ret {
+        // Quadro que demorou (o primeiro de volta costuma ser o mais pesado): o relógio da volta
+        // anda só um quadro, para a animação não pular o começo.
+        let late = ui.input(|i| i.unstable_dt) as f64 - 1.0 / 60.0;
+        if init && late > 0.05 {
+            t0 += late;
+            st.ret = Some((rid, t0, init));
+        }
         let k = ((t_now - t0) as f32 / RET).clamp(0.0, 1.0);
         match idx_of(rid) {
             Some(i) => {

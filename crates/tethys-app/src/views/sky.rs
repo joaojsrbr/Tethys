@@ -489,6 +489,10 @@ pub struct SkyState {
     last_t: f64,
     /// `Ctx::entered` da última entrada vista (detecta navegação, não intervalo sem quadros).
     entered: f64,
+    /// Carimbo que os caches do céu usam (conta, histórico, meta, galáxia). Na volta de uma ficha
+    /// fica o da entrada anterior até a animação acabar: refazer tudo (e reler o conta.db) no
+    /// primeiro quadro travava a volta.
+    data_stamp: f64,
     /// Fase acumulada das órbitas (segundos com a camada ligada).
     orbit_t: f64,
     /// Velocidade das órbitas (índice em `ORBIT_SPEEDS`).
@@ -631,6 +635,7 @@ impl Default for SkyState {
             enter_t: 0.0,
             last_t: -10.0,
             entered: -1.0,
+            data_stamp: -1.0,
             orbit_t: 0.0,
             orbit_speed: 0,
             hole_burst: None,
@@ -858,7 +863,11 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState) {
         }
     }
     let before = st.prefs();
+    // Os caches do céu leem `cx.entered`; aqui ele vira o carimbo do céu (`data_stamp`), que só
+    // avança quando a volta de uma ficha termina. O valor real volta no fim.
+    let real = cx.entered;
     show_inner(ui, cx, st, now);
+    cx.entered = real;
     let after = st.prefs();
     if after != before {
         crate::user::set(ui.ctx(), PREFS_KEY, &after);
@@ -886,6 +895,12 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
         }
     }
     st.last_t = now;
+    // Carimbo dos caches: o da entrada, menos durante a volta de uma ficha (aí fica o anterior,
+    // e o céu se refaz uma vez no fim da animação). Sem carimbo anterior, nada a reaproveitar.
+    if st.ret.is_none() || st.data_stamp < 0.0 {
+        st.data_stamp = st.entered;
+    }
+    cx.entered = st.data_stamp;
     // Qualquer gesto no céu durante o pulso termina o pulso (nada espera a animação).
     if now - st.enter_t < 1.7 && ui.input(|i| i.pointer.any_pressed() || i.smooth_scroll_delta.y != 0.0 || !i.keys_down.is_empty()) {
         st.enter_t = -100.0;
@@ -918,7 +933,7 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
     link::sync(st, now);
     let reduced = theme::reduced(ui.ctx());
     // Ao entrar no céu o relógio do "parado" recomeça (o cinema não liga logo ao voltar).
-    if cx.entered != st.last_entered {
+    if st.entered != st.last_entered {
         st.idle_t = now;
     }
     cinema::update(ui, st, now, reduced);
@@ -927,11 +942,11 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
 
     // Entrou na tela: os atalhos do rodapé aparecem por uns segundos; na primeira vez na sessão,
     // o céu também se enquadra (depois, a câmera fica onde você deixou).
-    if cx.entered != st.last_entered {
+    if st.entered != st.last_entered {
         if st.last_entered < 0.0 {
             st.fit_req = true;
         }
-        st.last_entered = cx.entered;
+        st.last_entered = st.entered;
         st.hints_t0 = ui.input(|i| i.time);
     }
     // Atalhos (fora de campos de texto).
