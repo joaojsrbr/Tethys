@@ -8,7 +8,6 @@ Baixadas do Google Fonts em 2026-12-07 e embutidas no binário (`include_bytes!`
 | `Inter-SemiBold.ttf` | Inter 600 | ênfase, nomes |
 | `JetBrainsMono-Regular.ttf` | JetBrains Mono 400 | números, IDs, multiplicadores |
 | `Newsreader-Regular.ttf` | Newsreader 400 | lore e histórias |
-| `Sora-SemiBold.ttf` | Sora 600 | **não é carregada** (`theme::install_fonts` não a usa); os títulos são Inter SemiBold |
 
 Todas sob a **SIL Open Font License 1.1** (https://openfontlicense.org).
 
