@@ -1,0 +1,21 @@
+[package]
+name = "tethys-input"
+description = "TETHYS — overlay de botões: mostra por cima do jogo os comandos do teclado, mouse e controle."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "tethys-input"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+serde_json.workspace = true
+tethys-sync.workspace = true
+image.workspace = true
+egui = "0.38"
+eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts"] }
+
+[build-dependencies]
+winresource = "0.1"

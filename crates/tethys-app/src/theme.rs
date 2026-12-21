@@ -175,6 +175,15 @@ pub mod icon {
     pub const COMPASS: &str = "\u{e09f}";
     pub const COLUMNS: &str = "\u{e09c}";
     pub const CLAPPERBOARD: &str = "\u{e29a}";
+    pub const KEYBOARD: &str = "\u{e283}";
+    pub const GAMEPAD: &str = "\u{e0e2}";
+    pub const SHIELD_CHECK: &str = "\u{e1fe}";
+    pub const MOVE: &str = "\u{e124}";
+    pub const SCALING: &str = "\u{e2eb}";
+    pub const POWER: &str = "\u{e143}";
+    pub const EYE: &str = "\u{e0be}";
+    pub const EYE_OFF: &str = "\u{e0bf}";
+    pub const GRIP: &str = "\u{e0ee}";
 }
 
 /// Ícone Lucide e texto no mesmo rótulo, centrados na linha (botões, dicas de busca, avisos).

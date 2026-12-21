@@ -348,6 +348,9 @@ pub fn show(
                 for sec in [Section::Convene, Section::Builds, Section::Teams, Section::Damage] {
                     draw(ui, section_item(sec, &root));
                 }
+                // O overlay roda à parte, no Windows: a versão web não tem.
+                #[cfg(not(target_arch = "wasm32"))]
+                draw(ui, section_item(Section::Overlay, &root));
             });
             group(ui, k, "Mundo", None, s.closed_groups, |ui| {
                 for sec in [Section::Factions, Section::Regions, Section::Timeline, Section::Glossary] {
@@ -532,8 +535,8 @@ fn stretch_indicator(ctx: &egui::Context, r: Rect, origin: f32, reduced: bool) -
 }
 
 fn section_item(s: Section, root: &View) -> Item<'static> {
-    // Convene, Builds e Equipes já existem; as outras seções ainda não.
-    let available = matches!(s, Section::Convene | Section::Builds | Section::Teams);
+    // Convene, Builds, Equipes e o overlay já existem; as outras seções ainda não.
+    let available = matches!(s, Section::Convene | Section::Builds | Section::Teams | Section::Overlay);
     Item { icon: Icon::Glyph(s.icon()), text: s.title(), badge: (!available).then(|| "em breve".into()), target: View::Section(s), selected: *root == View::Section(s), current: false, available }
 }
 

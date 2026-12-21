@@ -47,7 +47,7 @@ function build() {
   return new Promise(resolve => {
     const t0 = Date.now();
     log(`compilando (${profile})…`);
-    const args = ['build', '-p', 'tethys-app', ...(release ? ['--release'] : [])];
+    const args = ['build', '-p', 'tethys-app', '-p', 'tethys-input', ...(release ? ['--release'] : [])];
     const p = spawn(CARGO, args, { cwd: ROOT, stdio: 'inherit' });
     p.on('exit', code => {
       const s = ((Date.now() - t0) / 1000).toFixed(1);
@@ -84,6 +84,16 @@ function stop() {
 function start() {
   fs.mkdirSync(RUN_DIR, { recursive: true });
   fs.copyFileSync(BUILT, RUN_EXE);
+  // O overlay de botões (aba Overlay no jogo) mora ao lado do app. Aberto, o arquivo está em
+  // uso: fica o anterior até fechar.
+  const overlay = path.join(path.dirname(BUILT), WIN ? 'tethys-input.exe' : 'tethys-input');
+  if (fs.existsSync(overlay)) {
+    try {
+      fs.copyFileSync(overlay, path.join(RUN_DIR, path.basename(overlay)));
+    } catch {
+      log('overlay aberto: fica a versão anterior até fechar');
+    }
+  }
   const proc = spawn(RUN_EXE, appArgs, { cwd: ROOT, env, stdio: 'inherit' });
   app = proc;
   log(`app aberto${appArgs.length ? ` (${appArgs.join(' ')})` : ''}`);

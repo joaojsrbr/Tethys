@@ -7,7 +7,7 @@
 //   npm run release -- --channel beta  canal gravado no manifesto (padrão: stable)
 //
 // Saída em dist/<versão>/:
-//   tethys-<versão>-<plataforma>-portable.zip   tethys(.exe) + tethys-sync(.exe) + tethys.ico + README + LICENSE + VERSION
+//   tethys-<versão>-<plataforma>-portable.zip   tethys(.exe) + tethys-sync(.exe) + tethys-input(.exe) + tethys.ico + README + LICENSE + VERSION
 //   tethys-<versão>-<plataforma>-setup.exe      instalador (Inno Setup; só no Windows e se o ISCC existir)
 //   SHA256SUMS                                  hash de cada artefato (formato do sha256sum)
 //   latest.json                                 manifesto que o auto-update vai ler (ver docs/BUILD.md)
@@ -106,13 +106,13 @@ if (!flag('--skip-checks')) {
   run(CARGO, ['clippy', '--workspace', '--all-targets', '--', '-D', 'warnings'], 'clippy (avisos viram erro)');
   run(CARGO, ['test', '--workspace'], 'testes');
 }
-run(CARGO, ['build', '--release', '-p', 'tethys-app', '-p', 'tethys-cli'], 'compilando em release');
+run(CARGO, ['build', '--release', '-p', 'tethys-app', '-p', 'tethys-cli', '-p', 'tethys-input'], 'compilando em release');
 
 const out = path.join(ROOT, 'dist', version);
 const stage = path.join(out, 'stage');
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(stage, { recursive: true });
-const bins = [`tethys${EXE}`, `tethys-sync${EXE}`];
+const bins = [`tethys${EXE}`, `tethys-sync${EXE}`, `tethys-input${EXE}`];
 for (const b of bins) {
   const from = path.join(ROOT, 'target', 'release', b);
   if (!fs.existsSync(from)) die(`não achei ${from}`);

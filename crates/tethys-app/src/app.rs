@@ -28,6 +28,8 @@ pub enum Section {
     Regions,
     Timeline,
     Glossary,
+    /// Overlay de botões no jogo (só no app nativo: abre um processo à parte, como administrador).
+    Overlay,
 }
 
 impl Section {
@@ -44,6 +46,7 @@ impl Section {
             Section::Regions => "Regiões",
             Section::Timeline => "Linha do tempo",
             Section::Glossary => "Glossário",
+            Section::Overlay => "Overlay no jogo",
         }
     }
     pub fn icon(self) -> &'static str {
@@ -60,6 +63,7 @@ impl Section {
             Section::Regions => theme::icon::MAP,
             Section::Timeline => theme::icon::HISTORY,
             Section::Glossary => theme::icon::BOOK_OPEN,
+            Section::Overlay => theme::icon::KEYBOARD,
         }
     }
 }
@@ -521,6 +525,8 @@ pub struct TethysApp {
     sky_view: views::sky::SkyState,
     convene: views::convene::ConveneState,
     teams: views::teams::TeamsState,
+    #[cfg(not(target_arch = "wasm32"))]
+    overlay: views::overlay::OverlayState,
     builds: views::builds::BuildsState,
     sources: SourcesState,
     page: views::resonator::PageState,
@@ -687,6 +693,8 @@ fn start_view_from_args() -> Option<View> {
             "weapons" => Some(View::Weapons),
             "echoes" => Some(View::Echoes),
             "monsters" => Some(View::Monsters),
+            "teams" => Some(View::Section(Section::Teams)),
+            "overlay" => Some(View::Section(Section::Overlay)),
             _ => None,
         },
     }
@@ -844,6 +852,8 @@ impl TethysApp {
             sky_view: Default::default(),
             convene: Default::default(),
             teams: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            overlay: Default::default(),
             builds: Default::default(),
             page: Default::default(),
             palette: Palette::default(),
@@ -1587,6 +1597,8 @@ impl TethysApp {
             entry(Kind::Command, "Novidades", "Ir para · o que mudou em cada versão".into(), Action::Go(View::News)),
             entry(Kind::Command, "Plano de farm", "Ir para · materiais que faltam".into(), Action::Go(View::Farm)),
             entry(Kind::Command, "Equipes", "Ir para · times com quem você tem".into(), Action::Go(View::Section(Section::Teams))),
+            #[cfg(not(target_arch = "wasm32"))]
+            entry(Kind::Command, "Overlay no jogo", "Ir para · botões que você aperta, por cima do jogo".into(), Action::Go(View::Section(Section::Overlay))),
             entry(Kind::Command, "Sincronizar agora", "Ctrl+Shift+S".into(), Action::Sync { force_assets: false }),
             entry(
                 Kind::Command,
@@ -2204,6 +2216,8 @@ impl eframe::App for TethysApp {
                 View::Section(Section::Convene) => views::convene::show(ui, &mut cx, &mut self.convene),
                 View::Section(Section::Teams) => views::teams::show(ui, &mut cx, &mut self.teams),
                 View::Section(Section::Builds) => views::builds::show(ui, &mut cx, &mut self.builds),
+                #[cfg(not(target_arch = "wasm32"))]
+                View::Section(Section::Overlay) => views::overlay::show(ui, &mut cx, &mut self.overlay),
                 View::Section(s) => views::section(ui, s),
             });
             });

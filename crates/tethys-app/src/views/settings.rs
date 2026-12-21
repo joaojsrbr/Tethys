@@ -201,7 +201,7 @@ fn updates(ui: &mut egui::Ui, cx: &mut Ctx, u: &UpdateInfo) {
 }
 
 /// Título de seção: mais forte que a descrição (hierarquia), descrição logo abaixo.
-fn section(ui: &mut egui::Ui, title: &str, sub: &str) {
+pub(crate) fn section(ui: &mut egui::Ui, title: &str, sub: &str) {
     ui.label(theme::title(title, FS_PANEL_TITLE));
     if !sub.is_empty() {
         ui.add_space(2.0);
@@ -217,7 +217,7 @@ fn row(ui: &mut egui::Ui, title: &str, sub: &str, add: impl FnOnce(&mut egui::Ui
 /// Linha de ajuste: título e explicação à esquerda, controle à direita. O controle entra
 /// primeiro e o texto quebra no que sobra (nunca passa por baixo dele). Em tela estreita, um
 /// controle largo (`small` falso) desce para uma linha própria.
-fn row_with(ui: &mut egui::Ui, title: &str, sub: &str, small: bool, add: impl FnOnce(&mut egui::Ui)) {
+pub(crate) fn row_with(ui: &mut egui::Ui, title: &str, sub: &str, small: bool, add: impl FnOnce(&mut egui::Ui)) {
     let text = |ui: &mut egui::Ui| {
         ui.spacing_mut().item_spacing.y = 2.0;
         ui.label(RichText::new(title).color(STAR).size(FS_CONTROL));
@@ -246,7 +246,7 @@ fn row_with(ui: &mut egui::Ui, title: &str, sub: &str, small: bool, add: impl Fn
 }
 
 /// Linha com interruptor; devolve true se mudou.
-fn toggle_row(ui: &mut egui::Ui, on: &mut bool, title: &str, sub: &str) -> bool {
+pub(crate) fn toggle_row(ui: &mut egui::Ui, on: &mut bool, title: &str, sub: &str) -> bool {
     let mut changed = false;
     row_with(ui, title, sub, true, |ui| {
         let (r, resp) = ui.allocate_exact_size(vec2(38.0, 22.0), Sense::click());

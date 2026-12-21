@@ -3543,6 +3543,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "tethys-input"
+version = "0.1.9"
+dependencies = [
+ "anyhow",
+ "eframe",
+ "egui",
+ "image",
+ "serde_json",
+ "tethys-sync",
+ "winresource",
+]
+
+[[package]]
 name = "tethys-sync"
 version = "0.1.9"
 dependencies = [

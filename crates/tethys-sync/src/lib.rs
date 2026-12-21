@@ -21,6 +21,7 @@ pub mod echo_tables;
 pub mod kuro_guides;
 pub mod model;
 pub mod nanoka;
+pub mod overlay;
 pub mod raw;
 pub mod source;
 pub mod text;

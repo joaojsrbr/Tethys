@@ -5,6 +5,8 @@ pub mod catalog;
 pub mod convene;
 pub mod home;
 pub mod news;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod overlay;
 pub mod echoes;
 pub mod farm;
 pub mod weapons;
