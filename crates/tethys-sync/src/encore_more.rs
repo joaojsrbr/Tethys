@@ -17,6 +17,16 @@ fn arr(v: &Value) -> Vec<Value> {
     v.as_array().cloned().unwrap_or_default()
 }
 
+/// Custo do eco pelo grupo de sorteio do atributo principal (501 = 4, 502 = 3, 503 = 1).
+fn echo_cost(v: &Value) -> Option<u8> {
+    match v["MainProp"]["RandGroupId"].as_u64()? {
+        501 => Some(4),
+        502 => Some(3),
+        503 => Some(1),
+        _ => None,
+    }
+}
+
 /// Do detalhe de um Echo: (id do efeito, peças, texto já com os valores, se a fonte trouxer).
 /// `FetterDetails[nome].EffectDescriptions` segue a ordem do `FetterMap` do grupo.
 fn fetters_of(v: &Value) -> Vec<(u32, u32, Option<String>)> {
@@ -159,15 +169,19 @@ impl Encore {
                 });
             }
             let element_id = e["Element"]["Id"].as_u64().map(|x| x as u32).filter(|x| *x != 0);
+            let class = e["Rarity"].as_u64().unwrap_or(0) as u8;
             batch.echoes.push(Echo {
                 id: id as u32,
                 name: Self::localized(&by_lang, id, "Name"),
-                class: e["Rarity"].as_u64().unwrap_or(0) as u8,
+                class,
                 element_id,
                 icon: icon.map(|a| a.path),
                 sonatas: sets,
                 source_order: order as u32,
                 has_detail: false,
+                // Refeitos pelo detalhe (grupo do atributo principal, tipo e qualidade).
+                cost: cost_of_class(class),
+                equippable: false,
             });
         }
 
@@ -206,6 +220,10 @@ impl Encore {
             };
             if let Some(e) = batch.echoes.iter_mut().find(|e| e.id == id) {
                 e.has_detail = true;
+                if let Some(c) = echo_cost(&v) {
+                    e.cost = Some(c);
+                }
+                e.equippable = v["PhantomType"].as_u64() == Some(1) && v["QualityId"].as_u64() == Some(5);
             }
             batch.echo_details.push(d);
         }

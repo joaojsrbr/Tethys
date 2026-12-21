@@ -34,6 +34,8 @@ pub struct Batch {
     /// Ids equivalentes que a fonte declara (ex.: as duas variantes do Rover de um elemento).
     /// O motor troca o id que a biblioteca não conhece pelo equivalente que ela conhece.
     pub id_aliases: Vec<(u32, u32)>,
+    /// Sistema de ecos do jogo (tabelas do cliente).
+    pub echo_system: Option<EchoSystem>,
 }
 
 /// O que uma fonte secundária acrescenta à ficha de um Resonator (sem substituir nada).
@@ -43,6 +45,7 @@ pub struct ResonatorExtra {
     pub recommended_weapons: Vec<u32>,
     pub level_exp: Vec<u32>,
     pub team: Option<TeamRec>,
+    pub build: Option<GuideBuild>,
 }
 
 /// `raw_sink(caminho_relativo, bytes)` guarda a resposta bruta para auditoria e proveniência.

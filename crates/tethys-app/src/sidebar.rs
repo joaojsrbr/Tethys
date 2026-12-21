@@ -531,8 +531,8 @@ fn stretch_indicator(ctx: &egui::Context, r: Rect, origin: f32, reduced: bool) -
 }
 
 fn section_item(s: Section, root: &View) -> Item<'static> {
-    // Convene e Equipes já existem; as outras seções ainda não.
-    let available = matches!(s, Section::Convene | Section::Teams);
+    // Convene, Builds e Equipes já existem; as outras seções ainda não.
+    let available = matches!(s, Section::Convene | Section::Builds | Section::Teams);
     Item { icon: Icon::Glyph(s.icon()), text: s.title(), badge: (!available).then(|| "em breve".into()), target: View::Section(s), selected: *root == View::Section(s), current: false, available }
 }
 

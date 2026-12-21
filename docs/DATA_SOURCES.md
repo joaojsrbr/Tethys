@@ -56,6 +56,12 @@ Observações do formato:
 
 - `/role/avatar/list`: ids dos personagens (`roleGbId`, os mesmos ids do jogo).
 - `/introduction/list?roleGbId={id}` com o cabeçalho `x-language`: guias do personagem. Cada um traz `teammateRecommends`, duas vagas com `main` + `spares`.
+- `/introduction/info?id={guia}` (em inglês), só para o guia mais curtido → `GuideBuild` na ficha:
+  - formações de ecos (custos de cada encaixe, atributo principal, eco principal e sonatas com o número de peças);
+  - armas na ordem do guia, metas de atributo e a ordem de evolução das habilidades;
+  - autor, curtidas, quantos guias e a data da última edição.
+  - O guia **não** diz nível nem sub-atributos dos ecos: na tela Builds eles começam vazios e são seus.
+  - Na web, o `web-guides.js` espelha a resposta em `guides/info-{id}.json`.
 - `TeamRec` na ficha:
   - a equipe do guia **mais curtido** (`slots`);
   - autor e curtidas desse guia;
@@ -65,13 +71,24 @@ Observações do formato:
 - "O que a equipe cobre" soma as funções oficiais (`tags` da Encore) dos três membros. Não é dado desta fonte, só o cruzamento das duas.
 - Em 2026-12-08: 58 dos 61 Resonators têm equipe.
 
+## Tabelas do jogo (sistema de ecos) — em uso
+
+`Arikatsu/WutheringWaves_Data`, tabelas brutas do cliente (`BinData`, via raw.githubusercontent). Liga/desliga em **Configurações → Fontes de dados** (padrão: ligada; na CLI, `--no-tables`). As sete tabelas ficam cruas em `raw/echo_tables/`.
+
+- `phantom/phantommainproperty` + `phantommainpropitem`: atributos principais e o fixo de cada custo (grupos 501 = custo 4, 502 = custo 3, 503 = custo 1), com o valor base.
+- `phantom/phantomgrowth`: crescimento por nível (no nível +25 o principal vale 5× o base).
+- `phantom/phantomquality`: nível máximo (25) e os níveis que abrem sub-atributos (5, 10, 15, 20, 25).
+- `common_param/commonparam`: custo total da formação (12).
+- `property/propertyindex`: nomes, se o valor é porcentagem e o elemento do bônus de dano.
+- `phantom/phantomsubproperty`: quais sub-atributos existem. **Os valores possíveis de cada sub-atributo não estão nas tabelas** (o jogo sorteia de uma tabela no servidor). Por isso vêm de uma tabela da comunidade (wuwa.uk, conferida com wutheringwaves.party), fixa no código (`SUB_ROLLS`), e a tela diz a origem.
+- O custo de cada eco vem do `MainProp.RandGroupId` da Encore (ou da classe, quando faltar). Só ecos de qualidade 5 que vão na formação entram na escolha.
+
 ## Fontes candidatas (não integradas)
 
 - [wuwa-character-build-db](https://github.com/TheInternetUse7/wuwa-character-build-db): JSON com atributos, multiplicadores e recomendações de build.
 - [Sjnn/resonance-data](https://github.com/Sjnn/resonance-data): personagens, armas, chefes e Echoes por pasta.
-- Arikatsu/WutheringWaves_Data: tabelas brutas do jogo (usado por outros projetos).
 - **Pasta do jogo** (instalação local): versão instalada e o log de Convene para o pity tracker. Ainda vai ser estudada.
 
 ## Seções sem fonte
 
-Builds, Equipes, Calculadora de dano, Convene, Facções, Regiões, Linha do tempo e Glossário aparecem no app com o estado "Sem dados nesta versão" até uma fonte cobri-las.
+Calculadora de dano, Facções, Regiões, Linha do tempo e Glossário aparecem no app com o estado "Sem dados nesta versão" até uma fonte cobri-las.

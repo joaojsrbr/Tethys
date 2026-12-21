@@ -125,6 +125,8 @@ pub fn load_library(conn: &Connection) -> Result<Option<Library>> {
         monsters: list(conn, "monster")?,
         // Fica em `meta` (lista pequena): não muda o esquema versionado. Sync antigo: vazio.
         regions: meta_get(conn, "regions")?.map(|s| serde_json::from_str(&s)).transpose()?.unwrap_or_default(),
+        // Também em `meta`: um registro só. Sync antigo, ou sem a fonte: `None`.
+        echo_system: meta_get(conn, "echo_system")?.and_then(|s| serde_json::from_str(&s).ok()),
         index: Default::default(),
     };
     lib.build_index();
@@ -221,6 +223,10 @@ pub fn write_snapshot(conn: &mut Connection, s: Snapshot) -> Result<()> {
     }
     put_meta(&tx, "library_meta", &s.library.meta)?;
     put_meta(&tx, "regions", &s.library.regions)?;
+    tx.execute("DELETE FROM meta WHERE key = 'echo_system'", [])?;
+    if let Some(es) = &s.library.echo_system {
+        put_meta(&tx, "echo_system", es)?;
+    }
     let lib = s.library;
     put_list(&tx, "element", lib.elements.iter().map(|x| (x.id, x)))?;
     put_list(&tx, "weapon_type", lib.weapon_types.iter().map(|x| (x.id, x)))?;
@@ -336,6 +342,7 @@ mod tests {
             sonatas: vec![],
             monsters: vec![],
             regions: vec![Region { id: 1, name: [("pt".into(), "Huanglong".into())].into(), logo: Some("assets/a.png".into()) }],
+            echo_system: None,
             index: Default::default(),
         };
         lib.build_index();

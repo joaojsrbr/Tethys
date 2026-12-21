@@ -140,6 +140,8 @@ pub enum Action {
     OpenMonster(u32),
     /// Equipes, montando um time com este Resonator de principal.
     BuildTeam(u32),
+    /// Builds, com este Resonator aberto.
+    OpenBuild(u32),
     /// Equipes, com um time já completo (laço no Céu): principal e colegas.
     NewTeam(u32, Vec<u32>),
     /// Escala da interface escolhida pelo usuário (1.0 = automática pura).
@@ -489,6 +491,7 @@ pub struct TethysApp {
     sky_view: views::sky::SkyState,
     convene: views::convene::ConveneState,
     teams: views::teams::TeamsState,
+    builds: views::builds::BuildsState,
     sources: SourcesState,
     page: views::resonator::PageState,
     palette: Palette,
@@ -801,6 +804,7 @@ impl TethysApp {
             sky_view: Default::default(),
             convene: Default::default(),
             teams: Default::default(),
+            builds: Default::default(),
             page: Default::default(),
             palette: Palette::default(),
             actions: vec![],
@@ -831,7 +835,7 @@ impl TethysApp {
 
     /// Endereço da tela aberta (`#resonator/yangyang`); `None` no Início/Céu.
     fn route_hash(&self) -> Option<String> {
-        crate::route::encode(&self.view, self.store.library.as_deref(), self.echoes.sonata, self.monsters.selected)
+        crate::route::encode(&self.view, self.store.library.as_deref(), self.echoes.sonata, self.monsters.selected, self.builds.sel)
     }
 
     /// Barra de endereço (web) ou `--link` (desktop): abre a tela pedida e mantém o endereço em dia.
@@ -842,6 +846,7 @@ impl TethysApp {
             crate::route::Route::View(v) => Action::Go(v),
             crate::route::Route::Monster(id) => Action::OpenMonster(id),
             crate::route::Route::Sonata(id) => Action::OpenSonata(id),
+            crate::route::Route::Build(id) => Action::OpenBuild(id),
         });
     }
 
@@ -861,6 +866,7 @@ impl TethysApp {
         self.saved_farm = self.farm.clone();
         self.convene = Default::default();
         self.teams = Default::default();
+        self.builds = Default::default();
         self.sky_view = Default::default();
         crate::roster::forget(ctx);
     }
@@ -958,6 +964,11 @@ impl TethysApp {
                     self.teams.start_with_team(ctx, &self.store.data_dir, main, &mates);
                     self.sky_menu = false;
                     self.go(View::Section(Section::Teams));
+                }
+                Action::OpenBuild(id) => {
+                    self.builds.open(id);
+                    self.sky_menu = false;
+                    self.go(View::Section(Section::Builds));
                 }
                 Action::BuildTeam(id) => {
                     self.teams.start_with(ctx, &self.store.data_dir, id);
@@ -1980,6 +1991,7 @@ impl eframe::App for TethysApp {
                 View::News => views::news::show(ui, &mut cx, &mut self.news),
                 View::Section(Section::Convene) => views::convene::show(ui, &mut cx, &mut self.convene),
                 View::Section(Section::Teams) => views::teams::show(ui, &mut cx, &mut self.teams),
+                View::Section(Section::Builds) => views::builds::show(ui, &mut cx, &mut self.builds),
                 View::Section(s) => views::section(ui, s),
             });
             });

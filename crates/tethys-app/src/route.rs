@@ -20,6 +20,8 @@ pub enum Route {
     Monster(u32),
     /// Echoes filtrados por esta Sonata.
     Sonata(u32),
+    /// Builds com a build deste Resonator aberta.
+    Build(u32),
 }
 
 /// Telas sem id: (chave no endereço, tela).
@@ -80,7 +82,7 @@ fn find<'a>(key: &str, items: impl Iterator<Item = (u32, &'a Localized)> + Clone
 
 /// O endereço (com `#`) da tela aberta. `None` = a tela não tem endereço próprio (Início e Céu,
 /// que cuidam do `#ceu`; telas "em breve").
-pub fn encode(view: &View, lib: Option<&Library>, sonata: Option<u32>, monster: Option<u32>) -> Option<String> {
+pub fn encode(view: &View, lib: Option<&Library>, sonata: Option<u32>, monster: Option<u32>, build: Option<u32>) -> Option<String> {
     let kind = |k: &str, key: String| Some(format!("#{k}/{key}"));
     match view {
         View::Home | View::Sky => None,
@@ -108,6 +110,11 @@ pub fn encode(view: &View, lib: Option<&Library>, sonata: Option<u32>, monster: 
             let lib = lib?;
             let m = lib.monster(monster?)?;
             kind("inimigo", name_key(m.id, &m.name, lib.monsters.iter().map(|x| &x.name)))
+        }
+        View::Section(Section::Builds) if build.is_some() => {
+            let lib = lib?;
+            let r = lib.resonator(build?)?;
+            kind("build", name_key(r.id, &r.name, lib.resonators.iter().map(|x| &x.name)))
         }
         v => pages().into_iter().find(|(_, p)| p == v).map(|(k, _)| format!("#{k}")),
     }
@@ -147,6 +154,7 @@ pub fn parse(hash: &str, lib: Option<&Library>) -> Parsed {
         "echo" => find(&key, lib.echoes.iter().map(|x| (x.id, &x.name))).map(|i| Route::View(View::Echo(i))),
         "sonata" => find(&key, lib.sonatas.iter().map(|x| (x.id, &x.name))).map(Route::Sonata),
         "inimigo" => find(&key, lib.monsters.iter().map(|x| (x.id, &x.name))).map(Route::Monster),
+        "build" => find(&key, lib.resonators.iter().map(|x| (x.id, &x.name))).map(Route::Build),
         _ => return Parsed::None,
     };
     r.map_or(Parsed::Unknown, Parsed::Route)
@@ -280,10 +288,10 @@ mod tests {
     #[test]
     fn telas_sem_id_vao_e_voltam() {
         for (k, v) in pages() {
-            assert_eq!(encode(&v, None, None, None).as_deref(), Some(format!("#{k}").as_str()));
+            assert_eq!(encode(&v, None, None, None, None).as_deref(), Some(format!("#{k}").as_str()));
             assert_eq!(parse(&format!("#{k}"), None), Parsed::Route(Route::View(v)));
         }
-        assert_eq!(encode(&View::Home, None, None, None), None);
+        assert_eq!(encode(&View::Home, None, None, None, None), None);
         assert_eq!(parse("#ceu?modo=linha", None), Parsed::None);
         assert_eq!(parse("", None), Parsed::None);
         assert_eq!(parse("#resonator/yangyang", None), Parsed::Later);

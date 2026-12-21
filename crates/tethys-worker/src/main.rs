@@ -89,6 +89,10 @@ mod web {
         if path == "/role/avatar/list" {
             return Some("./guides/roles.json".into());
         }
+        if let Some(g) = path.strip_prefix("/introduction/info?id=") {
+            let g: u32 = g.parse().ok()?;
+            return Some(format!("./guides/info-{g}.json"));
+        }
         let id: u32 = path.strip_prefix("/introduction/list?roleGbId=")?.parse().ok()?;
         Some(format!("./guides/intro-{id}.json"))
     }

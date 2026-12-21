@@ -420,6 +420,7 @@ impl Encore {
             recommended_weapons: vec![],
             level_exp: vec![],
             team: None,
+            build: None,
         }
     }
 }

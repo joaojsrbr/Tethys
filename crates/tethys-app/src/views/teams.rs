@@ -246,14 +246,14 @@ fn swap_for(store: &Store, roster: &Roster, main: u32, t: &SavedTeam, missing: u
 // ---------------------------------------------------------------------------
 
 #[derive(Clone, Copy, PartialEq)]
-enum Btn {
+pub(crate) enum Btn {
     Primary,
     Ghost,
 }
 
 /// Botão em cápsula com hover e pressão. Desabilitado vira sempre o fantasma apagado (o primário
 /// claro desabilitado ficava um bloco branco com texto ilegível).
-fn pill(ui: &mut egui::Ui, text: &str, kind: Btn, enabled: bool) -> Response {
+pub(crate) fn pill(ui: &mut egui::Ui, text: &str, kind: Btn, enabled: bool) -> Response {
     let kind = if enabled { kind } else { Btn::Ghost };
     let font = FontId::new(FS_CONTROL, if kind == Btn::Primary { theme::strong() } else { egui::FontFamily::Proportional });
     // PLACEHOLDER: a cor vem na pintura (layout com cor fixa ignora a cor do `galley`).
@@ -289,13 +289,13 @@ fn badge(p: &egui::Painter, at: Pos2, text: &str, color: Color32) -> Rect {
 }
 
 /// Contorno tracejado de um retângulo (vaga vazia).
-fn dashed_rect(p: &egui::Painter, r: Rect, stroke: Stroke) {
+pub(crate) fn dashed_rect(p: &egui::Painter, r: Rect, stroke: Stroke) {
     let pts = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
     p.extend(egui::Shape::dashed_line(&pts, stroke, 6.0, 5.0));
 }
 
 /// Segmentado com o marcador deslizando entre as opções.
-fn segmented(ui: &mut egui::Ui, id: &str, labels: &[&str], sel: usize) -> Option<usize> {
+pub(crate) fn segmented(ui: &mut egui::Ui, id: &str, labels: &[&str], sel: usize) -> Option<usize> {
     let font = FontId::proportional(FS_CONTROL);
     let ws: Vec<f32> = labels.iter().map(|l| ui.painter().layout_no_wrap((*l).to_owned(), font.clone(), TEXT).size().x + 28.0).collect();
     let (rect, _) = ui.allocate_exact_size(vec2(ws.iter().sum::<f32>() + 6.0, 36.0), Sense::hover());

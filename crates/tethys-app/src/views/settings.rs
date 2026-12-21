@@ -99,11 +99,17 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, bg: &mut BgSettings, reduce_motion:
                 ui,
                 &mut sources.kuro_guides,
                 "Guias oficiais (Kuro)",
-                "Equipes recomendadas nos guias da plataforma oficial da Kuro: a do guia mais curtido e em quantos guias cada colega aparece. Só ids de personagem e o autor do guia.",
+                "Equipes e builds recomendadas nos guias da plataforma oficial da Kuro: a equipe e a build do guia mais curtido e em quantos guias cada colega aparece. Só ids, números, nomes de atributo e o autor do guia.",
+            );
+            toggle_row(
+                ui,
+                &mut sources.echo_tables,
+                "Tabelas do jogo (sistema de ecos)",
+                "Atributo principal e fixo de cada custo, crescimento por nível, sub-atributos e custo máximo da formação, do dump público do cliente (Arikatsu/WutheringWaves_Data, no GitHub). Usado em Builds.",
             );
             // Fontes do último sync × escolha atual: avisa e oferece aplicar agora.
             let used: Vec<String> = cx.store.library.as_ref().map(|l| l.meta.sources.iter().map(|s| s.id.clone()).collect()).unwrap_or_default();
-            let differs = used.iter().any(|s| s == "nanoka") != sources.nanoka || used.iter().any(|s| s == "kuro_guides") != sources.kuro_guides;
+            let differs = used.iter().any(|s| s == "nanoka") != sources.nanoka || used.iter().any(|s| s == "kuro_guides") != sources.kuro_guides || used.iter().any(|s| s == "echo_tables") != sources.echo_tables;
             if !used.is_empty() && differs {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("O arquivo atual foi sincronizado com outra escolha de fontes.").color(MUTED).size(FS_LABEL));

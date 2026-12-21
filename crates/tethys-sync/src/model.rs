@@ -33,6 +33,9 @@ pub struct Library {
     /// Países do jogo com o emblema oficial (Encore, relatórios de exploração).
     #[serde(default)]
     pub regions: Vec<Region>,
+    /// Sistema de ecos do jogo (tabelas do cliente). `None` sem essa fonte no sync.
+    #[serde(default)]
+    pub echo_system: Option<EchoSystem>,
     /// Posição de cada id nas listas (montado ao carregar; não é gravado).
     #[serde(skip)]
     pub index: LibIndex,
@@ -236,6 +239,9 @@ pub struct ResonatorDetail {
     /// Equipe recomendada nos guias oficiais da Kuro (guide-server.aki-game.net).
     #[serde(default)]
     pub team: Option<TeamRec>,
+    /// Build do guia mais curtido (mesma plataforma).
+    #[serde(default)]
+    pub build: Option<GuideBuild>,
 }
 
 /// Equipe de um Resonator segundo os guias da plataforma oficial da Kuro.
@@ -490,6 +496,24 @@ pub struct Echo {
     pub source_order: u32,
     #[serde(default)]
     pub has_detail: bool,
+    /// Custo do eco (1, 3 ou 4), pelo grupo do atributo principal (`MainProp.RandGroupId`) ou,
+    /// sem ele, pela classe (nos ecos que trazem o grupo, classe e custo batem sempre).
+    #[serde(default)]
+    pub cost: Option<u8>,
+    /// Dá para equipar numa build: eco normal (`PhantomType` 1; o 2 são cópias de evento com o
+    /// mesmo nome) que pode sair dourado (`QualityId` 5).
+    #[serde(default)]
+    pub equippable: bool,
+}
+
+/// Custo do eco pela classe (0 Comum = 1, 1 Elite = 3, 2 Soberano e 3 Calamidade = 4).
+pub fn cost_of_class(class: u8) -> Option<u8> {
+    match class {
+        0 => Some(1),
+        1 => Some(3),
+        2 | 3 => Some(4),
+        _ => None,
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -546,4 +570,159 @@ pub struct Region {
     pub name: Localized,
     /// Emblema da facção do país (`IconForceLogo`), branco com transparência.
     pub logo: Option<AssetPath>,
+}
+
+// ---------------------------------------------------------------------------
+// Builds — sistema de ecos (tabelas do cliente) e build dos guias da Kuro
+// ---------------------------------------------------------------------------
+
+/// Sistema de ecos dourados (5★) do jogo. Fonte: tabelas do cliente (`echo_tables`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct EchoSystem {
+    /// Custo máximo da formação (`PhantomTotalCost`).
+    pub total_cost: u32,
+    pub max_level: u32,
+    /// Níveis que liberam cada sub-atributo.
+    pub sub_unlock: Vec<u32>,
+    /// Multiplicador do valor base por nível (índice = nível; ×5 no +25).
+    pub growth: Vec<f64>,
+    /// Atributos principais e o fixo de cada custo.
+    pub costs: Vec<CostStats>,
+    /// Tipos de sub-atributo, cada um com os valores que pode sortear.
+    pub subs: Vec<EchoStat>,
+    /// De onde vêm os valores do sorteio (não estão no cliente).
+    pub rolls_source: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CostStats {
+    pub cost: u8,
+    pub stats: Vec<EchoStat>,
+    pub fixed: EchoStat,
+}
+
+/// Atributo de eco. `key` = id da propriedade do jogo, com `%` quando é porcentagem (`"8%"` taxa
+/// crítica, `"10007"` ATQ fixo, `"10007%"` ATQ%).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct EchoStat {
+    pub key: String,
+    pub pct: bool,
+    /// Bônus de dano deste elemento (id da biblioteca).
+    #[serde(default)]
+    pub element_id: Option<u32>,
+    /// Valor no +0 (principal e fixo), na unidade da tela.
+    #[serde(default)]
+    pub base: f64,
+    /// Valores do sorteio (sub-atributos), do menor ao maior.
+    #[serde(default)]
+    pub rolls: Vec<f64>,
+}
+
+impl EchoSystem {
+    pub fn cost(&self, cost: u8) -> Option<&CostStats> {
+        self.costs.iter().find(|c| c.cost == cost)
+    }
+    pub fn sub(&self, key: &str) -> Option<&EchoStat> {
+        self.subs.iter().find(|s| s.key == key)
+    }
+    /// Valor de um atributo principal ou fixo no nível `level`.
+    pub fn value(&self, s: &EchoStat, level: u32) -> f64 {
+        s.base * self.growth.get(level as usize).or(self.growth.last()).copied().unwrap_or(1.0)
+    }
+    /// Quantos sub-atributos estão liberados no nível `level`.
+    pub fn open_subs(&self, level: u32) -> usize {
+        self.sub_unlock.iter().filter(|l| **l <= level).count()
+    }
+}
+
+/// Build do guia mais curtido de um Resonator na plataforma oficial da Kuro (`/introduction/info`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct GuideBuild {
+    pub guide_id: u32,
+    pub author: Option<String>,
+    pub likes: u32,
+    /// Quantos guias o Resonator tem.
+    pub guides: u32,
+    /// Última edição do guia (unix).
+    #[serde(default)]
+    pub modified: Option<i64>,
+    /// Formações de eco: a principal e, quando o guia traz outra, a alternativa.
+    pub echoes: Vec<GuideEchoes>,
+    /// Armas, na ordem do guia.
+    pub weapons: Vec<u32>,
+    /// Metas de atributo da build completa, como o guia escreve.
+    pub targets: Vec<StatTarget>,
+    /// Ordem de subida das habilidades.
+    pub skills: Vec<SkillStep>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct GuideEchoes {
+    /// (Sonata, peças).
+    pub sets: Vec<(u32, u32)>,
+    /// Eco principal (o da habilidade de eco) e o custo que o guia dá a ele.
+    pub main_echo: Option<u32>,
+    pub main_cost: Option<u8>,
+    /// Os encaixes, com o custo e os atributos que o guia pede. O guia não diz qual eco vai em
+    /// cada encaixe (só o principal).
+    pub slots: Vec<GuideSlot>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct GuideSlot {
+    pub cost: u8,
+    pub main: Option<StatRef>,
+    pub fixed: Option<StatRef>,
+}
+
+/// Atributo citado num guia: a chave do jogo (veja [`EchoStat::key`]) quando o nome em inglês é
+/// conhecido, e o nome como o guia escreve.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct StatRef {
+    pub key: Option<String>,
+    pub en: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct StatTarget {
+    pub stat: StatRef,
+    /// Valor como o guia escreve (`"65.0%"`, `"2000"`).
+    pub amount: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SkillStep {
+    /// Tipo da habilidade em inglês, como o guia escreve (`"Resonance Skill"`).
+    pub kind: String,
+    pub level: Option<u32>,
+    /// Ligação com o próximo passo (`linkNextType` da plataforma: 4 = depois, 0 = fim).
+    pub link: u8,
+}
+
+/// Chave do atributo (veja [`EchoStat::key`]) pelo nome em inglês que os guias usam.
+pub fn stat_key_from_en(en: &str) -> Option<&'static str> {
+    Some(match en.trim() {
+        "Crit. Rate" => "8%",
+        "Crit. DMG" => "9%",
+        "Energy Regen" => "11%",
+        "Healing Bonus" => "35%",
+        "Resonance Skill DMG Bonus" => "14%",
+        "Basic Attack DMG Bonus" => "17%",
+        "Heavy Attack DMG Bonus" => "18%",
+        "Resonance Liberation DMG Bonus" => "19%",
+        "HP" => "10002",
+        "HP%" => "10002%",
+        "ATK" => "10007",
+        "ATK%" => "10007%",
+        "DEF" => "10010",
+        "DEF%" => "10010%",
+        // `DamageChangeElementN` na propertyindex: N = id do elemento (1 Glacio … 6 Havoc).
+        "Glacio DMG Bonus" => "22%",
+        "Fusion DMG Bonus" => "23%",
+        "Electro DMG Bonus" => "24%",
+        "Aero DMG Bonus" => "25%",
+        "Spectro DMG Bonus" => "26%",
+        "Havoc DMG Bonus" => "27%",
+        _ => return None,
+    })
 }

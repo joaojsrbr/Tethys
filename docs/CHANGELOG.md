@@ -6,6 +6,17 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ## [Não lançado]
 
+### Adicionado
+- **Builds** (`views/builds.rs` e `views/builds/`, endereço `#build/<nome>`).
+  - **Ponto de partida:** a build do guia mais curtido da Kuro, com a formação principal ou a alternativa, as armas na ordem do guia, as metas de atributo e a ordem das habilidades. Sem guia, começa em branco e diz isso.
+  - **Editável como no jogo:** cinco encaixes no custo 12, qualquer eco equipável, a sonata, o atributo principal do custo, o nível (+0 a +25) e os sub-atributos, que abrem nos níveis 5, 10, 15, 20 e 25 e só aceitam os valores que o jogo sorteia. A arma e o nível das habilidades também mudam.
+  - **Contas:** soma dos atributos da formação, peças de cada sonata com os efeitos de 2 e 5 peças, custo que sobra e o que mudou em relação ao guia ("Restaurar" volta ao guia mantendo nível e sub-atributos).
+  - **Biblioteca de ecos e arsenal:** a escolha abre numa folha larga no lugar da bancada, com busca, filtros de custo e sonata, sugestões do guia na frente e o aviso de custo estourado.
+  - As builds ficam salvas na conta (`conta.db`).
+- **Duas fontes novas** (ver `docs/DATA_SOURCES.md`):
+  - **Tabelas do jogo** (Arikatsu/WutheringWaves_Data): atributos principais e fixos por custo, crescimento por nível, níveis que abrem sub-atributos e custo total. Na CLI, `--no-tables`.
+  - **Guia da Kuro** (`/introduction/info`): a build do guia mais curtido de cada Resonator. Na web, espelhada em `guides/info-{id}.json`.
+
 ### Alterado
 - **Céu dividido em módulos** (sem mudança de comportamento).
   - O `views/sky.rs` caiu de 6.440 para 1.340 linhas e guarda o estado e a montagem da tela.

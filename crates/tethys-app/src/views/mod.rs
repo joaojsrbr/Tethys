@@ -1,5 +1,6 @@
 //! Views e componentes compartilhados do Bloom 7.
 
+pub mod builds;
 pub mod catalog;
 pub mod convene;
 pub mod home;

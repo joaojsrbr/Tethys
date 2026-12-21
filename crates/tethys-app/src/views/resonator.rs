@@ -2424,17 +2424,22 @@ fn team_block(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, r: &Resonator, t: 
         return;
     }
     head(ui, "Equipe", "Equipe recomendada");
-    if has2 {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = S2;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = S2;
+        if has2 {
             for (k, label) in ["Time principal", "Segundo time"].into_iter().enumerate() {
                 if super::chip(ui, cx.store, pick == k, None, None, label, None).clicked() {
                     ui.ctx().data_mut(|d| d.insert_temp(pick_id, k));
                 }
             }
-        });
-        ui.add_space(S3);
-    }
+            ui.add_space(S3);
+        }
+        let b = ui.add(egui::Button::new(RichText::new("Montar build →").color(SKY).size(FS_LABEL)).frame(false));
+        if super::action_tip(b, &format!("Abre Builds com {}: ecos, sonatas, arma e habilidades do guia", loc(&r.name)), None).clicked() {
+            cx.actions.push(Action::OpenBuild(r.id));
+        }
+    });
+    ui.add_space(S3);
     let seen = |id: u32| t.presence.iter().find(|(x, _)| *x == id).map_or(0, |p| p.1);
     // Colegas frequentes fora da equipe principal (vão no card do próprio Resonator).
     let in_team: Vec<u32> = slots.iter().flat_map(|(m, a)| std::iter::once(m.id).chain(a.iter().map(|x| x.id))).collect();

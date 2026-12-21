@@ -237,6 +237,11 @@ pub(super) fn inspector(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut
                 cx.actions.push(Action::BuildTeam(r.id));
             }
             ui.add_space(S1);
+            let ob = ui.add_sized(vec2(ui.available_width(), 30.0), egui::Button::new(RichText::new("Montar build").color(TEXT)).fill(with_alpha(CONTROL, 0.6)).stroke(Stroke::new(1.0, LINE)).corner_radius(8));
+            if super::action_tip(ob, &format!("Abre Builds com {}: ecos, sonatas, arma e habilidades do guia", loc(&r.name)), None).clicked() {
+                cx.actions.push(Action::OpenBuild(r.id));
+            }
+            ui.add_space(S1);
             ui.horizontal(|ui| {
                 let half = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
                 let picking = st.feats.picking == Some(r.id);

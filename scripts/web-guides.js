@@ -7,9 +7,10 @@
 // não consegue consultá-lo. O build da página roda este script e publica a cópia junto; o Web
 // Worker troca os pedidos ao servidor por esses arquivos (`mirror` em crates/tethys-worker).
 //
-// Fica só o que o app usa para montar as equipes (ids, curtidas, titulares e reservas, autor);
-// o texto dos guias não é copiado. Falhas não quebram o build: sem a cópia, o sync web segue
-// sem as equipes, como antes.
+// Fica só o que o app usa para montar as equipes (ids, curtidas, titulares e reservas, autor) e a
+// build do guia mais curtido (ids, custos, peças, níveis, nomes de atributo em inglês); o texto
+// dos guias não é copiado. Falhas não quebram o build: sem a cópia, o sync web segue sem as
+// equipes e as builds, como antes.
 const fs = require('fs');
 const path = require('path');
 
@@ -40,9 +41,37 @@ const slim = {
   role: r => pick(r, ['roleGbId', 'mayRoleGbId']),
   slot: s => ({ main: pick(s.main, ['roleGbId']), spares: (s.spares || []).map(x => pick(x, ['roleGbId'])) }),
   guide: g => ({
-    ...pick(g, ['id', 'likeCount']),
+    ...pick(g, ['id', 'likeCount', 'modifiedAt']),
     texts: (g.texts || []).map(t => pick(t, ['introductionSource'])),
     teammateRecommends: (g.teammateRecommends || []).map(slim.slot),
+  }),
+  // Build do guia (`/introduction/info`): só ids, custos, peças, níveis e nomes de atributo e
+  // de tipo de habilidade em inglês (o que `kuro_guides::build_from_info` lê).
+  names: t => (t || []).map(x => pick(x, ['language', 'name'])),
+  block: b => b && {
+    echoProps: pick(b.echoProps, ['monsterTypeGameBusinessId', 'cost']),
+    echoSetEffects: (b.echoSetEffects || []).map(s => pick(s, ['echoSetGroupGameBusinessId', 'echoSet'])),
+    echoAttributes: (b.echoAttributes || []).map(a => ({
+      cost: a.cost,
+      attribute: { texts: slim.names(a.attribute && a.attribute.texts) },
+      attribute2: { texts: slim.names(a.attribute2 && a.attribute2.texts) },
+    })),
+  },
+  // Guia sem build (o servidor responde `data: null`): a cópia responde igual.
+  info: d => d && ({
+    id: d.id,
+    likeCount: d.likeCount,
+    baseTexts: (d.baseTexts || []).map(t => pick(t, ['language', 'introductionSource'])),
+    echo: { main: slim.block(d.echo && d.echo.main), spare: slim.block(d.echo && d.echo.spare) },
+    weapon: { items: ((d.weapon && d.weapon.items) || []).map(w => pick(w, ['gbId'])) },
+    roleAttribute: { items: ((d.roleAttribute && d.roleAttribute.items) || []).map(a => ({ texts: slim.names(a.texts), recommendAmount: a.recommendAmount })) },
+    roleSkill: {
+      addPointSequence: ((d.roleSkill && d.roleSkill.addPointSequence) || []).map(s => ({
+        skillType: { texts: slim.names(s.skillType && s.skillType.texts) },
+        recommendLevel: s.recommendLevel,
+        linkNextType: s.linkNextType,
+      })),
+    },
   }),
 };
 
@@ -69,6 +98,15 @@ async function main() {
           const guides = await get(`/introduction/list?roleGbId=${id}`);
           write(`intro-${id}.json`, (guides || []).map(slim.guide));
           ok++;
+          // Build: só a do guia mais curtido (a mesma que o app usa).
+          const best = (guides || []).reduce((a, g) => (!a || (g.likeCount || 0) > (a.likeCount || 0) ? g : a), null);
+          if (best) {
+            try {
+              write(`info-${Number(best.id)}.json`, slim.info(await get(`/introduction/info?id=${best.id}`)));
+            } catch (e) {
+              failed.push(`build ${best.id} (${e.message})`);
+            }
+          }
         } catch (e) {
           failed.push(`${id} (${e.message})`);
         }
