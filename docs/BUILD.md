@@ -54,7 +54,7 @@ dist/
 
 ## Manifesto de atualização (`latest.json`)
 
-É a base do auto-update futuro. O app vai ler este arquivo, comparar as versões, baixar o artefato da sua plataforma, conferir o `sha256` e só então trocar o executável.
+É o que o auto-update lê: o app compara as versões, baixa o artefato da sua forma (portátil ou instalado), confere o tamanho e o `sha256` e só então troca o executável.
 
 ```json
 {
@@ -80,7 +80,21 @@ dist/
 
 ### Auto-update
 
-Ainda não está implementado. O plano completo (verificar, baixar, trocar sem sair do app, rollback e assinatura) está em [AUTO_UPDATE_PLAN.md](AUTO_UPDATE_PLAN.md).
+Implementado no desktop (`tethys-sync/src/update.rs` e `tethys-app/src/updater.rs`):
+
+- verifica o `latest.json` do último release 10 s depois de abrir e a cada 6 h;
+- baixa em segundo plano e confere;
+- aplica com um reinício rápido, na mesma tela;
+- volta à versão anterior se a nova cair logo ao abrir.
+
+Falta a assinatura ed25519 do manifesto. O plano e o que saiu diferente dele estão em [AUTO_UPDATE_PLAN.md](AUTO_UPDATE_PLAN.md).
+
+### Publicar uma versão
+
+1. Feche a seção `## [x.y.z · data] — título` no `docs/CHANGELOG.md`, logo abaixo de `[Não lançado]`.
+2. Suba a versão em `Cargo.toml` (`[workspace.package]`) e no `package.json`, e rode o `cargo` para o `Cargo.lock` acompanhar.
+3. Commit `release: x.y.z — título`, tag anotada `vx.y.z` e push do `main` e da tag.
+4. O `build.yml` confere se a tag bate com o `Cargo.toml`, roda o `release.js` e publica o Release com o portátil, o instalador e o `latest.json`. O `web.yml` publica a web a cada push no `main`.
 
 ## Ícone
 

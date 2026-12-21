@@ -78,7 +78,12 @@ O TETHYS não muda permissões, não pede administrador e não mexe na área de 
   - "Apagar histórico" só existe como ação explícita da pessoa, com confirmação;
   - o usuário acessa tudo depois, offline, na tela e pelo CLI (`tethys-sync convene status` e `export --format json|csv`).
 
-## 2. Banco (`tethys.db`, migração nova)
+## 2. Banco (`conta.db`)
+
+> O plano original guardava o histórico no `tethys.db`. Hoje ele mora no **`conta.db`**, o banco
+> da conta (`tethys-sync/src/account.rs`), separado do cache da biblioteca. Na primeira abertura, o
+> histórico antigo é copiado do `tethys.db` e só é apagado de lá depois de conferido. Antes de
+> cada importação, `backup()` guarda uma cópia em `backups/` (as 10 últimas).
 
 ```sql
 convene_profile (id INTEGER PK, player_id TEXT UNIQUE, server_id, region, language_code,
@@ -91,7 +96,7 @@ convene_import  (id, profile_id, imported_at, source, new_pulls, duplicates, poo
 -- índices: (profile_id, pool_type, obtained_at, source_index), (profile_id, rarity, obtained_at)
 ```
 
-- **Fora do esquema versionado.** O `migrate()` de `db.rs` recria as tabelas da biblioteca quando o `user_version` muda. As `convene_*` são criadas por `convene::ensure_tables` com `IF NOT EXISTS`, não mexem no `user_version` e nunca entram na lista do `migrate()`. Há um teste que muda o esquema da biblioteca e confere que o histórico continua lá.
+- **Longe das migrações da biblioteca.** O `migrate()` de `db.rs` recria as tabelas da biblioteca quando o esquema muda. As `convene_*` ficam em outro arquivo (`conta.db`) e são criadas por `convene::ensure_tables` com `IF NOT EXISTS`, então nenhuma migração da biblioteca toca nelas.
 - **A URL não é guardada.** O `record_id` é um token e só existe durante a importação, como no Sonalith. O `Debug` das credenciais esconde o token e mascara a conta.
 - `resource_id` é texto, porque a API manda texto ou número.
 - Um tipo de banner novo (14+) fica guardado pela chave oficial e é reaproveitado nas próximas importações, porque o tipo entra na impressão digital.
@@ -189,9 +194,10 @@ A direção atual segue a **ficha do Resonator** (`resonator.rs`) e responde pri
 ## 7. Decisões (aprovadas em 2026-12-09)
 1. **Várias contas: sim.** Os dados são guardados por `player_id`, e o seletor de conta só aparece quando houver mais de uma.
 2. **Começar pela fase 1** (dados + CLI), testada com a conta real antes da tela.
-3. **Não migrar do Sonalith.** O histórico fica no `tethys.db` da pasta de dados do TETHYS, a mesma da biblioteca:
-   - ao lado do executável, no portátil e no instalado;
-   - `data/app`, no projeto em desenvolvimento (`npm run dev`).
+3. **Não migrar do Sonalith.** O histórico fica na pasta de dados do TETHYS, no `conta.db` (na decisão original, no `tethys.db`):
+   - no portátil, em `data\` ao lado do executável;
+   - no instalado, em `%LOCALAPPDATA%\Tethys`;
+   - no projeto em desenvolvimento, em `data/app` (`npm run dev`).
 
 ## 8. Primeiro import real (2026-12-09)
 Resultado: 969 tiros em 7 banners, e a segunda importação trouxe 0 novos.

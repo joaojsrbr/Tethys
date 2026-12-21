@@ -1,4 +1,4 @@
-//! Views e componentes compartilhados do Bloom 7.
+//! Views e componentes compartilhados do Bloom 8.
 
 pub mod builds;
 pub mod catalog;

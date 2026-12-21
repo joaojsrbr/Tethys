@@ -1,6 +1,6 @@
 # TETHYS — Arquivo da Black Shores
 
-Biblioteca universal de **Wuthering Waves** para Windows, escrita em **Rust**. O TETHYS é o "Tethys System" do jogo: um arquivo que sincroniza dados e assets de fontes oficiais ou comunitárias e guarda tudo localmente, para consulta offline.
+Biblioteca universal de **Wuthering Waves** para Windows e para o navegador, escrita em **Rust**. O TETHYS é o "Tethys System" do jogo: um arquivo que sincroniza dados e assets de fontes oficiais ou comunitárias e guarda tudo localmente, para consulta offline.
 
 > Projeto de fã, sem afiliação com a Kuro Games. Wuthering Waves e seus materiais pertencem à Kuro Games.
 
@@ -9,29 +9,43 @@ Biblioteca universal de **Wuthering Waves** para Windows, escrita em **Rust**. O
 ```
 crates/
   tethys-sync/   motor único de sincronização (fontes → pasta do app). Biblioteca.
-  tethys-app/    app desktop Windows (egui/eframe). Binário: tethys.exe
+  tethys-app/    o app (egui/eframe): tethys.exe no Windows e WebAssembly na web
   tethys-cli/    sincronização sem interface. Binário: tethys-sync.exe
-assets/          bloom.css — tokens do design system (usados nas demonstrações HTML)
+  tethys-worker/ Web Worker da versão web (faz a rede fora da página)
+assets/          bloom.css — tokens antigos, usados só pelos protótipos HTML
 data/samples/    amostras pequenas das fontes, para testes e documentação do formato
-docs/            direção de design, fontes de dados, arquitetura, céu, build, revisões
+docs/            direção de design, fontes de dados, arquitetura, céu, web, build
+installer/       tethys.iss — instalador (Inno Setup 6)
 prototype/       demonstrações visuais em HTML (não fazem parte do produto)
-scripts/         atalhos Node: dev (recompila ao salvar), cargo, release
+scripts/         atalhos Node: dev (recompila ao salvar), cargo, release, guias da web
 ```
 
 ## O que tem
 
-- **Céu do Tethys** (Início): cada Resonator é uma estrela. Arranjos Céu, Linha do tempo e Elementos. Constelações por região, afiliação e casa, Constelações do Sentinela (Time 1 e 2), órbitas em volta de uma singularidade central, buraco negro para tirar estrelas do caminho, busca, rotas de sinergia e convocação animada da ficha. Ver [docs/SKY.md](docs/SKY.md).
-- **Resonators**: catálogo com filtros e uma ficha completa (atributos por nível, habilidades, cadeia, armas, time principal e segundo time, quem leva, perfil, Mesa de farm).
-- **Armas, Echoes e Sonatas, Inimigos, Plano de farm, Fontes de dados, Configurações.**
+- **Céu do Tethys** (Início): cada Resonator é uma estrela.
+  - Arranjos Céu, Linha do tempo, Elementos e Convocações.
+  - Constelações por facção, com o emblema do jogo, e camadas de relação (equipe, armas, farm, mesma build).
+  - Zoom até o sistema da estrela, máquina do tempo, céu em profundidade, minijogos e modo cinema.
+  - Ver [docs/SKY.md](docs/SKY.md).
+- **Resonators**: catálogo com filtros e uma ficha completa (atributos por nível, habilidades, cadeia, armas, times, perfil, Mesa de farm).
+- **Builds**: a build de cada Resonator com o sistema de ecos do jogo, a partir da build do guia mais curtido, com as metas de atributo.
+- **Equipes**: times com quem você tem, a partir dos guias da comunidade.
+- **Convene e pity**: o histórico importado do jogo, o pity de cada banner e o planejador. Ver [docs/CONVENE.md](docs/CONVENE.md).
+- **Armas, Echoes e Sonatas, Inimigos, Plano de farm, Novidades, Fontes de dados, Configurações.**
+- **Atualização automática** no Windows, e a mesma interface **na web**, que funciona também no celular. Ver [docs/WEB.md](docs/WEB.md).
 
 ## Princípio: nada estático
 
-O app **não embute dado nem imagem do jogo**. Tudo vem do motor de sincronização, que grava na **pasta do app** (`data/` ao lado do executável na versão portátil/release, ou `%LOCALAPPDATA%\Tethys` se instalada numa pasta somente-leitura):
+O app **não embute dado do jogo**. Tudo vem do motor de sincronização, que grava na **pasta do app**: `data\` ao lado do executável na versão portátil, ou `%LOCALAPPDATA%\Tethys` na instalada.
+
+A única exceção são quatro emblemas de facção (`crates/tethys-app/assets/emblems`: Fractiverso, Colaboração, Mengzhou e Nova Federação) que a fonte não traz ou traz errados. A fonte entrega um logo genérico para eles.
 
 ```
 tethys.db       banco SQLite local (dados normalizados, fichas e assets deduplicados por sha256)
 conta.db        seus dados: convocações, favoritos, planos de farm, preferências e recordes
+backups/        cópias do conta.db (as 10 últimas, uma antes de cada importação)
 app.ron         estado da interface (tela, filtros, tamanho), com cópia de reserva dos favoritos e planos
+banners.json    agenda de banners em cache
 raw/…           respostas brutas das fontes, comprimidas (.gz), e o índice para reconstruir sem rede
 ```
 
@@ -74,16 +88,18 @@ recompila e reabre; `q` + Enter (ou Ctrl+C) sai. Por padrão usa `data/app` do r
 
 Para desenvolvimento:
 - `TETHYS_DATA_DIR` troca a pasta do app (ex.: `data/app`, que é ignorada pelo git).
-- `tethys.exe --view home | catalog | weapons | echoes | monsters | farm | sources | settings | resonator:<id> | weapon:<id> | echo:<id>` abre direto numa tela.
+- `tethys.exe --view sky | catalog | weapons | echoes | monsters | farm | news | sources | settings | resonator:<id> | weapon:<id> | echo:<id>` abre direto numa tela.
 
 ## Documentação
 
-- [Direção visual (Bloom 7)](docs/DESIGN_DIRECTION.md)
+- [Estado do projeto e o que falta](docs/PROGRESS.md)
+- [Direção visual (Bloom 8)](docs/DESIGN_DIRECTION.md)
 - [Padrão de acabamento (checklist obrigatório de UI)](docs/DESIGN_QUALITY.md)
-- [Fontes de dados](docs/DATA_SOURCES.md)
 - [Arquitetura](docs/ARCHITECTURE.md)
-- [Céu do Tethys: constelações, órbitas, buraco negro](docs/SKY.md)
-- [Build, release e auto-update](docs/BUILD.md)
-- [Changelog](docs/CHANGELOG.md) · [Progresso](docs/PROGRESS.md)
-- [Sistema de design](docs/DESIGN_SYSTEM.md)
-- [Briefing original](PROMPT.md)
+- [Fontes de dados](docs/DATA_SOURCES.md)
+- [Céu do Tethys](docs/SKY.md)
+- [Convene e pity](docs/CONVENE.md)
+- [Versão web](docs/WEB.md)
+- [Build e release](docs/BUILD.md) · [Plano do auto-update](docs/AUTO_UPDATE_PLAN.md)
+- [Changelog](docs/CHANGELOG.md)
+- [Briefing original](PROMPT.md) (histórico; o design dele foi substituído pelo Bloom 8)
