@@ -153,7 +153,9 @@ pub(super) fn homecoming(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, p: 
         match idx_of(rid) {
             Some(i) => {
                 if !init {
-                    let (z, pan_back) = st.pre_cam.take().unwrap_or((1.0, Vec2::ZERO));
+                    // Sem convocação antes (ficha aberta por outro caminho), a câmera volta para
+                    // onde o céu estava.
+                    let (z, pan_back) = st.pre_cam.take().unwrap_or((st.zoom_t, st.pan_t));
                     st.zoom = 6.5;
                     // Onde a estrela está de fato (órbitas, lente do buraco negro), não o arranjo.
                     let w_now = c0 + (screen[i] - c0 - pan) / zoom;

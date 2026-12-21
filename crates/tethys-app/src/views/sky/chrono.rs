@@ -47,6 +47,8 @@ pub(super) struct Band {
     pub id: Option<u32>,
     pub featured: String,
     pub label: String,
+    /// Versão do jogo do banner ("3.0").
+    pub version: String,
 }
 
 /// A linha do tempo montada (lida uma vez por entrada na tela).
@@ -69,6 +71,13 @@ impl Line {
     pub fn has_data(&self) -> bool {
         self.t1 - self.t0 >= 2 * DAY
     }
+
+    /// Quem estreou na versão atual do jogo: o 1º banner dele é da versão do banner mais recente
+    /// que já começou. Vem da agenda de banners (dado do jogo), não do que o último sync trouxe.
+    pub fn debut(&self) -> Vec<u32> {
+        let Some(cur) = self.bands.iter().filter(|b| b.start <= self.t1).max_by_key(|b| b.start).map(|b| b.version.as_str()) else { return vec![] };
+        self.bands.iter().filter(|b| b.version == cur).filter_map(|b| b.id.filter(|id| self.arrival.get(id) == Some(&b.start))).collect()
+    }
 }
 
 /// Monta a linha do tempo com o que existir. `names`: (id, nome em inglês) de cada Resonator da
@@ -86,7 +95,7 @@ pub(super) fn build(names: &[(u32, String)], schedule: Option<&Schedule>, first_
             *e = (*e).min(b.start);
         }
         let label = if b.phase > 0 { format!("{} · fase {}", b.version, b.phase) } else { b.version.clone() };
-        bands.push(Band { start: b.start, end: b.end.unwrap_or(b.start + 21 * DAY), id, featured: b.featured.clone(), label });
+        bands.push(Band { start: b.start, end: b.end.unwrap_or(b.start + 21 * DAY), id, featured: b.featured.clone(), label, version: b.version.clone() });
     }
     bands.sort_by_key(|b| (b.start, b.featured.clone()));
     let starts = bands.iter().map(|b| b.start).chain(pulls.first().copied()).chain(shots.first().copied());
@@ -405,6 +414,16 @@ mod tests {
         assert_eq!((l.t0, l.t1), (100 * DAY, 500 * DAY));
         assert!(birth(&l, 3, 301 * DAY).is_some_and(|k| k < 0.2));
         assert_eq!(birth(&l, 3, 299 * DAY), None);
+    }
+
+    #[test]
+    fn estreia_e_quem_chegou_na_versao_atual() {
+        let v = |name: &str, start: i64, ver: &str| ScheduledBanner { version: ver.into(), ..banner(name, start) };
+        // Jiyan estreou na 1.0 e volta em reprise na 2.0; Camellya estreia na 2.0; a 3.0 ainda não começou.
+        let sch = Schedule { banners: vec![v("Jiyan", 100 * DAY, "1.0"), v("Camellya", 300 * DAY, "2.0"), v("Jiyan", 310 * DAY, "2.0"), v("Chixia", 900 * DAY, "3.0")], ..Default::default() };
+        let l = build(&lib(), Some(&sch), &HashMap::new(), &[], &[], 500 * DAY);
+        assert_eq!(l.debut(), vec![3], "reprise não é estreia; versão futura não conta");
+        assert!(build(&lib(), None, &HashMap::new(), &[], &[], 500 * DAY).debut().is_empty());
     }
 
     #[test]

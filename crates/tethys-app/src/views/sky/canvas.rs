@@ -1949,9 +1949,11 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
             label(*pos, rad_of(i), loc(&stars[i].r.name), "", FAINT, false, false);
         }
     }
-    // Estrelas novas (o último sync trouxe): brilho de nascimento ao entrar no céu e, até serem
-    // vistas (focadas ou abertas), um anel pulsando com a etiqueta "novo". A lista de vistas é
-    // por sync: um sync novo recomeça.
+    // Estrelas novas: quem estreou na versão atual do jogo (1º banner, pela agenda) e quem o
+    // último sync trouxe. Brilho de nascimento ao entrar no céu e, até serem vistas (focadas ou
+    // abertas), um anel pulsando com a etiqueta "novo". A lista de vistas é por sync. Antes só
+    // valia o sync: sincronizar de novo apagava a marca de quem acabou de chegar ao jogo.
+    let debut = tl.debut();
     if let Some(last) = cx.store.manifest.as_ref().and_then(|m| m.last_sync.as_ref()) {
         if st.new_sync != last.synced_at_unix {
             st.new_sync = last.synced_at_unix;
@@ -1959,7 +1961,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
         }
         let t_now = ui.input(|i| i.time);
         for (i, s) in stars.iter().enumerate() {
-            if !s.r.name.values().any(|n| last.added.contains(n)) || !visible(s) {
+            if !(debut.contains(&s.r.id) || s.r.name.values().any(|n| last.added.contains(n))) || !visible(s) {
                 continue;
             }
             if st.sel == Some(s.r.id) || st.opened == Some(s.r.id) {

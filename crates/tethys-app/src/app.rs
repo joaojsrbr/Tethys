@@ -444,6 +444,9 @@ pub struct Ctx<'a> {
     /// dentro do app (nunca ao minimizar/restaurar ou trocar de janela): é o que dispara as
     /// animações de entrada.
     pub entered: f64,
+    /// A tela atual foi aberta saindo da ficha deste Resonator (por voltar, pelo menu ou por um
+    /// link): o Céu faz a volta para a estrela dele.
+    pub came_from: Option<u32>,
 }
 
 // ---------------------------------------------------------------------------
@@ -525,6 +528,8 @@ pub struct TethysApp {
     actions: Vec<Action>,
     /// Transição entre abas: última tela desenhada e quando a atual entrou.
     shown_view: Option<View>,
+    /// Tela desenhada antes da atual (o Céu anima a volta quando ela é a ficha de alguém).
+    came_from: Option<View>,
     view_t0: f64,
     /// Direção da entrada: +1 vem de baixo, −1 de cima, 0 só fade (página de detalhe).
     view_dir: f32,
@@ -844,6 +849,7 @@ impl TethysApp {
             palette: Palette::default(),
             actions: vec![],
             shown_view: None,
+            came_from: None,
             view_t0: 0.0,
             view_dir: 0.0,
             side_t0: -10.0,
@@ -2143,7 +2149,7 @@ impl eframe::App for TethysApp {
                 Some(View::Catalog) if is_sky(&self.view) => start(&ctx, Dir::ToSky, self.reduce_motion),
                 _ => {}
             }
-            self.shown_view = Some(self.view.clone());
+            self.came_from = self.shown_view.replace(self.view.clone());
             self.view_t0 = now;
         }
         let (k, fade) = if self.reduce_motion {
@@ -2164,7 +2170,7 @@ impl eframe::App for TethysApp {
             let area = ui.max_rect();
             crate::perf::span("fundo", || self.bg_engine.paint(ui, area, &self.bg, seed, tint, self.reduce_motion));
             let rect = ui.max_rect().translate(egui::vec2(0.0, slide));
-            let mut cx = Ctx { store: &self.store, favorites: &self.favorites, recent: &self.recent, sync: &st, actions: &mut self.actions, sky: self.bg.sky_home, farm: &mut self.farm, entered: self.view_t0 };
+            let mut cx = Ctx { store: &self.store, favorites: &self.favorites, recent: &self.recent, sync: &st, actions: &mut self.actions, sky: self.bg.sky_home, farm: &mut self.farm, entered: self.view_t0, came_from: match self.came_from { Some(View::Resonator(id)) => Some(id), _ => None } };
             ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
             ui.multiply_opacity(enter);
             crate::perf::span("tela (ui)", || match self.view.clone() {

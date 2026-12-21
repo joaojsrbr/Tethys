@@ -884,8 +884,13 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
         let away = now - st.last_t;
         st.enter_t = if pulse_on && (!st.pulsed || away > 45.0) { now } else { -100.0 };
         st.pulsed = true;
-        // Voltando de uma ficha aberta pela convocação: o caminho inverso (no lugar do pulso).
-        if let Some(id) = st.opened.take() {
+        // Voltando de uma ficha (aberta pela convocação, pela lista, por voltar ou pelo menu): o
+        // caminho inverso, no lugar do pulso. Vale toda vez, não só depois de uma convocação.
+        let from = st.opened.take().or(cx.came_from);
+        if from.is_none() {
+            st.pre_cam = None;
+        }
+        if let Some(id) = from {
             // A ficha de onde se volta fica selecionada (em foco no céu).
             st.sel = Some(id);
             if !theme::reduced(ui.ctx()) {
