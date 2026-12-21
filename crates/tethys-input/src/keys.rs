@@ -1,5 +1,5 @@
-//! O teclado e o mouse. As teclas ficam no lugar físico delas (a mão já sabe onde olhar): as dos
-//! comandos inteiras, as vizinhas só insinuadas, sumindo para a direita, onde o teclado continua.
+//! O teclado e o mouse. As teclas ficam no lugar físico delas (a mão já sabe onde olhar): só as
+//! que têm comando aparecem.
 
 use crate::draw::{alpha, art, badge, cap_size, glow, hold_bar, image, lit, mix, paint_cap, paint_icon, pulse, rounded_vgradient, smoothstep, Art, Look, Strip, BASE, FACE_BOTTOM, FACE_TOP, LINE, SIDE, STAR, TEXT};
 use crate::input::{Btn, Live};
@@ -22,7 +22,7 @@ pub fn width(mouse: bool) -> f32 {
 }
 
 /// A metade esquerda do teclado: código, coluna, fileira e largura (em teclas).
-const KEYS: [(u16, f32, f32, f32); 30] = [
+const KEYS: [(u16, f32, f32, f32); 28] = [
     (0xC0, 0.0, 0.0, 1.0),
     (0x31, 1.0, 0.0, 1.0),
     (0x32, 2.0, 0.0, 1.0),
@@ -51,9 +51,6 @@ const KEYS: [(u16, f32, f32, f32); 30] = [
     (0x5B, 1.25, 4.0, 1.25),
     (0xA4, 2.5, 4.0, 1.25),
     (0x20, 3.75, 4.0, 3.25),
-    // Só para a fileira não acabar no meio.
-    (0, 6.5, 1.0, 0.5),
-    (0, 6.25, 3.0, 0.75),
 ];
 
 /// Os botões que o desenho do mouse tem.
@@ -79,17 +76,12 @@ fn commands(b: &Binds) -> [Option<Cmd>; KEYS.len()] {
         }
     }
     // As livres mais à direita primeiro: é para lá que o resto do teclado está.
-    let mut free: Vec<usize> = (0..KEYS.len()).filter(|i| out[*i].is_none() && KEYS[*i].0 != 0 && KEYS[*i].3 == 1.0).collect();
+    let mut free: Vec<usize> = (0..KEYS.len()).filter(|i| out[*i].is_none() && KEYS[*i].3 == 1.0).collect();
     free.sort_by(|a, b| KEYS[*b].1.total_cmp(&KEYS[*a].1));
     for (c, i) in away.into_iter().zip(free) {
         out[i] = Some(c);
     }
     out
-}
-
-/// Vizinha sem comando: só a forma dela.
-fn ghost(p: &Painter, r: Rect, a: f32) {
-    p.rect(r, RADIUS, alpha(BASE, 0.26 * a), Stroke::new(1.0, alpha(STAR, 0.06 * a)), egui::StrokeKind::Inside);
 }
 
 /// Tecla de perfil alto: a base escura e, por cima, a face (menor) que afunda ao apertar e acende
@@ -150,9 +142,6 @@ pub fn keyboard(p: &Painter, o: Pos2, l: &Live, team: &Team, mouse: bool, look: 
     let accent = look.color(team, l.active);
     let cmds = commands(&l.binds);
     let rect = |(_, col, row, w): (u16, f32, f32, f32)| Rect::from_min_size(o + vec2(col * STEP, row * STEP + 2.0), vec2(w * STEP - GAP, STEP - GAP));
-    for (k, _) in KEYS.iter().zip(&cmds).filter(|x| x.1.is_none()) {
-        ghost(p, rect(*k), look.a * (1.0 - 0.85 * smoothstep(4.0, 7.2, k.1 + k.3)));
-    }
     for (k, c) in KEYS.iter().zip(&cmds) {
         if let Some(c) = *c {
             let quiet = matches!(c, Cmd::Up | Cmd::Left | Cmd::Down | Cmd::Right);

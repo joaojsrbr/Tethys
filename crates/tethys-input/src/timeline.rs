@@ -14,16 +14,17 @@
 //! time, até a primeira troca vale a vaga 1 ([`Live::assume`]).
 
 use crate::draw::{alpha, badge, cap_size, cap_width, circle_mesh, ease_out, mix, paint_cap, paint_icon, radial, smoothstep, strong, Look, BASE, LINE, MUTED, STAR, TEXT};
-use crate::input::{Device, Live, Mark, HOLD_MS, TRAIL_LIFE};
+use crate::input::{def, Device, Live, Mark, HOLD_MS, TRAIL_LIFE};
 use crate::team::Team;
 use egui::{pos2, vec2, Align2, Color32, FontFamily, FontId, Painter, Pos2, Rect, Stroke, TextureHandle, Vec2};
+use tethys_sync::overlay::Cmd;
 
 /// Pontos por segundo no trilho: a largura dele diz quantos segundos aparecem.
 pub const PX_PER_S: f32 = 84.0;
 const RAIL_PAD_L: f32 = 28.0;
-/// À direita do "agora": o rótulo.
-pub const RAIL_PAD_R: f32 = 42.0;
-pub const RAIL_H: f32 = 80.0;
+/// À direita do "agora": meio nó, para o que acabou de ser apertado não ser cortado.
+pub const RAIL_PAD_R: f32 = 24.0;
+pub const RAIL_H: f32 = 82.0;
 /// Altura do trilho dentro da área.
 const RAIL_Y: f32 = 30.0;
 /// A faixa dos tempos entre comandos, abaixo do trilho.
@@ -92,7 +93,8 @@ impl Chip<'_> {
 }
 
 enum Item<'a> {
-    Switch(i64, u8),
+    /// Começo, quem ficou em campo e a última troca (várias coladas viram uma).
+    Switch(i64, u8, i64),
     Press(Chip<'a>),
 }
 
@@ -106,19 +108,19 @@ impl Item<'_> {
     /// Quem estava em campo (na troca, quem entrou).
     fn slot(&self) -> Option<u8> {
         match self {
-            Item::Switch(_, s) => Some(*s),
+            Item::Switch(_, s, _) => Some(*s),
             Item::Press(c) => c.first.slot,
         }
     }
     fn t0(&self) -> i64 {
         match self {
-            Item::Switch(t, _) => *t,
+            Item::Switch(t, ..) => *t,
             Item::Press(c) => c.first.t0,
         }
     }
     fn end(&self) -> i64 {
         match self {
-            Item::Switch(t, _) => *t,
+            Item::Switch(_, _, end) => *end,
             Item::Press(c) => c.end,
         }
     }
@@ -144,8 +146,17 @@ fn items(l: &Live, only: Option<Device>, from: i64, now: i64) -> Vec<Item<'_>> {
         }
     }
     let mut out: Vec<Item> = chips.into_iter().map(Item::Press).collect();
-    out.extend(l.switches.iter().filter(|s| s.0 >= from).map(|s| Item::Switch(s.0, s.1)));
+    out.extend(l.switches.iter().filter(|s| s.0 <= now).map(|s| Item::Switch(s.0, s.1, s.0)));
     out.sort_by_key(Item::t0);
+    // Trocas coladas, sem nenhum comando no meio, são uma só: a de quem ficou.
+    out.dedup_by(|it, last| match (it, last) {
+        (Item::Switch(t, slot, _), Item::Switch(_, kept, end)) if *t - *end < CLUSTER_MS => {
+            (*kept, *end) = (*slot, *t);
+            true
+        }
+        _ => false,
+    });
+    out.retain(|i| i.end() >= from);
     out
 }
 
@@ -264,7 +275,7 @@ fn empty_hint(p: &Painter, at: Pos2, align: Align2, text: &str, a: f32) {
 /// O nome do que está num nó ("Ataque ×3", "Changli entrou").
 fn title(it: &Item, team: &Team) -> String {
     match it {
-        Item::Switch(_, slot) => team.slot(Some(*slot)).map_or_else(|| format!("Troca {}", slot + 1), |s| format!("{} entrou", s.name)),
+        Item::Switch(_, slot, _) => team.slot(Some(*slot)).map_or_else(|| format!("Troca {}", slot + 1), |s| format!("{} entrou", s.name)),
         Item::Press(c) if c.n > 1 => format!("{} ×{}", c.last.label, c.n),
         Item::Press(c) => c.last.label.to_owned(),
     }
@@ -273,11 +284,7 @@ fn title(it: &Item, team: &Team) -> String {
 /// O balão do nó embaixo do mouse: o que foi, por quanto tempo e quanto depois do anterior.
 /// Fica em cima do nó ou, sem espaço, embaixo dele; nunca sai da área.
 fn tip(p: &Painter, node: Rect, it: &Item, before: Option<&Item>, team: &Team, look: &Look) {
-    let slot = match it {
-        Item::Switch(_, s) => Some(*s),
-        Item::Press(c) => c.first.slot,
-    };
-    let color = look.color(team, slot);
+    let color = look.color(team, it.slot());
     let a = look.a;
     let mut lines: Vec<(&str, String)> = Vec::new();
     if let Item::Press(c) = it {
@@ -289,7 +296,7 @@ fn tip(p: &Painter, node: Rect, it: &Item, before: Option<&Item>, team: &Team, l
     }
     let after = before.map(|b| {
         let who = match b {
-            Item::Switch(_, slot) => team.slot(Some(*slot)).map_or("trocar".to_owned(), |s| format!("{} entrar", s.name)),
+            Item::Switch(_, slot, _) => team.slot(Some(*slot)).map_or("trocar".to_owned(), |s| format!("{} entrar", s.name)),
             Item::Press(_) => title(b, team),
         };
         (format!("Depois de {who}"), gap_text((it.t0() - b.end()).max(0)))
@@ -343,11 +350,13 @@ pub fn rail(p: &Painter, rect: Rect, l: &Live, team: &Team, only: Option<Device>
     let x_now = rect.right() - RAIL_PAD_R;
     let x_left = rect.left() + 6.0;
     let x_of = |t: i64| x_now - (now - t) as f32 * PX_PER_S / 1_000.0;
-    vignette(p, rect.expand2(vec2(0.0, 6.0)), look.back * a_all, (130.0, 24.0), rect.height() * 0.42);
+    // A sombra acaba junto do "agora", sem vazar para o que está ao lado.
+    let shade = Rect::from_min_max(rect.min - vec2(0.0, 6.0), pos2(x_now + 10.0, rect.bottom() + 6.0));
+    vignette(p, shade, look.back * a_all, (130.0, 60.0), rect.height() * 0.42);
 
     // Lugar de cada nó (começo e fim), do mais novo ao mais velho: o do tempo dele ou, se não
     // couber, encostado no seguinte. Apertando rápido vira uma sequência; a pausa continua à vista.
-    let time = |ms: i64| p.layout_no_wrap(gap_text(ms), FontId::new(10.0, strong()), Color32::PLACEHOLDER);
+    let time = |ms: i64| p.layout_no_wrap(gap_text(ms), FontId::new(12.0, strong()), Color32::PLACEHOLDER);
     let enter = |it: &Item| ease_out((now - it.t0()) as f32 / ENTER_MS);
     let mut at = vec![(0.0f32, 0.0f32); list.len()];
     let mut next: Option<(f32, f32, f32)> = None;
@@ -383,9 +392,6 @@ pub fn rail(p: &Painter, rect: Rect, l: &Live, team: &Team, only: Option<Device>
     }
     // Agora: o fim do trilho.
     p.vline(x_now, rail_y - 10.0..=rail_y + 10.0, Stroke::new(2.0, alpha(STAR, 0.9 * a_all)));
-    // O rótulo some enquanto o nó novo passa por cima dele.
-    let clear = at.last().map_or(1.0, |n| ((x_now - n.1 - 12.0) / 10.0).clamp(0.0, 1.0));
-    p.text(pos2(x_now + 6.0, rail_y), Align2::LEFT_CENTER, "agora", FontId::new(9.5, FontFamily::Proportional), alpha(MUTED, clear * a_all));
 
     if list.is_empty() {
         if let Some(text) = look.empty {
@@ -413,14 +419,22 @@ pub fn rail(p: &Painter, rect: Rect, l: &Live, team: &Team, only: Option<Device>
             let g = time(it.t0() - list[k].end());
             let (mid, half) = ((px + x0) / 2.0, g.size().x / 2.0);
             let y = rail_y + GAP_Y;
-            if x0 - px > 2.0 * half + 14.0 {
+            // Perto da ponta esquerda o tempo some inteiro, em vez de aparecer cortado.
+            let ia = ia * ((mid - half - x_left) / 24.0).clamp(0.0, 1.0);
+            // A cota só com folga: apertada, os riscos se misturam com o número.
+            if x0 - px > 2.0 * half + 36.0 {
                 let line = Stroke::new(1.0, alpha(STAR, 0.3 * ia));
                 for (x, end) in [(px + 2.0, mid - half - 4.0), (x0 - 2.0, mid + half + 4.0)] {
                     p.vline(x, y - 3.5..=y + 3.5, line);
                     p.hline(x.min(end)..=x.max(end), y, line);
                 }
             }
-            p.galley(pos2(mid - half, y - g.size().y / 2.0), g, alpha(TEXT, 0.95 * ia));
+            // Contorno escuro: dá para ler por cima de uma tela branca.
+            let o = pos2(mid - half, y - g.size().y / 2.0);
+            for d in [vec2(-1.0, 0.0), vec2(1.0, 0.0), vec2(0.0, -1.0), vec2(0.0, 1.0)] {
+                p.galley(o + d, g.clone(), alpha(BASE, 0.6 * ia));
+            }
+            p.galley(o, g, alpha(STAR, ia));
         }
         let hit = Rect::from_min_max(pos2(x0, cy), pos2(x1, cy)).expand(it.radius());
         if look.mouse.is_some_and(|q| hit.contains(q)) {
@@ -428,7 +442,7 @@ pub fn rail(p: &Painter, rect: Rect, l: &Live, team: &Team, only: Option<Device>
         }
         let nc = pos2(x0, cy);
         match it {
-            Item::Switch(t, slot) => {
+            Item::Switch(_, slot, t) => {
                 pulse(p, nc, PORTRAIT_R, look.color(team, Some(*slot)), now - t, ia);
                 portrait(p, nc, PORTRAIT_R * grow, *slot, team, look, ia);
                 // O nome embaixo do retrato, se ali não ficam os tempos.
@@ -484,12 +498,18 @@ pub fn caption(p: &Painter, right_top: Pos2, l: &Live, team: &Team, look: &Look)
     }
     let a = look.a * (1.0 - smoothstep(TRAIL_LIFE as f32 * 0.7, TRAIL_LIFE as f32, age as f32));
     let mut job = egui::text::LayoutJob::default();
-    if let Some(s) = team.slot(l.active) {
+    // Na troca, quem entrou é a ação: "Rebecca entrou", e não "Rebecca Troca 2".
+    let switch = [Cmd::Slot1, Cmd::Slot2, Cmd::Slot3].into_iter().map(def).find(|d| d.tap == Some(t.label));
+    let (label, n) = match switch {
+        Some(d) if team.slot(d.switch).is_some() => ("entrou", 1),
+        _ => (t.label, t.n),
+    };
+    if let Some(s) = team.slot(switch.map_or(l.active, |d| d.switch)) {
         job.append(&s.name, 0.0, fmt(12.5, FontFamily::Proportional, alpha(mix(look.color(team, l.active), STAR, 0.4), a)));
     }
-    job.append(t.label, if job.text.is_empty() { 0.0 } else { 8.0 }, fmt(13.5, strong(), alpha(STAR, a)));
-    if t.n > 1 {
-        job.append(&format!("×{}", t.n), 5.0, fmt(12.5, FontFamily::Proportional, alpha(MUTED, a)));
+    job.append(label, if job.text.is_empty() { 0.0 } else { 8.0 }, fmt(13.5, strong(), alpha(STAR, a)));
+    if n > 1 {
+        job.append(&format!("×{n}"), 5.0, fmt(12.5, FontFamily::Proportional, alpha(MUTED, a)));
     }
     let g = p.layout_job(job);
     let pos = pos2(right_top.x - g.size().x, right_top.y + (CAPTION_H - g.size().y) / 2.0);
@@ -563,7 +583,7 @@ pub fn list(p: &Painter, rect: Rect, l: &Live, team: &Team, only: Option<Device>
         let first = i == 0;
         let age = now - it.t0();
         let (cap, color) = match it {
-            Item::Switch(_, slot) => {
+            Item::Switch(_, slot, _) => {
                 let color = look.color(team, Some(*slot));
                 if first {
                     pulse(&clip, pos2(nx, cy), 15.0, color, age, ia);
