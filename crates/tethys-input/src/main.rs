@@ -7,12 +7,15 @@
 //! - Roda à parte e como administrador: o jogo roda elevado, e o Windows não entrega o estado do
 //!   teclado de uma janela elevada a um processo comum. O TETHYS continua sem privilégio.
 //! - Lê só os comandos do esquema padrão do jogo ([`input::KEYS`], [`input::MOUSE`],
-//!   [`input::PAD`]) e só enquanto a janela do jogo está na frente (mais Ctrl+Shift+O, o atalho
-//!   do modo Ajustar). Digitação em outro programa não é lida nem guardada.
+//!   [`input::PAD`]) e só com a janela do jogo na frente, ou com o próprio overlay na frente no
+//!   modo Ajustar (para testar sem o jogo). Fora disso, só o atalho Ctrl+Shift+O. Digitação em
+//!   outro programa não é lida nem guardada.
 //! - Nada é gravado: o que aparece some sozinho.
 //! - O que aparece, o tamanho e o lugar vêm de `overlay/` ([`tethys_sync::overlay`]), relidos
-//!   quando mudam. No modo Ajustar o overlay pega o mouse: arrastar move, a borda muda a duração
-//!   e o canto (ou a roda) o tamanho.
+//!   quando mudam.
+//! - No jogo, a janela tem o tamanho do overlay e o clique atravessa. No modo Ajustar ela cobre a
+//!   tela inteira e o overlay é uma moldura dentro dela ([`geom`]): mover e redimensionar não
+//!   mexem na janela, então nada pisca nem se perde no meio do gesto.
 //! - Fecha quando o TETHYS pede (`overlay/.parar`), quando o TETHYS fecha ou pelo X da barra.
 //!
 //! `tethys-input --data <pasta do app> [--parent <pid>]`
@@ -22,26 +25,26 @@
 
 mod bar;
 mod draw;
+#[cfg(debug_assertions)]
+mod gesture_demo;
+mod geom;
 mod input;
 mod team;
 mod timeline;
 mod win;
 
-use draw::{alpha, ease_out, Shown, MUTED, STAR};
+use draw::{alpha, ease_out, Shown, BASE, STAR};
 use egui::{pos2, vec2, Color32, Pos2, Rect, Stroke, Vec2};
 use input::{now_ms, Device, Live, TRAIL_LIFE};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tethys_sync::overlay::{self, Config, Layout as Pieces, Place, Style};
+use tethys_sync::overlay::{self, Config, Place, Style};
 
 /// Título da janela (o overlay acha a própria janela por ele).
 const TITLE: &str = "TETHYS — botões";
 /// Sem comando por isso (ms), o overlay recua para quase transparente.
 const IDLE_MS: i64 = 5_000;
-/// Margem em volta de tudo e espaço entre as partes.
-const MARGIN: f32 = 6.0;
-const GAP: f32 = 10.0;
 /// Tamanho de quem abre pela primeira vez (sem `lugar.json`).
 const DEFAULT_SCALE: f32 = 1.3;
 /// Cor das teclas acesas sem time escolhido.
@@ -49,94 +52,20 @@ const NEUTRAL: Color32 = STAR;
 /// A dica do atalho fica isso (ms) depois do Pronto e da primeira vez no jogo.
 const HINT_MS: i64 = 4_000;
 
-/// Onde cada parte fica, em pontos (antes da escala), a partir da margem.
-struct Layout {
-    shown: Shown,
-    diagram: Option<Vec2>,
-    timeline: Rect,
-    caption: Option<f32>,
-    size: Vec2,
-}
+/// Os oito lados e cantos que redimensionam: x (-1 esquerda, 1 direita) e y (-1 cima, 1 baixo).
+/// Os cantos vêm depois: onde os dois se cruzam, o canto ganha.
+const SIDES: [(i8, i8); 8] = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)];
 
-fn layout(c: &Config) -> Layout {
-    let shown = match c.device {
-        overlay::Device::Keyboard => Shown::Keys,
-        overlay::Device::Gamepad => Shown::Pad,
-        overlay::Device::Auto => Shown::Both,
-    };
-    // No alto, a barra do modo Ajustar ou, fora dele, a faixa da alça discreta e da dica.
-    let top_h = if c.adjust { bar::BAR_H } else { bar::CHROME_H };
-    let y0 = top_h + GAP;
-    let full = c.layout == Pieces::Full;
-    let dw = draw::diagram_w(shown, c.mouse);
-    let diagram = full.then_some(vec2(0.0, y0));
-    let (timeline, caption, w, h) = match c.style {
-        // Trilho: embaixo das teclas, a legenda encostada no "agora".
-        Style::Rail => {
-            let top = if full { y0 + draw::KB_H + GAP } else { y0 };
-            let r = Rect::from_min_size(pos2(0.0, top), timeline::rail_size(c.timeline_secs));
-            let cap = c.words.then_some(r.bottom() + 2.0);
-            let h = cap.map_or(r.bottom(), |y| y + timeline::CAPTION_H);
-            (r, cap, r.width().max(if full { dw } else { 0.0 }), h)
-        }
-        // Lista: ao lado das teclas (ela já diz o nome de cada ação; não leva legenda).
-        Style::List => {
-            let left = if full { dw + 2.0 * GAP } else { 0.0 };
-            let r = Rect::from_min_size(pos2(left, y0), timeline::list_size(c.timeline_secs));
-            (r, None, r.right(), r.bottom().max(if full { y0 + draw::KB_H } else { 0.0 }))
-        }
-    };
-    let w = w.max(if c.adjust { bar::BAR_W } else { 0.0 });
-    Layout { shown, diagram, timeline, caption, size: vec2(w, h) + Vec2::splat(2.0 * MARGIN) }
-}
-
-/// Redimensionar por uma borda ou canto, como uma janela comum. Tudo em pixels da tela (a escala
-/// muda durante o gesto, os pontos não servem de régua).
+/// Mover ou redimensionar em andamento. Tudo em pixels da tela.
 #[derive(Clone, Copy)]
-struct Drag {
-    /// Lados puxados: x (-1 esquerda, 1 direita, 0 nenhum) e y (-1 cima, 1 baixo).
+struct Gesture {
+    /// Lados puxados; (0, 0) = mover.
     edges: (i8, i8),
-    /// A janela no começo do gesto.
+    /// A moldura no começo do gesto.
     start: Rect,
-    /// O ponteiro no começo do gesto.
+    scale: f32,
+    /// O mouse no começo do gesto.
     from: Pos2,
-}
-
-/// Pixels por ponto da tela, sem a escala do overlay.
-fn native_ppp(ctx: &egui::Context) -> f32 {
-    ctx.pixels_per_point() / ctx.zoom_factor()
-}
-
-/// Escala e duração que fazem o overlay ocupar `size_px`, mexendo só no que o lado puxado
-/// controla. Trilho: largura = duração, altura = tamanho. Lista: largura = tamanho, altura =
-/// duração.
-fn solve(c: &Config, scale: f32, size_px: Vec2, native: f32, edges: (i8, i8)) -> (f32, f32) {
-    let pts = size_px / native;
-    let (mut scale, mut secs) = (scale, c.timeline_secs);
-    let (size_axis, secs_axis) = match c.style {
-        Style::Rail => (edges.1 != 0, edges.0 != 0),
-        Style::List => (edges.0 != 0, edges.1 != 0),
-    };
-    if size_axis {
-        let base = layout(c).size;
-        let s = match c.style {
-            Style::Rail => pts.y / base.y,
-            Style::List => pts.x / base.x,
-        };
-        scale = ((s * 20.0).round() / 20.0).clamp(*Place::SCALE.start(), *Place::SCALE.end());
-    }
-    if secs_axis {
-        let at = pts / scale;
-        let s = match c.style {
-            Style::Rail => (at.x - 2.0 * MARGIN - timeline::rail_size(0.0).x) / timeline::PX_PER_S,
-            Style::List => {
-                let top = layout(c).timeline.top();
-                (at.y - 2.0 * MARGIN - top) / timeline::ROW_H / 1.2
-            }
-        };
-        secs = ((s * 2.0).round() / 2.0).clamp(*Config::SECS.start(), *Config::SECS.end());
-    }
-    (scale, secs)
 }
 
 struct App {
@@ -149,38 +78,58 @@ struct App {
     /// atributos, o que acontece a cada troca de "o clique atravessa").
     fix_frames: u8,
     passthrough: Option<bool>,
-    sent_size: Option<Vec2>,
-    sent_pos: Option<Pos2>,
-    /// Arrastando a janela (o sistema move; ao soltar, o lugar é salvo).
-    moving: bool,
-    drag: Option<Drag>,
+    /// Onde a janela está (px): a moldura, ou a tela inteira no modo Ajustar.
+    window: [i32; 4],
+    gesture: Option<Gesture>,
     /// Quando o jogo apareceu na frente pela primeira vez (para a dica do atalho).
     game_seen: Option<i64>,
     /// Troca teclado ↔ controle (0 = teclado, 1 = controle), animada.
     dev_k: f32,
+    #[cfg(debug_assertions)]
+    script: Option<gesture_demo::Script>,
 }
 
 impl App {
-    /// Posição atual como fração do monitor (o que vai para `lugar.json`).
-    fn place_now(&self, ctx: &egui::Context, scale: f32) -> Option<Place> {
-        let (outer, m) = ctx.input(|i| (i.viewport().outer_rect, i.viewport().monitor_size));
-        let (r, m) = (outer?, m?);
-        Some(Place { x: (r.min.x / m.x).clamp(0.0, 0.98), y: (r.min.y / m.y).clamp(0.0, 0.98), scale: scale.clamp(*Place::SCALE.start(), *Place::SCALE.end()) })
+    fn save_config(&self) {
+        let _ = overlay::save_config(&self.data, &self.config);
     }
 
-    fn save_place(&mut self, ctx: &egui::Context, scale: f32) {
-        if let Some(p) = self.place_now(ctx, scale) {
-            let _ = overlay::save_place(&self.data, &p);
-            self.place = Some(p);
+    fn save_place(&self) {
+        if let Some(p) = &self.place {
+            let _ = overlay::save_place(&self.data, p);
         }
     }
 
-    fn save_config(&self) {
-        let _ = overlay::save_config(&self.data, &self.config);
+    /// Sai do modo Ajustar: guarda o lugar e devolve o teclado para o jogo (com o foco preso no
+    /// overlay, o jogo não recebia as teclas e a leitura ficava parada até um clique).
+    fn leave_adjust(&mut self, frame: Rect, scale: f32, screen: Vec2, behind: isize) {
+        self.gesture = None;
+        self.place = Some(geom::place(frame.min, scale, screen));
+        self.save_place();
+        self.config.adjust = false;
+        self.config.hint_until = now_ms() + HINT_MS;
+        self.save_config();
+        win::focus(behind);
+    }
+
+    /// O mouse na tela (px).
+    fn cursor(&self) -> Option<Pos2> {
+        #[cfg(debug_assertions)]
+        if let Some(s) = &self.script {
+            return Some(s.cursor);
+        }
+        win::cursor().map(|c| pos2(c[0] as f32, c[1] as f32))
     }
 }
 
 impl eframe::App for App {
+    #[cfg(debug_assertions)]
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        if let Some(s) = &mut self.script {
+            s.feed(raw, ctx.pixels_per_point());
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let live = self.live.clone();
@@ -190,83 +139,88 @@ impl eframe::App for App {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
         }
-        // Puxando uma alça, o que está em memória manda (o arquivo é o do começo do gesto).
-        if l.reload && self.drag.is_none() {
+        let (screen_px, unit) = win::screen();
+        let screen = vec2(screen_px[0] as f32, screen_px[1] as f32);
+        // No meio de um gesto, o que está em memória manda (o arquivo é o do começo dele).
+        if l.reload && self.gesture.is_none() {
             l.reload = false;
             self.config = overlay::load_config(&self.data);
             self.place = overlay::load_place(&self.data);
             self.team = team::load(&ctx, &self.data);
         }
         let now = now_ms();
-        if std::mem::take(&mut l.toggle_adjust) {
-            self.config.adjust = !self.config.adjust;
-            if !self.config.adjust {
-                self.config.hint_until = now + HINT_MS;
+        let toggled = std::mem::take(&mut l.toggle_adjust);
+        let escape = self.config.adjust && ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        if toggled || escape {
+            if self.config.adjust {
+                let scale = self.place.map_or(DEFAULT_SCALE, |p| p.scale);
+                let f = geom::frame(&self.config, self.place, DEFAULT_SCALE, screen, unit);
+                self.leave_adjust(f, scale, screen, l.behind);
+            } else {
+                self.config.adjust = true;
+                self.save_config();
             }
-            self.save_config();
         }
         if l.game && self.game_seen.is_none() {
             self.game_seen = Some(now);
         }
+        l.adjust = self.config.adjust;
+
+        // Gesto em andamento: primeiro a moldura vai para onde o mouse está, depois se desenha.
+        let ppp = ctx.pixels_per_point();
+        let down = ctx.input(|i| i.pointer.primary_down());
+        if let (Some(g), Some(at)) = (self.gesture, self.cursor()) {
+            let d = at - g.from;
+            if g.edges == (0, 0) {
+                self.place = Some(geom::place(geom::moved(g.start, d, screen), g.scale, screen));
+            } else {
+                // Sempre a partir do começo do gesto (as contas não acumulam arredondamento).
+                let (min, scale, secs) = geom::resize(&self.config, g.scale, g.start, g.edges, d, unit);
+                self.config.timeline_secs = secs;
+                self.place = Some(geom::place(min, scale, screen));
+            }
+            if !down {
+                self.gesture = None;
+                self.save_config();
+                self.save_place();
+            }
+        }
+
         let c = self.config;
         let scale = self.place.map_or(DEFAULT_SCALE, |p| p.scale);
-        if (ctx.zoom_factor() - scale).abs() > 0.001 {
-            ctx.set_zoom_factor(scale);
-            // A escala vale do próximo quadro em diante: só então tamanho e lugar (em pontos)
-            // viram os pixels certos.
-            self.sent_size = None;
-            self.sent_pos = None;
-            ctx.request_repaint();
-            return;
+        let lay = geom::layout(&c);
+        let f = geom::frame(&c, self.place, DEFAULT_SCALE, screen, unit);
+        #[cfg(debug_assertions)]
+        if let Some(s) = &mut self.script {
+            s.tick(f, scale, c.timeline_secs, &self.data);
         }
-        // Ajustar: o overlay pega o mouse. Fora disso, o clique atravessa para o jogo.
+        // A escala vale do próximo quadro em diante; num gesto a diferença é de 1%.
+        let zoom = scale * unit / ctx.native_pixels_per_point().unwrap_or(1.0);
+        if (ctx.zoom_factor() - zoom).abs() > 0.001 {
+            ctx.set_zoom_factor(zoom);
+            ctx.request_repaint();
+        }
+        // Ajustar: o overlay pega o mouse e o teclado. Fora disso, o clique atravessa para o jogo.
         if self.passthrough != Some(!c.adjust) {
             self.passthrough = Some(!c.adjust);
             ctx.send_viewport_cmd(egui::ViewportCommand::MousePassthrough(!c.adjust));
+            if c.adjust {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            }
             self.fix_frames = 6;
         }
-        if self.fix_frames > 0 && win::fix_overlay_window(TITLE) {
-            self.fix_frames -= 1;
+        // Tela inteira menos uma fileira: janela do tamanho exato da tela vira "tela cheia" para
+        // o Windows, e o fundo transparente fica preto em algumas placas de vídeo.
+        let window = if c.adjust { [0, 0, screen_px[0], screen_px[1] - 1] } else { [f.left() as i32, f.top() as i32, f.width() as i32, f.height() as i32] };
+        let resized = window != self.window;
+        if (resized || self.fix_frames > 0) && win::fix_overlay_window(TITLE, window) {
+            self.window = window;
+            self.fix_frames = self.fix_frames.saturating_sub(1);
         }
-        let lay = layout(&c);
-        if self.sent_size != Some(lay.size) {
-            self.sent_size = Some(lay.size);
-            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(lay.size));
-            // O recorte da janela (sem a fileira clara do alto) acompanha o tamanho novo.
-            self.fix_frames = self.fix_frames.max(6);
-        }
-        let pointer_down = ctx.input(|i| i.pointer.any_down());
-        if let Some(m) = ctx.input(|i| i.viewport().monitor_size) {
-            // Padrão: canto inferior esquerdo (o HUD de habilidades fica à direita, a vida no meio).
-            let target = match self.place {
-                Some(p) => pos2(p.x * m.x, p.y * m.y),
-                None => pos2(m.x * 0.025, m.y * 0.8 - lay.size.y),
-            }
-            .round();
-            if self.moving && !pointer_down {
-                // Soltou depois de arrastar: o lugar novo fica salvo.
-                self.moving = false;
-                self.save_place(&ctx, scale);
-                self.sent_pos = self.place.map(|p| pos2(p.x * m.x, p.y * m.y).round());
-            } else if self.sent_pos != Some(target) && (!pointer_down || self.drag.is_some()) && !self.moving {
-                self.sent_pos = Some(target);
-                ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(target));
-            }
-        }
-        let full = ui.max_rect();
-        if c.adjust {
-            let r = ui.interact(full, egui::Id::unique("arrastar"), egui::Sense::drag());
-            if r.drag_started() {
-                self.moving = true;
-                ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
-            }
-            if r.hovered() {
-                ctx.set_cursor_icon(egui::CursorIcon::Grab);
-            }
-            let wheel: f32 = ctx.input(|i| i.events.iter().map(|e| if let egui::Event::MouseWheel { delta, .. } = e { delta.y } else { 0.0 }).sum());
-            if wheel != 0.0 {
-                self.save_place(&ctx, ((scale + 0.1 * wheel.signum()) * 10.0).round() / 10.0);
-            }
+        if resized {
+            // A tela deste quadro ainda é a do tamanho antigo: desenha no próximo.
+            ctx.request_repaint();
+            return;
         }
 
         let dt = ctx.input(|i| i.stable_dt).min(0.05);
@@ -288,9 +242,25 @@ impl eframe::App for App {
             1.0 - 0.65 * ((idle - IDLE_MS) as f32 / 600.0).clamp(0.0, 1.0)
         } * c.opacity;
         let accent = self.team.slot(l.active).map_or(NEUTRAL, |s| s.color);
+        let full = ui.max_rect();
         let p = ui.painter();
-        let o = full.min + Vec2::splat(MARGIN);
-        let inner_w = lay.size.x - 2.0 * MARGIN;
+        // A moldura dentro da janela, em pontos.
+        let fr = Rect::from_min_size(if c.adjust { (f.min.to_vec2() / ppp).to_pos2() } else { full.min }, f.size() / ppp);
+        if c.adjust {
+            // O resto da tela escurece: dá para ver que é o modo Ajustar e onde o overlay fica.
+            let dim = alpha(BASE, 0.45);
+            for r in [
+                Rect::from_min_max(full.min, pos2(full.right(), fr.top())),
+                Rect::from_min_max(pos2(full.left(), fr.bottom()), full.max),
+                Rect::from_min_max(pos2(full.left(), fr.top()), fr.left_bottom()),
+                Rect::from_min_max(fr.right_top(), pos2(full.right(), fr.bottom())),
+            ] {
+                if r.is_positive() {
+                    p.rect_filled(r, 0.0, dim);
+                }
+            }
+        }
+        let o = fr.min + Vec2::splat(geom::MARGIN);
         if let Some(at) = lay.diagram {
             let kb = ease_out(1.0 - self.dev_k);
             let gp = ease_out(self.dev_k);
@@ -301,7 +271,7 @@ impl eframe::App for App {
                 draw::gamepad(p, o + at + vec2(10.0 * (1.0 - gp), 0.0), &l, accent, now, presence * gp);
             }
         }
-        let span = (c.timeline_secs * 1_000.0) as i64;
+        let span = (lay.secs * 1_000.0) as i64;
         let tl = lay.timeline.translate(o.to_vec2());
         // No automático, a linha do tempo mostra tudo (teclado e controle); só o desenho troca.
         let only = (lay.shown != Shown::Both).then_some(device);
@@ -315,39 +285,36 @@ impl eframe::App for App {
         // Dica do atalho: depois do Pronto e na primeira vez que o jogo aparece.
         let fade = |until: i64| ((until - now) as f32 / 400.0).clamp(0.0, 1.0);
         let hint = if c.adjust { 0.0 } else { fade(c.hint_until).max(self.game_seen.map_or(0.0, |s| fade(s + HINT_MS))) };
-        if !c.adjust {
-            bar::chrome(p, o, hint, presence);
-        }
+        l.mouse_busy = false;
         if c.adjust {
-            // Contorno tracejado: a área inteira que o overlay ocupa (e que dá para arrastar).
-            let f = full.shrink(1.0);
-            let pts = [f.left_top(), f.right_top(), f.right_bottom(), f.left_bottom(), f.left_top()];
-            p.extend(egui::Shape::dashed_line(&pts, Stroke::new(1.0, alpha(MUTED, 0.6)), 5.0, 4.0));
-            for a in bar::show(ui, o, inner_w, &c) {
+            // Tudo do modo Ajustar tem tamanho fixo na tela, qualquer que seja a escala.
+            let k = unit / ppp;
+            let over = self.handles(ui, f, fr, scale, k);
+            let at = geom::bar_at(f, vec2(bar::BAR_W, bar::BAR_H) * unit, screen, 16.0 * unit);
+            let at = (at.to_vec2() / ppp).to_pos2();
+            let bar_rect = Rect::from_min_size(at, vec2(bar::BAR_W, bar::BAR_H) * k);
+            l.mouse_busy = over || ctx.input(|i| i.pointer.latest_pos()).is_some_and(|q| bar_rect.contains(q));
+            for a in bar::show(ui, at, k, &c) {
                 match a {
                     bar::Action::Style(s) => self.config.style = s,
                     bar::Action::Layout(x) => self.config.layout = x,
                     bar::Action::Reset => {
                         overlay::reset_place(&self.data);
                         self.place = None;
-                        self.sent_pos = None;
+                        self.config.timeline_secs = Config::default().timeline_secs;
                     }
-                    bar::Action::Done => {
-                        // Guarda o lugar mesmo sem ter arrastado: da próxima vez abre direto no jogo.
-                        self.save_place(&ctx, scale);
-                        self.config.adjust = false;
-                        self.config.hint_until = now + HINT_MS;
+                    bar::Action::Done => self.leave_adjust(f, scale, screen, l.behind),
+                    bar::Action::Close => {
+                        // Da próxima vez abre pronto para o jogo, não no modo Ajustar.
+                        self.leave_adjust(f, scale, screen, l.behind);
+                        l.stop = true;
                     }
-                    bar::Action::Close => l.stop = true,
                 }
                 self.save_config();
                 ctx.request_repaint();
             }
-            self.handles(ui, scale, pointer_down);
-        }
-        #[cfg(debug_assertions)]
-        if std::env::var_os("TETHYS_INPUT_DEBUG").is_some() {
-            eprintln!("[overlay] rect {:?} game {} presence {presence:.2} marks {} switches {} team {}", full, l.game, l.marks.len(), l.switches.len(), self.team.slots.len());
+        } else {
+            bar::chrome(p, o, hint, presence);
         }
         let animating = busy
             || timeline_live
@@ -356,8 +323,10 @@ impl eframe::App for App {
             || l.keys.iter().chain(&l.mouse).chain(&l.pad).any(|b| (now - b.hit) < draw::PULSE_MS as i64 + 200)
             || (self.dev_k - target).abs() > 0.001
             || self.fix_frames > 0
-            || self.drag.is_some()
+            || self.gesture.is_some()
             || (l.game && idle > IDLE_MS && idle < IDLE_MS + 700);
+        #[cfg(debug_assertions)]
+        let animating = animating || self.script.is_some();
         drop(l);
         // Parado não gasta CPU: só acorda com a leitura (ou de segundo em segundo, para fechar).
         ctx.request_repaint_after(if animating { Duration::from_millis(16) } else { Duration::from_secs(1) });
@@ -369,100 +338,91 @@ impl eframe::App for App {
 }
 
 impl App {
-    /// Modo Ajustar: as quatro bordas e os quatro cantos redimensionam, como numa janela comum
-    /// (esquerda e cima puxam a janela junto). O balão mostra tamanho e duração.
-    fn handles(&mut self, ui: &egui::Ui, scale: f32, pointer_down: bool) {
+    /// A moldura no modo Ajustar: arrastar dentro move; os quatro lados e os quatro cantos
+    /// redimensionam; a roda muda o tamanho. `true` com o mouse nela. `f` é a moldura em pixels da
+    /// tela e `fr` em pontos; `k` desfaz a escala.
+    fn handles(&mut self, ui: &egui::Ui, f: Rect, fr: Rect, scale: f32, k: f32) -> bool {
         let ctx = ui.ctx().clone();
-        let full = ui.max_rect();
-        let ppp = ctx.pixels_per_point();
-        let native = native_ppp(&ctx);
-        let (inner, monitor) = ctx.input(|i| (i.viewport().inner_rect, i.viewport().monitor_size));
-        let origin = inner.map_or(Pos2::ZERO, |r| r.min);
-        // Ponteiro na tela, em pixels (a janela mexe embaixo dele durante o gesto).
-        let pointer = ctx.input(|i| i.pointer.latest_pos()).map(|q| ((origin.to_vec2() + q.to_vec2()) * ppp).to_pos2());
-        const EDGE: f32 = 7.0;
-        const CORNER: f32 = 16.0;
-        let zones: [((i8, i8), Rect); 8] = [
-            ((-1, -1), Rect::from_min_size(full.left_top(), Vec2::splat(CORNER))),
-            ((1, -1), Rect::from_min_size(full.right_top() - vec2(CORNER, 0.0), Vec2::splat(CORNER))),
-            ((-1, 1), Rect::from_min_size(full.left_bottom() - vec2(0.0, CORNER), Vec2::splat(CORNER))),
-            ((1, 1), Rect::from_min_size(full.right_bottom() - Vec2::splat(CORNER), Vec2::splat(CORNER))),
-            ((-1, 0), Rect::from_x_y_ranges(full.left()..=full.left() + EDGE, full.top() + CORNER..=full.bottom() - CORNER)),
-            ((1, 0), Rect::from_x_y_ranges(full.right() - EDGE..=full.right(), full.top() + CORNER..=full.bottom() - CORNER)),
-            ((0, -1), Rect::from_x_y_ranges(full.left() + CORNER..=full.right() - CORNER, full.top()..=full.top() + EDGE)),
-            ((0, 1), Rect::from_x_y_ranges(full.left() + CORNER..=full.right() - CORNER, full.bottom() - EDGE..=full.bottom())),
-        ];
-        let p = ui.painter();
-        let mut hovered = None;
-        for (edges, r) in zones {
-            let resp = ui.interact(r, egui::Id::unique(("borda", edges.0, edges.1)), egui::Sense::drag());
-            if resp.hovered() {
-                hovered = Some(edges);
-            }
-            if resp.drag_started() {
-                if let Some(from) = pointer {
-                    self.drag = Some(Drag { edges, start: Rect::from_min_size((origin.to_vec2() * ppp).to_pos2(), full.size() * ppp), from });
+        let pressed = ctx.input(|i| i.pointer.primary_pressed());
+        // A faixa que pega cada lado passa um pouco da linha, para dentro e para fora.
+        let (out, inn, corner) = (10.0 * k, 6.0 * k, 22.0 * k);
+        let zone = |e: (i8, i8)| {
+            let span = |s: i8, lo: f32, hi: f32| {
+                let t = if e.0 != 0 && e.1 != 0 { corner } else { inn };
+                match s {
+                    -1 => (lo - out, lo + t),
+                    1 => (hi - t, hi + out),
+                    _ => (lo + inn, hi - inn),
                 }
+            };
+            let (x, y) = (span(e.0, fr.left(), fr.right()), span(e.1, fr.top(), fr.bottom()));
+            Rect::from_x_y_ranges(x.0..=x.1, y.0..=y.1)
+        };
+        let mut over = None;
+        let mut grab = None;
+        for e in std::iter::once((0, 0)).chain(SIDES) {
+            let r = if e == (0, 0) { fr } else { zone(e) };
+            let resp = ui.interact(r, egui::Id::unique(("moldura", e.0, e.1)), egui::Sense::drag());
+            if resp.hovered() {
+                over = Some(e);
+            }
+            if pressed && resp.is_pointer_button_down_on() {
+                grab = Some(e);
             }
         }
-        let active = self.drag.map(|d| d.edges).or(hovered);
+        if let (Some(edges), Some(from), None) = (grab, self.cursor(), self.gesture) {
+            self.gesture = Some(Gesture { edges, start: f, scale, from });
+        }
+        let active = self.gesture.map(|g| g.edges).or(over);
         if let Some(e) = active {
             ctx.set_cursor_icon(match e {
+                (0, 0) if self.gesture.is_some() => egui::CursorIcon::Grabbing,
+                (0, 0) => egui::CursorIcon::Grab,
                 (0, _) => egui::CursorIcon::ResizeVertical,
                 (_, 0) => egui::CursorIcon::ResizeHorizontal,
                 (a, b) if a == b => egui::CursorIcon::ResizeNwSe,
                 _ => egui::CursorIcon::ResizeNeSw,
             });
         }
-        // Os cantos com colchetes e o meio de cada borda com um traço: dá para ver onde pegar.
-        let f = full.shrink(1.5);
-        let lit = |e: (i8, i8)| ctx.animate_bool_with_time(egui::Id::unique(("borda_luz", e.0, e.1)), active == Some(e), 0.1);
-        for (e, c) in [((-1i8, -1i8), f.left_top()), ((1, -1), f.right_top()), ((-1, 1), f.left_bottom()), ((1, 1), f.right_bottom())] {
-            let k = lit(e);
-            let s = Stroke::new(2.0 + k, draw::mix(alpha(STAR, 0.55), STAR, k));
-            let len = 12.0 + 4.0 * k;
-            p.line_segment([c, c + vec2(-(e.0 as f32) * len, 0.0)], s);
-            p.line_segment([c, c + vec2(0.0, -(e.1 as f32) * len)], s);
+        // Roda: 5% por passo, com o canto de cima parado.
+        let wheel: f32 = ctx.input(|i| i.events.iter().map(|e| if let egui::Event::MouseWheel { delta, .. } = e { delta.y } else { 0.0 }).sum());
+        if wheel != 0.0 && over.is_some() && self.gesture.is_none() {
+            let s = ((scale + 0.05 * wheel.signum()) * 100.0).round() / 100.0;
+            let (screen, _) = win::screen();
+            self.place = Some(geom::place(f.min, s.clamp(*Place::SCALE.start(), *Place::SCALE.end()), vec2(screen[0] as f32, screen[1] as f32)));
+            self.save_place();
         }
-        for (e, c, horizontal) in [((-1i8, 0i8), f.left_center(), false), ((1, 0), f.right_center(), false), ((0, -1), f.center_top(), true), ((0, 1), f.center_bottom(), true)] {
-            let k = lit(e);
-            let s = Stroke::new(3.0 + k, draw::mix(alpha(STAR, 0.4), STAR, k));
-            let half = if horizontal { vec2(10.0 + 4.0 * k, 0.0) } else { vec2(0.0, 10.0 + 4.0 * k) };
-            p.line_segment([c - half, c + half], s);
+
+        let p = ui.painter();
+        p.rect_stroke(fr, 0.0, Stroke::new(k, alpha(STAR, 0.5)), egui::StrokeKind::Middle);
+        for e in SIDES {
+            let lit = ctx.animate_bool_with_time(egui::Id::unique(("moldura_luz", e.0, e.1)), active == Some(e), 0.1);
+            let c = pos2(
+                match e.0 {
+                    -1 => fr.left(),
+                    1 => fr.right(),
+                    _ => fr.center().x,
+                },
+                match e.1 {
+                    -1 => fr.top(),
+                    1 => fr.bottom(),
+                    _ => fr.center().y,
+                },
+            );
+            // Cantos: quadrados; lados: traços. Brancos com contorno escuro, visíveis em tudo.
+            let size = match e {
+                (_, 0) => vec2(6.0, 24.0),
+                (0, _) => vec2(24.0, 6.0),
+                _ => vec2(11.0, 11.0),
+            } * k * (1.0 + 0.25 * lit);
+            let r = Rect::from_center_size(c, size);
+            p.rect(r, 3.0 * k, STAR, Stroke::new(1.5 * k, alpha(BASE, 0.9)), egui::StrokeKind::Outside);
         }
-        let (Some(d), Some(q)) = (self.drag, pointer) else { return };
-        let delta = q - d.from;
-        let mut r = d.start;
-        match d.edges.0 {
-            -1 => r.min.x += delta.x,
-            1 => r.max.x += delta.x,
-            _ => {}
+        if self.gesture.is_some_and(|g| g.edges != (0, 0)) {
+            let secs = format!("{:.1}", geom::layout(&self.config).secs).replace(".0", "").replace('.', ",");
+            bar::bubble(p, fr.center(), k, &format!("{}% · {secs} s", (scale * 100.0).round()));
         }
-        match d.edges.1 {
-            -1 => r.min.y += delta.y,
-            1 => r.max.y += delta.y,
-            _ => {}
-        }
-        let (new_scale, secs) = solve(&self.config, scale, r.size(), native, d.edges);
-        self.config.timeline_secs = secs;
-        // Tamanho que de fato sai (passos de 5% e 0,5 s) e o lado oposto ao puxado fica parado.
-        let size = layout(&self.config).size * new_scale * native;
-        let x = if d.edges.0 == -1 { d.start.max.x - size.x } else { d.start.min.x };
-        let y = if d.edges.1 == -1 { d.start.max.y - size.y } else { d.start.min.y };
-        if let Some(m) = monitor {
-            let m = m * ppp;
-            self.place = Some(Place { x: (x / m.x).clamp(0.0, 0.98), y: (y / m.y).clamp(0.0, 0.98), scale: new_scale });
-        }
-        let text = format!("{}% · {} s", (new_scale * 100.0).round(), format!("{:.1}", secs).replace(".0", "").replace('.', ","));
-        bar::bubble(p, full.center() + vec2(0.0, 18.0), &text);
-        if !pointer_down {
-            // Soltou: o que mudou fica salvo.
-            self.save_config();
-            if let Some(pl) = self.place {
-                let _ = overlay::save_place(&self.data, &pl);
-            }
-            self.drag = None;
-        }
+        active.is_some()
     }
 }
 
@@ -472,13 +432,16 @@ fn arg(args: &[String], name: &str) -> Option<String> {
 
 fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().collect();
+    // Só no build de desenvolvimento: `--demo` aperta teclas de mentira, `--demo-gesto` puxa a
+    // moldura com um mouse de mentira e anota o resultado (`gesture_demo`).
+    let flag = |name: &str| cfg!(debug_assertions) && args.iter().any(|a| a == name);
+    let (demo, script) = (flag("--demo"), flag("--demo-gesto"));
     // Aberto à mão, sem ser administrador: pede e reabre elevado (sem isso, com o jogo na
-    // frente, o Windows não entrega as teclas). A demonstração de desenvolvimento não precisa.
-    let demo = cfg!(debug_assertions) && args.iter().any(|a| a == "--demo");
-    if !demo && !win::is_admin() && win::elevate(&args[1..]) {
+    // frente, o Windows não entrega as teclas). As demonstrações não precisam.
+    if !demo && !script && !flag("--sem-admin") && !win::is_admin() && win::elevate(&args[1..]) {
         return Ok(());
     }
-    let data =arg(&args, "--data").map(PathBuf::from).unwrap_or_else(tethys_sync::default_data_dir);
+    let data = arg(&args, "--data").map(PathBuf::from).unwrap_or_else(tethys_sync::default_data_dir);
     let parent = arg(&args, "--parent").and_then(|p| p.parse().ok());
     // Já tem um aberto: não abre outro.
     if overlay::alive(&data, now_ms()).is_some_and(|a| a.pid != std::process::id()) {
@@ -500,20 +463,18 @@ fn main() -> eframe::Result {
         config.adjust = true;
         let _ = overlay::save_config(&data, &config);
     }
-    let scale = overlay::load_place(&data).map_or(DEFAULT_SCALE, |p| p.scale);
-    // A janela já nasce no tamanho final (com a escala): sem redimensionar logo depois de criada.
-    let size = layout(&config).size * scale;
     let options = eframe::NativeOptions {
+        // O tamanho e o lugar de verdade vêm no primeiro quadro (`win::fix_overlay_window`).
         viewport: egui::ViewportBuilder::default()
             .with_title(TITLE)
-            .with_inner_size(size)
+            .with_inner_size(vec2(320.0, 200.0))
             .with_decorations(false)
             .with_transparent(true)
             .with_always_on_top()
             .with_mouse_passthrough(!config.adjust)
             .with_taskbar(false)
             .with_resizable(false)
-            .with_active(false),
+            .with_active(config.adjust),
         persist_window: false,
         ..Default::default()
     };
@@ -538,12 +499,12 @@ fn main() -> eframe::Result {
                 place: None,
                 fix_frames: 6,
                 passthrough: Some(!config.adjust),
-                sent_size: None,
-                sent_pos: None,
-                moving: false,
-                drag: None,
+                window: [0; 4],
+                gesture: None,
                 game_seen: None,
                 dev_k: 0.0,
+                #[cfg(debug_assertions)]
+                script: script.then(gesture_demo::Script::default),
             }))
         }),
     )

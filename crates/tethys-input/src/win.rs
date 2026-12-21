@@ -18,6 +18,10 @@ unsafe extern "system" {
     fn GetClientRect(h: Hwnd, r: *mut [i32; 4]) -> i32;
     fn ClientToScreen(h: Hwnd, p: *mut [i32; 2]) -> i32;
     fn SetWindowRgn(h: Hwnd, rgn: isize, redraw: i32) -> i32;
+    fn GetCursorPos(p: *mut [i32; 2]) -> i32;
+    fn SetForegroundWindow(h: Hwnd) -> i32;
+    fn GetSystemMetrics(i: i32) -> i32;
+    fn GetDpiForSystem() -> u32;
 }
 #[link(name = "gdi32")]
 unsafe extern "system" {
@@ -102,10 +106,38 @@ fn text(h: Hwnd, f: unsafe extern "system" fn(Hwnd, *mut u16, i32) -> i32) -> St
     String::from_utf16_lossy(&buf[..n.max(0) as usize])
 }
 
+/// A janela é deste processo.
+pub fn is_own(h: Hwnd) -> bool {
+    let mut pid = 0u32;
+    // SAFETY: só lê o dono da janela.
+    h != 0 && unsafe { GetWindowThreadProcessId(h, &mut pid) } != 0 && pid == std::process::id()
+}
+
+/// Devolve o teclado para a janela `h` (o jogo, ao sair do modo Ajustar).
+pub fn focus(h: Hwnd) {
+    if h != 0 {
+        // SAFETY: janela inválida só faz a chamada falhar.
+        unsafe { SetForegroundWindow(h) };
+    }
+}
+
+/// O mouse na tela, em pixels.
+pub fn cursor() -> Option<[i32; 2]> {
+    let mut p = [0i32; 2];
+    // SAFETY: escreve no par passado.
+    (unsafe { GetCursorPos(&mut p) } != 0).then_some(p)
+}
+
+/// Tamanho do monitor principal (px) e pixels por ponto do sistema (1,0 = 100%).
+pub fn screen() -> ([i32; 2], f32) {
+    // SAFETY: só consultas; 0 e 1 = SM_CXSCREEN e SM_CYSCREEN.
+    unsafe { ([GetSystemMetrics(0), GetSystemMetrics(1)], GetDpiForSystem().max(96) as f32 / 96.0) }
+}
+
 /// A janela é a do jogo: classe do Unreal e título do Wuthering Waves. Não abre o processo do
 /// jogo (nada de handle no processo protegido pelo anticheat).
 pub fn is_game(h: Hwnd) -> bool {
-    h != 0 && text(h, GetClassNameW) == "UnrealWindow" && text(h, GetWindowTextW).contains("Wuthering")
+    h != 0 && text(h, GetClassNameW) == "UnrealWindow" && ["Wuthering", "鸣潮"].iter().any(|t| text(h, GetWindowTextW).contains(t))
 }
 
 /// Estado do controle `user` (0–3), ou `None` se não está ligado.
@@ -123,7 +155,10 @@ pub fn pad(user: u32) -> Option<Gamepad> {
 ///   borda no alto por causa dele: a janela vira "popup" pura.
 ///
 /// `true` quando achou a janela.
-pub fn fix_overlay_window(title: &str) -> bool {
+///
+/// `rect` = `[x, y, largura, altura]` na tela, em pixels: a janela vai para lá na mesma chamada
+/// (e o recorte acompanha), sem passar pelos comandos do egui, que chegam um quadro depois.
+pub fn fix_overlay_window(title: &str, rect: [i32; 4]) -> bool {
     let wide: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
     // SAFETY: título terminado em zero; classe nula = qualquer classe.
     let h = unsafe { FindWindowW(std::ptr::null(), wide.as_ptr()) };
@@ -162,6 +197,10 @@ pub fn fix_overlay_window(title: &str) -> bool {
         // A "sombra" de janela sem borda do winit estende a moldura 1 px para dentro: é a linha
         // clara no alto. Margem zero tira.
         DwmExtendFrameIntoClientArea(h, &[0, 0, 0, 0]);
+        let mut at = [0i32; 4];
+        if GetWindowRect(h, &mut at) != 0 && at != [rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3]] {
+            SetWindowPos(h, 0, rect[0], rect[1], rect[2], rect[3], 0x0004 | 0x0010); // NOZORDER NOACTIVATE
+        }
         // E o que sobra: com a "sombra" ligada (o egui-winit liga em toda janela sem decoração),
         // o winit empurra a área do app 1 px para baixo, e a fileira de cima é moldura que o DWM
         // pinta de claro. Recorta a janela na área do app: fora dela nada aparece.

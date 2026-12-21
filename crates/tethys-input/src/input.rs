@@ -197,6 +197,13 @@ pub struct Live {
     pub reload: bool,
     /// Ctrl+Shift+O: liga ou desliga o modo Ajustar.
     pub toggle_adjust: bool,
+    /// Modo Ajustar ligado (quem desenha avisa): com o próprio overlay na frente, os comandos
+    /// também aparecem, para testar sem o jogo.
+    pub adjust: bool,
+    /// O mouse está mexendo na moldura ou na barra: esses cliques não são comandos.
+    pub mouse_busy: bool,
+    /// A última janela na frente que não era o overlay (o foco volta para ela no Pronto).
+    pub behind: isize,
 }
 
 impl Default for Live {
@@ -216,6 +223,9 @@ impl Default for Live {
             stop: false,
             reload: true,
             toggle_adjust: false,
+            adjust: false,
+            mouse_busy: false,
+            behind: 0,
         }
     }
 }
@@ -342,7 +352,7 @@ fn mtime(p: &Path) -> Option<std::time::SystemTime> {
 
 pub fn read(data: PathBuf, parent: Option<u32>, live: Arc<Mutex<Live>>, ctx: egui::Context, demo_mode: bool) {
     let parent = parent.and_then(win::Process::open);
-    let (mut fg, mut game) = (0isize, false);
+    let (mut fg, mut game, mut own) = (0isize, false, false);
     let mut pad_user: Option<u32> = None;
     let mut last_scan = i64::MIN;
     let mut last_beat = i64::MIN;
@@ -357,6 +367,10 @@ pub fn read(data: PathBuf, parent: Option<u32>, live: Arc<Mutex<Live>>, ctx: egu
         let h = win::foreground();
         if h != fg {
             fg = h;
+            own = win::is_own(h);
+            game = win::is_game(h);
+        } else if !game && !own && t.saturating_sub(last_beat) >= 1_000 {
+            // O jogo cria a janela antes de pôr o título: confere de novo a cada segundo.
             game = win::is_game(h);
         }
         #[cfg(debug_assertions)]
@@ -386,11 +400,16 @@ pub fn read(data: PathBuf, parent: Option<u32>, live: Arc<Mutex<Live>>, ctx: egu
             }
             None => None,
         };
+        let mut l = live.lock().unwrap();
+        if h != 0 && !own {
+            l.behind = h;
+        }
+        // Lê com o jogo na frente ou, no modo Ajustar, com o overlay na frente (para testar).
+        let reading = game || (own && l.adjust);
         let pad = match &fake {
             Some((_, p)) => p.unwrap_or_default(),
-            None => real_pad.filter(|_| game).unwrap_or_default(),
+            None => real_pad.filter(|_| reading).unwrap_or_default(),
         };
-        let mut l = live.lock().unwrap();
         let mut changed = l.game != game;
         l.game = game;
         let combo = win::down(0x11) && win::down(0x10) && win::down(0x4F);
@@ -403,12 +422,14 @@ pub fn read(data: PathBuf, parent: Option<u32>, live: Arc<Mutex<Live>>, ctx: egu
             let held_for = l.keys[i].since.map(|s| t - s);
             // Shift com Ctrl é o atalho do modo Ajustar, não esquiva.
             let shortcut = d.vk == 0xA0 && key_down(0x11);
-            let ev = step(&mut l.keys[i], game && key_down(d.vk) && !shortcut, t);
+            let ev = step(&mut l.keys[i], reading && key_down(d.vk) && !shortcut, t);
             changed |= key_event(&mut l, d, i, ev, held_for, t);
         }
         for (i, d) in MOUSE.iter().enumerate() {
             let held_for = l.mouse[i].since.map(|s| t - s);
-            let ev = step(&mut l.mouse[i], game && key_down(d.vk), t);
+            // No teste, os cliques na moldura e na barra são de ajuste, não comandos.
+            let on = reading && key_down(d.vk) && (game || !l.mouse_busy);
+            let ev = step(&mut l.mouse[i], on, t);
             changed |= key_event(&mut l, d, SRC_MOUSE + i, ev, held_for, t);
         }
         let pad_down = |i: usize| match i {

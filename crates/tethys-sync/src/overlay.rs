@@ -126,7 +126,7 @@ pub fn save_config(data_dir: &Path, c: &Config) -> Result<()> {
 }
 
 pub fn load_place(data_dir: &Path) -> Option<Place> {
-    read_json::<Place>(&dir(data_dir).join(PLACE)).map(|p| Place { x: p.x.clamp(0.0, 0.98), y: p.y.clamp(0.0, 0.98), scale: p.scale.clamp(*Place::SCALE.start(), *Place::SCALE.end()) })
+    read_json::<Place>(&dir(data_dir).join(PLACE)).map(|p| Place { x: p.x.clamp(-1.0, 0.98), y: p.y.clamp(-1.0, 0.98), scale: p.scale.clamp(*Place::SCALE.start(), *Place::SCALE.end()) })
 }
 
 pub fn save_place(data_dir: &Path, p: &Place) -> Result<()> {

@@ -237,7 +237,7 @@ fn header(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut OverlayState, dir: &Path) {
     }
     ui.add_space(S2);
     ui.label(
-        RichText::new("Pede permissão de administrador: o jogo roda elevado, e o Windows só entrega as teclas a outro programa elevado. Lê só os comandos do jogo, e só com o jogo na frente.")
+        RichText::new("Pede permissão de administrador: o jogo roda elevado, e o Windows só entrega as teclas a outro programa elevado. Lê só os comandos do jogo, e só com o jogo (ou o modo Ajustar) na frente.")
             .color(FAINT)
             .size(FS_LABEL),
     );
@@ -252,7 +252,7 @@ fn header(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut OverlayState, dir: &Path) {
             ui.painter().galley(r.center() - g.size() / 2.0, g, STAR);
         }
         ui.add_space(S1);
-        ui.label(RichText::new("no jogo traz de volta a barra do overlay: mover, redimensionar e fechar.").color(MUTED).size(FS_LABEL));
+        ui.label(RichText::new("abre e fecha o modo Ajustar: mover, redimensionar, fechar e testar as teclas sem o jogo. Fora dele, o overlay só aparece com o jogo na frente.").color(MUTED).size(FS_LABEL));
     });
     if let Some(n) = &st.note {
         ui.add_space(S1);

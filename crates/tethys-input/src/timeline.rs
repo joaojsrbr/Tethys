@@ -13,11 +13,11 @@ use crate::input::{Device, Lane, Live, Mark, HOLD_MS, TRAIL_LIFE};
 use crate::team::Team;
 use egui::{pos2, vec2, Align2, Color32, FontFamily, FontId, Painter, Pos2, Rect, Stroke, TextureHandle, Vec2};
 
-/// Pixels (pontos) por segundo no trilho: a borda direita no modo Ajustar muda os segundos.
+/// Pontos por segundo no trilho: a largura dele diz quantos segundos aparecem.
 pub const PX_PER_S: f32 = 64.0;
 const RAIL_PAD_L: f32 = 26.0;
-/// À direita do "agora": o rótulo e, no modo Ajustar, a alça da duração.
-const RAIL_PAD_R: f32 = 58.0;
+/// À direita do "agora": o rótulo.
+const RAIL_PAD_R: f32 = 42.0;
 pub const RAIL_H: f32 = 92.0;
 /// Altura do trilho dentro da área (o nível de cima fica acima dele).
 const RAIL_Y: f32 = 58.0;
@@ -42,12 +42,21 @@ pub fn rail_size(secs: f32) -> Vec2 {
     vec2(RAIL_PAD_L + secs * PX_PER_S + RAIL_PAD_R, RAIL_H)
 }
 
-pub fn list_rows(secs: f32) -> usize {
-    ((secs * 1.2).round() as usize).clamp(4, 16)
+/// Quantos segundos cabem num trilho dessa largura.
+pub fn rail_secs(width: f32) -> f32 {
+    (width - RAIL_PAD_L - RAIL_PAD_R) / PX_PER_S
 }
 
+/// Linhas da lista por segundo mostrado.
+const ROWS_PER_S: f32 = 1.2;
+
 pub fn list_size(secs: f32) -> Vec2 {
-    vec2(LIST_W, list_rows(secs) as f32 * ROW_H)
+    vec2(LIST_W, secs * ROWS_PER_S * ROW_H)
+}
+
+/// Quantos segundos cabem numa lista dessa altura.
+pub fn list_secs(height: f32) -> f32 {
+    height / (ROWS_PER_S * ROW_H)
 }
 
 // ---------------------------------------------------------------------------
@@ -353,7 +362,7 @@ pub fn rail(p: &Painter, rect: Rect, l: &Live, team: &Team, device: Option<Devic
 
     if list.is_empty() {
         if adjust {
-            p.text(pos2((x_left + x_now) / 2.0, rail_y - 18.0), Align2::CENTER_CENTER, "Seus comandos passam por aqui", FontId::new(12.0, FontFamily::Proportional), alpha(MUTED, a));
+            p.text(pos2((x_left + x_now) / 2.0, rail_y - 18.0), Align2::CENTER_CENTER, "Aperte um comando", FontId::new(12.0, FontFamily::Proportional), alpha(MUTED, a));
         }
         return false;
     }
@@ -478,7 +487,7 @@ pub fn caption(p: &Painter, right_top: Pos2, l: &Live, team: &Team, now: i64, a:
 pub fn list(p: &Painter, rect: Rect, l: &Live, team: &Team, device: Option<Device>, span_ms: i64, adjust: bool, now: i64, a: f32) -> bool {
     let from = now - span_ms;
     let all = items(l, device, from, now);
-    let rows = list_rows(span_ms as f32 / 1_000.0);
+    let rows = (rect.height() / ROW_H).ceil() as usize;
     let newest_age = all.iter().map(|i| now - i.end()).min().unwrap_or(i64::MAX);
     let life = if adjust { 1.0 } else { 1.0 - smoothstep(span_ms as f32 - 900.0, span_ms as f32, newest_age as f32) };
     if a * life <= 0.01 {
@@ -487,7 +496,7 @@ pub fn list(p: &Painter, rect: Rect, l: &Live, team: &Team, device: Option<Devic
     vignette(p, rect.expand2(vec2(10.0, 8.0)), 0.78 * a * life, (14.0, rect.width() * 0.35));
     if all.is_empty() {
         if adjust {
-            p.text(pos2(rect.left() + 14.0, rect.top() + ROW_H / 2.0), Align2::LEFT_CENTER, "Seus comandos aparecem aqui", FontId::new(12.0, FontFamily::Proportional), alpha(MUTED, a));
+            p.text(pos2(rect.left() + 14.0, rect.top() + ROW_H / 2.0), Align2::LEFT_CENTER, "Aperte um comando", FontId::new(12.0, FontFamily::Proportional), alpha(MUTED, a));
         }
         return false;
     }
