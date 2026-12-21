@@ -380,6 +380,48 @@ pub fn echo_page(ui: &mut egui::Ui, cx: &mut Ctx, id: u32) {
                 }
             });
             ui.add_space(S4);
+            // Eco principal nas builds dos guias (Kuro): quem põe este eco no encaixe principal da
+            // build do guia mais curtido (formação principal ou alternativa).
+            let users: Vec<(&tethys_sync::model::Resonator, bool, u32)> = lib
+                .resonators
+                .iter()
+                .filter_map(|r| {
+                    let d = cx.store.detail(r.id)?;
+                    let b = d.build.as_ref()?;
+                    let k = b.echoes.iter().position(|x| x.main_echo == Some(e.id))?;
+                    Some((r, k == 0, b.likes))
+                })
+                .collect();
+            if !users.is_empty() {
+                let l = ui.label(theme::label(format!("Eco principal nas builds dos guias · {}", users.len())));
+                rich_tip(l, Some("Fonte: guias da Kuro"), "Eco principal nas builds dos guias", "Resonators que levam este Echo no encaixe principal da build do **guia mais curtido**.", None);
+                ui.add_space(S2);
+                let mut go = None;
+                theme::panel_frame().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                        for (r, main, likes) in &users {
+                            let (ar, resp) = ui.allocate_exact_size(Vec2::splat(46.0), Sense::click());
+                            let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.12);
+                            let rt = lib.elements.iter().find(|x| x.id == r.element_id).map(|x| element_color(&x.key)).unwrap_or(MUTED);
+                            super::avatar(ui, cx.store, ar.shrink(2.0 - 2.0 * hov), r.icon.as_deref(), with_alpha(rt, 0.5 + 0.5 * hov));
+                            if resp.hovered() {
+                                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                            }
+                            let which = if *main { "formação principal" } else { "formação alternativa" };
+                            let body = format!("No guia mais curtido ({} curtidas), {which}.", super::fmt_thousands(*likes as u64));
+                            if rich_tip(resp, Some("Build do guia"), loc(&r.name), &body, Some("Clique para abrir a build.")).clicked() {
+                                go = Some(r.id);
+                            }
+                        }
+                    });
+                });
+                if let Some(id) = go {
+                    cx.actions.push(Action::OpenBuild(id));
+                }
+                ui.add_space(S4);
+            }
             ui.label(theme::label(format!("Sonatas possíveis · {}", e.sonatas.len())));
             ui.add_space(S2);
             for sid in &e.sonatas {

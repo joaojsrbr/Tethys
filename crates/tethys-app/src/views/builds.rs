@@ -377,8 +377,8 @@ fn row_sets(st: &BuildsState, cx: &Ctx, id: u32) -> Vec<u32> {
             }
         }
         None => {
-            if let Some(b) = cx.store.detail(id).and_then(|d| d.build.clone()) {
-                out = b.echoes.first().map(|e| e.sets.iter().map(|s| s.0).collect()).unwrap_or_default();
+            if let Some(d) = cx.store.detail(id) {
+                out = d.build.as_ref().and_then(|b| b.echoes.first()).map(|e| e.sets.iter().map(|s| s.0).collect()).unwrap_or_default();
             }
         }
     }

@@ -192,6 +192,30 @@ pub struct Sync {
     /// Já escreveu na barra nesta sessão (web).
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     wrote: bool,
+    /// Já pediu ao navegador para acordar o app quando o endereço mudar (web).
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    listening: bool,
+}
+
+impl Sync {
+    /// Web: endereço colado ou "voltar" do navegador não geram evento no canvas, então o app só
+    /// via a mudança quando o mouse mexia. Pede um quadro novo a cada `hashchange`/`popstate`.
+    pub fn listen(&mut self, _ctx: &egui::Context) {
+        #[cfg(target_arch = "wasm32")]
+        {
+            use wasm_bindgen::JsCast;
+            if self.listening {
+                return;
+            }
+            self.listening = true;
+            let Some(w) = web_sys::window() else { return };
+            let ctx = _ctx.clone();
+            let f = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(move || ctx.request_repaint());
+            w.set_onhashchange(Some(f.as_ref().unchecked_ref()));
+            w.set_onpopstate(Some(f.as_ref().unchecked_ref()));
+            f.forget();
+        }
+    }
 }
 
 #[cfg(target_arch = "wasm32")]

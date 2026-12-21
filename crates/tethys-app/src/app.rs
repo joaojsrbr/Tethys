@@ -377,6 +377,27 @@ impl Store {
         v
     }
 
+    /// Pré-carrega as fichas dos Resonators aos poucos, até `budget` por quadro. Abrir uma ficha
+    /// custa ~2 ms no desktop (mais na web), e o Céu, a lista de Builds e Equipes leem todas no
+    /// mesmo quadro: sem isto, a primeira entrada nessas telas travava ~130 ms. Devolve `true`
+    /// enquanto falta ficha.
+    pub fn warm_details(&self, budget: std::time::Duration) -> bool {
+        let Some(lib) = self.library.as_ref() else { return false };
+        let t0 = web_time::Instant::now();
+        let mut left = false;
+        for r in &lib.resonators {
+            if self.details.borrow().contains_key(&r.id) {
+                continue;
+            }
+            if t0.elapsed() >= budget {
+                left = true;
+                break;
+            }
+            self.detail(r.id);
+        }
+        left
+    }
+
     pub fn weapon_detail(&self, id: u32) -> Option<Arc<WeaponDetail>> {
         self.cached(&self.weapon_details, id, tethys_sync::db::load_weapon_detail)
     }
@@ -2072,8 +2093,13 @@ impl eframe::App for TethysApp {
         self.update_card(&ctx);
         self.resize_edges(&ctx);
         self.window_edge(&ctx);
+        self.route.listen(&ctx);
         self.sync_route();
         self.apply_actions(&ctx);
+        // Fichas que faltam, depois da tela pronta e com orçamento curto (não pesa no quadro).
+        if self.store.warm_details(std::time::Duration::from_millis(if cfg!(target_arch = "wasm32") { 6 } else { 4 })) {
+            ctx.request_repaint();
+        }
         whole.lap("fim do quadro");
         crate::perf::paint(&ctx);
         // Favoritos e planos mudaram neste quadro: vão para o conta.db (a fila junta mudanças seguidas).

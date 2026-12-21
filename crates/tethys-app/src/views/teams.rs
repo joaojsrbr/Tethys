@@ -488,8 +488,11 @@ fn roster_panel(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, roster: &Roster)
 // ---------------------------------------------------------------------------
 
 fn build(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Library, roster: &Roster) {
-    team_strip(ui, cx, st, lib, roster);
-    ui.add_space(S4);
+    // Sem time, a faixa só teria o "+ Novo time" tracejado: o estado vazio já traz o botão.
+    if !st.teams.is_empty() {
+        team_strip(ui, cx, st, lib, roster);
+        ui.add_space(S4);
+    }
     if st.teams.is_empty() {
         theme::panel_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());

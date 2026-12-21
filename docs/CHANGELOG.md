@@ -9,7 +9,18 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ### Adicionado
 - **Aviso de atualização pronta:** quando a versão nova termina de baixar, um cartão no canto de baixo à direita oferece "Atualizar agora" (reinicia na mesma tela) e "Depois". Antes só havia o card no rodapé da barra lateral, fácil de não ver, e a versão entrava calada ao fechar o app.
 
+- **Os guias nas páginas da arma e do Echo** (`views/weapons.rs`, `views/echoes.rs`).
+  - **Arma:** "Nas builds dos guias" lista quem leva a arma na build do guia mais curtido, com a posição dela na lista do guia (1 em dourado = a preferida). Quem já aparece aí não se repete em "Recomendada pelo jogo": a dica diz.
+  - **Echo:** "Eco principal nas builds dos guias" lista quem põe o Echo no encaixe principal (formação principal ou alternativa).
+  - Um clique abre a build daquele Resonator em Builds.
+
+### Desempenho
+- **Fichas pré-carregadas:** abrir uma ficha de Resonator custa ~2 ms no desktop (mais na web), e o Céu, a lista de Builds e Equipes liam todas no mesmo quadro: a primeira entrada nessas telas travava ~130 ms. Agora as fichas carregam aos poucos depois de cada quadro (4 ms no desktop, 6 ms na web), até o cache ficar completo.
+- A lista de Builds não copia mais a build do guia de cada linha a cada quadro.
+
 ### Corrigido
+- **Web — barra de endereço:** colar um endereço ou usar o "voltar" do navegador só trocava a tela quando o mouse mexia. Agora o app acorda no `hashchange`/`popstate`.
+- **Equipes sem time:** mostrava dois "+ Novo time" (o tracejado da faixa e o do estado vazio). Fica só o do estado vazio.
 - **Novidades:** o separador entre versões (`---`) aparecia no fim do último item de cada versão.
 - **Builds:** um eco que aparecia em "Sugeridos" e no grupo do custo dele repetia o id do card (aviso vermelho do egui no build de desenvolvimento).
 

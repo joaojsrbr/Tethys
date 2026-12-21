@@ -509,7 +509,22 @@ pub fn page(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut WeaponPage, id: u32) {
                     let usage = cx.store.usage();
                     let rec_ids: Vec<u32> = usage.get(&wp.id).map(|u| u.recommended_by.clone()).unwrap_or_default();
                     let rec: Vec<_> = lib.resonators.iter().filter(|r| rec_ids.contains(&r.id)).collect();
-                    let users: Vec<_> = lib.resonators.iter().filter(|r| r.weapon_type_id == wp.weapon_type_id && !rec_ids.contains(&r.id)).collect();
+                    // Nas builds dos guias (Kuro): quem leva esta arma na build do guia mais
+                    // curtido, e em que posição da lista de armas do guia (1ª = a preferida).
+                    let mut in_guides: Vec<(&tethys_sync::model::Resonator, usize, u32)> = lib
+                        .resonators
+                        .iter()
+                        .filter(|r| r.weapon_type_id == wp.weapon_type_id)
+                        .filter_map(|r| {
+                            let d = cx.store.detail(r.id)?;
+                            let b = d.build.as_ref()?;
+                            Some((r, b.weapons.iter().position(|w| *w == wp.id)? + 1, b.likes))
+                        })
+                        .collect();
+                    in_guides.sort_by_key(|(r, k, likes)| (*k, std::cmp::Reverse(*likes), r.id));
+                    // Quem já está nos guias não se repete em "Recomendada pelo jogo" (a dica diz).
+                    let rec: Vec<_> = rec.into_iter().filter(|r| !in_guides.iter().any(|g| g.0.id == r.id)).collect();
+                    let users: Vec<_> = lib.resonators.iter().filter(|r| r.weapon_type_id == wp.weapon_type_id && !rec_ids.contains(&r.id) && !in_guides.iter().any(|g| g.0.id == r.id)).collect();
                     let row = |ui: &mut egui::Ui, list: &[&tethys_sync::model::Resonator], actions: &mut Vec<Action>| {
                         ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
@@ -531,6 +546,33 @@ pub fn page(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut WeaponPage, id: u32) {
                     let mut acts = vec![];
                     theme::panel_frame().show(ui, |ui| {
                         ui.set_width(ui.available_width());
+                        if !in_guides.is_empty() {
+                            let l = ui.label(theme::label(format!("Nas builds dos guias · {}", in_guides.len())));
+                            super::rich_tip(l, Some("Fonte: guias da Kuro"), "Nas builds dos guias", "Resonators que levam esta arma na build do **guia mais curtido**. O número é a posição dela na lista de armas do guia (1 = a preferida).", None);
+                            ui.add_space(S2);
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                                for (r, k, likes) in &in_guides {
+                                    let (ar, resp) = ui.allocate_exact_size(Vec2::splat(46.0), Sense::click());
+                                    let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.12);
+                                    let tint = element_color(&element_key(&lib, r));
+                                    avatar(ui, cx.store, ar.shrink(2.0 - 2.0 * hov), r.icon.as_deref(), with_alpha(tint, 0.5 + 0.5 * hov));
+                                    // Posição no guia: selo no canto (1ª em dourado).
+                                    let c = ar.right_bottom() - vec2(7.0, 7.0);
+                                    ui.painter().circle(c, 8.0, PANEL, Stroke::new(1.0, if *k == 1 { SIGNAL } else { LINE_STRONG }));
+                                    ui.painter().text(c, Align2::CENTER_CENTER, k.to_string(), FontId::monospace(9.5), if *k == 1 { SIGNAL } else { MUTED });
+                                    if resp.hovered() {
+                                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                                    }
+                                    let also = if rec_ids.contains(&r.id) { "\nO jogo também recomenda esta arma para este Resonator." } else { "" };
+                                    let body = format!("{k}ª arma no guia mais curtido ({} curtidas).{also}", crate::views::fmt_thousands(*likes as u64));
+                                    if super::rich_tip(resp, Some("Build do guia"), loc(&r.name), &body, Some("Clique para abrir a build.")).clicked() {
+                                        acts.push(Action::OpenBuild(r.id));
+                                    }
+                                }
+                            });
+                            ui.add_space(S3);
+                        }
                         if !rec.is_empty() {
                             let l = ui.label(theme::label(format!("Recomendada pelo jogo para · {}", rec.len())));
                             super::rich_tip(l, Some("Fonte: Nanoka"), "Recomendada pelo jogo", "Resonators para quem o **próprio jogo** sugere esta arma.", None);
