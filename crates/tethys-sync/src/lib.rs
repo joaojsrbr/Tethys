@@ -24,6 +24,7 @@ pub mod model;
 pub mod nanoka;
 pub mod overlay;
 pub mod raw;
+pub mod run;
 pub mod source;
 pub mod text;
 pub mod update;

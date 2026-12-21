@@ -13,7 +13,10 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
   - **Teclas do jogo** lidas do arquivo de configuração dele, no teclado e no controle, e trocáveis à mão. A Ruptura de Sintonia (Tune Break) entra como comando.
   - **Prévia ao vivo** na tela, com o mesmo desenho que aparece no jogo. Time, aparência e atalhos mudam na hora.
   - Mover e redimensionar por todos os lados, esconder, congelar e trocar o formato por atalho.
-  - Pede permissão de administrador, porque o jogo roda elevado. Só lê os comandos do jogo, e só com ele na frente. Nada é gravado.
+  - Pede permissão de administrador, porque o jogo roda elevado. Só lê os comandos do jogo, e só com ele na frente.
+  - **Gravar as lutas**, desligado de início: com a opção ligada (na tela ou com Ctrl+F6), a gravação começa no primeiro golpe e fecha sozinha 20 s depois do último. Cliques no menu e lutas curtas demais não são guardados, e o que já foi gravado sobrevive a uma queda do PC.
+  - **Histórico**: cada luta toca de novo com o mesmo desenho do jogo, com quem estava em campo, os golpes, o tempo de cada um e a maior pausa. Dá para dar nome, excluir e desfazer.
+  - **Arquivo `.tethysrun`**: exportar uma luta ou fazer backup de todas gera o mesmo tipo de arquivo. Para importar, arraste para a janela ou clique. Lutas repetidas não duplicam.
 
 ### Desenvolvimento
 - A depuração do perfil `dev` guarda só arquivo e linha, e nada das dependências: a `target/` passava de 20 GB em uma semana.

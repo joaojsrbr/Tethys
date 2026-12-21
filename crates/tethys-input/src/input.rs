@@ -94,6 +94,14 @@ impl Gamepad {
             _ => self.buttons & PAD_BITS[i] != 0,
         }
     }
+
+    /// O controle com estes botões apertados (na ordem de [`PAD_BUTTONS`]) e nada mais.
+    pub fn pressing(on: &[bool]) -> Gamepad {
+        let is = |i: usize| on.get(i).copied().unwrap_or(false);
+        let buttons = PAD_BITS.iter().enumerate().filter(|(i, _)| is(*i)).fold(0, |b, (_, bit)| b | bit);
+        let trigger = |i: usize| if is(i) { u8::MAX } else { 0 };
+        Gamepad { buttons, lt: trigger(PAD_LT), rt: trigger(PAD_RT), ..Gamepad::default() }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -179,6 +187,8 @@ pub struct Live {
     pub mouse_busy: bool,
     /// A última janela na frente que não era o overlay (o foco volta para ela no Pronto).
     pub behind: isize,
+    /// A gravação da luta, quando ligada.
+    pub rec: crate::rec::Recorder,
 }
 
 impl Default for Live {
@@ -206,6 +216,7 @@ impl Default for Live {
             adjust: false,
             mouse_busy: false,
             behind: 0,
+            rec: Default::default(),
         }
     }
 }
@@ -214,6 +225,11 @@ impl Default for Live {
 const SRC_PAD: usize = 100;
 
 impl Live {
+    /// O começo de uma luta gravada: quem estava em campo e com o que se jogava.
+    pub fn starting(slot: Option<u8>, device: Device) -> Live {
+        Live { active: slot, assumed: slot.is_some(), device, ..Live::default() }
+    }
+
     pub fn set_config(&mut self, c: &Config) {
         self.binds = c.binds;
         self.pad_binds = c.pad;

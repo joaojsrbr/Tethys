@@ -35,6 +35,20 @@ unsafe extern "system" {
     fn OpenProcess(access: u32, inherit: i32, pid: u32) -> isize;
     fn WaitForSingleObject(h: isize, ms: u32) -> u32;
     fn CloseHandle(h: isize) -> i32;
+    fn FileTimeToSystemTime(ft: *const u64, st: *mut [u16; 8]) -> i32;
+    fn SystemTimeToTzSpecificLocalTime(tz: *const u8, utc: *const [u16; 8], local: *mut [u16; 8]) -> i32;
+}
+
+/// Um instante (Unix ms) no fuso do PC: ano, mês, dia, hora e minuto.
+pub fn local_time(unix_ms: i64) -> Option<[u16; 5]> {
+    // FILETIME: passos de 100 ns desde 1601.
+    let ft = u64::try_from(unix_ms.checked_add(11_644_473_600_000)?.checked_mul(10_000)?).ok()?;
+    let (mut utc, mut local) = ([0u16; 8], [0u16; 8]);
+    // SAFETY: ponteiros para valores locais do tamanho de FILETIME e SYSTEMTIME (alinhados); fuso
+    // nulo = o do sistema.
+    let ok = unsafe { FileTimeToSystemTime(&ft, &mut utc) != 0 && SystemTimeToTzSpecificLocalTime(std::ptr::null(), &utc, &mut local) != 0 };
+    // SYSTEMTIME: ano, mês, dia da semana, dia, hora, minuto, segundo, ms.
+    ok.then(|| [local[0], local[1], local[3], local[4], local[5]])
 }
 #[link(name = "dwmapi")]
 unsafe extern "system" {

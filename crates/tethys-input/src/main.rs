@@ -10,7 +10,9 @@
 //!   esquema padrão do jogo) e só com a janela do jogo na frente, ou com o próprio overlay na
 //!   frente no modo Ajustar (para testar sem o jogo). Fora disso, só o atalho de ajustar.
 //!   Digitação em outro programa não é lida nem guardada.
-//! - Nada é gravado: o que aparece some sozinho (ou fica parado enquanto você congela).
+//! - De início nada é gravado: o que aparece some sozinho (ou fica parado enquanto você congela).
+//!   Com a gravação ligada na aba ou no atalho, cada luta vai para o histórico do app
+//!   ([`tethys_input::rec`]), só no PC da pessoa.
 //! - O que aparece, o tamanho e o lugar vêm de `overlay/` ([`tethys_sync::overlay`]), relidos
 //!   quando mudam.
 //! - No jogo, a janela tem o tamanho do overlay e o clique atravessa. No modo Ajustar ela cobre a

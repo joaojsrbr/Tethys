@@ -100,6 +100,8 @@ pub struct Config {
     pub hidden: bool,
     /// Até quando (Unix ms) o overlay mostra a dica do atalho de ajustar.
     pub hint_until: i64,
+    /// Guarda as lutas no histórico ([`crate::run`]). Desligado de início: quem escolhe é a pessoa.
+    pub record: bool,
     /// Teclas e botões acompanham o esquema do jogo ([`crate::game_input`]); trocar uma à mão
     /// desliga.
     pub follow_game: bool,
@@ -127,6 +129,7 @@ impl Default for Config {
             adjust: false,
             hidden: false,
             hint_until: 0,
+            record: false,
             follow_game: true,
             binds: Binds::default(),
             pad: PadBinds::default(),
@@ -189,8 +192,8 @@ impl Cmd {
         Cmd::Right,
     ];
 
-    /// O nome no `config.json`.
-    fn key(self) -> &'static str {
+    /// O nome no `config.json` e nas lutas gravadas ([`crate::run`]): não muda entre versões.
+    pub(crate) fn key(self) -> &'static str {
         match self {
             Cmd::Slot1 => "slot1",
             Cmd::Slot2 => "slot2",
@@ -359,11 +362,13 @@ pub enum Shortcut {
     Freeze,
     Style,
     Keys,
+    /// Liga e desliga a gravação das lutas.
+    Record,
 }
 
 impl Shortcut {
-    pub const N: usize = 5;
-    pub const ALL: [Shortcut; Shortcut::N] = [Shortcut::Adjust, Shortcut::Hide, Shortcut::Freeze, Shortcut::Style, Shortcut::Keys];
+    pub const N: usize = 6;
+    pub const ALL: [Shortcut; Shortcut::N] = [Shortcut::Adjust, Shortcut::Hide, Shortcut::Freeze, Shortcut::Style, Shortcut::Keys, Shortcut::Record];
 
     fn key(self) -> &'static str {
         match self {
@@ -372,6 +377,7 @@ impl Shortcut {
             Shortcut::Freeze => "freeze",
             Shortcut::Style => "style",
             Shortcut::Keys => "keys",
+            Shortcut::Record => "record",
         }
     }
 }
@@ -411,9 +417,10 @@ pub struct Hotkeys([Hotkey; Shortcut::N]);
 
 impl Default for Hotkeys {
     fn default() -> Self {
-        // Ctrl + F9 (ajustar), F10 (esconder), F11 (congelar), F7 (estilo), F8 (teclas). Nada de
-        // Ctrl+Shift+letra: são os atalhos do overlay da AMD (Ctrl+Shift+O abre o dela).
-        Hotkeys([0x78, 0x79, 0x7A, 0x76, 0x77].map(|vk| Hotkey { ctrl: true, shift: false, alt: false, vk }))
+        // Ctrl + F9 (ajustar), F10 (esconder), F11 (congelar), F7 (estilo), F8 (teclas) e
+        // F6 (gravar). Nada de Ctrl+Shift+letra: são os atalhos do overlay da AMD (Ctrl+Shift+O
+        // abre o dela).
+        Hotkeys([0x78, 0x79, 0x7A, 0x76, 0x77, 0x75].map(|vk| Hotkey { ctrl: true, shift: false, alt: false, vk }))
     }
 }
 

@@ -121,7 +121,12 @@ pub fn read(data: PathBuf, parent: Option<u32>, live: Arc<Mutex<Live>>, ctx: egu
                 vk != 0 && win::down(vk as i32) && !(mouse_busy && vk <= 6) && !part_of_hotkey(&keys, vk, mods)
             }
         };
+        // Quem estava em campo antes desta leitura: se ela é a primeira troca, a luta começa nele.
+        let slot = l.active;
         changed |= l.feed(|c| reading && down(c), if reading { pad } else { Gamepad::default() }, t);
+        // A gravação só vale no jogo, e o atalho Congelar para a linha do tempo, não a luta.
+        let recording = game && !l.adjust && fake.is_none();
+        changed |= l.rec.feed(|c| recording && down(c), if recording { pad } else { Gamepad::default() }, slot, t);
 
         // Arquivos que o app escreve: relidos quando mudam (4×/s, barato).
         if t.saturating_sub(last_files) >= 250 {
@@ -139,6 +144,7 @@ pub fn read(data: PathBuf, parent: Option<u32>, live: Arc<Mutex<Live>>, ctx: egu
             // atualizar): sumir no meio da luta seria pior. Sem os dois, fecha.
             let orphan = parent.as_ref().is_some_and(win::Process::exited) && !win::game_open();
             if overlay::take_stop(&data) || orphan {
+                l.rec.finish(t, false);
                 overlay::clear(&data);
                 l.stop = true;
                 drop(l);

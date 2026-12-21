@@ -116,9 +116,31 @@ pub fn bubble(p: &Painter, at: Pos2, k: f32, text: &str) {
     p.galley(r.center() - g.size() / 2.0, g, BASE);
 }
 
-/// Fora do modo Ajustar: a alça discreta (o clique atravessa; ela só lembra que dá para mover).
-pub fn chrome(p: &Painter, left: Pos2, a: f32) {
-    paint_icon(p, left + vec2(9.0, CHROME_H / 2.0), icon::MOVE, 12.0, alpha(STAR, 0.35 * a));
+/// O vermelho da gravação.
+const REC: Color32 = Color32::from_rgb(0xEF, 0x44, 0x44);
+
+/// O ponto da gravação: cheio enquanto a luta corre, só o aro esperando o primeiro golpe.
+pub fn rec_dot(p: &Painter, c: Pos2, on: bool, a: f32) {
+    if on {
+        p.circle_filled(c, 4.0, alpha(REC, a));
+    } else {
+        p.circle_stroke(c, 3.5, Stroke::new(1.25, alpha(REC, a)));
+    }
+}
+
+/// Fora do modo Ajustar: a alça discreta (o clique atravessa; ela só lembra que dá para mover) e,
+/// com a gravação ligada (`rec`), o ponto com o tempo da luta.
+pub fn chrome(p: &Painter, left: Pos2, a: f32, rec: Option<Option<i64>>) {
+    let cy = left.y + CHROME_H / 2.0;
+    paint_icon(p, pos2(left.x + 9.0, cy), icon::MOVE, 12.0, alpha(STAR, 0.35 * a));
+    let Some(ms) = rec else { return };
+    rec_dot(p, pos2(left.x + 28.0, cy), ms.is_some(), a);
+    let text = ms.map_or("Espera o primeiro golpe".to_owned(), crate::rec::clock);
+    let g = p.layout_no_wrap(text, FontId::new(11.5, strong()), Color32::PLACEHOLDER);
+    let at = pos2(left.x + 38.0, cy - g.size().y / 2.0);
+    // Contorno escuro: sem fundo, o texto some em cena clara.
+    p.galley(at + vec2(0.0, 1.0), g.clone(), alpha(BASE, 0.8 * a));
+    p.galley(at, g, alpha(if ms.is_some() { STAR } else { MUTED }, a));
 }
 
 /// Aviso na faixa de cima: um ícone, as teclas do atalho e o que ele faz ("Ctrl Shift O para
@@ -138,7 +160,11 @@ pub fn notice(p: &Painter, left: Pos2, glyph: &str, state: &str, key: Hotkey, ve
     w += caps.iter().map(|c| c + 4.0).sum::<f32>();
     w += verb.as_ref().map_or(0.0, |g| g.size().x + 12.0);
     p.rect(Rect::from_min_size(pos2(left.x, cy - 12.0), vec2(w, 24.0)), 8.0, alpha(BASE, 0.92 * a), Stroke::new(1.0, alpha(STAR, 0.14 * a)), egui::StrokeKind::Inside);
-    paint_icon(p, pos2(left.x + 14.0, cy), glyph, 12.0, alpha(STAR, a));
+    if glyph == icon::DOT {
+        rec_dot(p, pos2(left.x + 14.0, cy), false, a);
+    } else {
+        paint_icon(p, pos2(left.x + 14.0, cy), glyph, 12.0, alpha(STAR, a));
+    }
     let mut x = left.x + 26.0;
     if let Some(g) = state {
         let gw = g.size().x;

@@ -1,0 +1,477 @@
+//! Lutas gravadas pelo overlay (Rotação ao vivo) e o arquivo delas, o `.tethysrun`.
+//!
+//! - O arquivo é um JSON compactado (gzip) com uma **lista** de lutas: exportar uma e fazer backup
+//!   de todas usam o mesmo formato, e importar aceita os dois.
+//! - Guarda os apertos (quando desceu, quanto durou e qual comando), não o desenho: o histórico
+//!   toca tudo de novo no mesmo desenho do overlay. Comandos e botões vão pelo nome, então um
+//!   arquivo de outra versão continua valendo e o que ela não conhece é ignorado.
+//! - Nada pessoal: só os comandos do jogo, o time e as teclas escolhidas. Sem conta, sem UID.
+//! - Arquivo de fora não é confiável: [`decode`] limita o tamanho, recalcula tudo o que dá para
+//!   recalcular (duração, identidade) e nunca usa um caminho ou nome de arquivo vindo dele.
+//! - No disco, uma luta por arquivo em `overlay/lutas/`. O nome vem do conteúdo
+//!   ([`Run::id`]): importar a mesma luta duas vezes não duplica.
+
+use crate::overlay::{Binds, Cmd, PadBinds, PAD_BUTTONS};
+use anyhow::{anyhow, bail, ensure, Context, Result};
+use serde::{Deserialize, Serialize};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+
+/// A extensão, sem o ponto.
+pub const EXT: &str = "tethysrun";
+const FORMAT: &str = "tethys-run";
+const VERSION: u32 = 1;
+const DIR: &str = "lutas";
+/// A luta em andamento, gravada de tempos em tempos: se o jogo ou o PC cair, ela não se perde.
+const PARTIAL: &str = ".gravando";
+
+/// Limites de uma luta: ao gravar, ela fecha e começa outra; ao importar, o excesso sai.
+pub const MAX_MS: i64 = 15 * 60_000;
+pub const MAX_PRESSES: usize = 20_000;
+/// Limites do arquivo: compactado e aberto.
+const MAX_FILE: u64 = 64 << 20;
+const MAX_OPEN: u64 = 256 << 20;
+const MAX_NAME: usize = 60;
+
+/// De onde veio o aperto.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Src {
+    /// Teclado ou mouse, já como comando.
+    Key(Cmd),
+    /// Botão do controle (índice em [`PAD_BUTTONS`]).
+    Pad(u8),
+}
+
+impl Src {
+    fn text(self) -> String {
+        match self {
+            Src::Key(c) => c.key().to_owned(),
+            Src::Pad(b) => format!("pad:{}", PAD_BUTTONS[b as usize].0),
+        }
+    }
+
+    fn parse(s: &str) -> Option<Src> {
+        match s.strip_prefix("pad:") {
+            Some(b) => PAD_BUTTONS.iter().position(|p| p.0 == b).map(|i| Src::Pad(i as u8)),
+            None => Cmd::ALL.into_iter().find(|c| c.key() == s).map(Src::Key),
+        }
+    }
+}
+
+/// Um aperto: quando desceu (ms desde o começo da luta) e quanto durou.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Press {
+    pub t: u32,
+    pub ms: u32,
+    pub src: Src,
+}
+
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Run {
+    /// Identidade pelo conteúdo (o nome não conta): preenchida por [`Run::seal`].
+    pub id: String,
+    /// O nome dado no histórico (vazio = a data).
+    pub name: String,
+    /// Quando começou (Unix ms).
+    pub at: i64,
+    pub ms: u32,
+    /// Quem estava em campo no começo.
+    pub slot: Option<u8>,
+    /// As vagas 1, 2 e 3 (0 = vazia) e os nomes, para quando a biblioteca não tiver alguém.
+    pub team: [u32; 3],
+    pub names: [String; 3],
+    pub binds: Binds,
+    pub pad: PadBinds,
+    pub presses: Vec<Press>,
+}
+
+/// Como a luta vai no arquivo.
+#[derive(Serialize, Deserialize, Default)]
+#[serde(default)]
+struct Raw {
+    name: String,
+    at: i64,
+    slot: Option<u8>,
+    team: [u32; 3],
+    names: [String; 3],
+    binds: Option<Binds>,
+    pad: Option<PadBinds>,
+    /// (início, duração, comando)
+    presses: Vec<(i64, i64, String)>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct File<T> {
+    format: String,
+    version: u32,
+    runs: Vec<T>,
+}
+
+/// Comando que conta como ação (o movimento, a mira e a ferramenta, não).
+pub fn acts(c: Cmd) -> bool {
+    combat(c) || matches!(c, Cmd::Evade | Cmd::Evade2 | Cmd::Jump)
+}
+
+/// Comando de luta: é o que começa uma gravação e a mantém aberta.
+pub fn combat(c: Cmd) -> bool {
+    c == Cmd::Attack || ability(c)
+}
+
+/// Comando que não se usa em menu nem clicando à toa.
+fn ability(c: Cmd) -> bool {
+    matches!(c, Cmd::Slot1 | Cmd::Slot2 | Cmd::Slot3 | Cmd::Echo | Cmd::Resonance | Cmd::Liberation | Cmd::Break)
+}
+
+fn slot_of(c: Cmd) -> Option<u8> {
+    match c {
+        Cmd::Slot1 => Some(0),
+        Cmd::Slot2 => Some(1),
+        Cmd::Slot3 => Some(2),
+        _ => None,
+    }
+}
+
+/// Texto de fora: uma linha, sem caracteres de controle, de tamanho limitado.
+fn clean(s: &str) -> String {
+    s.chars().filter(|c| !c.is_control()).take(MAX_NAME).collect::<String>().trim().to_owned()
+}
+
+impl Run {
+    /// O comando de um aperto (`None`: botão do controle sem comando escolhido).
+    pub fn cmd(&self, s: Src) -> Option<Cmd> {
+        match s {
+            Src::Key(c) => Some(c),
+            Src::Pad(b) => self.pad.cmd(b as usize),
+        }
+    }
+
+    /// Aperto de luta. Sem nenhum botão do controle conhecido, todos contam.
+    pub fn is_combat(&self, s: Src) -> bool {
+        match self.cmd(s) {
+            Some(c) => combat(c),
+            None => self.pad == PadBinds::default(),
+        }
+    }
+
+    /// Põe em ordem, corta o que veio depois do último golpe e calcula a duração e a identidade.
+    /// `None` se não sobrou nenhum golpe.
+    pub fn seal(mut self) -> Option<Run> {
+        self.name = clean(&self.name);
+        for n in &mut self.names {
+            *n = clean(n);
+        }
+        self.slot = self.slot.filter(|s| *s < 3);
+        self.presses.sort_by_key(|p| p.t);
+        self.presses.truncate(MAX_PRESSES);
+        let zero = self.presses.first()?.t;
+        for p in &mut self.presses {
+            p.t -= zero;
+        }
+        self.presses.retain(|p| (p.t as i64) < MAX_MS);
+        let end = self.presses.iter().filter(|p| self.is_combat(p.src)).map(|p| (p.t as i64 + p.ms.max(1) as i64).min(MAX_MS) as u32).max()?;
+        self.presses.retain(|p| p.t < end);
+        for p in &mut self.presses {
+            p.ms = p.ms.clamp(1, end - p.t);
+        }
+        self.ms = end;
+        self.id = self.hash();
+        Some(self)
+    }
+
+    fn hash(&self) -> String {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        h.update(format!("{}|{:?}|{:?}", self.at, self.slot, self.team));
+        for p in &self.presses {
+            h.update(format!("|{},{},{}", p.t, p.ms, p.src.text()));
+        }
+        h.finalize().iter().take(10).map(|b| format!("{b:02x}")).collect()
+    }
+
+    /// Vale guardar: cliques no menu e dois golpes soltos no mapa não são uma luta.
+    pub fn worth(&self) -> bool {
+        let known = |p: &&Press| self.cmd(p.src).is_none_or(acts);
+        let real = |p: &Press| self.cmd(p.src).map_or(self.is_combat(p.src), ability);
+        self.ms >= 5_000 && self.presses.iter().filter(known).count() >= 8 && self.presses.iter().any(real)
+    }
+
+    fn raw(&self) -> Raw {
+        Raw {
+            name: self.name.clone(),
+            at: self.at,
+            slot: self.slot,
+            team: self.team,
+            names: self.names.clone(),
+            binds: Some(self.binds),
+            pad: Some(self.pad),
+            presses: self.presses.iter().map(|p| (p.t as i64, p.ms as i64, p.src.text())).collect(),
+        }
+    }
+
+    fn from_raw(r: Raw) -> Option<Run> {
+        let ms = |v: i64| v.clamp(0, MAX_MS) as u32;
+        Run {
+            name: r.name,
+            // Data impossível (arquivo mexido) vira "sem data".
+            at: if (0..=4_102_444_800_000).contains(&r.at) { r.at } else { 0 },
+            slot: r.slot,
+            team: r.team,
+            names: r.names,
+            binds: r.binds.unwrap_or_default(),
+            pad: r.pad.unwrap_or_default(),
+            presses: r.presses.iter().filter(|p| (0..MAX_MS).contains(&p.0)).filter_map(|(t, d, s)| Some(Press { t: ms(*t), ms: ms(*d), src: Src::parse(s)? })).collect(),
+            ..Run::default()
+        }
+        .seal()
+    }
+
+    pub fn stats(&self) -> Stats {
+        let mut s = Stats::default();
+        let mut slot = self.slot;
+        let mut from = 0;
+        // (início, fim) da ação anterior.
+        let mut last: Option<(u32, u32)> = None;
+        let mut gaps = (0u64, 0u32);
+        for p in &self.presses {
+            let cmd = self.cmd(p.src);
+            if let Some(to) = cmd.and_then(slot_of).filter(|to| Some(*to) != slot) {
+                s.spans.push((from, p.t, slot));
+                (from, slot) = (p.t, Some(to));
+                s.switches += 1;
+            }
+            if !cmd.map_or(self.is_combat(p.src), acts) {
+                continue;
+            }
+            s.commands += 1;
+            if let (Some(c), Some(n)) = (cmd, slot) {
+                if let Some(k) = Stats::COUNTED.iter().position(|x| *x == c) {
+                    s.uses[n as usize][k] += 1;
+                }
+            }
+            if let Some((t0, t1)) = last {
+                gaps.0 += (p.t - t0) as u64;
+                gaps.1 += 1;
+                let pause = p.t.saturating_sub(t1);
+                if pause > s.pause.map_or(0, |x| x.1) {
+                    s.pause = Some((t1, pause));
+                }
+            }
+            last = Some((p.t, (p.t + p.ms).max(last.map_or(0, |l| l.1))));
+        }
+        s.spans.push((from, self.ms, slot));
+        s.spans.retain(|x| x.1 > x.0);
+        for (a, b, n) in &s.spans {
+            if let Some(n) = n {
+                s.field[*n as usize] += b - a;
+            }
+        }
+        s.gap = (gaps.1 > 0).then(|| (gaps.0 / gaps.1 as u64) as u32);
+        s
+    }
+}
+
+/// Os números de uma luta.
+#[derive(Clone, Default, Debug)]
+pub struct Stats {
+    pub commands: u32,
+    pub switches: u32,
+    /// Do começo de uma ação ao da próxima, em média (ms).
+    pub gap: Option<u32>,
+    /// O maior tempo sem nenhuma ação: (quando começou, quanto durou).
+    pub pause: Option<(u32, u32)>,
+    /// Tempo em campo de cada vaga (ms).
+    pub field: [u32; 3],
+    /// Usos de cada comando de [`Stats::COUNTED`], por vaga.
+    pub uses: [[u32; 5]; 3],
+    /// Quem estava em campo: (de, até, vaga).
+    pub spans: Vec<(u32, u32, Option<u8>)>,
+}
+
+impl Stats {
+    pub const COUNTED: [Cmd; 5] = [Cmd::Attack, Cmd::Resonance, Cmd::Liberation, Cmd::Echo, Cmd::Break];
+}
+
+// ---------------------------------------------------------------------------
+// O arquivo
+// ---------------------------------------------------------------------------
+
+pub fn encode<'a>(runs: impl IntoIterator<Item = &'a Run>) -> Result<Vec<u8>> {
+    let file = File { format: FORMAT.into(), version: VERSION, runs: runs.into_iter().map(Run::raw).collect() };
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    gz.write_all(&serde_json::to_vec(&file)?)?;
+    let out = gz.finish()?;
+    ensure!(out.len() as u64 <= MAX_FILE, "lutas demais para um arquivo só");
+    Ok(out)
+}
+
+/// As lutas do arquivo e quantas não deu para ler.
+pub fn decode(bytes: &[u8]) -> Result<(Vec<Run>, usize)> {
+    let gz = flate2::read::GzDecoder::new(bytes).take(MAX_OPEN);
+    let file: File<serde_json::Value> = serde_json::from_reader(std::io::BufReader::new(gz)).map_err(|_| anyhow!("não é um arquivo .{EXT} ou está incompleto"))?;
+    ensure!(file.format == FORMAT, "não é um arquivo .{EXT}");
+    if file.version > VERSION {
+        bail!("foi feito numa versão mais nova do TETHYS: atualize o app");
+    }
+    let total = file.runs.len();
+    let runs: Vec<Run> = file.runs.into_iter().filter_map(|v| Run::from_raw(serde_json::from_value(v).ok()?)).collect();
+    let bad = total - runs.len();
+    Ok((runs, bad))
+}
+
+fn read_file(path: &Path) -> Result<(Vec<Run>, usize)> {
+    let size = std::fs::metadata(path)?.len();
+    ensure!(size <= MAX_FILE, "é grande demais para ser um .{EXT}");
+    decode(&std::fs::read(path)?)
+}
+
+/// Grava inteiro de uma vez: um arquivo pela metade nunca toma o lugar do bom.
+fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
+    if let Some(d) = path.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
+    std::fs::write(&tmp, bytes)?;
+    if let Err(e) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e.into());
+    }
+    Ok(())
+}
+
+pub fn export(path: &Path, runs: &[&Run]) -> Result<()> {
+    write_file(path, &encode(runs.iter().copied())?).with_context(|| format!("gravando {}", path.display()))
+}
+
+// ---------------------------------------------------------------------------
+// O histórico no disco
+// ---------------------------------------------------------------------------
+
+pub fn dir(data_dir: &Path) -> PathBuf {
+    crate::overlay::dir(data_dir).join(DIR)
+}
+
+fn path_of(data_dir: &Path, id: &str) -> PathBuf {
+    dir(data_dir).join(format!("{id}.{EXT}"))
+}
+
+/// Guarda (ou regrava, com o nome novo).
+pub fn save(data_dir: &Path, r: &Run) -> Result<()> {
+    write_file(&path_of(data_dir, &r.id), &encode([r])?)
+}
+
+pub fn remove(data_dir: &Path, id: &str) -> Result<()> {
+    Ok(std::fs::remove_file(path_of(data_dir, id))?)
+}
+
+/// Os arquivos do histórico, com a data de cada um: serve para reler só o que mudou.
+pub fn files(data_dir: &Path) -> Vec<(PathBuf, std::time::SystemTime)> {
+    let Ok(list) = std::fs::read_dir(dir(data_dir)) else { return Vec::new() };
+    let mut out: Vec<_> = list
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == EXT))
+        .filter_map(|e| Some((e.path(), e.metadata().ok()?.modified().ok()?)))
+        .collect();
+    out.sort();
+    out
+}
+
+/// Uma luta do histórico (`None`: arquivo estragado).
+pub fn load(path: &Path) -> Option<Run> {
+    read_file(path).ok()?.0.into_iter().next()
+}
+
+#[derive(Default, Clone, Debug)]
+pub struct Imported {
+    /// As que entraram agora.
+    pub added: Vec<String>,
+    /// As que já estavam no histórico (ficam como estão, com o nome dado aqui).
+    pub known: Vec<String>,
+    pub bad: usize,
+}
+
+pub fn import(data_dir: &Path, path: &Path) -> Result<Imported> {
+    let (runs, bad) = read_file(path)?;
+    let mut out = Imported { bad, ..Imported::default() };
+    for r in runs {
+        if path_of(data_dir, &r.id).exists() {
+            out.known.push(r.id);
+        } else {
+            save(data_dir, &r)?;
+            out.added.push(r.id);
+        }
+    }
+    Ok(out)
+}
+
+pub fn save_partial(data_dir: &Path, r: &Run) -> Result<()> {
+    write_file(&dir(data_dir).join(PARTIAL), &encode([r])?)
+}
+
+pub fn clear_partial(data_dir: &Path) {
+    let _ = std::fs::remove_file(dir(data_dir).join(PARTIAL));
+}
+
+/// Uma gravação que não chegou a fechar (o PC ou o overlay caiu) entra no histórico, se está parada
+/// há `idle`. Só com o overlay fechado: com ele aberto, o arquivo é da luta em andamento.
+pub fn recover(data_dir: &Path, idle: std::time::Duration) {
+    let path = dir(data_dir).join(PARTIAL);
+    let Ok(saved) = std::fs::metadata(&path).and_then(|m| m.modified()) else { return };
+    if !idle.is_zero() && saved.elapsed().is_ok_and(|e| e < idle) {
+        return;
+    }
+    if let Some(r) = load(&path).filter(Run::worth) {
+        if save(data_dir, &r).is_err() {
+            return;
+        }
+    }
+    clear_partial(data_dir);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fight() -> Run {
+        let keys = [Cmd::Attack, Cmd::Resonance, Cmd::Slot2, Cmd::Attack, Cmd::Liberation, Cmd::Slot2, Cmd::Echo, Cmd::Attack];
+        let mut presses: Vec<Press> = keys.iter().enumerate().map(|(i, c)| Press { t: 100 + i as u32 * 1_000, ms: 80, src: Src::Key(*c) }).collect();
+        presses.push(Press { t: 90_000, ms: 500, src: Src::Key(Cmd::Up) });
+        Run { at: 1_700_000_000_000, slot: Some(0), team: [1, 2, 3], presses, ..Run::default() }.seal().unwrap()
+    }
+
+    #[test]
+    fn vai_e_volta_igual_e_sem_a_sobra() {
+        let r = fight();
+        assert_eq!((r.presses[0].t, r.ms, r.presses.len()), (0, 7_080, 8));
+        assert!(r.worth());
+        let (back, bad) = decode(&encode([&r]).unwrap()).unwrap();
+        assert_eq!((back, bad), (vec![r], 0));
+    }
+
+    #[test]
+    fn numeros_da_luta() {
+        let s = fight().stats();
+        assert_eq!((s.commands, s.switches, s.gap), (8, 1, Some(1_000)));
+        assert_eq!(s.field, [2_000, 5_080, 0]);
+        assert_eq!(s.uses[1], [2, 0, 1, 1, 0]);
+        assert_eq!(s.pause, Some((80, 920)));
+    }
+
+    #[test]
+    fn arquivo_estranho_nao_derruba() {
+        assert!(decode(b"oi").is_err());
+        let pack = |s: &str| {
+            let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+            gz.write_all(s.as_bytes()).unwrap();
+            gz.finish().unwrap()
+        };
+        assert!(decode(&pack(r#"{"format":"tethys-run","version":99,"runs":[]}"#)).is_err());
+        assert!(decode(&pack(r#"{"format":"outro","version":1,"runs":[]}"#)).is_err());
+        // Tempos absurdos, comando desconhecido e uma luta que não é luta.
+        let (runs, bad) = decode(&pack(r#"{"format":"tethys-run","version":1,"runs":[3,{"slot":9,"at":-5,"presses":[[-4,1,"attack"],[10,99999999999,"attack"],[20,5,"pulo-duplo"]]}]}"#)).unwrap();
+        assert_eq!((runs.len(), bad), (1, 1));
+        assert_eq!((runs[0].slot, runs[0].at, runs[0].presses.len()), (None, 0, 1));
+        assert_eq!(runs[0].ms as i64, MAX_MS);
+    }
+}

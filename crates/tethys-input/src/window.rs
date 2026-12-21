@@ -9,8 +9,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tethys_input::draw::{self, alpha, icon, Look, BASE, STAR};
 use tethys_input::input::{now_ms, Device, Live, TRAIL_LIFE};
-use tethys_input::{bar, geom, reader, scene, team, win};
-use tethys_sync::overlay::{self, Config, Layout, Place, Shortcut, Style};
+use tethys_input::{bar, geom, reader, rec, scene, team, win};
+use tethys_sync::overlay::{self, Config, Hotkey, Layout, Place, Shortcut, Style};
 
 /// Título da janela (o overlay acha a própria janela por ele).
 const TITLE: &str = "TETHYS — botões";
@@ -124,6 +124,10 @@ impl App {
                 }
                 Shortcut::Style => self.config.style = if self.config.style == Style::Rail { Style::List } else { Style::Rail },
                 Shortcut::Keys => self.config.layout = if self.config.layout == Layout::Full { Layout::TimelineOnly } else { Layout::Full },
+                Shortcut::Record => {
+                    self.config.record = !self.config.record;
+                    l.rec.arm(self.config.record, now);
+                }
             }
             self.save_config();
         }
@@ -152,6 +156,8 @@ impl eframe::App for App {
         let live = self.live.clone();
         let mut l = live.lock().unwrap();
         if l.stop {
+            // Fechar no meio da luta guarda o que já foi.
+            l.rec.finish(now_ms(), false);
             overlay::clear(&self.data);
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
@@ -166,6 +172,11 @@ impl eframe::App for App {
             self.place = overlay::load_place(&self.data);
             self.team = team::load(&ctx, &self.data);
             l.assume(self.team.slot(Some(0)).is_some());
+            let mut slots = overlay::load_team(&self.data).slots;
+            slots.resize_with(3, Default::default);
+            let ids = [slots[0].id, slots[1].id, slots[2].id];
+            let names = [0, 1, 2].map(|i| std::mem::take(&mut slots[i].name));
+            l.rec.set(&self.config, ids, names, now_ms());
         }
         let now = now_ms();
         let escape = self.config.adjust && ctx.input(|i| i.key_pressed(egui::Key::Escape));
@@ -311,6 +322,8 @@ impl eframe::App for App {
         let fade = |until: i64| ((until - now) as f32 / 400.0).clamp(0.0, 1.0);
         let hint = if c.adjust || c.hidden { 0.0 } else { fade(c.hint_until).max(self.game_seen.map_or(0.0, |s| fade(s + HINT_MS))) };
         let hid = self.hid_at.filter(|_| c.hidden).map_or(0.0, |t| fade(t + HID_MS));
+        // O que a gravação fez aparece mesmo com o overlay escondido ou recuado.
+        let said = l.rec.said.as_ref().map_or(0.0, |s| fade(s.at + rec::SAID_MS));
         let key = |s: Shortcut| c.hotkeys.get(s);
         l.mouse_busy = false;
         if c.adjust {
@@ -341,7 +354,9 @@ impl eframe::App for App {
                 ctx.request_repaint();
             }
         } else {
-            if hid > 0.0 {
+            if let Some(s) = l.rec.said.as_ref().filter(|_| said > 0.0 && !waiting && (l.game || presence > 0.0)) {
+                bar::notice(p, o, s.icon, &s.text, Hotkey::default(), "", said);
+            } else if hid > 0.0 {
                 bar::notice(p, o, icon::EYE_OFF, "Escondido", key(Shortcut::Hide), "mostra", hid);
             } else if l.frozen.is_some() && presence > 0.0 {
                 bar::notice(p, o, icon::PAUSE, "Congelado", key(Shortcut::Freeze), "continua", presence);
@@ -350,13 +365,14 @@ impl eframe::App for App {
             } else if hint > 0.0 && key(Shortcut::Adjust).vk != 0 {
                 bar::notice(p, o, icon::MOVE, "", key(Shortcut::Adjust), "para ajustar", hint);
             } else {
-                bar::chrome(p, o, presence);
+                bar::chrome(p, o, presence, l.rec.state(now));
             }
         }
         let animating = busy
             || (timeline_live && l.frozen.is_none())
             || hint > 0.0
             || hid > 0.0
+            || said > 0.0
             || l.trail.iter().any(|t| now - t.last < TRAIL_LIFE)
             || l.pulsing(now, draw::PULSE_MS as i64 + 200)
             || (self.dev_k - target).abs() > 0.001
@@ -508,6 +524,8 @@ pub fn run() -> eframe::Result {
     // Escondido é só até fechar: abrir de novo é querer ver.
     config.hidden = false;
     let _ = overlay::save_config(&data, &config);
+    // O PC ou o overlay caiu no meio de uma luta: o que foi gravado entra no histórico.
+    tethys_sync::run::recover(&data, Duration::ZERO);
     let options = eframe::NativeOptions {
         // O tamanho e o lugar de verdade vêm no primeiro quadro (`win::fix_overlay_window`).
         viewport: egui::ViewportBuilder::default()
@@ -536,7 +554,11 @@ pub fn run() -> eframe::Result {
                 s.visuals.panel_fill = Color32::TRANSPARENT;
                 s.visuals.window_fill = Color32::TRANSPARENT;
             });
-            let live = Arc::new(Mutex::new(Live::default()));
+            // As demonstrações não gravam nada.
+            let rec = if demo || script { rec::Recorder::default() } else { rec::Recorder::new(data.clone()) };
+            let mut first = Live::default();
+            first.rec = rec;
+            let live = Arc::new(Mutex::new(first));
             let (l, ctx, d) = (live.clone(), cc.egui_ctx.clone(), data.clone());
             std::thread::spawn(move || reader::read(d, parent, l, ctx, demo));
             Ok(Box::new(App {

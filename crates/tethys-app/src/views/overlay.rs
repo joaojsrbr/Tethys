@@ -10,6 +10,7 @@
 //!   time (`time.json` + ícones) e o `config.json`; o overlay grava o batimento (`.ativo`), o lugar
 //!   e o que muda no modo Ajustar. Os dois releem o que o outro escreveu.
 //! - O trio fica no `conta.db` (`user_kv`, chave `overlay_team`).
+//! - A aba Histórico, com as lutas gravadas, é [`super::runs`].
 
 use super::*;
 use crate::app::Ctx;
@@ -71,6 +72,9 @@ struct Preview {
 #[derive(Default)]
 pub struct OverlayState {
     loaded: Option<PathBuf>,
+    /// Na aba Histórico.
+    history: bool,
+    runs: super::runs::RunsState,
     team: [Option<u32>; 3],
     saved: [Option<u32>; 3],
     config: Config,
@@ -216,7 +220,11 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut OverlayState) {
         return;
     };
     let roster = roster::get(ui.ctx(), cx.store, cx.entered);
-    egui::ScrollArea::vertical().id_salt("overlay_scroll").auto_shrink([false, false]).show(ui, |ui| {
+    // Um arquivo de luta solto em qualquer das duas abas abre o histórico.
+    if super::runs::drops(ui, &mut st.runs, &dir) {
+        st.history = true;
+    }
+    egui::ScrollArea::vertical().id_salt(("overlay_scroll", st.history)).auto_shrink([false, false]).show(ui, |ui| {
         // `--scroll <y>`: abre já rolado (para conferir a tela).
         if now < 5.0 {
             let args: Vec<String> = std::env::args().collect();
@@ -229,6 +237,13 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut OverlayState) {
             ui.set_width(ui.available_width());
             header(ui, st, &dir);
             ui.add_space(S4);
+            tabs(ui, st, &dir);
+            ui.add_space(S4);
+            if st.history {
+                let (c, open) = (st.config, st.alive.is_some());
+                super::runs::show(ui, cx, &mut st.runs, &lib, &c, &dir, open);
+                return;
+            }
             hero(ui, cx, st, &lib, &dir);
             saved_teams(ui, cx, st, &lib, &roster);
             if st.pick.is_some() {
@@ -248,6 +263,32 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut OverlayState) {
     }
 }
 
+/// As duas abas e a escolha de gravar, que vale para a próxima luta (e guarda a de agora ao
+/// desligar).
+fn tabs(ui: &mut egui::Ui, st: &mut OverlayState, dir: &Path) {
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(S3, S2);
+        if let Some(i) = segmented(ui, "ov_aba", &["Ao vivo", "Histórico"], st.history as usize) {
+            st.history = i == 1;
+            st.capture = None;
+        }
+        ui.add_space(S2);
+        let mut on = st.config.record;
+        if switch(ui, &mut on) {
+            st.set_config(dir, |c| c.record = on);
+        }
+        ui.label(RichText::new("Gravar as lutas").color(STAR).size(FS_CONTROL));
+        let combo = st.config.hotkeys.get(Shortcut::Record).text();
+        let sub = match (on, combo.is_empty()) {
+            (true, true) => "Começa no primeiro golpe e fecha sozinha 20 s depois do último.".to_owned(),
+            (true, false) => format!("Começa no primeiro golpe e fecha sozinha 20 s depois do último. {combo} desliga no jogo."),
+            (false, true) => "Desligado: nada do que você aperta é guardado.".to_owned(),
+            (false, false) => format!("Desligado: nada do que você aperta é guardado. {combo} liga no jogo."),
+        };
+        ui.label(RichText::new(sub).color(MUTED).size(FS_LABEL));
+    });
+}
+
 fn header(ui: &mut egui::Ui, st: &mut OverlayState, dir: &Path) {
     let open = st.alive.is_some();
     let title = |ui: &mut egui::Ui, st: &OverlayState| {
@@ -257,7 +298,7 @@ fn header(ui: &mut egui::Ui, st: &mut OverlayState, dir: &Path) {
                 ui.label(theme::title(Section::Overlay.title(), FS_PAGE));
                 status(ui, st.alive, st.config.hidden);
             });
-            ui.label(RichText::new("Sua rotação por cima do jogo: cada botão que você aperta, a habilidade dele e o tempo até o próximo. Nada é gravado.").color(MUTED));
+            ui.label(RichText::new("Sua rotação por cima do jogo: cada botão que você aperta, a habilidade dele e o tempo até o próximo.").color(MUTED));
         });
     };
     let actions = |ui: &mut egui::Ui, st: &mut OverlayState| {
@@ -404,38 +445,12 @@ fn stage(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut OverlayState, dir: &Path, siz
         ctx.request_repaint();
     }
 
-    // O overlay no meio do que sobrou, do tamanho que couber (nunca maior que o natural).
-    let area = Rect::from_min_max(rect.min, pos2(rect.right(), bar.top())).shrink(S4);
-    let lay = geom::layout(&c);
-    // A faixa da alça e da dica, em cima, não aparece aqui.
-    let head = lay.timeline.top().min(lay.diagram.map_or(f32::MAX, |d| d.y));
-    let natural = lay.size - vec2(2.0 * geom::MARGIN, 2.0 * geom::MARGIN + head);
-    let k = (area.width() / natural.x).min(area.height() / natural.y).min(1.3);
-    let origin = area.center() - natural * k / 2.0 - vec2(0.0, head * k);
-    let dt = ui.input(|i| i.stable_dt).min(0.05);
-    let target = if scene::device(lay.shown, l) == input::Device::Pad { 1.0f32 } else { 0.0 };
-    pv.dev_k += (target - pv.dev_k).signum() * (dt / 0.24).min((target - pv.dev_k).abs());
-    // Desenha no tamanho natural e reduz as formas prontas: a proporção é a do jogo.
-    let to = egui::emath::TSTransform::new(origin.to_vec2(), k);
-    let stage = Rect::from_min_max(rect.min, pos2(rect.right(), bar.top()));
-    let clip = to.inverse() * stage;
-    let mouse = ui.input(|i| i.pointer.hover_pos()).filter(|q| ui.rect_contains_pointer(stage) && stage.contains(*q)).map(|q| to.inverse() * q);
-    let over = mouse.is_some_and(|q| lay.timeline.contains(q));
+    let area = Rect::from_min_max(rect.min, pos2(rect.right(), bar.top()));
+    let over = paint_overlay(ui, area, &pv.sim.live, &pv.team, &c, &mut pv.dev_k, t, c.opacity);
     if over != paused {
         ctx.data_mut(|d| d.insert_temp(pause, over));
         ctx.request_repaint();
     }
-    let look = Look { mouse: mouse.filter(|_| over), ..Look::new(&c, t, c.opacity) };
-    let layer = ui.layer_id();
-    let start = ctx.graphics_mut(|g| g.entry(layer).next_idx());
-    scene::paint(&egui::Painter::new(ctx.clone(), layer, clip), Pos2::ZERO, &lay, &pv.sim.live, &pv.team, &c, pv.dev_k, &look);
-    let visible = p.clip_rect().intersect(rect);
-    ctx.graphics_mut(|g| {
-        let list = g.entry(layer);
-        let end = list.next_idx();
-        list.transform_range(start, end, to);
-    });
-    clip_since(&ctx, layer, start, visible);
     if !still && ui.is_rect_visible(rect) {
         crate::motion::ambient(&ctx, 16);
     }
@@ -443,6 +458,40 @@ fn stage(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut OverlayState, dir: &Path, siz
     if to_set != c {
         st.set_config(dir, |d| (d.style, d.layout, d.device) = (to_set.style, to_set.layout, to_set.device));
     }
+}
+
+/// O overlay no meio de `stage`, do tamanho que couber (nunca muito maior que o natural), no
+/// instante `t`. `true` com o mouse na linha do tempo.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn paint_overlay(ui: &egui::Ui, stage: Rect, l: &input::Live, team: &team::Team, c: &Config, dev_k: &mut f32, t: i64, opacity: f32) -> bool {
+    let ctx = ui.ctx().clone();
+    let area = stage.shrink(S4);
+    let lay = geom::layout(c);
+    // A faixa da alça e da dica, em cima, não aparece aqui.
+    let head = lay.timeline.top().min(lay.diagram.map_or(f32::MAX, |d| d.y));
+    let natural = lay.size - vec2(2.0 * geom::MARGIN, 2.0 * geom::MARGIN + head);
+    let k = (area.width() / natural.x).min(area.height() / natural.y).min(1.3);
+    let origin = area.center() - natural * k / 2.0 - vec2(0.0, head * k);
+    let dt = ui.input(|i| i.stable_dt).min(0.05);
+    let target = if scene::device(lay.shown, l) == input::Device::Pad { 1.0f32 } else { 0.0 };
+    *dev_k += (target - *dev_k).signum() * (dt / 0.24).min((target - *dev_k).abs());
+    // Desenha no tamanho natural e reduz as formas prontas: a proporção é a do jogo.
+    let to = egui::emath::TSTransform::new(origin.to_vec2(), k);
+    let clip = to.inverse() * stage;
+    let mouse = ui.input(|i| i.pointer.hover_pos()).filter(|q| ui.rect_contains_pointer(stage) && stage.contains(*q)).map(|q| to.inverse() * q);
+    let over = mouse.is_some_and(|q| lay.timeline.contains(q));
+    let look = Look { mouse: mouse.filter(|_| over), ..Look::new(c, t, opacity) };
+    let layer = ui.layer_id();
+    let start = ctx.graphics_mut(|g| g.entry(layer).next_idx());
+    scene::paint(&egui::Painter::new(ctx.clone(), layer, clip), Pos2::ZERO, &lay, l, team, c, *dev_k, &look);
+    let visible = ui.clip_rect().intersect(stage);
+    ctx.graphics_mut(|g| {
+        let list = g.entry(layer);
+        let end = list.next_idx();
+        list.transform_range(start, end, to);
+    });
+    clip_since(&ctx, layer, start, visible);
+    over
 }
 
 /// Prende ao que se vê as formas desenhadas desde `start` (a redução mexe no recorte delas).
@@ -460,7 +509,7 @@ fn element_name<'a>(lib: &'a Library, r: &Resonator) -> &'a str {
 }
 
 /// Ícone de uma habilidade, pela ficha (o mesmo que o overlay usa).
-fn skill_icon(cx: &Ctx, r: &Resonator, k: Skill) -> Option<String> {
+pub(super) fn skill_icon(cx: &Ctx, r: &Resonator, k: Skill) -> Option<String> {
     let d = cx.store.detail(r.id);
     let icon = d.and_then(|d| d.skills.iter().find(|s| Skill::from_kind(&s.kind) == Some(k))?.icon.clone());
     // A Ruptura de Sintonia nem sempre está na ficha: o ícone dela é o do tipo de arma.
@@ -469,7 +518,7 @@ fn skill_icon(cx: &Ctx, r: &Resonator, k: Skill) -> Option<String> {
 }
 
 /// Nó de habilidade como no overlay: círculo no tom do elemento, aro fino e o ícone.
-fn node(p: &egui::Painter, c: Pos2, r: f32, color: Color32, icon: Option<&str>) {
+pub(super) fn node(p:&egui::Painter, c: Pos2, r: f32, color: Color32, icon: Option<&str>) {
     p.circle_filled(c, r, with_alpha(mix(BASE, color, 0.28), 0.95));
     p.circle_stroke(c, r, Stroke::new(1.0, with_alpha(mix(color, STAR, 0.35), 0.85)));
     if let Some(uri) = icon {
@@ -1024,6 +1073,7 @@ fn shortcut_text(s: Shortcut) -> (&'static str, &'static str) {
         Shortcut::Freeze => ("Congelar", "Para a linha do tempo onde ela está, para ler com calma."),
         Shortcut::Style => ("Trilho ou lista", "Troca o formato da linha do tempo."),
         Shortcut::Keys => ("Teclas à vista", "Mostra ou tira o teclado (ou o controle) de perto da linha."),
+        Shortcut::Record => ("Gravar as lutas", "Liga e desliga a gravação. Desligar no meio guarda a luta até ali."),
     }
 }
 

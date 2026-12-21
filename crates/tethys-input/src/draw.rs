@@ -29,6 +29,8 @@ pub mod icon {
     pub const MOVE: &str = "\u{e124}";
     pub const PAUSE: &str = "\u{e131}";
     pub const EYE_OFF: &str = "\u{e0bf}";
+    /// Sem glifo: o ponto da gravação, que os avisos desenham ([`crate::bar::rec_dot`]).
+    pub const DOT: &str = "";
     /// Eco (o mesmo da seção Ecos do app), esquiva, pulo e mirar.
     pub const ECHO: &str = "\u{e55f}";
     pub const WIND: &str = "\u{e1af}";
