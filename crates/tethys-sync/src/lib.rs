@@ -589,8 +589,31 @@ pub fn finish(
     let Collected { library: mut lib, mut details, details_failed, mut weapon_details, mut echo_details, wanted } = collected;
     let total = wanted.len();
     let old_library = db::load_library(conn)?;
-    let Downloads { entries, new_blobs, failed, missing, downloaded, reused } = downloads;
+    let Downloads { mut entries, new_blobs, failed, missing, downloaded, reused } = downloads;
     let new_blobs: Vec<db::NewAsset> = new_blobs.into_values().collect();
+
+    // Ficha que não veio neste sync (tempo esgotado, rede caída) fica a do sync anterior, com as
+    // imagens que ela já tinha: uma falha de rede não apaga dado real. O aviso continua no resumo.
+    let have: BTreeSet<u32> = details.iter().map(|d| d.id).collect();
+    let lost: Vec<u32> = lib.resonators.iter().filter(|r| !have.contains(&r.id)).map(|r| r.id).collect();
+    if !lost.is_empty() {
+        let old_assets = db::asset_entries(conn)?;
+        for id in lost {
+            let Some(mut d) = db::load_detail(conn, id)? else { continue };
+            for p in d.assets_mut().into_iter().flatten() {
+                if !entries.contains_key(p) {
+                    if let Some(e) = old_assets.get(p) {
+                        entries.insert(p.clone(), e.clone());
+                    }
+                }
+            }
+            if let Some(r) = lib.resonators.iter_mut().find(|r| r.id == id) {
+                r.has_detail = true;
+            }
+            details.push(d);
+        }
+        details.sort_by_key(|d| d.id);
+    }
 
     // Referência a asset que falhou vira None: a UI mostra o estado "sem imagem", nunca um placeholder inventado.
     let ok = |p: &mut Option<AssetPath>| {
@@ -884,6 +907,58 @@ mod tests {
         let conn = db::open(&dir).unwrap();
         let n: i64 = conn.query_row("SELECT count(*) FROM asset JOIN blob USING (sha256)", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 1);
+        drop(conn);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Fonte com um Resonator cuja ficha só vem quando `with_detail` está ligado.
+    struct FlakySource {
+        with_detail: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    }
+    impl Source for FlakySource {
+        fn info(&self, _langs: &[String]) -> SourceInfo {
+            SourceInfo { id: "flaky".into(), name: "Flaky".into(), base_url: "https://example.invalid".into(), endpoints: vec![] }
+        }
+        fn fetch(&self, _http: &dyn Http, _langs: &[String], _raw_sink: source::RawSink) -> Result<Batch> {
+            let mut b = Batch::default();
+            let detail = self.with_detail.load(Ordering::Relaxed);
+            b.resonators.push(Resonator {
+                id: 1506,
+                variants: vec![],
+                source_order: 0,
+                rarity: 5,
+                name: [("pt".to_string(), "Phoebe".to_string())].into(),
+                element_id: 0,
+                weapon_type_id: 0,
+                icon: None,
+                source: "flaky".into(),
+                has_detail: detail,
+            });
+            if detail {
+                b.details.push(ResonatorDetail { id: 1506, ..Default::default() });
+            } else {
+                b.details_failed.push("https://example.invalid/character/1506: operation timed out".into());
+            }
+            Ok(b)
+        }
+    }
+
+    #[test]
+    fn ficha_que_nao_veio_fica_a_do_sync_anterior() {
+        let dir = std::env::temp_dir().join(format!("tethys-keep-detail-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let opts = SyncOptions { data_dir: dir.clone(), langs: vec!["pt".into()], force_assets: false, concurrency: 1, sources: SourceSet { nanoka: false, kuro_guides: false, echo_tables: false } };
+        let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let sources: Vec<Box<dyn Source>> = vec![Box::new(FlakySource { with_detail: flag.clone() })];
+        sync_with(&opts, &sources, &|_| {}).unwrap();
+        // Segundo sync: a rede falha só na ficha.
+        flag.store(false, Ordering::Relaxed);
+        let s = sync_with(&opts, &sources, &|_| {}).unwrap();
+        assert_eq!(s.details_failed.len(), 1, "o aviso da falha continua no resumo");
+        let conn = db::open(&dir).unwrap();
+        assert!(db::load_detail(&conn, 1506).unwrap().is_some());
+        let lib = db::load_library(&conn).unwrap().unwrap();
+        assert!(lib.resonators[0].has_detail);
         drop(conn);
         let _ = fs::remove_dir_all(&dir);
     }

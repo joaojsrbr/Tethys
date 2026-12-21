@@ -37,6 +37,9 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 - A lista de Builds não copia mais a build do guia de cada linha a cada quadro.
 
 ### Corrigido
+- **Resonators sem constelação no Céu (Phoebe, Roccia, Jinhsi e outros).**
+  - **Causa:** no sync, o pedido da ficha de 7 Resonators à Encore estourou o tempo (30 s). Sem ficha não há Origem nem Afiliação, e a estrela ficava solta. Pior: a gravação trocava o banco inteiro, então a ficha boa do sync anterior também sumia.
+  - **Correção:** um GET que falha por rede (tempo esgotado, conexão, 5xx, 429) tenta mais duas vezes, com 1,5 s e 4 s de espera (`http::native`). Se mesmo assim a ficha não vier, fica a do sync anterior, com as imagens dela, e o aviso continua no resumo da Fontes. No Céu, a estrela solta por falta de ficha diz "a ficha não veio no último sync", em vez de parecer sozinha no jogo.
 - **Volta da ficha para o Céu travava.**
   - **Causa:** cada entrada no Céu refazia os caches da conta (histórico de convocações, quem você tem, retratos do meta, linha do tempo), relendo o `conta.db` no mesmo quadro em que a animação de volta começava.
   - **Correção:** durante a volta (1,15 s), o Céu segue com os dados da entrada anterior e se refaz uma vez no fim (`SkyState::data_stamp`). Um quadro lento no meio também não faz mais a animação pular: o relógio dela anda só um quadro.

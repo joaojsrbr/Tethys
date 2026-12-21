@@ -2097,6 +2097,9 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
                         _ => format!("constelação {h} · #{place}"),
                     }
                 }
+                // Sem ficha não há Origem nem Afiliação: a estrela está solta por falta de dado,
+                // não por ser sozinha no jogo. Diz isso, e o que resolve.
+                None if !s.r.has_detail => "solta · a ficha não veio no último sync".to_string(),
                 None => match graph.house.get(&s.r.id) {
                     Some(c) => format!("estrela solta · {c} · #{place}"),
                     None => format!("estrela solta · centralidade #{place}"),

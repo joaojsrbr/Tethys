@@ -168,6 +168,13 @@ pub fn asset_index(conn: &Connection) -> Result<HashMap<AssetPath, AssetRef>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// Caminho do asset → registro gravado (url, sha256, bytes), só os que têm blob.
+pub fn asset_entries(conn: &Connection) -> Result<HashMap<AssetPath, AssetEntry>> {
+    let mut st = conn.prepare("SELECT a.path, a.url, a.sha256, a.bytes FROM asset a JOIN blob b ON b.sha256 = a.sha256")?;
+    let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, AssetEntry { url: r.get(1)?, sha256: r.get(2)?, bytes: r.get::<_, i64>(3)? as u64 })))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// Bytes de uma imagem pelo sha256.
 pub fn read_blob(conn: &Connection, sha256: &str) -> Result<Option<Vec<u8>>> {
     Ok(conn.query_row("SELECT data FROM blob WHERE sha256 = ?1", [sha256], |r| r.get(0)).optional()?)

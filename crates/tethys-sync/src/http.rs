@@ -72,13 +72,37 @@ pub mod native {
         }
     }
 
-    impl Http for Reqwest {
-        fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<Vec<u8>> {
+    /// Esperas entre as tentativas de um GET que falhou por rede (tempo esgotado, conexão caída,
+    /// 5xx, 429). Um 404 ou outro 4xx não se repete: a resposta não muda.
+    const BACKOFF: [Duration; 2] = [Duration::from_millis(1500), Duration::from_secs(4)];
+
+    fn transient(e: &reqwest::Error) -> bool {
+        e.is_timeout() || e.is_connect() || e.is_request() || e.is_body() || e.status().is_some_and(|s| s.is_server_error() || s.as_u16() == 429)
+    }
+
+    impl Reqwest {
+        fn get_once(&self, url: &str, headers: &[(&str, &str)]) -> reqwest::Result<Vec<u8>> {
             let mut req = self.0.get(url);
             for (k, v) in headers {
                 req = req.header(*k, *v);
             }
             Ok(req.send()?.error_for_status()?.bytes()?.to_vec())
+        }
+    }
+
+    impl Http for Reqwest {
+        fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<Vec<u8>> {
+            let mut waits = BACKOFF.iter();
+            loop {
+                match self.get_once(url, headers) {
+                    Ok(b) => return Ok(b),
+                    Err(e) if transient(&e) => match waits.next() {
+                        Some(w) => std::thread::sleep(*w),
+                        None => return Err(e.into()),
+                    },
+                    Err(e) => return Err(e.into()),
+                }
+            }
         }
 
         fn post_json(&self, url: &str, body: &[u8]) -> Result<Vec<u8>> {
