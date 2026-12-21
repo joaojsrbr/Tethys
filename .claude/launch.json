@@ -18,12 +18,6 @@
       "runtimeExecutable": "python",
       "runtimeArgs": ["-m", "http.server", "5521", "--bind", "127.0.0.1", "-d", "target/web-rel"],
       "port": 5521
-    },
-    {
-      "name": "web-dbg",
-      "runtimeExecutable": "python",
-      "runtimeArgs": ["-m", "http.server", "5522", "--bind", "127.0.0.1", "-d", "target/web-dbg"],
-      "port": 5522
     }
   ]
 }
