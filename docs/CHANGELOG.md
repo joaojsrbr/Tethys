@@ -6,6 +6,10 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ## [Não lançado]
 
+---
+
+## [0.1.8 · 2026-12-20] — Builds
+
 ### Adicionado
 - **Builds** (`views/builds.rs` e `views/builds/`, endereço `#build/<nome>`).
   - **Ponto de partida:** a build do guia mais curtido da Kuro, com a formação principal ou a alternativa, as armas na ordem do guia, as metas de atributo e a ordem das habilidades. Sem guia, começa em branco e diz isso.
