@@ -984,13 +984,16 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState) {
         let origin = ui.min_rect().top();
         ui.add_space(HERO_MAX + NAV_H + tool_h);
         let mut content = |ui: &mut egui::Ui| {
-            // A régua de meses fica à esquerda da lista, fora da margem.
-            egui::Frame::new().inner_margin(egui::Margin { left: side(ui) + mini_w as i8, right: side(ui), top: S4 as i8, bottom: 64 }).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                if enter < 1.0 {
-                    ui.multiply_opacity(0.15 + 0.85 * enter);
-                }
-                tab_content(ui, cx, s, &acc, side_w, origin, &mut side_slot);
+            // A régua de meses fica à esquerda da lista, fora da margem. São dois quadros porque
+            // a margem do egui é `i8` (até 127): régua (104) + margem da página (24) não cabe num.
+            egui::Frame::new().inner_margin(egui::Margin { left: mini_w as i8, ..Default::default() }).show(ui, |ui| {
+                egui::Frame::new().inner_margin(egui::Margin { left: side(ui), right: side(ui), top: S4 as i8, bottom: 64 }).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    if enter < 1.0 {
+                        ui.multiply_opacity(0.15 + 0.85 * enter);
+                    }
+                    tab_content(ui, cx, s, &acc, side_w, origin, &mut side_slot);
+                });
             });
         };
         if enter < 1.0 {
