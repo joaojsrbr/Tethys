@@ -6,6 +6,10 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ## [Não lançado]
 
+---
+
+## [0.1.9 · 2026-12-21] — Celular, metas do guia e ícones
+
 ### Adicionado
 - **Tela de celular e tablet** (web no Android; `theme::compact`, abaixo de 720 pt de largura).
   - **Casca:** a barra lateral vira gaveta, que desliza por cima com véu e fecha num toque fora ou com Esc. O botão de menu fica no cabeçalho, que mostra só o título da tela, e a busca vira uma lupa. Em telas de menos de 600 px a interface cresce 15% para o dedo.
