@@ -14,6 +14,14 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
   - **Echo:** "Eco principal nas builds dos guias" lista quem põe o Echo no encaixe principal (formação principal ou alternativa).
   - Um clique abre a build daquele Resonator em Builds.
 
+- **Builds — sua build contra as metas do guia** (`views/builds/inspect.rs`, `draft.rs`). "Metas de atributo do guia" mostra o total estimado da sua build ao lado de cada meta ("1.220 / 1700"), com régua e quanto falta. A estimativa soma personagem e arma no nível 90, todos os nós de atributo e os ecos da build. Ficam de fora os efeitos de sonata, a passiva da arma, a cadeia e os buffs, e a nota diz isso.
+- **Sonatas nos guias** (`views/echoes.rs`). Com uma sonata escolhida em Echoes, "Nas builds dos guias" lista quem a usa na formação principal do guia, com o número de peças. Um clique abre a build.
+- **Céu — Mesma build** (camada de relação, `views/sky/relations.rs`).
+  - Liga a estrela em foco a quem usa o mesmo eco principal ou a mesma sonata de 5 peças na build do guia: linha cheia para os dois, tracejada para um só.
+  - O painel mostra o eco e a sonata divididos, com a arte do jogo.
+  - A busca do céu responde "build da Yangyang" e "sonata da Yangyang".
+  - A camada entra no fim da lista, então links e preferências antigos continuam valendo.
+
 ### Desempenho
 - **Fichas pré-carregadas:** abrir uma ficha de Resonator custa ~2 ms no desktop (mais na web), e o Céu, a lista de Builds e Equipes liam todas no mesmo quadro: a primeira entrada nessas telas travava ~130 ms. Agora as fichas carregam aos poucos depois de cada quadro (4 ms no desktop, 6 ms na web), até o cache ficar completo.
 - A lista de Builds não copia mais a build do guia de cada linha a cada quadro.
@@ -23,6 +31,7 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 - **Equipes sem time:** mostrava dois "+ Novo time" (o tracejado da faixa e o do estado vazio). Fica só o do estado vazio.
 - **Novidades:** o separador entre versões (`---`) aparecia no fim do último item de cada versão.
 - **Builds:** um eco que aparecia em "Sugeridos" e no grupo do custo dele repetia o id do card (aviso vermelho do egui no build de desenvolvimento).
+- **Builds — custo que o jogo não tem:** o guia da Yangyang marca um encaixe de custo 2, e a formação dava "13 de 12". Agora o encaixe recebe o custo válido mais perto do dado que cabe no limite, e uma nota conta o ajuste.
 
 ---
 

@@ -1425,7 +1425,10 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
             let inward = l.call.as_ref().is_some_and(|c| c.slot.is_some() || c.alt);
             let (a, b) = (from, to);
             let pts = arc_pts(a, b, bend, grow);
-            let dashed = l.slot.is_none() && l.call.as_ref().is_some_and(|c| c.slot.is_none() && !c.alt) && l.weapons == 0 && l.farm == 0;
+            // Mesma build só pela metade (eco ou sonata) também é laço fraco.
+            let half_build = l.build.is_some_and(|t| !(t.echo && t.sonata));
+            let weak_call = l.call.as_ref().is_some_and(|c| c.slot.is_none() && !c.alt);
+            let dashed = l.slot.is_none() && (weak_call || l.call.is_none() && half_build) && (l.build.is_none() || half_build) && l.weapons == 0 && l.farm == 0;
             // Fracas mais apagadas e frias; fortes acesas. Degradê: cheio junto da estrela em foco,
             // esmaecendo até o colega, com espessura afinando no caminho.
             let alpha = 0.16 + 0.62 * s * s.sqrt();
@@ -2225,6 +2228,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
         rel.farm.len(),
         cx.favorites.len(),
         roster.as_ref().map_or(0, |ro| ro.owned.len()),
+        rel.builds.len(),
     ];
     let card = SkyCard {
         focus: focus_id,

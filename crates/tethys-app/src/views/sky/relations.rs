@@ -18,6 +18,10 @@ pub(super) struct Rel {
     pub(super) weapons: Vec<(u32, usize)>,
     /// Armas recomendadas (ids da biblioteca), na ordem da fonte.
     pub(super) rec_weapons: Vec<u32>,
+    /// Quem usa o mesmo eco principal ou a mesma sonata de 5 peças na build do guia.
+    pub(super) builds: Vec<Tie>,
+    /// Eco principal e sonata de 5 peças da build do guia da estrela em foco.
+    pub(super) build_main: (Option<u32>, Option<u32>),
 }
 
 pub(super) fn relations(store: &Store, lib: &Library, id: u32) -> Rel {
@@ -66,7 +70,46 @@ pub(super) fn relations(store: &Store, lib: &Library, id: u32) -> Rel {
     }
     rel.weapons = weps.into_iter().collect();
     rel.weapons.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    // Mesma build: a formação principal do guia de cada um (o primeiro bloco de ecos). Liga quem
+    // usa o mesmo eco principal ou a mesma sonata com 5 peças.
+    if let Some((echo, sonata)) = d.build.as_ref().and_then(|b| b.echoes.first()).map(main_of) {
+        for r in lib.resonators.iter().filter(|r| r.id != id) {
+            let Some((e, s)) = store.detail(r.id).and_then(|o| o.build.as_ref().and_then(|b| b.echoes.first()).map(main_of)) else { continue };
+            let same_echo = echo.is_some() && e == echo;
+            let same_sonata = sonata.is_some() && s == sonata;
+            if same_echo || same_sonata {
+                rel.builds.push(Tie { id: r.id, echo: same_echo, sonata: same_sonata });
+            }
+        }
+        rel.builds.sort_by_key(|t| (!(t.echo && t.sonata), !t.echo, t.id));
+        rel.build_main = (echo, sonata);
+    }
     rel
+}
+
+/// Eco principal e sonata de 5 peças de uma formação do guia.
+fn main_of(e: &tethys_sync::model::GuideEchoes) -> (Option<u32>, Option<u32>) {
+    (e.main_echo, e.sets.iter().find(|(_, n)| *n >= 5).map(|(s, _)| *s))
+}
+
+/// Quem divide a build do guia com a estrela em foco.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Tie {
+    pub(super) id: u32,
+    /// Mesmo eco principal.
+    pub(super) echo: bool,
+    /// Mesma sonata de 5 peças.
+    pub(super) sonata: bool,
+}
+
+impl Tie {
+    pub(super) fn label(&self) -> &'static str {
+        match (self.echo, self.sonata) {
+            (true, true) => "mesmo eco e sonata",
+            (true, false) => "mesmo eco principal",
+            _ => "mesma sonata (5 peças)",
+        }
+    }
 }
 
 /// Ligação da estrela em foco com um vizinho, juntando todas as camadas ligadas.
@@ -79,6 +122,7 @@ pub(super) struct Link {
     pub(super) call: Option<Call>,
     pub(super) weapons: usize,
     pub(super) farm: usize,
+    pub(super) build: Option<Tie>,
 }
 
 impl Link {
@@ -89,6 +133,8 @@ impl Link {
             TEAM2
         } else if self.call.is_some() {
             SIGNAL
+        } else if self.build.is_some() {
+            BUILD
         } else if self.weapons > 0 {
             WEP
         } else {
@@ -106,6 +152,9 @@ impl Link {
         if let Some(c) = &self.call {
             s = s.max(0.35 + 0.65 * c.share());
         }
+        if let Some(t) = self.build {
+            s = s.max(if t.echo && t.sonata { 0.75 } else { 0.5 });
+        }
         s.max((self.weapons as f32 * 0.25).min(0.7)).max((self.farm as f32 * 0.08).min(0.6))
     }
     /// Rótulo curto somando os papéis: "vaga 1 · leva 6/6".
@@ -119,6 +168,9 @@ impl Link {
         }
         if let Some(c) = &self.call {
             parts.push(format!("time · {}/{} guias", c.seen, c.guides));
+        }
+        if let Some(t) = self.build {
+            parts.push(t.label().to_string());
         }
         if self.weapons > 0 {
             parts.push(format!("{} arma{}", self.weapons, if self.weapons == 1 { "" } else { "s" }));
@@ -163,6 +215,11 @@ pub(super) fn links(rel: &Rel, st: &SkyState) -> Vec<Link> {
     if st.on(Layer::Farm) {
         for (id, k) in rel.farm.iter().take(12) {
             get(&mut m, *id).farm = *k;
+        }
+    }
+    if st.on(Layer::Builds) {
+        for t in rel.builds.iter().take(12) {
+            get(&mut m, t.id).build = Some(*t);
         }
     }
     m

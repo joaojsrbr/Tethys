@@ -364,6 +364,44 @@ pub(super) fn inspector(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut
                         }
                     }
                 }
+                if st.on(Layer::Builds) {
+                    let (echo, sonata) = rel.build_main;
+                    let echo = echo.and_then(|e| lib.echo(e));
+                    let sonata = sonata.and_then(|s| lib.sonata(s));
+                    sec_head(ui, Layer::Builds.color(), "Mesma build", rel.builds.len());
+                    if echo.is_none() && sonata.is_none() {
+                        ui.label(RichText::new("O guia dela não traz eco principal nem sonata de 5 peças.").size(FS_LABEL).color(FAINT));
+                    } else {
+                        // O que é dividido: o eco principal e a sonata, com a arte do jogo.
+                        let objs: Vec<(Option<&tethys_sync::model::AssetPath>, &str, &str)> = echo.map(|e| (e.icon.as_ref(), loc(&e.name), "eco principal")).into_iter().chain(sonata.map(|s| (s.icon.as_ref(), loc(&s.name), "sonata · 5 peças"))).collect();
+                        for (icon, name, what) in objs {
+                            let (rr, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
+                            let c = pos2(rr.left() + 14.0, rr.center().y);
+                            ui.painter().circle(c, 12.0, theme::hex_color("#10131C").unwrap_or(CONTROL), Stroke::new(1.0, with_alpha(BUILD, 0.45)));
+                            if let Some(i) = icon {
+                                super::paint_object(ui, &cx.store.asset_uri(i), Rect::from_center_size(c, Vec2::splat(22.0)), Color32::WHITE);
+                            }
+                            let p = ui.painter_at(rr);
+                            let tw = rr.width() - 34.0;
+                            text_elided(&p, pos2(rr.left() + 32.0, rr.center().y - 13.0), name, FontId::new(FS_LABEL, theme::strong()), TEXT, tw);
+                            text_elided(&p, pos2(rr.left() + 32.0, rr.center().y + 1.0), what, FontId::proportional(FS_LABEL - 1.0), FAINT, tw);
+                        }
+                        if rel.builds.is_empty() {
+                            ui.label(RichText::new("Ninguém mais usa esse eco nem essa sonata na build do guia.").size(FS_LABEL).color(FAINT));
+                        }
+                    }
+                    for t in rel.builds.iter().take(8) {
+                        if let Some(m) = lib.resonator(t.id) {
+                            let sub_c = if t.echo && t.sonata { BUILD } else { MUTED };
+                            if person(ui, cx.store, lib, m, t.label(), sub_c, "").clicked() {
+                                pick = Some(m.id);
+                            }
+                        }
+                    }
+                    if rel.builds.len() > 8 {
+                        ui.label(RichText::new(format!("e mais {} com a mesma build", rel.builds.len() - 8)).size(FS_LABEL).color(FAINT));
+                    }
+                }
                 if let Some(id) = pick {
                     st.select(Some(id), now);
                     st.fly = Some(id);

@@ -35,6 +35,31 @@ fn sec(ui: &mut egui::Ui, label: &str, aside: Option<&str>, add: impl FnOnce(&mu
     add(ui);
 }
 
+/// Meta do guia com a sua build: nome, "sua / meta", uma régua fina do quanto já chegou e quanto
+/// falta (verde quando chegou).
+fn meta_row(ui: &mut egui::Ui, k: &str, kc: Color32, have: &str, goal: &str, frac: f32, missing: Option<String>) {
+    let w = ui.available_width();
+    let (r, resp) = ui.allocate_exact_size(vec2(w, 40.0), Sense::hover());
+    let p = ui.painter();
+    let done = missing.is_none();
+    let goal_g = p.layout_no_wrap(format!(" / {goal}"), FontId::monospace(FS_LABEL), FAINT);
+    let have_g = p.layout_no_wrap(have.to_owned(), FontId::monospace(FS_CONTROL), if done { CALM } else { STAR });
+    let gx = r.right() - goal_g.size().x;
+    let ty = r.top() + 12.0;
+    p.galley(pos2(gx, ty - goal_g.size().y / 2.0), goal_g, FAINT);
+    let hw = have_g.size().x;
+    p.galley(pos2(gx - hw, ty - have_g.size().y / 2.0), have_g, STAR);
+    text_elided(p, pos2(r.left(), ty - 8.0), k, FontId::proportional(FS_CONTROL), kc, r.width() - (r.right() - gx) - hw - S3);
+    let track = Rect::from_min_size(pos2(r.left(), r.top() + 26.0), vec2(w, 3.0));
+    p.rect_filled(track, 1.5, with_alpha(LINE_STRONG, 0.5));
+    let fill = Rect::from_min_size(track.min, vec2(w * frac.clamp(0.0, 1.0), 3.0));
+    p.rect_filled(fill, 1.5, if done { CALM } else { with_alpha(kc, 0.85) });
+    if let Some(m) = &missing {
+        p.text(pos2(r.right(), r.bottom() - 2.0), Align2::RIGHT_BOTTOM, format!("faltam {m}"), FontId::proportional(FS_LABEL - 2.0), MUTED);
+    }
+    rich_tip(resp, Some("Meta do guia"), k, &format!("Sua build: **{have}** · meta: **{goal}**{}", missing.as_ref().map_or(" · chegou".to_string(), |m| format!(" · faltam {m}"))), None);
+}
+
 /// Linha chave → valor.
 fn kv(ui: &mut egui::Ui, k: &str, v: &str, kc: Color32) {
     let w = ui.available_width();
@@ -115,12 +140,31 @@ fn char_panel(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState, env: &Env, 
             }
         });
         if let Some(g) = env.guide.as_ref().filter(|g| !g.targets.is_empty()) {
-            sec(ui, "Metas de atributo do guia", Some("build completa"), |ui| {
+            // Com a ficha e as tabelas dos ecos: a sua build ao lado de cada meta (total estimado).
+            let est = match (env.es, env.detail.as_deref()) {
+                (Some(es), Some(det)) => {
+                    let wd = d.weapon.and_then(|w| cx.store.weapon_detail(w));
+                    Some((draft::stats_base(env.lib, det, wd.as_deref()), draft::sums(env.lib, es, d)))
+                }
+                _ => None,
+            };
+            sec(ui, "Metas de atributo do guia", Some(if est.is_some() { "sua build / meta" } else { "build completa" }), |ui| {
                 for t in &g.targets {
                     let label = t.stat.key.as_deref().map_or_else(|| t.stat.en.clone(), |k| draft::stat_label(env.lib, k));
                     let kc = t.stat.key.as_deref().and_then(draft::element_of_key).and_then(|id| env.lib.element(id)).map_or(TEXT, |e| element_color(&e.key));
                     let amount = t.amount.replace(".0%", "%").replace('.', ",");
-                    kv(ui, &label, &amount, kc);
+                    match (&est, t.stat.key.as_deref(), draft::target_value(&t.amount)) {
+                        (Some((base, rows)), Some(key), Some(goal)) if goal > 0.0 => {
+                            let pct = t.amount.contains('%');
+                            let have = draft::estimate(base, rows, key);
+                            meta_row(ui, &label, kc, &draft::fmt(have, pct), &amount, (have / goal) as f32, if have + 1e-6 >= goal { None } else { Some(draft::fmt(goal - have, pct)) });
+                        }
+                        _ => kv(ui, &label, &amount, kc),
+                    }
+                }
+                if est.is_some() {
+                    ui.add_space(S2);
+                    note(ui, "Estimativa: personagem e arma no nível 90, todos os nós de atributo e os ecos da sua build. Fora: efeitos de sonata, passiva da arma, cadeia e buffs.", FAINT);
                 }
             });
         }

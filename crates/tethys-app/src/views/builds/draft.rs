@@ -118,15 +118,40 @@ pub fn class_name(class: u8) -> &'static str {
 // Ponto de partida
 // ---------------------------------------------------------------------------
 
+/// Custos dos encaixes do guia ajustados ao jogo. Um guia às vezes marca um custo que o jogo não
+/// tem (Yangyang: um encaixe de custo 2): esse encaixe fica com o custo válido mais perto do dado
+/// que cabe no limite junto com os outros (empate: o maior), ou o menor válido se nenhum couber.
+/// Os custos válidos seguem como o guia deu.
+pub fn fit_costs(es: Option<&EchoSystem>, costs: &[u8]) -> Vec<u8> {
+    let Some(es) = es else { return costs.to_vec() };
+    let mut valid: Vec<u8> = es.costs.iter().map(|c| c.cost).collect();
+    valid.sort_unstable();
+    let Some(&low) = valid.first() else { return costs.to_vec() };
+    let ok = |c: u8| valid.contains(&c);
+    let mut out = costs.to_vec();
+    for i in 0..out.len() {
+        if ok(out[i]) {
+            continue;
+        }
+        let others: u32 = out.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, c)| *c as u32).sum();
+        let room = es.total_cost.saturating_sub(others);
+        let want = out[i] as i32;
+        out[i] = valid.iter().copied().filter(|c| (*c as u32) <= room).min_by_key(|c| ((*c as i32 - want).abs(), std::cmp::Reverse(*c))).unwrap_or(low);
+    }
+    out
+}
+
 /// A build do guia (formação `base`) como rascunho: nível máximo e sem sub-atributos.
 pub fn guide_draft(lib: &Library, es: Option<&EchoSystem>, g: &GuideBuild, base: usize) -> Draft {
     let max = es.map_or(25, |e| e.max_level);
     let Some(b) = g.echoes.get(base).or(g.echoes.first()) else { return blank(es) };
     let pool = pool(lib);
+    let costs = fit_costs(es, &b.slots.iter().map(|s| s.cost).collect::<Vec<_>>());
     let mut slots: Vec<Slot> = b
         .slots
         .iter()
-        .map(|s| Slot { cost: s.cost, main: s.main.as_ref().and_then(|m| m.key.clone()), level: max, ..Default::default() })
+        .zip(costs)
+        .map(|(s, cost)| Slot { cost, main: s.main.as_ref().and_then(|m| m.key.clone()), level: max, ..Default::default() })
         .collect();
     let mut need: Vec<(u32, u32)> = b.sets.iter().filter(|(sid, _)| lib.sonata(*sid).is_some()).copied().collect();
     let order: Vec<u32> = need.iter().map(|x| x.0).collect();
@@ -283,6 +308,116 @@ pub fn sums(lib: &Library, es: &EchoSystem, d: &Draft) -> Vec<SumRow> {
     rows
 }
 
+// ---------------------------------------------------------------------------
+// Total estimado (para comparar com as metas do guia)
+// ---------------------------------------------------------------------------
+
+/// Bônus fixos de fora dos ecos, já somados por chave de atributo (`"10007%"`, `"8%"`…).
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Base {
+    /// HP, ATQ e DEF do personagem no nível máximo.
+    pub hp: f64,
+    pub atk: f64,
+    pub def: f64,
+    /// ATQ da arma no nível máximo (soma ao ATQ base antes das porcentagens).
+    pub weapon_atk: f64,
+    /// Porcentagens por chave: personagem (crít. 5%, dano crít. 150%), regen. 100%, atributo
+    /// secundário da arma e os nós de atributo.
+    pub pct: Vec<(String, f64)>,
+}
+
+impl Base {
+    fn add(&mut self, key: &str, v: f64) {
+        match self.pct.iter_mut().find(|(k, _)| k == key) {
+            Some(x) => x.1 += v,
+            None => self.pct.push((key.to_string(), v)),
+        }
+    }
+    fn get(&self, key: &str) -> f64 {
+        self.pct.iter().find(|(k, _)| k == key).map_or(0.0, |x| x.1)
+    }
+}
+
+/// Chave do atributo pelo nome em português da Encore ("Taxa CRIT", "Regen. de Energia",
+/// "Bônus de Dano Pneumático"…). `pct` = o valor é porcentagem.
+fn key_of_name(lib: &Library, name: &str, pct: bool) -> Option<String> {
+    let n = crate::views::fold(name.trim().trim_end_matches('+').trim());
+    let k = match n.as_str() {
+        "taxa crit" => "8%",
+        "dano crit" => "9%",
+        "regen. de energia" | "regeneracao de energia" => "11%",
+        "bonus de cura" => "35%",
+        "atq" => return Some(if pct { "10007%" } else { "10007" }.into()),
+        "hp" => return Some(if pct { "10002%" } else { "10002" }.into()),
+        "def" => return Some(if pct { "10010%" } else { "10010" }.into()),
+        _ => {
+            let el = n.strip_prefix("bonus de dano ")?;
+            let e = lib.elements.iter().find(|e| crate::views::fold(crate::views::loc(&e.name)) == el)?;
+            return Some(format!("{}%", e.id + 21));
+        }
+    };
+    Some(k.into())
+}
+
+/// Primeiro número de um texto ("ATQ aumentado em 4.20%." → 4,2).
+fn first_number(s: &str) -> Option<f64> {
+    let start = s.find(|c: char| c.is_ascii_digit())?;
+    let tail = &s[start..];
+    let end = tail.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == ',')).unwrap_or(tail.len());
+    tail[..end].replace(',', ".").trim_end_matches('.').parse().ok()
+}
+
+/// O que não vem dos ecos, com o personagem e a arma no nível máximo e todos os nós de atributo.
+pub fn stats_base(lib: &Library, det: &tethys_sync::model::ResonatorDetail, weapon: Option<&tethys_sync::model::WeaponDetail>) -> Base {
+    let last = |s: &tethys_sync::model::Stat| s.levels.last().map_or(0.0, |p| p.value);
+    let mut b = Base::default();
+    for s in &det.stats {
+        match key_of_name(lib, &s.name, s.levels.last().is_some_and(|p| p.display.contains('%'))) {
+            Some(k) if k == "10002" => b.hp = last(s),
+            Some(k) if k == "10007" => b.atk = last(s),
+            Some(k) if k == "10010" => b.def = last(s),
+            Some(k) => b.add(&k, last(s)),
+            None => {}
+        }
+    }
+    b.add("11%", 100.0);
+    if let Some(w) = weapon {
+        for (i, s) in w.stats.iter().enumerate() {
+            let pct = s.levels.last().is_some_and(|p| p.display.contains('%'));
+            match key_of_name(lib, &s.name, pct) {
+                // O primeiro atributo da arma é sempre o ATQ base.
+                Some(k) if i == 0 && k == "10007" => b.weapon_atk = last(s),
+                Some(k) => b.add(&k, last(s)),
+                None => {}
+            }
+        }
+    }
+    for n in &det.stat_nodes {
+        if let (Some(k), Some(v)) = (key_of_name(lib, &n.title, true), first_number(&n.description)) {
+            b.add(&k, v);
+        }
+    }
+    b
+}
+
+/// Total estimado de um atributo (chave do guia): base + arma + nós + ecos da build. As
+/// porcentagens de HP/ATQ/DEF multiplicam o valor base (personagem + arma), como no jogo.
+pub fn estimate(base: &Base, rows: &[SumRow], key: &str) -> f64 {
+    let echo = |k: &str| rows.iter().find(|r| r.key == k).map_or(0.0, |r| r.total);
+    let all = |k: &str| base.get(k) + echo(k);
+    match key {
+        "10007" => (base.atk + base.weapon_atk) * (1.0 + all("10007%") / 100.0) + echo("10007"),
+        "10002" => base.hp * (1.0 + all("10002%") / 100.0) + echo("10002"),
+        "10010" => base.def * (1.0 + all("10010%") / 100.0) + echo("10010"),
+        k => all(k),
+    }
+}
+
+/// Valor da meta do guia ("1700", "67.0%").
+pub fn target_value(amount: &str) -> Option<f64> {
+    first_number(amount)
+}
+
 /// Sub-atributos preenchidos (tipo e valor) entre os liberados, em toda a formação.
 pub fn subs_filled(es: &EchoSystem, d: &Draft) -> usize {
     d.slots.iter().map(|s| open_subs(es, s).iter().filter(|x| x.value.is_some()).count()).sum()
@@ -374,6 +509,20 @@ mod tests {
         }
     }
 
+    #[test]
+    fn custo_que_o_jogo_nao_tem_cabe_no_limite() {
+        let es = es();
+        // Um custo 2 (o jogo não tem) que deixaria 13 de 12: vira 1.
+        assert_eq!(fit_costs(Some(&es), &[4, 3, 3, 2, 1]), vec![4, 3, 3, 1, 1]);
+        // Com folga, o válido mais perto que cabe (empate entre 1 e 3: o maior).
+        assert_eq!(fit_costs(Some(&es), &[4, 2, 1, 1, 1]), vec![4, 3, 1, 1, 1]);
+        // Custos válidos não mudam, mesmo passando do limite.
+        assert_eq!(fit_costs(Some(&es), &[4, 4, 4, 1]), vec![4, 4, 4, 1]);
+        // Nada cabe: o menor válido.
+        assert_eq!(fit_costs(Some(&es), &[4, 4, 4, 2]), vec![4, 4, 4, 1]);
+        assert_eq!(fit_costs(None, &[2]), vec![2]);
+    }
+
     fn echo(id: u32, class: u8, cost: u8, sonatas: &[u32]) -> Echo {
         Echo { id, name: [("pt".into(), format!("Eco {id}"))].into(), class, element_id: None, icon: None, sonatas: sonatas.to_vec(), source_order: id, has_detail: true, cost: Some(cost), equippable: true }
     }
@@ -452,6 +601,33 @@ mod tests {
         let back = carry(&d, guide_draft(&l, Some(&e), &guide(), 0));
         assert_eq!(back.slots[0].subs.len(), 1);
         assert_eq!(cost_free(&l, &e, &d, 0), 4);
+    }
+
+    #[test]
+    fn total_estimado_soma_base_arma_nos_e_ecos() {
+        let pt = |v: f64, d: &str| StatPoint { level: 90, value: v, display: d.into() };
+        let st = |n: &str, p: StatPoint| Stat { name: n.into(), icon: None, levels: vec![p] };
+        let node = |t: &str, d: &str| StatNode { title: t.into(), description: d.into(), icon: None, cost: vec![] };
+        let det = ResonatorDetail {
+            stats: vec![st("HP", pt(10200.0, "")), st("ATQ", pt(250.0, "")), st("Taxa CRIT", pt(5.0, "5%")), st("Dano CRIT", pt(150.0, "150%"))],
+            stat_nodes: vec![node("ATQ+", "ATQ aumentado em 1.80%."), node("ATQ+", "ATQ aumentado em 4.20%."), node("Taxa CRIT+", "Taxa CRIT aumentada em 8%.")],
+            ..Default::default()
+        };
+        let w = WeaponDetail { stats: vec![st("ATQ", pt(337.5, "")), st("Regen. de Energia", pt(51.84, "51.84%"))], ..Default::default() };
+        let (l, e) = (lib(), es());
+        let b = stats_base(&l, &det, Some(&w));
+        let d = guide_draft(&l, Some(&e), &guide(), 0);
+        let rows = sums(&l, &e, &d);
+        // ATQ: (250 + 337,5) × (1 + (6% nós + ATQ% dos ecos)) + ATQ fixo dos ecos.
+        let pct = 6.0 + rows.iter().find(|r| r.key == "10007%").map_or(0.0, |r| r.total);
+        let flat = rows.iter().find(|r| r.key == "10007").unwrap().total;
+        assert!((estimate(&b, &rows, "10007") - (587.5 * (1.0 + pct / 100.0) + flat)).abs() < 1e-6);
+        // Crítico: 5% base + 8% do nó + 22% do principal de custo 4.
+        assert!((estimate(&b, &rows, "8%") - 35.0).abs() < 1e-9);
+        // Regeneração: 100% + arma.
+        assert!((estimate(&b, &rows, "11%") - 151.84).abs() < 1e-9);
+        assert_eq!(target_value("67.0%"), Some(67.0));
+        assert_eq!(target_value("1700"), Some(1700.0));
     }
 
     #[test]

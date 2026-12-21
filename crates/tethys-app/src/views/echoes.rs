@@ -9,7 +9,7 @@ use crate::app::{Action, Ctx, View};
 use egui::{pos2, vec2, Align, Align2, FontId, Layout};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
-use tethys_sync::model::{Echo, Monster, Sonata};
+use tethys_sync::model::{Echo, Monster};
 
 impl Default for EchoesState {
     fn default() -> Self {
@@ -136,7 +136,11 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut EchoesState) {
     let out = hdr.scroll_area(ui.ctx(), "echoes-grid").show(ui, |ui| {
         egui::Frame::new().inner_margin(egui::Margin { left: S5 as i8, right: S5 as i8, top: S1 as i8, bottom: 48 }).show(ui, |ui| {
             // --- seletor de Sonata ---
-            sonata_picker(ui, cx.store, &lib.sonatas, &lib.echoes, st);
+            let mut go = None;
+            sonata_picker(ui, cx.store, &lib, st, &mut go);
+            if let Some(id) = go {
+                cx.actions.push(Action::OpenBuild(id));
+            }
 
             // --- grade ---
             ui.add_space(S4);
@@ -236,7 +240,8 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut EchoesState) {
 }
 
 /// Grade de Sonatas: clique filtra; a escolhida mostra os efeitos.
-fn sonata_picker(ui: &mut egui::Ui, store: &Store, sonatas: &[Sonata], echoes: &[Echo], st: &mut EchoesState) {
+fn sonata_picker(ui: &mut egui::Ui, store: &Store, lib: &tethys_sync::model::Library, st: &mut EchoesState, go: &mut Option<u32>) {
+    let (sonatas, echoes) = (&lib.sonatas, &lib.echoes);
     egui::Frame::new().fill(with_alpha(PANEL, 0.85)).stroke(Stroke::new(1.0, LINE_STRONG)).corner_radius(R_PANEL).inner_margin(S4 as i8).show(ui, |ui| {
         ui.set_width(ui.available_width());
         let (hr, hresp) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::click());
@@ -298,6 +303,42 @@ fn sonata_picker(ui: &mut egui::Ui, store: &Store, sonatas: &[Sonata], echoes: &
             ui.separator();
             ui.add_space(S3);
             sonata_effects(ui, &s.effects, SKY);
+            // Nas builds dos guias (Kuro): quem usa esta sonata na formação principal do guia
+            // mais curtido, com quantas peças. 5 peças primeiro.
+            let mut users: Vec<(&tethys_sync::model::Resonator, u32)> = lib
+                .resonators
+                .iter()
+                .filter_map(|r| {
+                    let d = store.detail(r.id)?;
+                    let n = d.build.as_ref()?.echoes.first()?.sets.iter().find(|x| x.0 == s.id)?.1;
+                    Some((r, n))
+                })
+                .collect();
+            users.sort_by_key(|(r, n)| (std::cmp::Reverse(*n), r.source_order));
+            if !users.is_empty() {
+                ui.add_space(S3);
+                let l = ui.label(theme::label(format!("Nas builds dos guias · {}", users.len())));
+                super::rich_tip(l, Some("Fonte: guias da Kuro"), "Nas builds dos guias", "Resonators que usam esta Sonata na formação principal do **guia mais curtido**. O número é de peças.", None);
+                ui.add_space(S2);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                    for (r, n) in &users {
+                        let (ar, resp) = ui.allocate_exact_size(Vec2::splat(42.0), Sense::click());
+                        let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.12);
+                        let rt = lib.elements.iter().find(|x| x.id == r.element_id).map(|x| element_color(&x.key)).unwrap_or(MUTED);
+                        super::avatar(ui, store, ar.shrink(2.0 - 2.0 * hov), r.icon.as_deref(), with_alpha(rt, 0.5 + 0.5 * hov));
+                        let c = ar.right_bottom() - vec2(6.0, 6.0);
+                        ui.painter().circle(c, 7.5, PANEL, Stroke::new(1.0, if *n >= 5 { SKY } else { LINE_STRONG }));
+                        ui.painter().text(c, Align2::CENTER_CENTER, n.to_string(), FontId::monospace(9.0), if *n >= 5 { SKY } else { MUTED });
+                        if resp.hovered() {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                        }
+                        if super::rich_tip(resp, Some("Build do guia"), loc(&r.name), &format!("{n} peças desta Sonata no guia mais curtido."), Some("Clique para abrir a build.")).clicked() {
+                            *go = Some(r.id);
+                        }
+                    }
+                });
+            }
         }
     });
 }

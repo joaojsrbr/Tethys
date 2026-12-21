@@ -77,6 +77,8 @@ const CONSTELLATION: [Color32; 8] = [
 
 /// Cor das armas (camada e planetas).
 const WEP: Color32 = Color32::from_rgb(0x7D, 0xD3, 0xFC);
+/// Cor da relação Mesma build (eco principal e sonata do guia).
+const BUILD: Color32 = Color32::from_rgb(0xBE, 0xF2, 0x64);
 /// Disco de acreção do buraco negro (quente, para contrastar com a noite fria).
 const HOLE: Color32 = Color32::from_rgb(0xFF, 0xB0, 0x6B);
 /// Segundo time na Constelação do Sentinela (o primeiro usa a cor de estrela).
@@ -118,9 +120,14 @@ pub enum Layer {
     Favorites,
     /// Quem você tem aceso (o resto apagado) e os seus times de Equipes como figuras.
     Mine,
+    /// Quem divide o eco principal ou a sonata de 5 peças da build do guia com a estrela em foco.
+    /// Fica no fim para não mudar o índice das outras nos links e nas preferências guardadas.
+    Builds,
 }
 
-pub const N_LAYERS: usize = 16;
+pub const N_LAYERS: usize = 17;
+/// Camadas antes de Mesma build.
+const PRE_BUILD_LAYERS: usize = 16;
 /// Camadas antes de Meus times.
 const PRE_MINE_LAYERS: usize = 10;
 /// Camadas antes de Meteoros, Banners, Névoa, Cinturão e Em alta (entram depois das Órbitas).
@@ -137,7 +144,7 @@ const OLD_LAYERS: usize = 5;
 const PRE_HOLE_LAYERS: usize = 8;
 
 impl Layer {
-    pub const ALL: [Layer; N_LAYERS] = [Layer::Synergy, Layer::Constellations, Layer::Ambience, Layer::BlackHole, Layer::Orbits, Layer::Meteors, Layer::Horizon, Layer::Fog, Layer::Belt, Layer::Trend, Layer::Team, Layer::Calls, Layer::Weapons, Layer::Farm, Layer::Favorites, Layer::Mine];
+    pub const ALL: [Layer; N_LAYERS] = [Layer::Synergy, Layer::Constellations, Layer::Ambience, Layer::BlackHole, Layer::Orbits, Layer::Meteors, Layer::Horizon, Layer::Fog, Layer::Belt, Layer::Trend, Layer::Team, Layer::Calls, Layer::Weapons, Layer::Farm, Layer::Favorites, Layer::Mine, Layer::Builds];
     pub fn label(self) -> &'static str {
         match self {
             Layer::Synergy => "Sinergia",
@@ -156,6 +163,7 @@ impl Layer {
             Layer::Farm => "Farm em comum",
             Layer::Favorites => "Favoritos",
             Layer::Mine => "Meus times",
+            Layer::Builds => "Mesma build",
         }
     }
     fn hint(self) -> &'static str {
@@ -176,6 +184,7 @@ impl Layer {
             Layer::Farm => "Quem gasta os mesmos materiais específicos de ascensão e habilidades. Materiais que mais de um terço dos Resonators usam ficam de fora.",
             Layer::Favorites => "Apaga o céu e deixa acesos só os seus favoritos.",
             Layer::Mine => "Deixa acesos só os Resonators que você tem (histórico de convocações, Rover e as suas marcações em Equipes) e desenha os times montados em Equipes: linha cheia entre quem você tem, tracejada até quem falta.",
+            Layer::Builds => "Quem usa o mesmo eco principal ou a mesma sonata de 5 peças na build do guia (a formação principal) da estrela em foco. Linha cheia: divide os dois; tracejada: só um. Quem não tem build no guia fica de fora.",
         }
     }
     /// Uma linha sobre o que a camada desenha (no menu Camadas; o texto inteiro fica no hover).
@@ -197,6 +206,7 @@ impl Layer {
             Layer::Farm => "Quem gasta os mesmos materiais",
             Layer::Favorites => "Deixa acesos só os seus favoritos",
             Layer::Mine => "Quem você tem e os seus times",
+            Layer::Builds => "Mesmo eco principal ou sonata no guia",
         }
     }
     pub fn color(self) -> Color32 {
@@ -217,6 +227,7 @@ impl Layer {
             Layer::Farm => CALM,
             Layer::Favorites => Color32::from_rgb(0xF4, 0x72, 0xB6),
             Layer::Mine => mix(CALM, STAR, 0.25),
+            Layer::Builds => BUILD,
         }
     }
 }
@@ -419,6 +430,9 @@ impl SkyState {
         if layers.len() == PRE_FEAT_LAYERS {
             layers.splice(Layer::Meteors as usize..Layer::Meteors as usize, [true, true, false, false, false]);
         }
+        if layers.len() == PRE_BUILD_LAYERS {
+            layers.push(false);
+        }
         self.swallowed = p.swallowed;
         self.rescued = p.rescued;
         self.orbit_t = p.orbit_s as f64;
@@ -597,7 +611,7 @@ impl Default for SkyState {
             tilt_drag: false,
             sys: system::Sys::default(),
             sel: None,
-            layers: [true, true, true, true, true, true, true, false, false, false, true, true, false, false, false, false],
+            layers: [true, true, true, true, true, true, true, false, false, false, true, true, false, false, false, false, false],
             query: String::new(),
             mode: Mode::Synergy,
             mode_from: Mode::Synergy,

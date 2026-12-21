@@ -833,7 +833,7 @@ pub(super) fn lasso(ui: &egui::Ui, cx: &mut Ctx, resp: &egui::Response, fs: &mut
 /// Respostas a perguntas na busca. `None` = não é pergunta (a busca normal segue).
 pub(super) fn ask(store: &Store, lib: &Library, d: &Data, q: &str) -> Option<(Vec<u32>, String)> {
     let f = fold(q);
-    let words = ["combina", "time", "material", "farm", "arma", "tenho", "falta", "banner", "alta", "meus", "minhas", "desejo"];
+    let words = ["combina", "time", "material", "farm", "arma", "tenho", "falta", "banner", "alta", "meus", "minhas", "desejo", "build", "sonata"];
     if !words.iter().any(|w| f.contains(w)) {
         return None;
     }
@@ -854,6 +854,10 @@ pub(super) fn ask(store: &Store, lib: &Library, d: &Data, q: &str) -> Option<(Ve
         if f.contains("material") || f.contains("farm") {
             let ids = keep(rel.farm.iter().map(|x| x.0).collect());
             return Some((with(r.id, &ids), format!("{} gastam materiais em comum com {name}{tail}", ids.len())));
+        }
+        if f.contains("build") || f.contains("sonata") {
+            let ids = keep(rel.builds.iter().map(|t| t.id).collect());
+            return Some((with(r.id, &ids), format!("{} dividem eco principal ou sonata com {name}{tail}", ids.len())));
         }
         if f.contains("arma") {
             let ids = keep(rel.weapons.iter().map(|x| x.0).collect());

@@ -276,6 +276,15 @@ fn slots_block(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState, env: &Env,
         note(ui, &format!("Custo {total} passa do limite de {l}: o jogo não deixa equipar essa formação."), LAMENT);
     }
     if let Some(es) = env.es {
+        // Custo do guia que o jogo não tem e que a montagem ajustou (ver `draft::fit_costs`).
+        let block = env.guide.as_ref().and_then(|g| g.echoes.get(d.base.unwrap_or(0)));
+        if let Some(b) = block.filter(|b| b.slots.len() == d.slots.len()) {
+            let given: Vec<u8> = b.slots.iter().map(|s| s.cost).collect();
+            let fit = draft::fit_costs(Some(es), &given);
+            if let Some(i) = (0..given.len()).find(|i| given[*i] != fit[*i] && d.slots[*i].cost == fit[*i]) {
+                note(ui, &format!("O guia marca o encaixe {} com custo {}, que o jogo não tem. Ficou com custo {} para caber no limite de {}.", i + 1, given[i], fit[i], es.total_cost), FAINT);
+            }
+        }
         if let Some(c) = d.slots.iter().map(|s| draft::slot_cost(env.lib, s)).find(|c| es.cost(*c).is_none()) {
             note(ui, &format!("O guia marca um encaixe de custo {c}, que o jogo não tem: escolha um eco para esse encaixe."), SIGNAL);
         }
