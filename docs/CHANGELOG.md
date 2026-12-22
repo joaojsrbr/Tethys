@@ -22,6 +22,9 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
   - **Tempo desde o último uso** de habilidade, Liberação e Eco de cada personagem, desligado de início. É o tempo que passou, e não a recarga.
   - **Aparências guardadas** com nome, com o lugar e o tamanho na tela, para trocar com um clique.
 
+### Corrigido
+- **Convene:** o trecho em andamento dizia "tiros até agora" mesmo com uma importação antiga. Passado um dia, diz há quanto tempo o número foi lido.
+
 ### Desenvolvimento
 - A depuração do perfil `dev` guarda só arquivo e linha, e nada das dependências: a `target/` passava de 20 GB em uma semana.
 

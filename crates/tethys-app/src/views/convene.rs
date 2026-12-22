@@ -3105,13 +3105,15 @@ fn seg_row(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Account,
     // Saiu antes da metade do pity máximo: o número fica dourado.
     let lucky = five.is_some() && !partial && n * 2 <= hard;
     let cost = text(&p, pos2(rx, hr.top() + if compact { 10.0 } else { 14.0 }), Align2::RIGHT_TOP, &format!("{}{n}", if partial { "≥" } else { "" }), mono(if compact { 18.0 } else { 22.0 }), if lucky { rarity_color(5) } else { STAR });
+    // O app só sabe até a última importação: passado um dia, diz de quando é o número.
+    let read = acc.last_import.as_ref().map(|l| l.imported_at).filter(|t| now_unix() - t >= 86_400);
     let unit = match (five.is_some(), lucky) {
-        (false, _) => "tiros até agora".to_string(),
+        (false, _) => read.map_or("tiros até agora".to_string(), |t| format!("tiros, lidos {}", ago(t.max(0) as u64))),
         (true, true) => "tiros · cedo".to_string(),
         (true, false) => "tiros".to_string(),
     };
     text(&p, pos2(rx, cost.bottom() + 1.0), Align2::RIGHT_TOP, &unit, FontId::proportional(11.0), if lucky { with_alpha(rarity_color(5), 0.8) } else { FAINT });
-    let info_w = if compact { 70.0 } else { 110.0 };
+    let info_w = if compact { 70.0 } else { 130.0 };
 
     // Nome, banner e datas, e a faixa de tiros (um traço por tiro).
     let x0 = pc.right() + S3;
@@ -3475,7 +3477,7 @@ fn pool_strip(ui: &mut egui::Ui, s: &mut ConveneState, acc: &Account) {
         let cy = strip.center().y;
         let n = text(&p, pos2(strip.left() + S4, cy), Align2::LEFT_CENTER, &ps.pool.name, FontId::new(FS_BODY, theme::strong()), STAR);
         let v = text(&p, pos2(n.right() + S4, cy), Align2::LEFT_CENTER, &pity_label(ps), mono(20.0), STAR);
-        let m = text(&p, pos2(v.right() + 3.0, cy + 2.0), Align2::LEFT_CENTER, &format!("/{} agora", ps.pool.hard_pity), mono(FS_LABEL), FAINT);
+        let m = text(&p, pos2(v.right() + 3.0, cy + 2.0), Align2::LEFT_CENTER, &format!("/{}", ps.pool.hard_pity), mono(FS_LABEL), FAINT);
         let mut x = m.right() + S3;
         if let Some((label, col, tinted)) = pool_chip(ps) {
             x = chip_at(&p, pos2(x, cy - 11.0), &label, col, tinted).right() + S3;
