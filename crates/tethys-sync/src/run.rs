@@ -31,7 +31,9 @@ pub const MAX_PRESSES: usize = 20_000;
 /// Limites do arquivo: compactado e aberto.
 const MAX_FILE: u64 = 64 << 20;
 const MAX_OPEN: u64 = 256 << 20;
-const MAX_NAME: usize = 60;
+/// Letras de um nome ou de uma nota, e notas de uma luta.
+pub const MAX_NAME: usize = 60;
+const MAX_NOTES: usize = 200;
 
 /// De onde veio o aperto.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -83,6 +85,8 @@ pub struct Run {
     pub binds: Binds,
     pub pad: PadBinds,
     pub presses: Vec<Press>,
+    /// Anotações da pessoa, em ordem: (ms, texto).
+    pub notes: Vec<(u32, String)>,
 }
 
 /// Como a luta vai no arquivo.
@@ -98,6 +102,8 @@ struct Raw {
     pad: Option<PadBinds>,
     /// (início, duração, comando)
     presses: Vec<(i64, i64, String)>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    notes: Vec<(i64, String)>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -122,7 +128,8 @@ fn ability(c: Cmd) -> bool {
     matches!(c, Cmd::Slot1 | Cmd::Slot2 | Cmd::Slot3 | Cmd::Echo | Cmd::Resonance | Cmd::Liberation | Cmd::Break)
 }
 
-fn slot_of(c: Cmd) -> Option<u8> {
+/// Troca para a vaga (0–2).
+pub fn slot_of(c: Cmd) -> Option<u8> {
     match c {
         Cmd::Slot1 => Some(0),
         Cmd::Slot2 => Some(1),
@@ -173,9 +180,28 @@ impl Run {
         for p in &mut self.presses {
             p.ms = p.ms.clamp(1, end - p.t);
         }
+        self.notes = self.notes.iter().filter(|n| n.0 >= zero && n.0 - zero <= end).map(|n| (n.0 - zero, clean(&n.1))).filter(|n| !n.1.is_empty()).take(MAX_NOTES).collect();
+        self.notes.sort_by_key(|n| n.0);
         self.ms = end;
         self.id = self.hash();
         Some(self)
+    }
+
+    /// Só o trecho de `from` a `to` (ms), como uma luta nova. `None` se não há golpe nele.
+    pub fn cut(&self, from: u32, to: u32) -> Option<Run> {
+        let slot = self.presses.iter().take_while(|p| p.t < from).filter_map(|p| slot_of(self.cmd(p.src)?)).last().or(self.slot);
+        let first = self.presses.iter().find(|p| p.t >= from)?.t;
+        let mut r = Run { slot, at: if self.at > 0 { self.at + first as i64 } else { 0 }, ..self.clone() };
+        r.presses.retain(|p| p.t >= from && p.t < to);
+        for p in &mut r.presses {
+            p.ms = p.ms.min(to - p.t);
+        }
+        // Uma nota logo antes do primeiro golpe fica nele.
+        r.notes.retain(|n| n.0 >= from && n.0 <= to);
+        for n in &mut r.notes {
+            n.0 = n.0.max(first);
+        }
+        r.seal()
     }
 
     fn hash(&self) -> String {
@@ -205,6 +231,7 @@ impl Run {
             binds: Some(self.binds),
             pad: Some(self.pad),
             presses: self.presses.iter().map(|p| (p.t as i64, p.ms as i64, p.src.text())).collect(),
+            notes: self.notes.iter().map(|n| (n.0 as i64, n.1.clone())).collect(),
         }
     }
 
@@ -220,6 +247,7 @@ impl Run {
             binds: r.binds.unwrap_or_default(),
             pad: r.pad.unwrap_or_default(),
             presses: r.presses.iter().filter(|p| (0..MAX_MS).contains(&p.0)).filter_map(|(t, d, s)| Some(Press { t: ms(*t), ms: ms(*d), src: Src::parse(s)? })).collect(),
+            notes: r.notes.into_iter().map(|(t, s)| (ms(t), s)).collect(),
             ..Run::default()
         }
         .seal()
@@ -266,8 +294,42 @@ impl Run {
             }
         }
         s.gap = (gaps.1 > 0).then(|| (gaps.0 / gaps.1 as u64) as u32);
+        s.laps = laps(&s.spans, self.ms);
         s
     }
+}
+
+/// Uma volta fecha quando quem abriu a rotação volta a campo depois de todos terem jogado. Entradas
+/// rápidas no meio (dar um golpe e sair) não fecham volta.
+fn laps(spans: &[(u32, u32, Option<u8>)], end: u32) -> Vec<Lap> {
+    let mut all = [false; 3];
+    for s in spans.iter().filter_map(|s| s.2) {
+        all[s as usize] = true;
+    }
+    let Some((from, _, Some(lead))) = spans.iter().find(|s| s.2.is_some()) else { return Vec::new() };
+    let mut out = Vec::new();
+    let (mut from, mut seen) = (*from, [false; 3]);
+    for (t, _, slot) in spans {
+        let Some(slot) = slot else { continue };
+        if slot == lead && seen == all && all.iter().filter(|x| **x).count() > 1 {
+            out.push(Lap { from, to: *t, whole: true });
+            (from, seen) = (*t, [false; 3]);
+        }
+        seen[*slot as usize] = true;
+    }
+    if out.is_empty() {
+        return out;
+    }
+    out.push(Lap { from, to: end, whole: false });
+    out
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Lap {
+    pub from: u32,
+    pub to: u32,
+    /// A última fica aberta: a luta acabou antes de ela fechar.
+    pub whole: bool,
 }
 
 /// Os números de uma luta.
@@ -285,6 +347,8 @@ pub struct Stats {
     pub uses: [[u32; 5]; 3],
     /// Quem estava em campo: (de, até, vaga).
     pub spans: Vec<(u32, u32, Option<u8>)>,
+    /// As voltas da rotação (vazio: nenhuma chegou a fechar).
+    pub laps: Vec<Lap>,
 }
 
 impl Stats {
@@ -456,6 +520,21 @@ mod tests {
         assert_eq!(s.field, [2_000, 5_080, 0]);
         assert_eq!(s.uses[1], [2, 0, 1, 1, 0]);
         assert_eq!(s.pause, Some((80, 920)));
+    }
+
+    #[test]
+    fn voltas_corte_e_notas() {
+        let keys = [(0, Cmd::Attack), (2_000, Cmd::Slot2), (4_000, Cmd::Slot3), (5_000, Cmd::Slot2), (6_000, Cmd::Slot1), (8_000, Cmd::Slot2), (9_000, Cmd::Slot1), (10_000, Cmd::Slot3), (12_000, Cmd::Slot1), (13_000, Cmd::Attack)];
+        let presses = keys.iter().map(|(t, c)| Press { t: *t, ms: 80, src: Src::Key(*c) }).collect();
+        let r = Run { at: 1_000, slot: Some(0), presses, notes: vec![(9_500, "aqui".into()), (99_000, "fora".into())], ..Run::default() }.seal().unwrap();
+        // A volta rápida do 1 aos 9 s não fecha: o 3 ainda não tinha jogado.
+        let l: Vec<_> = r.stats().laps.iter().map(|l| (l.from, l.to, l.whole)).collect();
+        assert_eq!(l, vec![(0, 6_000, true), (6_000, 12_000, true), (12_000, 13_080, false)]);
+        let c = r.cut(7_000, 12_000).unwrap();
+        assert_eq!((c.slot, c.at, c.presses.len(), c.presses[0].t), (Some(0), 9_000, 3, 0));
+        assert_eq!(c.notes, vec![(1_500, "aqui".to_owned())]);
+        assert_ne!(c.id, r.id);
+        assert_eq!(decode(&encode([&r]).unwrap()).unwrap().0, vec![r]);
     }
 
     #[test]

@@ -260,7 +260,7 @@ impl Player {
 
     /// A aparência de agora com as teclas de quando a luta foi gravada.
     pub fn config(&self, c: &Config) -> Config {
-        Config { binds: self.run.binds, pad: self.run.pad, device: Want::Auto, ..*c }
+        Config { binds: self.run.binds, pad: self.run.pad, device: Want::Auto, guide: false, ..*c }
     }
 
     /// Leva a luta até `t` (ms do começo dela) e devolve o relógio do desenho.

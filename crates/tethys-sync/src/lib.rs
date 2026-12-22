@@ -26,6 +26,7 @@ pub mod overlay;
 pub mod raw;
 pub mod run;
 pub mod source;
+pub mod target;
 pub mod text;
 pub mod update;
 #[cfg(target_arch = "wasm32")]

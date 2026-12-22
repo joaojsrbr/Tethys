@@ -8,6 +8,7 @@
 pub mod bar;
 pub mod draw;
 pub mod geom;
+pub mod guide;
 pub mod input;
 pub mod keys;
 pub mod pad;

@@ -9,6 +9,8 @@ pub mod news;
 pub mod overlay;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod runs;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod target;
 pub mod echoes;
 pub mod farm;
 pub mod weapons;

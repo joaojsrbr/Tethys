@@ -3,6 +3,8 @@
 mod account_io;
 mod app;
 mod assets;
+#[cfg(not(target_arch = "wasm32"))]
+mod assoc;
 mod backdrop;
 mod icon;
 mod gpu;
@@ -24,6 +26,10 @@ mod web;
 #[global_allocator]
 static ALLOC: perf::Counting = perf::Counting;
 
+/// O título da janela, pelo qual um segundo `tethys.exe` acha a que já está aberta.
+#[cfg(not(target_arch = "wasm32"))]
+const TITLE: &str = "TETHYS — Arquivo da Black Shores";
+
 /// Navegador: restaura os bancos guardados e abre o app no `<canvas>` da página.
 #[cfg(target_arch = "wasm32")]
 fn main() {
@@ -43,9 +49,16 @@ fn main() -> eframe::Result {
         println!("ícone gravado em {}", dir.display());
         return Ok(());
     }
+    let base_data_dir = tethys_sync::default_data_dir();
+    // Dois cliques num arquivo de luta: quem mostra é a janela que já está aberta, se houver.
+    if let Some(f) = assoc::file_arg(&args) {
+        let _ = tethys_sync::overlay::request_open(&base_data_dir, &f);
+        if assoc::show_open(TITLE) {
+            return Ok(());
+        }
+    }
     // Portátil recém-atualizado: conta a abertura (e volta a versão antiga se a nova caiu).
     updater::boot();
-    let base_data_dir = tethys_sync::default_data_dir();
     let _ = std::fs::create_dir_all(&base_data_dir);
     // O app.ron morava na pasta padrão do eframe (`%APPDATA%\TETHYS\data`). Primeira abertura com a
     // pasta nova: traz a cópia antiga, para preferências, favoritos e planos não sumirem.
@@ -57,7 +70,7 @@ fn main() -> eframe::Result {
     }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("TETHYS — Arquivo da Black Shores")
+            .with_title(TITLE)
             .with_icon(std::sync::Arc::new(icon::window_icon()))
             .with_inner_size([1440.0, 900.0])
             .with_min_inner_size([960.0, 600.0])

@@ -5,6 +5,8 @@
 use crate::draw::icon;
 use std::collections::VecDeque;
 use tethys_sync::overlay::{pad_name, vk_name, Binds, Cmd, Config, PadBinds, PadLabels, Shortcut, Skill, PAD_BUTTONS};
+use tethys_sync::run::{Press, Run, Src};
+use tethys_sync::target::{Guide, Target};
 
 /// Segurado a partir disso (ms) vira a ação de segurar (ataque pesado, corrida).
 pub const HOLD_MS: i64 = 300;
@@ -189,7 +191,14 @@ pub struct Live {
     pub behind: isize,
     /// A gravação da luta, quando ligada.
     pub rec: crate::rec::Recorder,
+    /// A rotação alvo e em que passo ela está.
+    pub guide: Guide,
+    /// Quando cada vaga usou cada comando de [`TIMED`] pela última vez.
+    pub uses: [[Option<i64>; 3]; 3],
 }
+
+/// Os comandos com recarga, que o tempo desde o último uso acompanha.
+pub const TIMED: [Cmd; 3] = [Cmd::Resonance, Cmd::Liberation, Cmd::Echo];
 
 impl Default for Live {
     fn default() -> Self {
@@ -217,6 +226,8 @@ impl Default for Live {
             mouse_busy: false,
             behind: 0,
             rec: Default::default(),
+            guide: Guide::default(),
+            uses: [[None; 3]; 3],
         }
     }
 }
@@ -345,7 +356,11 @@ impl Live {
     pub fn feed(&mut self, down: impl Fn(Cmd) -> bool, pad: Gamepad, t: i64) -> bool {
         let mut changed = false;
         for (i, c) in Cmd::ALL.into_iter().enumerate() {
-            changed |= self.event(i, def(c), self.cap(c), down(c), t);
+            let (is, was, before) = (down(c), self.cmds[i].since.is_some(), self.active);
+            changed |= self.event(i, def(c), self.cap(c), is, t);
+            if is && !was {
+                self.pressed(c, before, t);
+            }
         }
         for i in 0..PAD_N {
             let name = pad_name(i, self.pad_labels);
@@ -354,7 +369,11 @@ impl Live {
                 Some(c) => def(c),
                 None => CmdDef { name, tap: Some(name), hold: None, mark: true, skill: None, switch: None, icon: None },
             };
-            changed |= self.event(SRC_PAD + i, d, name, pad.down(i), t);
+            let (is, was, before) = (pad.down(i), self.pad[i].since.is_some(), self.active);
+            changed |= self.event(SRC_PAD + i, d, name, is, t);
+            if let Some(c) = self.pad_binds.cmd(i).filter(|_| is && !was) {
+                self.pressed(c, before, t);
+            }
         }
         // Analógicos: redesenha quando mexem de verdade (passos de ~3%). Só contam como "usando o
         // controle" ao sair do repouso para bem longe dele: controle com drift (analógico ou
@@ -375,6 +394,14 @@ impl Live {
         }
         self.prune(t);
         changed
+    }
+
+    /// Um comando desceu (`before`: quem estava em campo): anda a rotação alvo e zera o tempo dele.
+    fn pressed(&mut self, c: Cmd, before: Option<u8>, t: i64) {
+        self.guide.press(c, before, t);
+        if let (Some(n), Some(k)) = (self.active, TIMED.iter().position(|x| *x == c)) {
+            self.uses[n as usize][k] = Some(t);
+        }
     }
 
     fn prune(&mut self, t: i64) {
@@ -463,29 +490,70 @@ pub struct Sim {
     pub live: Live,
     /// O instante até onde já tocou (ms do ciclo sem fim).
     pub t: i64,
+    /// Com que teclas o alvo da demonstração foi montado.
+    made: Option<(tethys_sync::overlay::Device, Binds, PadBinds)>,
 }
 
 impl Sim {
     /// Passo da simulação (ms): menor que o toque mais curto da sequência.
     const STEP: i64 = 16;
 
+    /// O instante `t` no ciclo do aparelho escolhido.
+    fn at(t: i64, c: &Config) -> i64 {
+        use tethys_sync::overlay::Device as Want;
+        // Só teclado ou só controle: o ciclo é só daquela parte.
+        match c.device {
+            Want::Auto => t.rem_euclid(DEMO_MS),
+            Want::Keyboard => t.rem_euclid(DEMO_KEYS_MS),
+            Want::Gamepad => DEMO_KEYS_MS + t.rem_euclid(DEMO_MS - DEMO_KEYS_MS),
+        }
+    }
+
+    /// A própria demonstração como rotação alvo, para a prévia mostrar como o guia fica.
+    fn target(c: &Config) -> Target {
+        let mut r = Run { slot: Some(2), binds: c.binds, pad: c.pad, ..Run::default() };
+        let mut open = [None::<usize>; Cmd::N + PAD_N];
+        let mut t = 0;
+        while t < DEMO_MS && (t == 0 || Self::at(t, c) > Self::at(t - Self::STEP, c)) {
+            let (keys, pad) = demo(Self::at(t, c));
+            for (i, o) in open.iter_mut().enumerate() {
+                let (is, src) = if i < Cmd::N { (keys.contains(&Cmd::ALL[i]), Src::Key(Cmd::ALL[i])) } else { (pad.down(i - Cmd::N), Src::Pad((i - Cmd::N) as u8)) };
+                match (is, *o) {
+                    (true, None) => {
+                        *o = Some(r.presses.len());
+                        r.presses.push(Press { t: t as u32, ms: 1, src });
+                    }
+                    (true, Some(k)) => r.presses[k].ms = t as u32 - r.presses[k].t,
+                    (false, _) => *o = None,
+                }
+            }
+            t += Self::STEP;
+        }
+        Target { repeat: true, ..Target::from_run(&r, 0, u32::MAX) }
+    }
+
     /// Toca até `t`. Pulo grande (tela que ficou fechada) recomeça só com o que ainda aparece.
     pub fn advance(&mut self, t: i64, c: &Config) {
-        use tethys_sync::overlay::Device as Want;
         self.live.set_config(c);
-        if t < self.t || t - self.t > HISTORY_MS {
+        let made = c.guide.then_some((c.device, c.binds, c.pad));
+        let again = made != self.made;
+        self.made = made;
+        if again || t < self.t || t - self.t > HISTORY_MS {
             self.live = Live::default();
             self.live.set_config(c);
             self.t = t - HISTORY_MS;
+            if c.guide {
+                self.live.guide.set(Some(Self::target(c)));
+            }
         }
         while self.t < t {
+            let before = Self::at(self.t, c);
             self.t = (self.t + Self::STEP).min(t);
-            // Só teclado ou só controle: o ciclo é só daquela parte.
-            let at = match c.device {
-                Want::Auto => self.t,
-                Want::Keyboard => self.t.rem_euclid(DEMO_KEYS_MS),
-                Want::Gamepad => DEMO_KEYS_MS + self.t.rem_euclid(DEMO_MS - DEMO_KEYS_MS),
-            };
+            let at = Self::at(self.t, c);
+            // Ciclo novo: o guia recomeça junto, mesmo que a prévia tenha entrado no meio dele.
+            if at < before {
+                self.live.guide.restart();
+            }
             let (keys, pad) = demo(at);
             self.live.feed(|c| keys.contains(&c), pad, self.t);
         }

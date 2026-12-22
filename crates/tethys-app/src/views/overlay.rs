@@ -10,7 +10,7 @@
 //!   time (`time.json` + ícones) e o `config.json`; o overlay grava o batimento (`.ativo`), o lugar
 //!   e o que muda no modo Ajustar. Os dois releem o que o outro escreveu.
 //! - O trio fica no `conta.db` (`user_kv`, chave `overlay_team`).
-//! - A aba Histórico, com as lutas gravadas, é [`super::runs`].
+//! - A aba Histórico, com as lutas gravadas, é [`super::runs`]; a da rotação alvo, [`super::target`].
 
 use super::*;
 use crate::app::Ctx;
@@ -23,7 +23,8 @@ use std::sync::{Arc, Mutex};
 use tethys_input::draw::Look;
 use tethys_input::{geom, input, scene, team};
 use tethys_sync::model::{Library, Resonator};
-use tethys_sync::overlay::{self, vk_name, Binds, Cmd, Config, Device, Hotkey, Hotkeys, Layout as Pieces, PadBinds, PadLabels, Shortcut, Skill, Style, Tint, PAD_BUTTONS};
+use super::target::Want;
+use tethys_sync::overlay::{self, vk_name, Binds, Cmd, Config, Device, Hotkey, Hotkeys, Layout as Pieces, PadBinds, PadLabels, Place, Profile, Shortcut, Skill, Style, Tint, PAD_BUTTONS};
 
 const KEY_TEAM: &str = "overlay_team";
 /// De quanto em quanto tempo (s) a tela relê o batimento e o `config.json` do overlay.
@@ -69,12 +70,26 @@ struct Preview {
     dev_k: f32,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Hash)]
+enum Tab {
+    #[default]
+    Live,
+    History,
+    Target,
+}
+
 #[derive(Default)]
 pub struct OverlayState {
     loaded: Option<PathBuf>,
-    /// Na aba Histórico.
-    history: bool,
+    tab: Tab,
     runs: super::runs::RunsState,
+    target: super::target::TargetState,
+    /// Quando olhou pela última vez se pediram para abrir um arquivo.
+    asked: f64,
+    /// As aparências guardadas, o lugar do overlay agora e o nome da que está sendo guardada.
+    profiles: Vec<Profile>,
+    place: Option<Place>,
+    naming: Option<String>,
     team: [Option<u32>; 3],
     saved: [Option<u32>; 3],
     config: Config,
@@ -108,6 +123,7 @@ impl OverlayState {
         self.team = crate::user::get(ctx, KEY_TEAM).unwrap_or_default();
         self.saved = self.team;
         self.config = overlay::load_config(dir);
+        self.profiles = overlay::load_profiles(dir);
         self.preview.stale = true;
         self.loaded = Some(dir.to_path_buf());
         // Os arquivos do time são de quando ele foi escolhido: uma versão nova pode ter mais ícones.
@@ -132,6 +148,37 @@ impl OverlayState {
         }
         #[cfg(target_arch = "wasm32")]
         let _ = ctx;
+    }
+
+    /// Importa o arquivo que pediram para abrir (dois cliques nele). `true`: mostrar esta tela.
+    pub fn take_open(&mut self, now: f64, dir: &Path) -> bool {
+        if now - self.asked < 0.5 && self.asked > 0.0 {
+            return false;
+        }
+        self.asked = now.max(0.001);
+        let Some(f) = overlay::take_open(dir) else { return false };
+        self.runs.import(dir, &[f]);
+        self.tab = Tab::History;
+        true
+    }
+
+    /// Guarda a rotação e passa a mostrar ela no jogo.
+    fn aim(&mut self, dir: &Path, t: tethys_sync::target::Target) {
+        if t.steps.is_empty() {
+            return self.runs.fail("Esse trecho não tem nenhum comando de luta para virar alvo.");
+        }
+        let mut all = tethys_sync::target::Targets::load(dir);
+        if !all.add(t) {
+            return self.runs.fail("Já são 50 rotações alvo: apague uma antes.");
+        }
+        match all.save(dir) {
+            Ok(()) => {
+                self.target.forget();
+                self.set_config(dir, |c| c.guide = true);
+                self.tab = Tab::Target;
+            }
+            Err(e) => self.runs.fail(format!("Não deu para guardar o alvo: {e:#}.")),
+        }
     }
 
     fn set_config(&mut self, dir: &Path, f: impl FnOnce(&mut Config)) {
@@ -189,7 +236,9 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut OverlayState) {
         st.alive = overlay::alive(&dir, ms);
         // O overlay também escreve no config (modo Ajustar, estilo pela barra dele).
         st.config = overlay::load_config(&dir);
+        st.place = overlay::load_place(&dir);
     }
+    st.target.load(&dir);
     let game = *st.game.lock().unwrap();
     if let Some((binds, pad)) = game.filter(|g| st.config.follow_game && *g != (st.config.binds, st.config.pad)) {
         st.set_config(&dir, |c| (c.binds, c.pad) = (binds, pad));
@@ -220,11 +269,11 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut OverlayState) {
         return;
     };
     let roster = roster::get(ui.ctx(), cx.store, cx.entered);
-    // Um arquivo de luta solto em qualquer das duas abas abre o histórico.
+    // Um arquivo de luta solto em qualquer das abas abre o histórico.
     if super::runs::drops(ui, &mut st.runs, &dir) {
-        st.history = true;
+        st.tab = Tab::History;
     }
-    egui::ScrollArea::vertical().id_salt(("overlay_scroll", st.history)).auto_shrink([false, false]).show(ui, |ui| {
+    egui::ScrollArea::vertical().id_salt(("overlay_scroll", st.tab)).auto_shrink([false, false]).show(ui, |ui| {
         // `--scroll <y>`: abre já rolado (para conferir a tela).
         if now < 5.0 {
             let args: Vec<String> = std::env::args().collect();
@@ -239,10 +288,27 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut OverlayState) {
             ui.add_space(S4);
             tabs(ui, st, &dir);
             ui.add_space(S4);
-            if st.history {
-                let (c, open) = (st.config, st.alive.is_some());
-                super::runs::show(ui, cx, &mut st.runs, &lib, &c, &dir, open);
-                return;
+            let c = st.config;
+            match st.tab {
+                Tab::Live => {}
+                Tab::History => {
+                    let open = st.alive.is_some();
+                    if let Some(t) = super::runs::show(ui, cx, &mut st.runs, &lib, &c, &dir, open, st.target.all.current()) {
+                        st.aim(&dir, t);
+                        ui.ctx().request_repaint();
+                    }
+                    return;
+                }
+                Tab::Target => {
+                    let team = st.team.map(|id| id.unwrap_or(0));
+                    match super::target::show(ui, cx, &mut st.target, &lib, &c, team, &dir) {
+                        Some(Want::InGame(on)) => st.set_config(&dir, |c| c.guide = on),
+                        Some(Want::Team(ids)) => st.team = ids.map(|id| Some(id).filter(|id| *id != 0)),
+                        Some(Want::History) => st.tab = Tab::History,
+                        None => {}
+                    }
+                    return;
+                }
             }
             hero(ui, cx, st, &lib, &dir);
             saved_teams(ui, cx, st, &lib, &roster);
@@ -263,13 +329,13 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut OverlayState) {
     }
 }
 
-/// As duas abas e a escolha de gravar, que vale para a próxima luta (e guarda a de agora ao
+/// As abas e a escolha de gravar, que vale para a próxima luta (e guarda a de agora ao
 /// desligar).
 fn tabs(ui: &mut egui::Ui, st: &mut OverlayState, dir: &Path) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(S3, S2);
-        if let Some(i) = segmented(ui, "ov_aba", &["Ao vivo", "Histórico"], st.history as usize) {
-            st.history = i == 1;
+        if let Some(i) = segmented(ui, "ov_aba", &["Ao vivo", "Histórico", "Rotação alvo"], st.tab as usize) {
+            st.tab = [Tab::Live, Tab::History, Tab::Target][i];
             st.capture = None;
         }
         ui.add_space(S2);
@@ -468,7 +534,7 @@ pub(super) fn paint_overlay(ui: &egui::Ui, stage: Rect, l: &input::Live, team: &
     let area = stage.shrink(S4);
     let lay = geom::layout(c);
     // A faixa da alça e da dica, em cima, não aparece aqui.
-    let head = lay.timeline.top().min(lay.diagram.map_or(f32::MAX, |d| d.y));
+    let head = geom::Layout::TOP;
     let natural = lay.size - vec2(2.0 * geom::MARGIN, 2.0 * geom::MARGIN + head);
     let k = (area.width() / natural.x).min(area.height() / natural.y).min(1.3);
     let origin = area.center() - natural * k / 2.0 - vec2(0.0, head * k);
@@ -490,8 +556,47 @@ pub(super) fn paint_overlay(ui: &egui::Ui, stage: Rect, l: &input::Live, team: &
         let end = list.next_idx();
         list.transform_range(start, end, to);
     });
+    sharpen_since(&ctx, layer, start, k);
     clip_since(&ctx, layer, start, visible);
     over
+}
+
+/// Escreve de novo, no tamanho final, os textos desenhados desde `start`: a redução estica as letras
+/// prontas, e elas saem borradas. Cada um fica no mesmo centro.
+fn sharpen_since(ctx: &egui::Context, layer: egui::LayerId, start: egui::layers::ShapeIdx, k: f32) {
+    let mut texts = Vec::new();
+    ctx.graphics_mut(|g| {
+        let list = g.entry(layer);
+        for i in start.0..list.next_idx().0 {
+            list.mutate_shape(egui::layers::ShapeIdx(i), |s| {
+                if let egui::Shape::Text(t) = &s.shape {
+                    texts.push((i, (*t.galley.job).clone()));
+                }
+            });
+        }
+    });
+    // As letras são montadas fora do `graphics_mut`: os dois usam a mesma trava do egui.
+    let ppp = ctx.pixels_per_point();
+    for (i, mut job) in texts {
+        job.wrap.max_width *= k;
+        for s in &mut job.sections {
+            s.leading_space *= k;
+            // De quarto em quarto de ponto: mudar o tamanho da janela não enche o atlas de letras.
+            s.format.font_id.size = (s.format.font_id.size * k * 4.0).round() / 4.0;
+            s.format.extra_letter_spacing *= k;
+            s.format.line_height = s.format.line_height.map(|h| h * k);
+        }
+        let new = ctx.fonts_mut(|f| f.layout_job(job));
+        ctx.graphics_mut(|g| {
+            g.entry(layer).mutate_shape(egui::layers::ShapeIdx(i), |s| {
+                if let egui::Shape::Text(t) = &mut s.shape {
+                    let at = t.pos + (t.galley.rect.center() - new.rect.center());
+                    t.pos = pos2((at.x * ppp).round() / ppp, (at.y * ppp).round() / ppp);
+                    t.galley = new;
+                }
+            });
+        });
+    }
 }
 
 /// Prende ao que se vê as formas desenhadas desde `start` (a redução mexe no recorte delas).
@@ -518,7 +623,7 @@ pub(super) fn skill_icon(cx: &Ctx, r: &Resonator, k: Skill) -> Option<String> {
 }
 
 /// Nó de habilidade como no overlay: círculo no tom do elemento, aro fino e o ícone.
-pub(super) fn node(p:&egui::Painter, c: Pos2, r: f32, color: Color32, icon: Option<&str>) {
+pub(super) fn node(p: &egui::Painter, c: Pos2, r: f32, color: Color32, icon: Option<&str>) {
     p.circle_filled(c, r, with_alpha(mix(BASE, color, 0.28), 0.95));
     p.circle_stroke(c, r, Stroke::new(1.0, with_alpha(mix(color, STAR, 0.35), 0.85)));
     if let Some(uri) = icon {
@@ -527,7 +632,7 @@ pub(super) fn node(p:&egui::Painter, c: Pos2, r: f32, color: Color32, icon: Opti
 }
 
 /// Tecla desenhada como tecla (a da vaga, no canto do card).
-fn keycap(p: &egui::Painter, center: Pos2, text: &str, size: f32, fill: Color32, color: Color32) -> Rect {
+pub(super) fn keycap(p: &egui::Painter, center: Pos2, text: &str, size: f32, fill: Color32, color: Color32) -> Rect {
     let g = p.layout_no_wrap(text.to_owned(), FontId::new(size, theme::strong()), color);
     let r = Rect::from_center_size(center, vec2((g.size().x + size).max(size * 1.9), size * 1.9));
     p.rect(r, 5.0, fill, Stroke::new(1.0, with_alpha(STAR, 0.22)), egui::StrokeKind::Inside);
@@ -811,6 +916,9 @@ fn look(ui: &mut egui::Ui, st: &mut OverlayState, dir: &Path) {
             opt(ui, true, "Tempo entre os comandos", "Os segundos entre um toque e o próximo", |ui| {
                 switch(ui, &mut c.gaps);
             });
+            opt(ui, true, "Tempo desde o último uso", "De habilidade, Liberação e Eco de cada um. Não é a recarga", |ui| {
+                switch(ui, &mut c.timers);
+            });
             opt(ui, c.style == Style::Rail, "Legenda", if c.style == Style::Rail { "O nome da última ação, embaixo do trilho" } else { "Só no trilho: a lista já mostra os nomes" }, |ui| {
                 switch(ui, &mut c.words);
             });
@@ -848,8 +956,15 @@ fn look(ui: &mut egui::Ui, st: &mut OverlayState, dir: &Path) {
             opt(ui, true, "Recuar quando parado", "Quase some sem comandos e volta no próximo", |ui| {
                 switch(ui, &mut c.fade_idle);
             });
+            let aim = st.target.all.current().filter(|t| !t.steps.is_empty());
+            let sub = aim.map_or("Escolha uma na aba Rotação alvo".to_owned(), |t| if t.name.is_empty() { "Mostra o próximo comando".into() } else { format!("Mostra o próximo comando de \"{}\"", t.name) });
+            opt(ui, aim.is_some(), "Rotação alvo", &sub, |ui| {
+                switch(ui, &mut c.guide);
+            });
         }
     });
+    ui.add_space(S3);
+    profiles(ui, st, dir);
     if c != was {
         st.set_config(dir, |d| {
             d.timeline_secs = c.timeline_secs;
@@ -862,7 +977,79 @@ fn look(ui: &mut egui::Ui, st: &mut OverlayState, dir: &Path) {
             d.key_icons = c.key_icons;
             d.mouse = c.mouse;
             d.fade_idle = c.fade_idle;
+            d.timers = c.timers;
+            d.guide = c.guide;
         });
+    }
+}
+
+/// Aparências guardadas com nome (uma para jogar, outra para gravar vídeo), com o lugar e o tamanho
+/// na tela. A clara é a que está valendo.
+fn profiles(ui: &mut egui::Ui, st: &mut OverlayState, dir: &Path) {
+    let now = st.profiles.iter().position(|p| st.config.dressed(&p.look) == st.config && p.place == st.place);
+    let mut list = None;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(S2, S2);
+        if !st.profiles.is_empty() {
+            ui.label(RichText::new("Aparências guardadas").color(MUTED).size(FS_LABEL));
+        }
+        for i in 0..st.profiles.len() {
+            let on = now == Some(i);
+            if action_tip(pill(ui, &st.profiles[i].name, if on { Btn::Primary } else { Btn::Ghost }, true), "Põe a aparência, o lugar e o tamanho no overlay", None).clicked() && !on {
+                let p = st.profiles[i].clone();
+                st.set_config(dir, |c| *c = c.dressed(&p.look));
+                match &p.place {
+                    Some(x) => {
+                        let _ = overlay::save_place(dir, x);
+                    }
+                    None => overlay::reset_place(dir),
+                }
+                st.place = p.place;
+            }
+        }
+        if let Some(name) = &mut st.naming {
+            let te = ui.add(egui::TextEdit::singleline(name).hint_text("Nome, como \"Vídeo\"").char_limit(24).desired_width(180.0));
+            let (enter, esc) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
+            let ready = !name.trim().is_empty();
+            // Com um nome que já existe, a nova toma o lugar dela.
+            let old = st.profiles.iter().position(|p| p.name == name.trim());
+            let ok = pill(ui, if old.is_some() { "Trocar a que existe" } else { "Guardar" }, Btn::Primary, ready).clicked();
+            if (ok || (te.lost_focus() && enter)) && ready {
+                let p = Profile { name: name.trim().to_owned(), look: st.config, place: overlay::load_place(dir) };
+                let mut all = st.profiles.clone();
+                match old {
+                    Some(i) => all[i] = p,
+                    None => all.push(p),
+                }
+                list = Some(all);
+            }
+            let first = te.id.with("nasceu");
+            if !ui.data(|d| d.get_temp::<bool>(first)).unwrap_or(false) {
+                ui.data_mut(|d| d.insert_temp(first, true));
+                te.request_focus();
+            }
+            if pill(ui, "Cancelar", Btn::Ghost, true).clicked() || esc || list.is_some() {
+                ui.data_mut(|d| d.remove::<bool>(first));
+                st.naming = None;
+            }
+        } else {
+            if now.is_none() && pill(ui, &format!("{} Guardar esta aparência", theme::icon::PLUS), Btn::Ghost, true).clicked() {
+                st.naming = Some(String::new());
+            }
+            if let Some(i) = now {
+                if pill(ui, &format!("Apagar \"{}\"", st.profiles[i].name), Btn::Ghost, true).clicked() {
+                    let mut all = st.profiles.clone();
+                    all.remove(i);
+                    list = Some(all);
+                }
+            }
+        }
+    });
+    if let Some(all) = list {
+        match overlay::save_profiles(dir, &all) {
+            Ok(()) => (st.profiles, st.place) = (all, overlay::load_place(dir)),
+            Err(e) => st.note = Some(format!("Não deu para guardar a aparência: {e:#}.")),
+        }
     }
 }
 
@@ -1074,6 +1261,7 @@ fn shortcut_text(s: Shortcut) -> (&'static str, &'static str) {
         Shortcut::Style => ("Trilho ou lista", "Troca o formato da linha do tempo."),
         Shortcut::Keys => ("Teclas à vista", "Mostra ou tira o teclado (ou o controle) de perto da linha."),
         Shortcut::Record => ("Gravar as lutas", "Liga e desliga a gravação. Desligar no meio guarda a luta até ali."),
+        Shortcut::Restart => ("Recomeçar o alvo", "A rotação alvo volta ao primeiro passo."),
     }
 }
 

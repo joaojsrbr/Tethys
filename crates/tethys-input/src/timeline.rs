@@ -173,7 +173,7 @@ fn track(look: &Look, team: &Team, who: Option<u8>) -> (Color32, f32) {
 // ---------------------------------------------------------------------------
 
 /// Faixa escura e suave atrás do que se lê (sem caixa nem borda): some nas pontas.
-fn vignette(p: &Painter, r: Rect, strength: f32, fade_x: (f32, f32), fade_y: f32) {
+pub(crate) fn vignette(p: &Painter, r: Rect, strength: f32, fade_x: (f32, f32), fade_y: f32) {
     // Cada beirada em passos: com um só, a emenda dos triângulos aparecia nos cantos.
     const N: usize = 7;
     let axis = |lo: f32, hi: f32, a: f32, b: f32| -> Vec<(f32, f32)> {
@@ -201,7 +201,7 @@ fn vignette(p: &Painter, r: Rect, strength: f32, fade_x: (f32, f32), fade_y: f32
 /// O que vai dentro do nó: o ícone da habilidade de quem está em campo ou o da ação (eco, esquiva,
 /// pulo). Sem nenhum dos dois, a própria tecla.
 #[derive(Clone, Copy)]
-enum Face<'a> {
+pub(crate) enum Face<'a> {
     Skill(&'a TextureHandle),
     Action(&'static str),
     Cap(&'a str),
@@ -225,7 +225,7 @@ fn gap_text(ms: i64) -> String {
 
 /// Nó de comando: círculo com volume na cor de quem estava em campo, anel fino e, dentro, o
 /// ícone (ou a tecla; o clique vira o mouse desenhado).
-fn node(p: &Painter, c: Pos2, r: f32, color: Color32, face: Face, a: f32) {
+pub(crate) fn node(p: &Painter, c: Pos2, r: f32, color: Color32, face: Face, a: f32) {
     // Contorno escuro por fora: o nó se destaca do trilho e de qualquer cenário.
     p.circle_filled(c, r + 2.0, alpha(BASE, 0.55 * a));
     radial(p, c, r, alpha(mix(BASE, color, 0.58), 0.98 * a), alpha(mix(BASE, color, 0.2), 0.98 * a));
@@ -241,7 +241,7 @@ fn node(p: &Painter, c: Pos2, r: f32, color: Color32, face: Face, a: f32) {
 }
 
 /// Retrato de quem entrou, com o anel do elemento.
-fn portrait(p: &Painter, c: Pos2, r: f32, slot: u8, team: &Team, look: &Look, a: f32) {
+pub(crate) fn portrait(p: &Painter, c: Pos2, r: f32, slot: u8, team: &Team, look: &Look, a: f32) {
     let color = look.color(team, Some(slot));
     p.circle_filled(c, r + 3.0, alpha(BASE, 0.55 * a));
     p.circle_filled(c, r, alpha(mix(BASE, color, 0.3), a));

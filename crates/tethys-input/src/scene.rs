@@ -3,6 +3,7 @@
 
 use crate::draw::{self, ease_out, Look, Shown};
 use crate::geom::Layout;
+use crate::guide;
 use crate::input::{Device, Live};
 use crate::pad::PAD_W;
 use crate::team::Team;
@@ -34,6 +35,12 @@ pub fn paint(p: &Painter, o: Pos2, lay: &Layout, l: &Live, team: &Team, c: &Conf
             let mid = (draw::diagram_w(lay.shown, c.mouse) - PAD_W) / 2.0;
             draw::gamepad(p, o + at + vec2(mid + 10.0 * (1.0 - gp), 0.0), l, team, &look.faded(gp));
         }
+    }
+    if let Some(r) = lay.guide {
+        guide::strip(p, r.translate(o.to_vec2()), l, team, look);
+    }
+    if let Some(r) = lay.timers {
+        guide::timers(p, r.translate(o.to_vec2()), l, team, look);
     }
     let span = (lay.secs * 1_000.0) as i64;
     let tl = lay.timeline.translate(o.to_vec2());

@@ -41,7 +41,9 @@ fn texture(ctx: &egui::Context, dir: &Path, file: &str) -> Option<TextureHandle>
     }
     let rgba = img.to_rgba8();
     let ci = ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], rgba.as_raw());
-    Some(ctx.load_texture(format!("time/{}", name.to_string_lossy()), ci, TextureOptions::LINEAR))
+    // Desenhado bem menor que a imagem: sem os níveis reduzidos (mipmap) as bordas serrilham.
+    let smooth = TextureOptions::LINEAR.with_mipmap_mode(Some(egui::TextureFilter::Linear));
+    Some(ctx.load_texture(format!("time/{}", name.to_string_lossy()), ci, smooth))
 }
 
 pub fn load(ctx: &egui::Context, data: &Path) -> Team {

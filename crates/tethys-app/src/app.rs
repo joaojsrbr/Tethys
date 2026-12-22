@@ -2059,6 +2059,11 @@ impl eframe::App for TethysApp {
         if self.sources.account.poll() {
             self.reload_account(&ctx);
         }
+        // Dois cliques num arquivo de luta: a janela vem para a frente (e redesenha) com o pedido lá.
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.overlay.take_open(ctx.input(|i| i.time), &self.store.data_dir) {
+            self.actions.push(Action::Go(View::Section(Section::Overlay)));
+        }
         let st = self.sync.status();
         if !self.palette.open {
             self.shortcuts(&ctx);

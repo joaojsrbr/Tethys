@@ -82,7 +82,9 @@
 - `theme.rs`: Bloom 8, base shadcn/ui zinc escuro (`docs/DESIGN_DIRECTION.md`): superfícies neutras, borda de 1px, primário branco, cor só no dado. Fontes do Google embutidas (Inter, JetBrains Mono, Newsreader) e os ícones Lucide (`theme::icon`, desenhados por `paint_icon` / `ic`); Segoe UI Symbol fica só como reserva de símbolos de texto (★). `gradient_rounded` pinta gradientes que respeitam o raio do card (leque de triângulos no contorno arredondado), e as imagens são pintadas com o mesmo raio. **Regra:** cantos sempre acompanham a borda, e nunca há filete colorido no topo dos cards.
 
 - `views/overlay.rs`: **Rotação ao vivo**, a tela do overlay. A prévia chama `tethys_input::scene::paint`, o mesmo desenho do jogo. O trio fica no `conta.db` (`overlay_team`).
-- `views/runs.rs`: a aba **Histórico** dela. Lista as lutas de `<dados>/overlay/lutas/`, toca cada uma com `tethys_input::rec::Player` e importa, exporta e faz backup em `.tethysrun`.
+- `views/runs.rs`: a aba **Histórico** dela. Lista as lutas de `<dados>/overlay/lutas/`, toca cada uma com `tethys_input::rec::Player` e importa, exporta e faz backup em `.tethysrun`. Também corta, anota, divide em voltas (`run::Stats::laps`) e compara duas lutas.
+- `views/target.rs`: a aba **Rotação alvo**, onde a sequência é montada e ajustada.
+- `assoc.rs`: dois cliques num `.tethysrun`. O registro fica em `HKCU\Software\Classes` (o instalador grava as mesmas chaves). O segundo `tethys.exe` deixa o pedido em `overlay/abrir.json`, traz a janela aberta para a frente e sai.
 
 ## `tethys-input`
 O overlay de botões, um executável à parte que roda como administrador: o jogo roda elevado, e o Windows só entrega as teclas a outro processo elevado. É também uma biblioteca, que o app usa na prévia.
@@ -90,10 +92,11 @@ O overlay de botões, um executável à parte que roda como administrador: o jog
 - `input.rs`: os comandos, o que cada aperto vira e a rotação de demonstração. Com um time escolhido, supõe a vaga 1 em campo até a primeira troca.
 - `rec.rs`: a gravação da luta (`Recorder`, só no jogo e só com a opção ligada) e o replay dela (`Player`). A luta em andamento vai para `lutas/.gravando` a cada 5 s.
 - `scene.rs`: junta o desenho. `keys.rs` (teclado e mouse), `pad.rs` (controle), `timeline.rs` (trilho e lista) e `draw.rs` (o que têm em comum).
+- `guide.rs`: a faixa da rotação alvo e o tempo desde o último uso. Quem acompanha os apertos é `tethys_sync::target::Guide`, o mesmo que dá a nota de uma luta gravada.
 - `geom.rs`: a moldura e as contas de mover e redimensionar. `window.rs`: a janela transparente e o modo Ajustar. `win.rs`: as chamadas do Windows.
 - `foto.rs` e `gesture_demo.rs`: só no build de desenvolvimento, para conferir o desenho fora da tela.
 
-O app e o overlay conversam só por arquivos em `<dados>/overlay/` (`tethys-sync/overlay.rs`): batimento, pedido de fechar, configuração, lugar, time e lutas gravadas. `tethys-sync/run.rs` é o formato `.tethysrun`: JSON com gzip, versionado, com uma lista de lutas. Guarda os apertos (instante, duração e o nome do comando), o time e as teclas, sem nada da conta. O que vem de fora tem o tamanho limitado e a identidade recalculada pelo conteúdo. `tethys-sync/game_input.rs` lê o esquema de teclas do `Input.ini` do jogo, só leitura.
+O app e o overlay conversam só por arquivos em `<dados>/overlay/` (`tethys-sync/overlay.rs`): batimento, pedido de fechar, configuração, lugar, time, rotações alvo (`alvos.json`, `tethys-sync/target.rs`), aparências guardadas (`perfis.json`) e lutas gravadas. `tethys-sync/run.rs` é o formato `.tethysrun`: JSON com gzip, versionado, com uma lista de lutas. Guarda os apertos (instante, duração e o nome do comando), o time e as teclas, sem nada da conta. O que vem de fora tem o tamanho limitado e a identidade recalculada pelo conteúdo. `tethys-sync/game_input.rs` lê o esquema de teclas do `Input.ini` do jogo, só leitura.
 
 ## Scripts
 - `scripts/dev.js`: modo dev (recompila ao salvar e roda de uma cópia do executável).

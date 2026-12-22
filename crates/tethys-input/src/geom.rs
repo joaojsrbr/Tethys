@@ -7,7 +7,7 @@
 //! - Lista: largura = tamanho, altura = duração.
 
 use crate::draw::{self, Shown};
-use crate::{bar, timeline};
+use crate::{bar, guide, timeline};
 use egui::{pos2, vec2, Pos2, Rect, Vec2};
 use tethys_sync::overlay::{self, Config, Layout as Pieces, Place, Style};
 
@@ -25,7 +25,15 @@ pub struct Layout {
     /// Duração que cabe na linha do tempo (com as teclas, ela nunca fica menor que elas).
     pub secs: f32,
     pub caption: Option<f32>,
+    /// A rotação alvo, em cima de tudo, e os tempos desde o último uso, embaixo.
+    pub guide: Option<Rect>,
+    pub timers: Option<Rect>,
     pub size: Vec2,
+}
+
+impl Layout {
+    /// Onde o conteúdo começa, abaixo da faixa da alça.
+    pub const TOP: f32 = bar::CHROME_H + GAP;
 }
 
 pub fn layout(c: &Config) -> Layout {
@@ -35,7 +43,7 @@ pub fn layout(c: &Config) -> Layout {
         overlay::Device::Auto => Shown::Both,
     };
     // No alto, a faixa da alça discreta e da dica. É a mesma no modo Ajustar: nada pula ao sair.
-    let y0 = bar::CHROME_H + GAP;
+    let y0 = Layout::TOP + if c.guide { guide::GUIDE_H + GAP } else { 0.0 };
     let full = c.layout == Pieces::Full;
     let dw = if full { draw::diagram_w(shown, c.mouse) } else { 0.0 };
     let (timeline, secs, caption, w, h) = match c.style {
@@ -59,7 +67,10 @@ pub fn layout(c: &Config) -> Layout {
     // No meio do trilho; ao lado da lista.
     let x = if c.style == Style::Rail { (w - dw) / 2.0 } else { 0.0 };
     let diagram = full.then_some(vec2(x, y0));
-    Layout { shown, diagram, timeline, secs, caption, size: vec2(w, h) + Vec2::splat(2.0 * MARGIN) }
+    let guide = c.guide.then(|| Rect::from_min_size(pos2(0.0, Layout::TOP), vec2(w, guide::GUIDE_H)));
+    let timers = c.timers.then(|| Rect::from_min_size(pos2(0.0, h + GAP), vec2(w, guide::timers_h(w))));
+    let h = timers.map_or(h, |r| r.bottom());
+    Layout { shown, diagram, timeline, secs, caption, guide, timers, size: vec2(w, h) + Vec2::splat(2.0 * MARGIN) }
 }
 
 /// A moldura na tela. `unit`: pixels por ponto do sistema, sem a escala do overlay.
@@ -82,7 +93,8 @@ pub fn place(at: Pos2, scale: f32, screen: Vec2) -> Place {
 /// Puxou a moldura de `start` por `d` px. Devolve o canto novo, a escala e a duração.
 pub fn resize(c: &Config, scale: f32, start: Rect, edges: (i8, i8), d: Vec2, unit: f32) -> (Pos2, f32, f32) {
     let want = start.size() + vec2(d.x * edges.0 as f32, d.y * edges.1 as f32);
-    let base = layout(c).size;
+    let now = layout(c);
+    let base = now.size;
     // O lado que não foi puxado guarda a medida que tinha; a duração se acerta para isso.
     let (sized, s) = match c.style {
         Style::Rail => (edges.1 != 0, want.y / (base.y * unit)),
@@ -92,7 +104,8 @@ pub fn resize(c: &Config, scale: f32, start: Rect, edges: (i8, i8), d: Vec2, uni
     let inner = want / (scale * unit) - Vec2::splat(2.0 * MARGIN);
     let secs = match c.style {
         Style::Rail => timeline::rail_secs(inner.x),
-        Style::List => timeline::list_secs(inner.y - (bar::CHROME_H + GAP)),
+        // Tudo o que não é a lista tem altura fixa.
+        Style::List => timeline::list_secs(inner.y - (base.y - 2.0 * MARGIN - now.timeline.height())),
     }
     .clamp(*Config::SECS.start(), *Config::SECS.end());
     let size = (layout(&Config { timeline_secs: secs, ..*c }).size * scale * unit).round();
@@ -132,7 +145,9 @@ mod tests {
         let mut v = Vec::new();
         for style in [Style::Rail, Style::List] {
             for layout in [Pieces::Full, Pieces::TimelineOnly] {
-                v.push(Config { style, layout, ..Config::default() });
+                for on in [false, true] {
+                    v.push(Config { style, layout, guide: on, timers: on, ..Config::default() });
+                }
             }
         }
         v

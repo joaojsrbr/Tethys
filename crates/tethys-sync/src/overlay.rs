@@ -19,6 +19,8 @@ pub const STOP: &str = ".parar";
 pub const ALIVE: &str = ".ativo";
 pub const CONFIG: &str = "config.json";
 pub const PLACE: &str = "lugar.json";
+pub const PROFILES: &str = "perfis.json";
+pub const OPEN: &str = "abrir.json";
 
 /// Qual esquema o diagrama mostra.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -102,6 +104,10 @@ pub struct Config {
     pub hint_until: i64,
     /// Guarda as lutas no histórico ([`crate::run`]). Desligado de início: quem escolhe é a pessoa.
     pub record: bool,
+    /// Mostra a rotação alvo ([`crate::target`]): o próximo comando antes de ele ser apertado.
+    pub guide: bool,
+    /// Quanto faz que cada um usou a habilidade, a Liberação e o Eco.
+    pub timers: bool,
     /// Teclas e botões acompanham o esquema do jogo ([`crate::game_input`]); trocar uma à mão
     /// desliga.
     pub follow_game: bool,
@@ -130,6 +136,8 @@ impl Default for Config {
             hidden: false,
             hint_until: 0,
             record: false,
+            guide: false,
+            timers: false,
             follow_game: true,
             binds: Binds::default(),
             pad: PadBinds::default(),
@@ -364,11 +372,13 @@ pub enum Shortcut {
     Keys,
     /// Liga e desliga a gravação das lutas.
     Record,
+    /// A rotação alvo volta ao primeiro passo.
+    Restart,
 }
 
 impl Shortcut {
-    pub const N: usize = 6;
-    pub const ALL: [Shortcut; Shortcut::N] = [Shortcut::Adjust, Shortcut::Hide, Shortcut::Freeze, Shortcut::Style, Shortcut::Keys, Shortcut::Record];
+    pub const N: usize = 7;
+    pub const ALL: [Shortcut; Shortcut::N] = [Shortcut::Adjust, Shortcut::Hide, Shortcut::Freeze, Shortcut::Style, Shortcut::Keys, Shortcut::Record, Shortcut::Restart];
 
     fn key(self) -> &'static str {
         match self {
@@ -378,6 +388,7 @@ impl Shortcut {
             Shortcut::Style => "style",
             Shortcut::Keys => "keys",
             Shortcut::Record => "record",
+            Shortcut::Restart => "restart",
         }
     }
 }
@@ -417,10 +428,10 @@ pub struct Hotkeys([Hotkey; Shortcut::N]);
 
 impl Default for Hotkeys {
     fn default() -> Self {
-        // Ctrl + F9 (ajustar), F10 (esconder), F11 (congelar), F7 (estilo), F8 (teclas) e
-        // F6 (gravar). Nada de Ctrl+Shift+letra: são os atalhos do overlay da AMD (Ctrl+Shift+O
-        // abre o dela).
-        Hotkeys([0x78, 0x79, 0x7A, 0x76, 0x77, 0x75].map(|vk| Hotkey { ctrl: true, shift: false, alt: false, vk }))
+        // Ctrl + F9 (ajustar), F10 (esconder), F11 (congelar), F7 (estilo), F8 (teclas),
+        // F6 (gravar) e F5 (recomeçar o alvo). Nada de Ctrl+Shift+letra: são os atalhos do overlay
+        // da AMD (Ctrl+Shift+O abre o dela).
+        Hotkeys([0x78, 0x79, 0x7A, 0x76, 0x77, 0x75, 0x74].map(|vk| Hotkey { ctrl: true, shift: false, alt: false, vk }))
     }
 }
 
@@ -548,6 +559,45 @@ impl Config {
         self.back = self.back.clamp(0.0, 1.0);
         self
     }
+
+    /// Esta configuração com a aparência de `from`. Teclas, atalhos, gravação e alvo não mudam.
+    pub fn dressed(self, from: &Config) -> Config {
+        Config {
+            layout: from.layout,
+            style: from.style,
+            device: from.device,
+            mouse: from.mouse,
+            words: from.words,
+            gaps: from.gaps,
+            key_icons: from.key_icons,
+            tint: from.tint,
+            pad_labels: from.pad_labels,
+            fade_idle: from.fade_idle,
+            back: from.back,
+            timeline_secs: from.timeline_secs,
+            opacity: from.opacity,
+            timers: from.timers,
+            ..self
+        }
+        .clamped()
+    }
+}
+
+/// Uma aparência guardada com nome, com o lugar e o tamanho na tela.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+pub struct Profile {
+    pub name: String,
+    /// Só a aparência vale ([`Config::dressed`]).
+    pub look: Config,
+    pub place: Option<Place>,
+}
+
+pub fn load_profiles(data_dir: &Path) -> Vec<Profile> {
+    read_json(&dir(data_dir).join(PROFILES)).unwrap_or_default()
+}
+
+pub fn save_profiles(data_dir: &Path, p: &[Profile]) -> Result<()> {
+    write_json(&dir(data_dir).join(PROFILES), &p)
 }
 
 /// Posição (canto superior esquerdo, em fração do monitor) e tamanho (escala) do overlay.
@@ -562,12 +612,12 @@ impl Place {
     pub const SCALE: std::ops::RangeInclusive<f32> = 0.5..=2.5;
 }
 
-fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
+pub(crate) fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
     serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
 }
 
 /// Grava inteiro de uma vez (arquivo temporário + troca), para o outro lado nunca ler pela metade.
-fn write_json<T: Serialize>(path: &Path, v: &T) -> Result<()> {
+pub(crate) fn write_json<T: Serialize>(path: &Path, v: &T) -> Result<()> {
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d)?;
     }
@@ -842,6 +892,19 @@ pub fn request_stop(data_dir: &Path) -> Result<()> {
 pub fn take_stop(data_dir: &Path) -> bool {
     let p = dir(data_dir).join(STOP);
     p.exists() && std::fs::remove_file(&p).is_ok()
+}
+
+/// Pede ao TETHYS para importar e mostrar um arquivo de luta (dois cliques nele no Windows).
+pub fn request_open(data_dir: &Path, file: &Path) -> Result<()> {
+    write_json(&dir(data_dir).join(OPEN), &file)
+}
+
+/// O arquivo que pediram para abrir (e o pedido é consumido).
+pub fn take_open(data_dir: &Path) -> Option<PathBuf> {
+    let p = dir(data_dir).join(OPEN);
+    let file = read_json(&p)?;
+    std::fs::remove_file(&p).ok()?;
+    Some(file)
 }
 
 /// O overlay fechou: tira o batimento.

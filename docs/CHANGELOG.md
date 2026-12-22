@@ -16,7 +16,11 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
   - Pede permissão de administrador, porque o jogo roda elevado. Só lê os comandos do jogo, e só com ele na frente.
   - **Gravar as lutas**, desligado de início: com a opção ligada (na tela ou com Ctrl+F6), a gravação começa no primeiro golpe e fecha sozinha 20 s depois do último. Cliques no menu e lutas curtas demais não são guardados, e o que já foi gravado sobrevive a uma queda do PC.
   - **Histórico**: cada luta toca de novo com o mesmo desenho do jogo, com quem estava em campo, os golpes, o tempo de cada um e a maior pausa. Dá para dar nome, excluir e desfazer.
-  - **Arquivo `.tethysrun`**: exportar uma luta ou fazer backup de todas gera o mesmo tipo de arquivo. Para importar, arraste para a janela ou clique. Lutas repetidas não duplicam.
+  - **Arquivo `.tethysrun`**: exportar uma luta ou fazer backup de todas gera o mesmo tipo de arquivo. Para importar, arraste para a janela, clique ou dê dois cliques no arquivo no Windows. Lutas repetidas não duplicam.
+  - **Rotação alvo**: a sequência que você quer fazer aparece no jogo passo a passo, com o próximo comando antes de você apertar e a marca do que atrasou ou foi pulado. Vem de uma luta, de uma volta ou de um trecho do Histórico, ou é montada à mão. Esquivar, pular e andar nunca contam como erro. Ctrl+F5 recomeça.
+  - **No Histórico**, cada luta mostra o tempo de cada volta da rotação e quanto dela saiu como no alvo. Dá para comparar duas lutas, cortar o começo e o fim (com desfazer) e anotar um instante.
+  - **Tempo desde o último uso** de habilidade, Liberação e Eco de cada personagem, desligado de início. É o tempo que passou, e não a recarga.
+  - **Aparências guardadas** com nome, com o lugar e o tamanho na tela, para trocar com um clique.
 
 ### Desenvolvimento
 - A depuração do perfil `dev` guarda só arquivo e linha, e nada das dependências: a `target/` passava de 20 GB em uma semana.

@@ -39,6 +39,7 @@ SolidCompression=yes
 WizardStyle=modern
 ; Atualizar com o app aberto: o instalador fecha o TETHYS e o reabre no fim.
 CloseApplications=yes
+ChangesAssociations=yes
 RestartApplications=no
 
 [Languages]
@@ -54,6 +55,12 @@ Source: "{#Stage}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs crea
 [Icons]
 Name: "{autoprograms}\TETHYS"; Filename: "{app}\tethys.exe"; IconFilename: "{app}\tethys.ico"
 Name: "{autodesktop}\TETHYS"; Filename: "{app}\tethys.exe"; IconFilename: "{app}\tethys.ico"; Tasks: desktopicon
+
+; Dois cliques num arquivo de luta (.tethysrun) abrem o TETHYS. As mesmas chaves do `assoc.rs`.
+[Registry]
+Root: HKA; Subkey: "Software\Classes\.tethysrun"; ValueType: string; ValueData: "TETHYS.Luta"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\TETHYS.Luta"; ValueType: string; ValueData: "Luta do TETHYS"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\TETHYS.Luta\shell\open\command"; ValueType: string; ValueData: """{app}\tethys.exe"" ""%1"""
 
 [Run]
 Filename: "{app}\tethys.exe"; Description: "{cm:LaunchProgram,TETHYS}"; Flags: nowait postinstall skipifsilent

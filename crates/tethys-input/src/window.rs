@@ -128,6 +128,10 @@ impl App {
                     self.config.record = !self.config.record;
                     l.rec.arm(self.config.record, now);
                 }
+                Shortcut::Restart => {
+                    l.guide.restart();
+                    continue;
+                }
             }
             self.save_config();
         }
@@ -172,6 +176,8 @@ impl eframe::App for App {
             self.place = overlay::load_place(&self.data);
             self.team = team::load(&ctx, &self.data);
             l.assume(self.team.slot(Some(0)).is_some());
+            let targets = tethys_sync::target::Targets::load(&self.data);
+            l.guide.set(targets.current().filter(|_| self.config.guide).cloned());
             let mut slots = overlay::load_team(&self.data).slots;
             slots.resize_with(3, Default::default);
             let ids = [slots[0].id, slots[1].id, slots[2].id];

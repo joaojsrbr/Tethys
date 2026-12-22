@@ -5,6 +5,8 @@
 //!   barra que mostra quem estava em campo e onde caiu cada golpe.
 //! - Importar é soltar o arquivo em qualquer lugar da tela ou clicar; exportar uma e fazer backup
 //!   de todas geram o mesmo tipo de arquivo.
+//! - Uma luta pode ser cortada, anotada e comparada com outra; ela, uma volta ou um trecho dela vira
+//!   rotação alvo ([`super::target`]).
 //! - A pasta é relida de segundo em segundo: a luta que o overlay acabou de guardar aparece
 //!   sozinha. Só o que mudou é aberto de novo.
 
@@ -12,7 +14,7 @@ use super::overlay::{node, paint_overlay, skill_icon};
 use super::*;
 use crate::app::Ctx;
 use crate::views::teams::{dashed_rect, pill, segmented, Btn};
-use egui::{pos2, vec2, Align, Align2, FontId, Layout};
+use egui::{pos2, vec2, Align, Align2, FontId, Layout, Pos2};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -22,6 +24,7 @@ use tethys_input::rec::{clock, Player};
 use tethys_input::team::{self, Team};
 use tethys_sync::overlay::{self, Cmd, Config, Skill};
 use tethys_sync::run::{self, Run, Stats, EXT};
+use tethys_sync::target::{Guide, Tally, Target};
 
 /// De quanto em quanto tempo (s) a pasta é relida.
 const POLL: f64 = 1.0;
@@ -33,6 +36,8 @@ const LIST_W: f32 = 320.0;
 const ROW_H: f32 = 62.0;
 const STAGE_H: f32 = 380.0;
 const SPEEDS: [f64; 3] = [0.5, 1.0, 2.0];
+/// O menor trecho que sobra de um corte (ms).
+const MIN_CUT: f64 = 1_000.0;
 /// Cor de quem não se sabe quem é.
 const NOBODY: Color32 = Color32::from_rgb(0x71, 0x71, 0x7A);
 
@@ -54,6 +59,14 @@ struct Open {
     dev_k: f32,
     /// O nome em edição.
     name: String,
+    /// Cortando: de onde até onde fica (ms).
+    cut: Option<(f64, f64)>,
+    /// A anotação sendo escrita: (ms, texto).
+    note: Option<(u32, String)>,
+    /// Todas as voltas à vista, e não só as primeiras.
+    all_laps: bool,
+    /// Como a luta foi contra o alvo (refeito quando ele muda).
+    judged: Option<(Target, Tally)>,
 }
 
 /// O que aconteceu com o último pedido.
@@ -76,13 +89,17 @@ pub struct RunsState {
     teams: HashMap<[u32; 3], Option<Team>>,
     ready: Arc<Mutex<Vec<[u32; 3]>>>,
     said: Option<Said>,
-    /// A última excluída, para desfazer.
-    undo: Option<Run>,
+    /// A última excluída ou cortada, para desfazer, e o corte que sai se ela voltar.
+    undo: Option<(Run, Option<String>)>,
+    /// Com qual luta a aberta está sendo comparada.
+    versus: Option<String>,
+    /// O Windows já abre os `.tethysrun` neste TETHYS (`None`: ainda não olhou).
+    assoc: Option<bool>,
 }
 
 impl Default for RunsState {
     fn default() -> Self {
-        RunsState { items: Vec::new(), broken: HashSet::new(), polled: -POLL, loading: false, sel: None, open: None, speed: 1, teams: HashMap::new(), ready: Arc::default(), said: None, undo: None }
+        RunsState { items: Vec::new(), broken: HashSet::new(), polled: -POLL, loading: false, sel: None, open: None, speed: 1, teams: HashMap::new(), ready: Arc::default(), said: None, undo: None, versus: None, assoc: None }
     }
 }
 
@@ -92,7 +109,12 @@ enum Act {
     Export(String),
     Delete(String),
     Rename(String, String),
+    /// Fica só com um trecho (ms).
+    Cut(String, u32, u32),
+    Notes(String, Vec<(u32, String)>),
     Undo,
+    /// Dois cliques num `.tethysrun` abrem o TETHYS.
+    Associate,
 }
 
 // ---------------------------------------------------------------------------
@@ -117,7 +139,7 @@ fn title_of(r: &Run) -> String {
 }
 
 /// "0,42 s".
-fn secs(ms: u32) -> String {
+pub(super) fn secs(ms: u32) -> String {
     let s = ms as f32 / 1_000.0;
     if s < 10.0 { format!("{s:.2} s") } else { format!("{s:.0} s") }.replace('.', ",")
 }
@@ -133,12 +155,25 @@ fn file_name(s: &str) -> String {
 }
 
 /// Quem está numa vaga: nome, cor do elemento e retrato.
-fn who(lib: &Library, r: &Run, slot: Option<u8>) -> (String, Color32, Option<String>) {
+pub(super) fn who(lib: &Library, team: &[u32; 3], names: &[String; 3], slot: Option<u8>) -> (String, Color32, Option<String>) {
     let Some(n) = slot.map(usize::from) else { return ("Antes da primeira troca".into(), NOBODY, None) };
-    match lib.resonator(r.team[n]) {
+    match lib.resonator(team[n]) {
         Some(x) => (loc(&x.name).to_owned(), element_color(&element_key(lib, x)), x.icon.clone()),
-        None if !r.names[n].is_empty() => (r.names[n].clone(), NOBODY, None),
+        None if !names[n].is_empty() => (names[n].clone(), NOBODY, None),
         None => (format!("Vaga {}", n + 1), NOBODY, None),
+    }
+}
+
+/// [`who`] numa luta.
+fn who_in(lib: &Library, r: &Run, slot: Option<u8>) -> (String, Color32, Option<String>) {
+    who(lib, &r.team, &r.names, slot)
+}
+
+/// Diferença com sinal: "+1,20 s", "−0,42 s" ou "igual".
+fn diff(a: u32, b: u32) -> String {
+    match a.abs_diff(b) {
+        d if d < 10 => "igual".into(),
+        d => format!("{}{}", if a > b { "+" } else { "−" }, secs(d)),
     }
 }
 
@@ -204,7 +239,7 @@ impl RunsState {
         self.said = Some(Said { text: text.into(), bad: false });
     }
 
-    fn fail(&mut self, text: impl Into<String>) {
+    pub(super) fn fail(&mut self, text: impl Into<String>) {
         self.said = Some(Said { text: text.into(), bad: true });
     }
 
@@ -278,25 +313,63 @@ impl RunsState {
                         // A de baixo (ou a última) toma o lugar.
                         self.sel = self.items.get(i).or(self.items.last()).map(|x| x.run.id.clone());
                         self.say(format!("\"{}\" foi excluída.", it.title));
-                        self.undo = Some(it.run);
+                        self.undo = Some((it.run, None));
                     }
                     Err(e) => self.fail(format!("Não deu para excluir: {e:#}.")),
                 }
             }
             Act::Undo => {
-                let Some(r) = self.undo.take() else { return };
+                let Some((r, cut)) = self.undo.take() else { return };
                 match run::save(dir, &r) {
                     Ok(()) => {
+                        if let Some(c) = cut {
+                            let _ = run::remove(dir, &c);
+                        }
                         self.sel = Some(r.id);
                         self.said = None;
                         self.polled = -POLL;
                     }
                     Err(e) => {
-                        self.undo = Some(r);
+                        self.undo = Some((r, cut));
                         self.fail(format!("Não deu para trazer de volta: {e:#}."));
                     }
                 }
             }
+            Act::Cut(id, from, to) => {
+                let Some(i) = find(&self.items, &id) else { return };
+                let old = &self.items[i].run;
+                let Some(new) = old.cut(from, to) else { return self.fail("Não há nenhum comando nesse trecho.") };
+                if new.id == old.id {
+                    return self.say("Todos os comandos estão dentro do trecho: não há o que cortar.");
+                }
+                // A nova entra antes de a antiga sair: uma falha no meio não perde a luta.
+                let r = run::save(dir, &new).and_then(|()| run::remove(dir, &id));
+                self.polled = -POLL;
+                match r {
+                    Ok(()) => {
+                        self.said = Some(Said { text: format!("Cortada: ficaram {}.", secs(new.ms)), bad: false });
+                        self.undo = Some((self.items.remove(i).run, Some(new.id.clone())));
+                        self.sel = Some(new.id);
+                    }
+                    Err(e) => self.fail(format!("Não deu para cortar: {e:#}.")),
+                }
+            }
+            Act::Notes(id, notes) => {
+                let Some(i) = find(&self.items, &id) else { return };
+                let it = &mut self.items[i];
+                let old = std::mem::replace(&mut it.run.notes, notes);
+                if let Err(e) = run::save(dir, &it.run) {
+                    it.run.notes = old;
+                    self.fail(format!("A anotação não foi guardada: {e:#}."));
+                }
+            }
+            Act::Associate => match crate::assoc::register() {
+                Ok(()) => {
+                    self.assoc = Some(true);
+                    self.say(format!("Pronto: dois cliques num arquivo .{EXT} abrem a luta aqui."));
+                }
+                Err(e) => self.fail(format!("O Windows não deixou: {e:#}.")),
+            },
             Act::Rename(id, name) => {
                 let Some(i) = find(&self.items, &id) else { return };
                 let it = &mut self.items[i];
@@ -337,8 +410,11 @@ pub fn drops(ui: &egui::Ui, st: &mut RunsState, dir: &Path) -> bool {
     true
 }
 
-pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut RunsState, lib: &Library, c: &Config, dir: &Path, live: bool) {
+/// `target`: a rotação alvo de agora. Devolve o trecho que a pessoa quis usar como alvo.
+#[allow(clippy::too_many_arguments)]
+pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut RunsState, lib: &Library, c: &Config, dir: &Path, live: bool, target: Option<&Target>) -> Option<Target> {
     let ctx = ui.ctx().clone();
+    let mut want = None;
     st.poll(&ctx, dir, live);
     let mut act = None;
     said(ui, st, &mut act);
@@ -359,7 +435,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut RunsState, lib: &Library, 
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = S4;
                 ui.allocate_ui_with_layout(vec2(LIST_W, 0.0), Layout::top_down(Align::Min), |ui| list(ui, cx, st, lib, h, &mut act));
-                let r = ui.allocate_ui_with_layout(vec2(w - LIST_W - S4, 0.0), Layout::top_down(Align::Min), |ui| detail(ui, cx, st, lib, c, dir, &mut act));
+                let r = ui.allocate_ui_with_layout(vec2(w - LIST_W - S4, 0.0), Layout::top_down(Align::Min), |ui| detail(ui, cx, st, lib, c, dir, target, &mut act, &mut want));
                 let used = r.response.rect.height().max(480.0);
                 if (used - h).abs() > 0.5 {
                     ctx.data_mut(|d| d.insert_temp(hid, used));
@@ -369,12 +445,13 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut RunsState, lib: &Library, 
         } else {
             list(ui, cx, st, lib, 380.0, &mut act);
             ui.add_space(S5);
-            detail(ui, cx, st, lib, c, dir, &mut act);
+            detail(ui, cx, st, lib, c, dir, target, &mut act, &mut want);
         }
     }
     if let Some(a) = act {
         st.act(dir, a);
     }
+    want
 }
 
 /// O resultado do último pedido, com o desfazer quando ele cabe.
@@ -439,6 +516,12 @@ fn list(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut RunsState, lib: &Library, h: f
     if !st.broken.is_empty() {
         ui.label(RichText::new(format!("{} na pasta de lutas.", plural(st.broken.len(), "arquivo não abriu", "arquivos não abriram"))).color(LAMENT).size(FS_LABEL));
     }
+    if !*st.assoc.get_or_insert_with(crate::assoc::registered) {
+        let b = pill(ui, &format!("{} Abrir com dois cliques", theme::icon::LINK), Btn::Ghost, true);
+        if action_tip(b, &format!("Dois cliques num .{EXT} no Windows abrem a luta aqui"), None).clicked() {
+            *act = Some(Act::Associate);
+        }
+    }
     let left = (h - (ui.cursor().top() - top)).max(3.0 * ROW_H);
     let mut pick = None;
     egui::ScrollArea::vertical().id_salt("lutas_lista").max_height(left).auto_shrink([false, true]).show_rows(ui, ROW_H, st.items.len(), |ui, rows| {
@@ -452,7 +535,7 @@ fn list(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut RunsState, lib: &Library, h: f
             // O time, encavalado; sem time, só o texto.
             let team: Vec<u8> = (0..3).filter(|n| it.run.team[*n as usize] != 0).collect();
             for n in team.iter().rev() {
-                let (_, color, icon) = who(lib, &it.run, Some(*n));
+                let (_, color, icon) = who_in(lib, &it.run, Some(*n));
                 let k = team.iter().position(|x| x == n).unwrap_or(0) as f32;
                 avatar(ui, cx.store, Rect::from_center_size(pos2(r.left() + S3 + 14.0 + 20.0 * k, r.center().y), Vec2::splat(28.0)), icon.as_deref(), color);
             }
@@ -477,7 +560,8 @@ fn list(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut RunsState, lib: &Library, h: f
     }
 }
 
-fn detail(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut RunsState, lib: &Library, c: &Config, dir: &Path, act: &mut Option<Act>) {
+#[allow(clippy::too_many_arguments)]
+fn detail(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut RunsState, lib: &Library, c: &Config, dir: &Path, target: Option<&Target>, act: &mut Option<Act>, want: &mut Option<Target>) {
     let ctx = ui.ctx().clone();
     let Some(i) = st.items.iter().position(|i| Some(&i.run.id) == st.sel.as_ref()) else {
         ui.label(RichText::new("Abrindo as lutas…").color(MUTED));
@@ -489,7 +573,7 @@ fn detail(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut RunsState, lib: &Library, c:
     let still = theme::reduced(&ctx);
     if st.open.as_ref().is_none_or(|o| o.id != it.run.id) {
         // A que o clique escolheu já sai tocando; com "Reduzir movimento", espera o play.
-        st.open = Some(Open { id: it.run.id.clone(), player: Player::new(it.run.clone()), t: 0.0, playing: !still, dev_k: 0.0, name: it.run.name.clone() });
+        st.open = Some(Open { id: it.run.id.clone(), player: Player::new(it.run.clone()), t: 0.0, playing: !still, dev_k: 0.0, name: it.run.name.clone(), cut: None, note: None, all_laps: false, judged: None });
     }
     let Some(o) = &mut st.open else { return };
     let len = it.run.ms as f64;
@@ -510,7 +594,7 @@ fn detail(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut RunsState, lib: &Library, c:
         }
     });
     let mut about: Vec<String> = when(it.run.at).map(|(d, h)| format!("{d} às {h}")).into_iter().collect();
-    about.extend((0..3).filter(|n| it.run.team[*n as usize] != 0 || !it.run.names[*n as usize].is_empty()).map(|n| who(lib, &it.run, Some(n)).0));
+    about.extend((0..3).filter(|n| it.run.team[*n as usize] != 0 || !it.run.names[*n as usize].is_empty()).map(|n| who_in(lib, &it.run, Some(n)).0));
     ui.add_space(S1);
     ui.add(egui::Label::new(RichText::new(about.join(" · ")).color(MUTED).size(FS_LABEL)).wrap());
     ui.add_space(S3);
@@ -573,19 +657,339 @@ fn detail(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut RunsState, lib: &Library, c:
         if let Some(k) = segmented(ui, "lutas_vel", &["0,5×", "1×", "2×"], st.speed) {
             st.speed = k;
         }
+        if pill(ui, "Cortar", Btn::Ghost, o.cut.is_none()).clicked() {
+            (o.cut, o.note, o.playing) = (Some((0.0, len)), None, false);
+        }
+        if action_tip(pill(ui, "Anotar", Btn::Ghost, o.note.is_none()), "Escreve uma nota neste instante da luta", None).clicked() {
+            (o.note, o.cut, o.playing) = (Some((o.t as u32, String::new())), None, false);
+        }
+        let b = pill(ui, &format!("{} Comparar", theme::icon::COLUMNS), Btn::Ghost, st.items.len() > 1);
+        egui::Popup::menu(&b).width(320.0).show(|ui| {
+            egui::ScrollArea::vertical().id_salt("lutas_comparar").max_height(320.0).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                for x in st.items.iter().filter(|x| x.run.id != it.run.id) {
+                    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
+                    let hov = resp.hovered() || resp.has_focus();
+                    let p = ui.painter();
+                    p.rect_filled(r, R_CONTROL, with_alpha(STAR, if hov { 0.08 } else { 0.0 }));
+                    text_elided(p, pos2(r.left() + S2, r.top() + 5.0), &x.title, FontId::proportional(FS_CONTROL), if hov { STAR } else { TEXT }, r.width() - 2.0 * S2);
+                    let names: Vec<String> = (0..3).filter(|n| x.run.team[*n as usize] != 0).map(|n| who_in(lib, &x.run, Some(n)).0).collect();
+                    let sub = [vec![clock(x.run.ms as i64)], names].concat().join(" · ");
+                    text_elided(p, pos2(r.left() + S2, r.top() + 24.0), &sub, FontId::proportional(FS_LABEL), MUTED, r.width() - 2.0 * S2);
+                    if resp.clicked() {
+                        st.versus = Some(x.run.id.clone());
+                        ui.close();
+                    }
+                }
+            });
+        });
+        if action_tip(pill(ui, "Usar como alvo", Btn::Ghost, true), "O overlay mostra esta sequência passo a passo no jogo", None).clicked() {
+            *want = Some(Target { name: it.title.clone(), ..Target::from_run(&it.run, 0, u32::MAX) });
+        }
         let g = ui.painter().layout_no_wrap("Espaço toca e para, as setas andam 1 s".to_owned(), FontId::proportional(FS_LABEL), FAINT);
         if ui.available_width() > g.size().x + S3 {
             ui.label(RichText::new("Espaço toca e para, as setas andam 1 s").color(FAINT).size(FS_LABEL));
         }
     });
     ui.add_space(S2);
-    if let Some(t) = scrub(ui, cx, lib, it, o.t) {
+    if let Some(t) = scrub(ui, cx, lib, it, o.t, &mut o.cut) {
         o.t = t;
         ctx.request_repaint();
     }
+    if o.cut.is_some() {
+        ui.add_space(S3);
+        cutting(ui, it, o, act, want);
+    }
+    if o.note.is_some() || !it.run.notes.is_empty() {
+        ui.add_space(S3);
+        ui.scope(|ui| notes(ui, it, o, act));
+    }
     ui.add_space(S4);
-    if let Some(t) = numbers(ui, cx, lib, it) {
+    // Contra o alvo: só faz sentido com o mesmo time.
+    let rival = target.filter(|t| !t.steps.is_empty() && (t.team == it.run.team || t.team == [0; 3] || it.run.team == [0; 3]));
+    if let Some(t) = rival.filter(|t| o.judged.as_ref().is_none_or(|j| j.0 != **t)) {
+        o.judged = Some((t.clone(), Guide::judge(t, &it.run)));
+    }
+    let judged = o.judged.as_ref().filter(|_| rival.is_some());
+    if let Some(t) = numbers(ui, cx, lib, it, judged) {
         (o.t, o.playing) = (t, true);
+    }
+    if !it.stats.laps.is_empty() {
+        ui.add_space(S3);
+        laps(ui, it, o, want);
+    }
+    let other = st.versus.as_ref().and_then(|v| st.items.iter().find(|x| x.run.id == *v && x.run.id != it.run.id));
+    if let Some(b) = other {
+        ui.add_space(S3);
+        if versus(ui, cx, lib, it, b) {
+            st.versus = None;
+        }
+    }
+}
+
+/// Embaixo da barra, enquanto a pessoa escolhe o trecho: onde ele começa e acaba e o que fazer.
+fn cutting(ui: &mut egui::Ui, it: &Item, o: &mut Open, act: &mut Option<Act>, want: &mut Option<Target>) {
+    let Some((mut a, mut b)) = o.cut else { return };
+    let t = o.t;
+    let mut stop = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(S2, S2);
+        ui.label(RichText::new(format!("Fica de {} a {} ({})", clock(a as i64), clock(b as i64), secs((b - a) as u32))).color(STAR).size(FS_CONTROL));
+        if action_tip(pill(ui, "Começar aqui", Btn::Ghost, t + MIN_CUT <= b), "O trecho começa onde a luta está agora", None).clicked() {
+            a = t;
+        }
+        if action_tip(pill(ui, "Terminar aqui", Btn::Ghost, t >= a + MIN_CUT), "O trecho acaba onde a luta está agora", None).clicked() {
+            b = t;
+        }
+        let whole = a <= 0.0 && b >= it.run.ms as f64;
+        if action_tip(pill(ui, "Guardar o corte", Btn::Primary, !whole), "O que está fora sai da luta. Dá para desfazer.", None).clicked() {
+            *act = Some(Act::Cut(it.run.id.clone(), a as u32, b.ceil() as u32));
+            stop = true;
+        }
+        if pill(ui, "Usar o trecho como alvo", Btn::Ghost, !whole).clicked() {
+            *want = Some(Target { name: it.title.clone(), ..Target::from_run(&it.run, a as u32, b.ceil() as u32) });
+            stop = true;
+        }
+        stop |= pill(ui, "Cancelar", Btn::Ghost, true).clicked();
+    });
+    ui.label(RichText::new("Arraste as pontas do trecho na barra.").color(MUTED).size(FS_LABEL));
+    o.cut = (!stop).then_some((a, b));
+}
+
+/// As anotações da luta, em ordem, e a que está sendo escrita.
+fn notes(ui: &mut egui::Ui, it: &Item, o: &mut Open, act: &mut Option<Act>) {
+    if let Some((t, text)) = &mut o.note {
+        let mut close = false;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = S2;
+            ui.label(RichText::new(clock(*t as i64)).color(STAR).size(FS_CONTROL));
+            let te = ui.add(egui::TextEdit::singleline(text).hint_text("O que aconteceu aqui").char_limit(run::MAX_NAME).desired_width((ui.available_width() - 220.0).clamp(160.0, 420.0)));
+            let (enter, esc) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
+            let ready = !text.trim().is_empty();
+            if (pill(ui, "Guardar", Btn::Primary, ready).clicked() || (te.lost_focus() && enter)) && ready {
+                let mut all = it.run.notes.clone();
+                all.push((*t, text.trim().to_owned()));
+                all.sort_by_key(|n| n.0);
+                *act = Some(Act::Notes(it.run.id.clone(), all));
+                close = true;
+            }
+            close |= pill(ui, "Cancelar", Btn::Ghost, true).clicked() || esc;
+            // O campo nasce pronto para escrever; depois o foco é de quem a pessoa escolher.
+            let first = te.id.with("nasceu");
+            if ui.data(|d| d.get_temp::<u32>(first)) != Some(*t) {
+                ui.data_mut(|d| d.insert_temp(first, *t));
+                te.request_focus();
+            }
+            if close {
+                ui.data_mut(|d| d.remove::<u32>(first));
+            }
+        });
+        if close {
+            o.note = None;
+        }
+    }
+    ui.spacing_mut().item_spacing.y = 0.0;
+    for (i, (t, text)) in it.run.notes.iter().enumerate() {
+        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
+        let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
+        let p = ui.painter().clone();
+        p.rect_filled(r, R_CONTROL, with_alpha(STAR, 0.05 * hov));
+        p.text(r.left_center() + vec2(S2, 0.0), Align2::LEFT_CENTER, clock(*t as i64), FontId::proportional(FS_CONTROL), STAR);
+        text_elided(&p, pos2(r.left() + 64.0, r.center().y - 8.0), text, FontId::proportional(FS_CONTROL), TEXT, r.width() - 110.0);
+        let xr = Rect::from_center_size(pos2(r.right() - 18.0, r.center().y), Vec2::splat(26.0));
+        let x = ui.interact(xr, resp.id.with("tirar"), Sense::click());
+        theme::paint_icon(&p, xr.center(), theme::icon::X, 13.0, if x.hovered() || x.has_focus() { STAR } else { FAINT });
+        crate::motion::focus_ring(ui, &resp, r, R_CONTROL);
+        if resp.hovered() || x.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if action_tip(x, "Apagar a anotação", None).clicked() {
+            let mut all = it.run.notes.clone();
+            all.remove(i);
+            *act = Some(Act::Notes(it.run.id.clone(), all));
+        } else if resp.clicked() {
+            o.t = *t as f64;
+        }
+    }
+}
+
+/// Cada volta da rotação: quanto durou, contra a mais rápida. Clicar vai para o começo dela.
+fn laps(ui: &mut egui::Ui, it: &Item, o: &mut Open, want: &mut Option<Target>) {
+    const FEW: usize = 8;
+    let all = &it.stats.laps;
+    let len = |l: &run::Lap| l.to - l.from;
+    let whole: Vec<u32> = all.iter().filter(|l| l.whole).map(len).collect();
+    let (best, worst) = (whole.iter().min().copied().unwrap_or(0), whole.iter().max().copied().unwrap_or(0));
+    let top = all.iter().map(len).max().unwrap_or(1).max(1);
+    theme::panel_frame().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = S1;
+        ui.label(theme::title("Voltas", FS_CONTROL));
+        ui.label(RichText::new("Uma volta fecha quando quem abriu a luta retorna depois de todos jogarem.").color(MUTED).size(FS_LABEL));
+        ui.add_space(S2);
+        let shown = if o.all_laps { all.len() } else { FEW.min(all.len()) };
+        for (i, l) in all[..shown].iter().enumerate() {
+            ui.allocate_ui_with_layout(vec2(ui.available_width(), 38.0), Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = S3;
+                if action_tip(pill(ui, "Usar como alvo", Btn::Ghost, l.whole), if l.whole { "O overlay mostra esta volta, repetindo" } else { "A luta acabou antes de esta volta fechar" }, None).clicked() {
+                    *want = Some(Target { name: format!("{}, volta {}", it.title, i + 1), repeat: true, ..Target::from_run(&it.run, l.from, l.to) });
+                }
+                let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::click());
+                let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
+                let now = o.t >= l.from as f64 && o.t < l.to as f64;
+                let p = ui.painter();
+                p.rect_filled(r, R_CONTROL, with_alpha(STAR, 0.05 * hov + if now { 0.04 } else { 0.0 }));
+                let y = r.center().y;
+                p.text(pos2(r.left() + S2, y), Align2::LEFT_CENTER, format!("Volta {}", i + 1), FontId::proportional(FS_CONTROL), if now { STAR } else { TEXT });
+                p.text(pos2(r.left() + 128.0, y), Align2::RIGHT_CENTER, secs(len(l)), FontId::new(FS_CONTROL, theme::strong()), STAR);
+                let note = match len(l) {
+                    _ if !l.whole => "incompleta".to_owned(),
+                    d if whole.len() > 1 && d == best => "a mais rápida".into(),
+                    d if whole.len() > 2 && d == worst => format!("{}, a mais lenta", diff(d, best)),
+                    _ if whole.len() < 2 => String::new(),
+                    d => diff(d, best),
+                };
+                let g = p.layout_no_wrap(note, FontId::proportional(FS_LABEL), MUTED);
+                let bar = Rect::from_min_max(pos2(r.left() + 128.0 + S4, y - 3.0), pos2(r.right() - 150.0, y + 3.0));
+                if bar.width() > 40.0 {
+                    p.rect_filled(bar, 3.0, with_alpha(STAR, 0.06));
+                    let k = len(l) as f32 / top as f32;
+                    let color = with_alpha(STAR, if !l.whole { 0.2 } else if len(l) == best { 0.85 } else { 0.45 });
+                    p.rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * k, bar.height())), 3.0, color);
+                }
+                p.galley(pos2(r.right() - S2 - g.size().x, y - g.size().y / 2.0), g, MUTED);
+                crate::motion::focus_ring(ui, &resp, r, R_CONTROL);
+                if resp.hovered() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                if action_tip(resp, "Ver esta volta", None).clicked() {
+                    (o.t, o.playing) = (l.from as f64, true);
+                }
+            });
+        }
+        if all.len() > FEW && pill(ui, &if o.all_laps { "Mostrar menos".to_owned() } else { format!("Mostrar as {} voltas", all.len()) }, Btn::Ghost, true).clicked() {
+            o.all_laps = !o.all_laps;
+        }
+    });
+}
+
+/// Duas lutas lado a lado, começando juntas e na mesma escala: `a` é a aberta (clara), `b` a outra
+/// (apagada). `true`: fechar a comparação.
+fn versus(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, a: &Item, b: &Item) -> bool {
+    const NAME_W: f32 = 190.0;
+    const FIELD_W: f32 = 110.0;
+    const USE_W: f32 = 88.0;
+    let mut close = false;
+    theme::panel_frame().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), 36.0), Layout::right_to_left(Align::Center), |ui| {
+            close = pill(ui, "Fechar", Btn::Ghost, true).clicked();
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.label(theme::title("Comparação", FS_CONTROL));
+            });
+        });
+        let len = a.run.ms.max(b.run.ms).max(1) as f32;
+        for (it, color) in [(a, STAR), (b, MUTED)] {
+            ui.add_space(S2);
+            let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::hover());
+            let p = ui.painter().clone();
+            text_elided(&p, r.min, &it.title, FontId::proportional(FS_LABEL), color, r.width() - 70.0);
+            p.text(r.right_top(), Align2::RIGHT_TOP, clock(it.run.ms as i64), FontId::proportional(FS_LABEL), color);
+            let bar = Rect::from_min_max(pos2(r.left(), r.bottom() - 26.0), r.max);
+            p.rect_filled(bar, 3.0, with_alpha(STAR, 0.03));
+            field(ui, cx, lib, it, bar, len);
+        }
+        ui.add_space(S4);
+        // O primeiro número é sempre o da luta aberta.
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(S5 + S2, S3);
+            fact(ui, "Duração", &diff(a.run.ms, b.run.ms), false);
+            if let (Some(x), Some(y)) = (a.stats.gap, b.stats.gap) {
+                fact(ui, "De um comando ao próximo", &format!("{} contra {}", secs(x), secs(y)), false);
+            }
+            let best = |i: &Item| i.stats.laps.iter().filter(|l| l.whole).map(|l| l.to - l.from).min();
+            if let (Some(x), Some(y)) = (best(a), best(b)) {
+                fact(ui, "Volta mais rápida", &format!("{} contra {}", secs(x), secs(y)), false);
+            }
+            fact(ui, "Trocas", &format!("{} contra {}", a.stats.switches, b.stats.switches), false);
+        });
+        ui.add_space(S4);
+        // Pela pessoa, e não pela vaga: o mesmo time pode ter entrado noutra ordem.
+        let slot = |r: &Run, id: u32| r.team.iter().position(|x| *x == id);
+        let mut ids: Vec<u32> = Vec::new();
+        for id in a.run.team.iter().chain(&b.run.team) {
+            if *id != 0 && !ids.contains(id) {
+                ids.push(*id);
+            }
+        }
+        if ids.is_empty() {
+            ui.label(RichText::new("Sem o time das lutas, não dá para comparar por personagem.").color(MUTED).size(FS_LABEL));
+            return;
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = S1;
+            ui.label(RichText::new("Tempo em campo e usos por personagem:").color(MUTED).size(FS_LABEL));
+            ui.label(RichText::new("esta luta").color(STAR).size(FS_LABEL));
+            ui.label(RichText::new("e a outra").color(MUTED).size(FS_LABEL));
+        });
+        ui.add_space(S1);
+        ui.spacing_mut().item_spacing.y = S2;
+        for id in ids {
+            let (sa, sb) = (slot(&a.run, id), slot(&b.run, id));
+            let (name, color, icon) = match (sa, sb) {
+                (Some(n), _) => who_in(lib, &a.run, Some(n as u8)),
+                (_, n) => who_in(lib, &b.run, n.map(|n| n as u8)),
+            };
+            let w = ui.available_width();
+            let uses_w = USE_W * Stats::COUNTED.len() as f32;
+            let narrow = w < NAME_W + FIELD_W + uses_w;
+            let (r, _) = ui.allocate_exact_size(vec2(w, if narrow { 78.0 } else { 40.0 }), Sense::hover());
+            let p = ui.painter().clone();
+            let cy = r.top() + 20.0;
+            avatar(ui, cx.store, Rect::from_center_size(pos2(r.left() + 16.0, cy), Vec2::splat(32.0)), icon.as_deref(), color);
+            text_elided(&p, pos2(r.left() + 32.0 + S3, cy - 8.0), &name, FontId::proportional(FS_CONTROL), TEXT, NAME_W - 32.0 - 2.0 * S3);
+            // Dois números juntos, o desta luta e o da outra; quem não jogou nela fica com um traço.
+            let pair = |at: Pos2, x: Option<String>, y: Option<String>| {
+                let r = p.text(at, Align2::LEFT_CENTER, x.unwrap_or("–".into()), FontId::proportional(FS_CONTROL), STAR);
+                p.text(pos2(r.right() + S2, at.y), Align2::LEFT_CENTER, y.unwrap_or("–".into()), FontId::proportional(FS_CONTROL), MUTED);
+            };
+            pair(pos2(r.left() + NAME_W, cy), sa.map(|n| clock(a.stats.field[n] as i64)), sb.map(|n| clock(b.stats.field[n] as i64)));
+            let (ux, uy) = if narrow { (r.left() + 32.0 + S3, r.top() + 58.0) } else { (r.right() - uses_w, cy) };
+            for (k, cmd) in Stats::COUNTED.into_iter().enumerate() {
+                let c = pos2(ux + k as f32 * USE_W + 13.0, uy);
+                command(ui, cx, lib, id, cmd, c, color, 1.0);
+                pair(c + vec2(18.0, 0.0), sa.map(|n| a.stats.uses[n][k].to_string()), sb.map(|n| b.stats.uses[n][k].to_string()));
+                let hit = ui.interact(Rect::from_min_size(c - Vec2::splat(13.0), vec2(USE_W, 26.0)), ui.scope_id().with(("lutas_contra", id, k)), Sense::hover());
+                action_tip(hit, input::def(cmd).name, None);
+            }
+        }
+    });
+    close
+}
+
+/// O ícone de um comando de `id`: o da habilidade ou o genérico.
+#[allow(clippy::too_many_arguments)]
+fn command(ui: &egui::Ui, cx: &Ctx, lib: &Library, id: u32, cmd: Cmd, c: Pos2, color: Color32, a: f32) {
+    let def = input::def(cmd);
+    let uri = def.skill.and_then(|s: Skill| skill_icon(cx, lib.resonator(id)?, s));
+    if uri.is_some() {
+        node(ui.painter(), c, 13.0, color, uri.as_deref());
+    } else {
+        ui.painter().circle_filled(c, 13.0, CONTROL);
+        theme::paint_icon(ui.painter(), c, def.icon.unwrap_or(theme::icon::SWORDS), 13.0, with_alpha(MUTED, a));
+    }
+}
+
+/// Quem estava em campo, em `bar`, com `len` ms na largura toda.
+fn field(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, it: &Item, bar: Rect, len: f32) {
+    let x_of = |ms: u32| bar.left() + bar.width() * (ms as f32 / len).clamp(0.0, 1.0);
+    for (a, b, slot) in &it.stats.spans {
+        let (_, color, icon) = who_in(lib, &it.run, *slot);
+        let s = Rect::from_min_max(pos2(x_of(*a), bar.top()), pos2((x_of(*b) - 1.0).max(x_of(*a) + 1.0), bar.bottom()));
+        ui.painter().rect_filled(s, 3.0, mix(BASE, color, 0.45));
+        if s.width() >= 28.0 {
+            avatar(ui, cx.store, Rect::from_center_size(pos2(s.left() + 13.0, s.center().y), Vec2::splat(20.0)), icon.as_deref(), color);
+        }
     }
 }
 
@@ -610,8 +1014,9 @@ fn play_button(ui: &mut egui::Ui, playing: bool) -> Response {
 }
 
 /// A luta inteira numa barra: embaixo, quem estava em campo; em cima, cada golpe, mais alto quanto
-/// mais raro (ataque, habilidade, liberação). Clicar ou arrastar vai para aquele instante.
-fn scrub(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, it: &Item, t: f64) -> Option<f64> {
+/// mais raro (ataque, habilidade, liberação). Clicar ou arrastar vai para aquele instante; cortando
+/// (`cut`), leva a ponta mais perto.
+fn scrub(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, it: &Item, t: f64, cut: &mut Option<(f64, f64)>) -> Option<f64> {
     const TICKS: f32 = 30.0;
     const BAR: f32 = 26.0;
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), TICKS + BAR), Sense::click_and_drag());
@@ -621,13 +1026,9 @@ fn scrub(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, it: &Item, t: f64) -> O
     let bar = Rect::from_min_max(pos2(r.left(), r.bottom() - BAR), r.max);
     // Um traço por coluna de 2 pt: o golpe mais alto dela.
     let mut cols = vec![(0.0f32, NOBODY); (r.width() / 2.0) as usize + 1];
+    field(ui, cx, lib, it, bar, len);
     for (a, b, slot) in &it.stats.spans {
-        let (_, color, icon) = who(lib, &it.run, *slot);
-        let s = Rect::from_min_max(pos2(x_of(*a as f32), bar.top()), pos2((x_of(*b as f32) - 1.0).max(x_of(*a as f32) + 1.0), bar.bottom()));
-        p.rect_filled(s, 3.0, mix(BASE, color, 0.45));
-        if s.width() >= 28.0 {
-            avatar(ui, cx.store, Rect::from_center_size(pos2(s.left() + 13.0, s.center().y), Vec2::splat(20.0)), icon.as_deref(), color);
-        }
+        let color = who_in(lib, &it.run, *slot).1;
         let from = it.run.presses.partition_point(|x| x.t < *a);
         for press in it.run.presses[from..].iter().take_while(|x| x.t < *b) {
             let h = match it.run.cmd(press.src) {
@@ -646,6 +1047,25 @@ fn scrub(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, it: &Item, t: f64) -> O
         let x = r.left() + k as f32 * 2.0;
         p.rect_filled(Rect::from_min_max(pos2(x, bar.top() - 3.0 - h), pos2(x + 1.5, bar.top() - 3.0)), 0.0, *color);
     }
+    // Onde há anotação: um ponto no topo, com o fio até a barra.
+    for (n, _) in &it.run.notes {
+        let x = x_of(*n as f32);
+        p.vline(x, r.y_range(), Stroke::new(1.0, with_alpha(STAR, 0.35)));
+        p.circle_filled(pos2(x, r.top() + 3.0), 3.0, STAR);
+    }
+    if let Some((a, b)) = *cut {
+        let (xa, xb) = (x_of(a as f32), x_of(b as f32));
+        for out in [Rect::from_min_max(r.min, pos2(xa, r.bottom())), Rect::from_min_max(pos2(xb, r.top()), r.max)] {
+            p.rect_filled(out, 0.0, with_alpha(BASE, 0.78));
+        }
+        p.rect_stroke(Rect::from_min_max(pos2(xa, r.top()), pos2(xb, r.bottom())), 3.0, Stroke::new(1.0, STAR), egui::StrokeKind::Inside);
+        // As pontas, para dentro do trecho: nas bordas da luta elas continuam inteiras.
+        for x in [xa, xb - 8.0] {
+            let h = Rect::from_min_size(pos2(x, bar.center().y - 13.0), vec2(8.0, 26.0));
+            p.rect_filled(h, 3.0, STAR);
+            p.vline(h.center().x, h.y_range().shrink(8.0), Stroke::new(1.0, BASE));
+        }
+    }
     let x = x_of(t as f32);
     p.vline(x, r.y_range(), Stroke::new(2.0, STAR));
     if resp.hovered() || resp.dragged() {
@@ -653,18 +1073,38 @@ fn scrub(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, it: &Item, t: f64) -> O
         if let Some(m) = resp.hover_pos() {
             let at = ((m.x - r.left()) / r.width()).clamp(0.0, 1.0) * len;
             p.vline(m.x.clamp(r.left(), r.right()), r.y_range(), Stroke::new(1.0, with_alpha(STAR, 0.4)));
-            let g = p.layout_no_wrap(clock(at as i64), FontId::new(FS_LABEL, theme::strong()), STAR);
+            let note = it.run.notes.iter().find(|n| (x_of(n.0 as f32) - m.x).abs() < 6.0);
+            let text = note.map_or(clock(at as i64), |n| format!("{} · {}", clock(n.0 as i64), n.1));
+            let g = p.layout_no_wrap(text, FontId::new(FS_LABEL, theme::strong()), STAR);
             let c = pos2(m.x.clamp(r.left() + g.size().x / 2.0 + S2, r.right() - g.size().x / 2.0 - S2), r.top() + 9.0);
             p.rect_filled(Rect::from_center_size(c, g.size() + vec2(12.0, 4.0)), R_CONTROL, with_alpha(BASE, 0.94));
             p.galley(c - g.size() / 2.0, g, STAR);
         }
     }
+    if !resp.is_pointer_button_down_on() && !resp.dragged() {
+        ui.data_mut(|d| d.remove::<bool>(resp.id.with("ponta")));
+    }
     let to = resp.interact_pointer_pos().filter(|_| resp.clicked() || resp.dragged() || resp.is_pointer_button_down_on())?;
-    Some((((to.x - r.left()) / r.width()).clamp(0.0, 1.0) * len) as f64)
+    let to = (((to.x - r.left()) / r.width()).clamp(0.0, 1.0) * len) as f64;
+    let Some((a, b)) = cut else { return Some(to) };
+    // A ponta que o clique pegou segue com ele até soltar, mesmo cruzando a outra.
+    let held = resp.id.with("ponta");
+    if resp.is_pointer_button_down_on() || resp.dragged() {
+        let first = ui.data(|d| d.get_temp::<bool>(held)).unwrap_or((to - *a).abs() <= (to - *b).abs());
+        ui.data_mut(|d| d.insert_temp(held, first));
+        if first {
+            *a = to.min(*b - MIN_CUT).max(0.0);
+            return Some(*a);
+        }
+        *b = to.max(*a + MIN_CUT).min(len as f64);
+        return Some(*b);
+    }
+    None
 }
 
-/// Os números da luta e o que cada um fez. Devolve para onde ir ao clicar na maior pausa.
-fn numbers(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, it: &Item) -> Option<f64> {
+/// Os números da luta (também contra o alvo) e o que cada um fez. Devolve para onde ir ao clicar na
+/// maior pausa.
+fn numbers(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, it: &Item, judged: Option<&(Target, Tally)>) -> Option<f64> {
     let s = &it.stats;
     let mut go = None;
     theme::panel_frame().show(ui, |ui| {
@@ -683,6 +1123,11 @@ fn numbers(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, it: &Item) -> Option<
                 if action_tip(r, "Ver este momento", None).clicked() {
                     go = Some((at as f64 - 1_000.0).max(0.0));
                 }
+            }
+            if let Some((t, y)) = judged {
+                let name = if t.name.is_empty() { "a rotação alvo".to_owned() } else { format!("\"{}\"", t.name) };
+                let r = fact(ui, "Contra o alvo", &format!("{:.0}%", y.score() * 100.0), false);
+                action_tip(r, &format!("Contra {name}: {} no tempo, {}, {} e {} fora da ordem", y.ok, plural(y.late as usize, "atrasado", "atrasados"), plural(y.missed as usize, "pulado", "pulados"), y.wrong), None);
             }
         });
         ui.add_space(S4);
@@ -724,7 +1169,7 @@ fn fact(ui: &mut egui::Ui, label: &str, value: &str, link: bool) -> Response {
 fn member(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, it: &Item, n: u8) {
     const USE_W: f32 = 66.0;
     const NAME_W: f32 = 150.0;
-    let (name, color, icon) = who(lib, &it.run, Some(n));
+    let (name, color, icon) = who_in(lib, &it.run, Some(n));
     let uses = it.stats.uses[n as usize];
     let w = ui.available_width();
     let uses_w = USE_W * Stats::COUNTED.len() as f32;
@@ -744,20 +1189,12 @@ fn member(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, it: &Item, n: u8) {
     p.rect_filled(bar, 3.0, with_alpha(STAR, 0.06));
     p.rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * share.clamp(0.0, 1.0), bar.height())), 3.0, mix(color, BASE, 0.15));
     let (ux, uy) = if narrow { (x, r.top() + 64.0) } else { (r.right() - uses_w, cy) };
-    let who = lib.resonator(it.run.team[n as usize]);
     for (k, cmd) in Stats::COUNTED.into_iter().enumerate() {
         let c = pos2(ux + k as f32 * USE_W + 13.0, uy);
         let a = if uses[k] > 0 { 1.0 } else { 0.35 };
-        let def = input::def(cmd);
-        let uri = def.skill.and_then(|s: Skill| skill_icon(cx, who?, s));
-        if uri.is_some() {
-            node(&p, c, 13.0, color, uri.as_deref());
-        } else {
-            p.circle_filled(c, 13.0, CONTROL);
-            theme::paint_icon(&p, c, def.icon.unwrap_or(theme::icon::SWORDS), 13.0, with_alpha(MUTED, a));
-        }
+        command(ui, cx, lib, it.run.team[n as usize], cmd, c, color, a);
         p.text(c + vec2(18.0, 0.0), Align2::LEFT_CENTER, fmt_thousands(uses[k] as u64), FontId::proportional(FS_CONTROL), with_alpha(STAR, a));
         let hit = ui.interact(Rect::from_min_size(c - Vec2::splat(13.0), vec2(USE_W, 26.0)), ui.scope_id().with(("lutas_uso", n, k)), Sense::hover());
-        action_tip(hit, def.name, None);
+        action_tip(hit, input::def(cmd).name, None);
     }
 }

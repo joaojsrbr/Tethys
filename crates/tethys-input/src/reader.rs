@@ -52,7 +52,7 @@ pub fn read(data: PathBuf, parent: Option<u32>, live: Arc<Mutex<Live>>, ctx: egu
     let mut last_scan = i64::MIN;
     let mut last_beat = i64::MIN;
     let mut last_files = i64::MIN;
-    let watched = [overlay::CONFIG, overlay::TEAM, overlay::PLACE].map(|f| overlay::dir(&data).join(f));
+    let watched = [overlay::CONFIG, overlay::TEAM, overlay::PLACE, tethys_sync::target::FILE].map(|f| overlay::dir(&data).join(f));
     let mut stamps = watched.clone().map(|p| mtime(&p));
     let mut held = [false; Shortcut::N];
     loop {

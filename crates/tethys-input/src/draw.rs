@@ -28,6 +28,7 @@ pub mod icon {
     pub const ROTATE: &str = "\u{e14b}";
     pub const MOVE: &str = "\u{e124}";
     pub const PAUSE: &str = "\u{e131}";
+    pub const CLOCK: &str = "\u{e08b}";
     pub const EYE_OFF: &str = "\u{e0bf}";
     /// Sem glifo: o ponto da gravação, que os avisos desenham ([`crate::bar::rec_dot`]).
     pub const DOT: &str = "";
