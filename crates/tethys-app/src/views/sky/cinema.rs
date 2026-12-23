@@ -43,6 +43,7 @@ pub(super) fn start(st: &mut SkyState, now: f64, auto: bool) {
     if graph.groups.is_empty() {
         return;
     }
+    st.galaxy = false;
     st.switch_mode(Mode::Synergy, now);
     st.tour = None;
     st.layers_open = false;
@@ -77,7 +78,8 @@ pub(super) fn update(ui: &egui::Ui, st: &mut SkyState, now: f64, reduced: bool) 
     }
     let typing = ui.memory(|m| m.focused().is_some());
     if st.cinema.is_none() {
-        let calm = st.game.is_none() && st.tour.is_none() && st.feats.poster.is_none() && !typing && st.drag_star.is_none() && st.grav.hold.is_none();
+        // A Galáxia já se move sozinha: parado nela, ninguém é levado para as constelações.
+        let calm = !st.in_galaxy() && st.game.is_none() && st.tour.is_none() && st.feats.poster.is_none() && !typing && st.drag_star.is_none() && st.grav.hold.is_none();
         if focused && !reduced && calm && now - st.idle_t > IDLE_S {
             start(st, now, true);
         }

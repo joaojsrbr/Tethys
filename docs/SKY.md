@@ -4,7 +4,7 @@ O Início do app (`crates/tethys-app/src/views/sky.rs`, com os módulos em `view
 
 ## Arranjos (teclas 1–4)
 
-- **Céu**: o arranjo de sinergia. Quem anda junto nos guias fica perto.
+- **Céu**: o arranjo de sinergia, em dois desenhos. Em **constelações**, quem anda junto nos guias fica perto. Na **Galáxia** (tecla O), todos orbitam o buraco negro em anéis de Fibonacci (seção abaixo).
 - **Linha do tempo**: as estrelas em ordem de lançamento.
 - **Elementos**: um aglomerado por elemento.
 - **Convocações**: a sua galáxia de tiros (ver Instrumentos e modos).
@@ -72,7 +72,7 @@ As variantes do Rover publicadas pela Kuro com outro id (`mayRoleGbId`) são can
 Com a camada **Órbitas** (arranjos Céu e Elementos; indisponível na Linha do tempo), o céu se move em dois níveis:
 
 1. Cada constelação (ou aglomerado de elemento) **balança** alguns graus em volta da estrela-guia, como corpo rígido: a forma nunca muda, e ela não varre as vizinhas.
-2. O céu inteiro gira em volta da **singularidade central** com **um único ângulo**, como um disco (uma volta a cada ~10 min). Com Kepler, cada raio na sua velocidade, as constelações de dentro alcançavam e atravessavam as de fora. A elipse da órbita acompanha o formato da tela. Em Elementos, com a camada Buraco negro, o próprio buraco negro vai para o centro.
+2. O céu inteiro gira em volta da **singularidade central** com **um único ângulo**, como um disco (uma volta a cada ~10 min). Com Kepler, cada raio na sua velocidade, as constelações de dentro alcançavam e atravessavam as de fora. A elipse da órbita acompanha o formato da tela.
 
 O quanto o céu já girou fica salvo nas preferências (`orbit_s`): ao voltar ou reabrir o app, ele continua de onde parou.
 
@@ -114,11 +114,12 @@ Cada um fica num arquivo em `views/sky/`. Tudo sai de dados reais: guias, roster
 |---|---|---|
 | Arranjo Convocações | `galaxy.rs` · 4 | Sulco em espiral (vinil, mesmo comprimento por dia): centro = 1º tiro, ao longo = data (marca por mês). O volume de tiros é a onda do sulco, em névoa na GPU na cor dos banners, e cada 5★ fora das estrelas é uma faísca. Mouse no sulco: cartão do dia; no banner da legenda: só a onda dele. Cada Resonator fica onde foi tirado pela primeira vez, com binária no 50/50 perdido; quem falta fica apagado ao fundo. Sem histórico: o sulco dos lançamentos, sem grãos |
 | Astrolábio | `astrolabe.rs` · A | Os parceiros da estrela em foco voam até um anel em volta dela. Os dois escolhidos descem ao anel de dentro (trio em luz), e o arco mede a afinidade contra o melhor trio. "Salvar em Equipes" cria o time; ao fechar, as estrelas voltam |
-| Gravidade de sinergia | `gravity.rs` | No arranjo Céu, as ligações viram molas. Arrastar uma estrela puxa a constelação, e ao soltar tudo balança e assenta. Novatos caem do alto. Parado, nada roda |
+| Galáxia | `fib.rs`, `fib_view.rs`, `fib_paint.rs` · O | O outro desenho do Céu: todos em volta do buraco negro, por peso (seção abaixo) |
+| Gravidade das constelações | `gravity.rs` | Cada constelação é um corpo só. Arrastar uma estrela leva a constelação inteira: o puxão corre pelas linhas e a figura nunca se deforma mais de 8%. Quanto mais estrelas, mais pesada. As vizinhas abrem caminho inteiras, e quem joga junto se inclina na direção dela. Com Ctrl, vai só a estrela. Novatos caem do alto. Parado, nada roda |
 | Céu dividido | `split.rs` · Esc fecha | Lâmina arrastável com a lente "O que eu tenho" ou "Favoritos". Quem falta recua sob um véu; os rótulos andam presos à alça |
 | Máquina do tempo | `chrono.rs` · P | Uma régua embaixo do céu leva tudo para uma data (seção abaixo). O `meta.rs` virou fonte dela: um retrato por sync (`sky_meta_hist`), sem régua própria |
 | Modo cinema | `cinema.rs` · C | Sem controles: barras de cinema, títulos em serifa e câmera que passa pelas constelações. Liga sozinho após 2 min parado (só com a janela em foco) e pausa fora de foco |
-| Link do céu | `link.rs` | `#ceu?modo=…&foco=…&camadas=…&data=AAAA-MM-DD` (`data` só com a máquina do tempo aberta). A URL da web acompanha o céu, e "Copiar link" (só na web) copia o endereço. No desktop, `--link` abre |
+| Link do céu | `link.rs` | `#ceu?modo=…&foco=…&camadas=…&data=AAAA-MM-DD` (`data` só com a máquina do tempo aberta; `modo=galaxia` abre a Galáxia). A URL da web acompanha o céu, e "Copiar link" (só na web) copia o endereço. No desktop, `--link` abre |
 
 Rótulos que não podem sumir (o ranking ◆ #1–#5 da sinergia e a estrela em foco) procuram outro lugar livre: embaixo, ao lado, um degrau mais longe e nas diagonais, com um fio até a estrela.
 
@@ -203,12 +204,44 @@ A câmera vai até 64× (`MAX_ZOOM`). Não há tela nova: o sistema é desenhado
 - **O Céu não é o gargalo.** No mesmo build dev, a tela Novidades (só texto) custa igual (18 ms). O resto do quadro é a base do egui: texto, layout e tesselação. Em release, isso fica em cerca de 2 ms.
 - **Decisão:** reescrever estrelas e linhas na GPU não foi feito, porque não pagaria o trabalho. Antes de otimizar, meça com o F3.
 
-## Buraco negro (camada)
+## Galáxia (`fib.rs`, `fib_view.rs`, `fib_paint.rs`)
 
-Um buraco negro no canto, para tirar estrelas do caminho:
+O segundo desenho do Céu: seletor "Constelações · Galáxia" ao lado de Camadas, ou tecla O. A escolha fica salva (`galaxy`) e vale só no Céu. As três partes não se misturam: `fib.rs` faz a conta (anéis, gravidade, ondas, câmera) e não sabe desenhar; `fib_paint.rs` só desenha; `fib_view.rs` liga os gestos, a entrada, a saída e o resto do app.
 
-- **Arraste** uma estrela até ele para engolir. Ela entra em espiral, é esticada, e o buraco solta dois jatos.
-- **Clique** numa estrela do disco para resgatar. **Duplo clique** no buraco ejeta todas, com onda de choque.
+- **Peso:** guias oficiais com time de cada Resonator; empate por raridade e depois lançamento. Sem guias na biblioteca, vale raridade e lançamento, e o rodapé diz qual está valendo.
+- **Anéis:** 2, 3, 5, 8, 13, 21 e 34 lugares (o de 55 abre depois de 86 estrelas). As voltas por ciclo são a mesma sequência ao contrário, então a cada 8 minutos tudo volta ao ponto de partida. Dentro do anel, o espaço é o ângulo áureo.
+- **O trilho manda:** cada estrela tem um lugar fixo, e a gravidade só mexe no desvio em volta dele. Se alguém sai, sobe uma por anel; as outras não se mexem.
+- **Em foco:** a escolhida e os parceiros dela (`Synergy.edges`) trocam de lugar com quem ocupa os anéis de dentro.
+- **Câmera:** em perspectiva, em repouso a 52°. De carona numa estrela, ela anda **presa** a ela, e só a diferença na troca vira viagem. Uma mola perseguindo a estrela a perdia de vista no zoom de perto. As distâncias ficam no plano da galáxia; a tela só entra na projeção (`View`).
+- **Gestos:** o alvo é decidido quando o botão desce, porque a galáxia gira e meio segundo depois já é outra estrela que está ali.
+
+  | Alvo | Clique | Arrastar ou segurar | Roda | Duplo clique |
+  |---|---|---|---|---|
+  | Estrela | traz os parceiros | puxa e arremessa; no buraco negro, entra | vai até o sistema dela | abre a ficha |
+  | Buraco negro | minijogos | segurar puxa a galáxia | atravessa até as constelações | devolve todas |
+  | Ponto do disco | devolve | gira | zoom | — |
+  | Vazio | solta o foco | gira e inclina | zoom | enquadra |
+
+- **O disco é o das constelações:** `swallowed` (uma estrela) e `eaten` (a constelação inteira). Devolver uma estrela de uma constelação engolida deixa as outras no disco.
+- **Entrada e saída:** o quadro das constelações é desenhado por baixo enquanto a noite da Galáxia não cobre tudo (`Under`). A entrada inteira toca uma vez por dia (`galaxy_day`). Na volta, a câmera e as constelações estão como estavam.
+- **Camadas:** Céu vivo, Meteoros, Banners, Névoa, Em alta, Favoritos e Meus times. As outras repetiriam em linhas o que a posição já diz.
+- **Reduzir movimento:** sem entrada, órbita, ondas ou mergulho. Clicar e arrastar continuam valendo.
+- **Celular:** câmera de cima, com rosto só nos três anéis de dentro até você aproximar.
+
+### Teste com o Céu inteiro (`palco.rs`)
+
+Roda quadros de verdade, sem janela, com a biblioteca real e um mouse simulado. Pede uma **cópia** da pasta de dados, porque o Céu grava preferências nela:
+
+```
+TETHYS_PALCO=<cópia da pasta de dados> cargo test -p tethys-app palco -- --ignored
+```
+
+## Buraco negro
+
+É um só, no centro do Céu. Com as Órbitas, é em volta dele que tudo gira. Com a camada **Buraco negro** ligada, ele também engole:
+
+- **Arraste** uma constelação até ele e ela entra inteira, em fila, na ordem das linhas. **Com Ctrl**, vai só a estrela que você pegou. Em Elementos, uma estrela de cada vez. Quem entra é esticado, e o buraco solta dois jatos.
+- **Clique** num ponto do disco para devolver. **Duplo clique** no buraco devolve tudo, com onda de choque. **Um clique** abre os minijogos.
 - Com ele ligado, as estrelas próximas sofrem uma **lente fraca** e um leve arrasto em volta dele.
 - Passar o mouse acende os nomes de quem está no disco.
 - **B** liga a lente gravitacional no cursor.

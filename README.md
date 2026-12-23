@@ -24,6 +24,7 @@ scripts/         atalhos Node: dev (recompila ao salvar), cargo, release, guias 
 
 - **Céu do Tethys** (Início): cada Resonator é uma estrela.
   - Arranjos Céu, Linha do tempo, Elementos e Convocações.
+  - **Galáxia** (tecla O): todos os Resonators em anéis de Fibonacci em volta do buraco negro, com gravidade que dá para pegar.
   - Constelações por facção, com o emblema do jogo, e camadas de relação (equipe, armas, farm, mesma build).
   - Zoom até o sistema da estrela, máquina do tempo, céu em profundidade, minijogos e modo cinema.
   - Ver [docs/SKY.md](docs/SKY.md).
@@ -31,6 +32,7 @@ scripts/         atalhos Node: dev (recompila ao salvar), cargo, release, guias 
 - **Builds**: a build de cada Resonator com o sistema de ecos do jogo, a partir da build do guia mais curtido, com as metas de atributo.
 - **Equipes**: times com quem você tem, a partir dos guias da comunidade.
 - **Convene e pity**: o histórico importado do jogo, o pity de cada banner e o planejador. Ver [docs/CONVENE.md](docs/CONVENE.md).
+- **Rotação ao vivo** (só no Windows): os botões que você aperta e quem está em campo, por cima do jogo, com o histórico das lutas e uma rotação alvo.
 - **Armas, Echoes e Sonatas, Inimigos, Plano de farm, Novidades, Fontes de dados, Configurações.**
 - **Atualização automática** no Windows, e a mesma interface **na web**, que funciona também no celular. Ver [docs/WEB.md](docs/WEB.md).
 

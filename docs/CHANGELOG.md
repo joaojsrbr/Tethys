@@ -7,6 +7,13 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Adicionado
+- **Galáxia**, um segundo desenho do Céu (tecla O, ou o seletor ao lado de Camadas): todos os Resonators, com o rosto, em volta do buraco negro, em anéis de Fibonacci. Quem aparece em mais guias oficiais com time fica mais perto do centro.
+  - **A entrada:** as constelações caem no buraco negro, uma onda sai dele e os anéis nascem de dentro para fora. Dura uns 5 s na primeira vez do dia e bem menos depois. Um clique ou a roda a encurta, e sair devolve as constelações como estavam.
+  - **Clique numa estrela:** os parceiros dela nos guias vêm para os anéis de dentro, com quantos guias dividem, e a câmera pega carona. Rolar a roda vai até o sistema dela; duplo clique abre a ficha.
+  - **Gravidade:** arraste e arremesse uma estrela. Ela volta ao anel ou, se acertar o buraco negro, entra nele. Passar o mouse segura o anel, e quem joga junto se inclina na direção dela.
+  - **Buraco negro:** segure para puxar a galáxia inteira, role a roda em cima para atravessar até as constelações e clique num ponto do disco para devolver. O disco é o mesmo das constelações.
+  - **Câmera:** arraste o vazio para girar e inclinar. Com "Reduzir movimento", fica tudo parado.
+  - **Link do céu** com `modo=galaxia`.
 - **Rotação ao vivo** (Ferramentas; só no Windows): um overlay por cima do jogo com os botões que você aperta, no teclado e mouse ou no controle, e a habilidade de quem está em campo.
   - **Linha do tempo** em trilho ou em lista, com o tempo entre um comando e o próximo e o tempo segurado. Apertando rápido, nenhum comando cobre o outro. Com o mouse em cima (na prévia ou no modo Ajustar), um balão conta os tempos de cada um.
   - **Teclado, mouse e controle** desenhados, com o ícone da habilidade e o retrato de quem entra em cada tecla.
@@ -33,9 +40,11 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 - **Convene:** no histórico, a vista e a raridade ficam em cima e os filtros embaixo, com "Limpar filtros" quando há algum. Um trecho que começou antes do histórico mostra a faixa dos tiros que ficaram de fora.
 - **Configurações** com índice das seções ao lado, e **Fontes de dados** na ordem do que importa: estado do arquivo, sua conta, pasta e, recolhidos, os detalhes técnicos.
 - **Telas vazias** resolvem ali mesmo: sincronizar ou limpar os filtros.
-- **Buraco negro do Céu** com desenho novo: horizonte preto, um anel fino de luz e um disco de poeira que cai em espiral, por trás e pela frente dele. Vale para o centro do Céu (com as Órbitas ligadas), a camada Buraco negro e o minijogo.
+- **Buraco negro do Céu:** agora é um só, no centro. O do canto saiu, porque os dois faziam a mesma coisa. O desenho é novo: horizonte preto, um anel fino de luz e um disco de poeira que cai em espiral, por trás e pela frente dele.
+- **Gravidade das constelações:** arrastar uma estrela leva a constelação inteira, sem deformar a figura, e o buraco negro engole e devolve o conjunto. **Com Ctrl, vai só a estrela que você pegou.** Uma nota ao lado do mouse mostra as duas opções.
 
 ### Corrigido
+- **Céu:** arrastar uma estrela com um gesto rápido movia o céu em vez de pegar a estrela.
 - **Builds:** só abrir um encaixe já salvava a build como sua. Agora só conta o que ficou diferente do guia.
 - **Rotação ao vivo:** se o arquivo de configuração estragar, uma cópia dele é guardada antes de o app voltar ao padrão.
 - **Convene:** duas 5★ no mesmo multi apareciam trocadas no histórico: a garantida ficava abaixo da que perdeu o 50/50. Agora a mais nova fica em cima. Onde a hora do tiro aparece, a tela diz que é a do servidor.

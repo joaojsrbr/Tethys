@@ -52,7 +52,7 @@ pub(super) fn hud(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkySt
                             // Celular: rótulos curtos para os quatro arranjos caberem numa linha.
                             let labels: Vec<&str> = Mode::ALL.iter().map(|m| if compact { m.short_label() } else { m.label() }).collect();
                             let cur = Mode::ALL.iter().position(|m| *m == st.mode).unwrap_or(0);
-                            if let Some(i) = segmented(ui, &labels, cur, &Mode::ALL.map(|m| m.hint())) {
+                            if let Some(i) = segmented(ui, "Arranjo do céu", &labels, cur, &Mode::ALL.map(|m| m.hint()), &["Tecla 1", "Tecla 2", "Tecla 3", "Tecla 4"]) {
                                 st.switch_mode(Mode::ALL[i], now);
                             }
                             // Recolher/expandir a barra (camadas e filtros também estão no Observatório).
@@ -117,6 +117,16 @@ pub(super) fn hud(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkySt
                         // Celular: "Filtrar" desce para a linha de baixo quando não cabe.
                         let body = |ui: &mut egui::Ui| {
                         ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                        // O Céu tem duas formas de ler as mesmas estrelas: por origem ou por peso.
+                        if st.mode == Mode::Synergy {
+                            let tips = [
+                                "Cada estrela na constelação da sua região ou casa. A gravidade move a constelação inteira.",
+                                "Todas em volta do buraco negro, em anéis de Fibonacci: quem mais aparece nos guias fica mais perto do centro.",
+                            ];
+                            if let Some(i) = segmented(ui, "Desenho do Céu", &["Constelações", "Galáxia"], st.in_galaxy() as usize, &tips, &["Tecla O", "Tecla O"]) {
+                                st.galaxy = i == 1;
+                            }
+                        }
                         let n_on = Layer::ALL.iter().filter(|l| st.available(**l) && st.on(**l)).count();
                         let n_ok = Layer::ALL.iter().filter(|l| st.available(**l)).count();
                         // Botão que abre as camadas dentro do próprio vidro; a seta gira.
@@ -211,7 +221,9 @@ pub(super) fn hud(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkySt
                                             ui.end_row();
                                         }
                                         let resp = ui.add_enabled_ui(ok, |ui| layer_chip(ui, *l, on, n)).inner;
-                                        let why = if st.mode == Mode::Elements { "em Elementos (os grupos são os aglomerados de elemento)" } else { "na Linha do tempo (a posição das estrelas é a data)" };
+                                        let why = if st.in_galaxy() {
+                                            "na Galáxia (a posição já é o peso nos guias, e os parceiros vêm para os anéis de dentro)"
+                                        } else if st.mode == Mode::Elements { "em Elementos (os grupos são os aglomerados de elemento)" } else { "na Linha do tempo (a posição das estrelas é a data)" };
                                         let resp = resp.on_disabled_hover_text(format!("{}: indisponível {why}.", l.label()));
                                         if ok && resp.clicked() {
                                             st.layers[*l as usize] = !st.layers[*l as usize];
@@ -455,7 +467,8 @@ pub(super) fn kbd(p: &egui::Painter, at: Pos2, key: &str, a: f32, align: Align2)
 /// Controles de zoom no canto de baixo: −, nível (clique enquadra), +.
 pub(super) fn zoom_controls(ui: &mut egui::Ui, st: &mut SkyState, area: Rect, right_pad: f32) {
     // Nivelar: só existe com o céu inclinado; mostra o ângulo e explica de onde vem a altura.
-    let tilted = st.depth.tilt_t > 0.0 || st.depth.tilt > 0.01;
+    let tilted = !st.in_galaxy() && (st.depth.tilt_t > 0.0 || st.depth.tilt > 0.01);
+    let whole = if st.in_galaxy() { "Enquadrar a galáxia" } else { "Enquadrar o céu todo" };
     let lv = ui.ctx().animate_bool_with_time(egui::Id::unique("sky_level"), tilted, if theme::reduced(ui.ctx()) { 0.0 } else { 0.22 });
     let lv_w = 58.0 * lv;
     let w = 196.0 + lv_w;
@@ -493,8 +506,8 @@ pub(super) fn zoom_controls(ui: &mut egui::Ui, st: &mut SkyState, area: Rect, ri
                     if btn(ui, "−", 30.0, "Afastar", "−") {
                         st.zoom_by(1.0 / 1.4);
                     }
-                    let pct = format!("{:.0}%", st.zoom_t * 100.0);
-                    if btn(ui, &pct, 56.0, "Enquadrar o céu todo", "0") {
+                    let pct = format!("{:.0}%", st.cam_zoom() * 100.0);
+                    if btn(ui, &pct, 56.0, whole, "0") {
                         st.fit();
                     }
                     if btn(ui, "+", 30.0, "Aproximar", "+") {
@@ -545,8 +558,9 @@ pub(super) fn zoom_controls(ui: &mut egui::Ui, st: &mut SkyState, area: Rect, ri
     st.blocked.push(out);
 }
 
-/// Controle segmentado com pílula deslizante; devolve o índice clicado.
-pub(super) fn segmented(ui: &mut egui::Ui, labels: &[&str], sel: usize, tips: &[&str]) -> Option<usize> {
+/// Controle segmentado com pílula deslizante; devolve o índice clicado. `kicker` é o que a dica
+/// diz que ele escolhe, e `keys` a tecla de cada opção.
+pub(super) fn segmented(ui: &mut egui::Ui, kicker: &str, labels: &[&str], sel: usize, tips: &[&str], keys: &[&str]) -> Option<usize> {
     let font = FontId::proportional(FS_LABEL + 1.0);
     let ws: Vec<f32> = labels.iter().map(|l| ui.painter().layout_no_wrap((*l).to_owned(), font.clone(), TEXT).size().x + 22.0).collect();
     let (r, _) = ui.allocate_exact_size(vec2(ws.iter().sum::<f32>() + 6.0, 30.0), Sense::hover());
@@ -567,7 +581,7 @@ pub(super) fn segmented(ui: &mut egui::Ui, labels: &[&str], sel: usize, tips: &[
         if resp.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
-        if super::rich_tip(resp, Some("Arranjo do céu"), l, tips.get(i).copied().unwrap_or(""), Some(&format!("Tecla {}", i + 1))).clicked() && i != sel {
+        if super::rich_tip(resp, Some(kicker), l, tips.get(i).copied().unwrap_or(""), keys.get(i).copied()).clicked() && i != sel {
             out = Some(i);
         }
         cx += ws[i];

@@ -28,14 +28,14 @@ pub(super) fn grad_line(p: &egui::Painter, pts: &[Pos2], w: f32, c: Color32, a0:
 }
 
 /// Um grão do disco: fase da queda (0–1), ângulo de partida e brilho.
-struct Grain {
-    phase: f32,
-    ang: f32,
-    lum: f32,
+pub(super) struct Grain {
+    pub phase: f32,
+    pub ang: f32,
+    pub lum: f32,
 }
 
 /// Grãos do disco de poeira, sorteados uma vez só.
-fn grains() -> &'static [Grain] {
+pub(super) fn grains() -> &'static [Grain] {
     static G: std::sync::OnceLock<Vec<Grain>> = std::sync::OnceLock::new();
     G.get_or_init(|| {
         let mut r = Rng::new(0x5EA);
@@ -59,7 +59,7 @@ pub(super) fn paint_black_hole(p: &egui::Painter, c: Pos2, hr: f32, a: f32, t: f
 }
 
 /// Cor do horizonte.
-fn void() -> Color32 {
+pub(super) fn void() -> Color32 {
     theme::hex_color("#020308").unwrap_or(Color32::BLACK)
 }
 

@@ -34,6 +34,9 @@ mod chrono;
 pub mod cinema;
 mod depth;
 mod draw;
+mod fib;
+mod fib_paint;
+mod fib_view;
 pub mod handoff;
 mod feats;
 mod footer;
@@ -46,6 +49,7 @@ pub mod link;
 mod meta;
 #[cfg(test)]
 mod palco;
+mod pieces;
 mod relations;
 mod split;
 mod summon;
@@ -58,6 +62,7 @@ use draw::*;
 use footer::*;
 use hud::*;
 use inspector::*;
+use pieces::*;
 use relations::*;
 use summon::*;
 pub use synergy::{constellations, emblem_texture, Constellation, Synergy};
@@ -264,10 +269,10 @@ impl Mode {
     }
     fn hint(self) -> &'static str {
         match self {
-            Mode::Synergy => "Cada facção do jogo ocupa uma região do céu (empacotamento de círculos), com quem anda junto nos guias mais perto. Ligue a camada Sinergia para ver a teia por trás. Arraste com o botão direito para inclinar: quem tem mais guias sobe.",
+            Mode::Synergy => "Cada facção do jogo ocupa uma região do céu, com quem anda junto nos guias mais perto. Ligue a camada Sinergia para ver a teia por trás. Arraste com o botão direito para inclinar: quem tem mais guias sobe. A tecla O troca as constelações pela Galáxia, em que todos orbitam o buraco negro.",
             Mode::Timeline => "Horizontal = ordem na fonte (aproxima o lançamento); vertical = elemento.",
             Mode::Elements => "Um aglomerado por elemento, em espiral do primeiro (centro) ao mais recente (borda). Arraste com o botão direito para inclinar: quem tem mais guias sobe.",
-            Mode::Galaxy => "Sua galáxia: um braço por banner, do primeiro tiro (centro) ao mais recente (borda). Cada estrela fica onde você a tirou; quem falta, no halo.",
+            Mode::Galaxy => "Suas convocações em espiral: um braço por banner, do primeiro tiro (centro) ao mais recente (borda). Cada estrela fica onde você a tirou; quem falta, no halo.",
         }
     }
 }
@@ -395,6 +400,12 @@ struct SkyPrefs {
     /// Constelações inteiras dentro do buraco negro (pelo nome).
     #[serde(default)]
     eaten_sets: Vec<String>,
+    /// No Céu: a Galáxia no lugar das constelações, e o dia (desde 1970) em que a entrada dela
+    /// tocou por extenso pela última vez.
+    #[serde(default)]
+    galaxy: bool,
+    #[serde(default)]
+    galaxy_day: u32,
 }
 
 const PREFS_KEY: &str = "sky_prefs";
@@ -416,6 +427,8 @@ impl SkyState {
             new_sync: self.new_sync,
             orbit_speed: self.orbit_speed,
             eaten_sets: self.eaten.clone(),
+            galaxy: self.galaxy,
+            galaxy_day: self.galaxy_day,
         }
     }
     fn apply(&mut self, p: SkyPrefs) {
@@ -454,6 +467,8 @@ impl SkyState {
         self.new_sync = p.new_sync;
         self.orbit_speed = p.orbit_speed.min(ORBIT_SPEEDS.len() as u8 - 1);
         self.eaten = p.eaten_sets;
+        self.galaxy = p.galaxy;
+        self.galaxy_day = p.galaxy_day;
         if layers.len() == N_LAYERS {
             self.layers.copy_from_slice(&layers);
         }
@@ -465,6 +480,18 @@ impl SkyState {
 /// Traçado guardado de uma constelação: ids dos membros (na ordem do quadro) e as ligações
 /// entre posições dessa lista.
 type Bones = (Vec<u32>, Vec<(usize, usize)>);
+
+/// Como o quadro das constelações se comporta debaixo da Galáxia.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+enum Under {
+    /// Sozinho na tela: mouse, teclas e estrelas são dele.
+    #[default]
+    Awake,
+    /// A Galáxia está entrando: as estrelas já são as dela.
+    Falling,
+    /// A Galáxia está saindo: as estrelas voltam, mas ninguém mexe ainda.
+    Rising,
+}
 
 /// Estado da tela (o que não está em `SkyPrefs` não persiste entre sessões).
 #[derive(Clone)]
@@ -518,6 +545,16 @@ pub struct SkyState {
     grav: gravity::Gravity,
     /// Constelações inteiras dentro do buraco negro, pelo nome (quem entrou só, em `swallowed`).
     eaten: Vec<String>,
+    /// No Céu, a Galáxia no lugar das constelações (guardado mesmo em outro arranjo).
+    galaxy: bool,
+    /// Dia (desde 1970) em que a entrada da Galáxia tocou por extenso.
+    galaxy_day: u32,
+    /// A Galáxia: anéis, gravidade e câmera (ver `fib`), e a mão nela (ver `fib_view`).
+    fib: fib::Fib,
+    fib_hand: fib_view::Hand,
+    under: Under,
+    /// Voltando da Galáxia: as constelações saem do centro (desde quando, e se já foram chamadas).
+    emerge: Option<(f64, bool)>,
     /// Máquina do tempo aberta (a data do céu).
     chrono: Option<chrono::Chrono>,
     /// Quem ainda não existia na data da máquina do tempo (refeito por quadro).
@@ -654,6 +691,12 @@ impl Default for SkyState {
             idle_t: 0.0,
             grav: gravity::Gravity::default(),
             eaten: vec![],
+            galaxy: false,
+            galaxy_day: 0,
+            fib: fib::Fib::default(),
+            fib_hand: fib_view::Hand::default(),
+            under: Under::Awake,
+            emerge: None,
             chrono: None,
             absent: Default::default(),
             astro: None,
@@ -714,9 +757,15 @@ impl SkyState {
     ///
     /// Camadas que repetem outra também saem: a Névoa apaga quem você não tem, o que Meus times já
     /// faz (com ela ligada, a Névoa fica desabilitada).
+    ///
+    /// Na Galáxia a posição é o peso nos guias, e escolher alguém já traz os parceiros para os anéis
+    /// de dentro: teia, constelações e as relações da estrela em foco repetiriam isso em linhas.
     fn available(&self, l: Layer) -> bool {
         if l == Layer::Fog && self.layers[Layer::Mine as usize] {
             return false;
+        }
+        if self.in_galaxy() {
+            return matches!(l, Layer::Ambience | Layer::Meteors | Layer::Horizon | Layer::Fog | Layer::Trend | Layer::Favorites | Layer::Mine);
         }
         match self.mode {
             // O cinturão contorna o céu inteiro; na faixa da Linha do tempo ele só atrapalharia.
@@ -734,21 +783,39 @@ impl SkyState {
             self.weapon = None;
         }
     }
+    /// O arranjo da tela é a Galáxia? (vale só no Céu; nos outros arranjos a escolha espera)
+    fn in_galaxy(&self) -> bool {
+        self.galaxy && self.mode == Mode::Synergy
+    }
+    /// Zoom da câmera do arranjo de agora (o alvo).
+    fn cam_zoom(&self) -> f32 {
+        if self.in_galaxy() { self.fib.zoom_target() } else { self.zoom_t }
+    }
     /// Enquadra o céu: o zoom e o centro saem das estrelas visíveis (no próximo quadro, que
     /// sabe onde elas estão).
     fn fit(&mut self) {
+        if self.in_galaxy() {
+            self.fib.settle();
+            return;
+        }
         self.fit_req = true;
         self.follow = None;
         self.fling = Vec2::ZERO;
     }
     /// Abre a máquina do tempo em hoje, ou fecha (o céu volta para hoje).
     fn toggle_chrono(&mut self) {
+        // A régua é das constelações: na Galáxia, abre lá.
+        self.galaxy &= self.mode != Mode::Synergy || self.chrono.is_some();
         self.chrono = match self.chrono {
             Some(_) => None,
             None => Some(chrono::Chrono { t: crate::views::convene::now_unix() as f64, playing: false }),
         };
     }
     fn zoom_by(&mut self, f: f32) {
+        if self.in_galaxy() {
+            self.fib.zoom_at(f, None);
+            return;
+        }
         let z1 = (self.zoom_t * f).clamp(0.5, system::MAX_ZOOM);
         self.pan_t *= z1 / self.zoom_t;
         self.zoom_t = z1;
@@ -1007,6 +1074,11 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
                 if i.key_pressed(egui::Key::P) {
                     st.toggle_chrono();
                 }
+                // Constelações ↔ Galáxia; de outro arranjo, vai para o Céu já na Galáxia.
+                if i.key_pressed(egui::Key::O) && st.warp.is_none() {
+                    st.galaxy = !st.in_galaxy();
+                    st.switch_mode(Mode::Synergy, i.time);
+                }
                 for (k, key) in [egui::Key::Num1, egui::Key::Num2, egui::Key::Num3, egui::Key::Num4].into_iter().enumerate() {
                     if i.key_pressed(key) {
                         st.switch_mode(Mode::ALL[k], i.time);
@@ -1028,6 +1100,8 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
             st.tour = None;
         } else if st.sys.pick.is_some() {
             st.sys.pick = None;
+        } else if st.sys.w > 0.0 && st.in_galaxy() {
+            st.fib.zoom_to(fib::FOCUS_ZOOM);
         } else if st.sys.w > 0.0 {
             // Fora do sistema: a câmera volta exatamente para onde estava antes do mergulho.
             let (z, pan) = st.sys.back.unwrap_or((system::ENTER * 0.6, st.pan_t * 0.6 / st.zoom_t.max(1.0)));
@@ -1049,6 +1123,8 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
             st.weapon = None;
         } else if st.route.is_some() {
             st.route = None;
+        } else if st.sel.is_none() && st.in_galaxy() {
+            st.fib.settle();
         } else if st.sel.is_none() && st.depth.tilt_t > 0.0 {
             st.depth.tilt_t = 0.0;
         } else {
@@ -1091,7 +1167,7 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
         plot = area.shrink(16.0);
     }
 
-    let (focus, why) = crate::perf::span("céu · canvas (total)", || canvas(ui, cx, &lib, st, area, plot, &matches));
+    let (focus, why) = crate::perf::span("céu · canvas (total)", || fib_view::frame(ui, cx, &lib, st, area, plot, &matches));
 
     st.blocked.clear();
     st.blocked.extend(obs);
@@ -1172,6 +1248,8 @@ fn tour_go(st: &mut SkyState, k: usize, now: f64) {
     }
     let k = k % n;
     let hub = graph.groups[k].0;
+    // O passeio é pelas constelações: da Galáxia, volta para elas.
+    st.galaxy = false;
     st.tour = Some((k, now));
     st.select(Some(hub), now);
     st.fly = Some(hub);

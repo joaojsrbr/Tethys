@@ -28,7 +28,8 @@ fn mode_key(m: Mode) -> &'static str {
 
 /// O estado de agora como fragmento (`#ceu?...`).
 pub(super) fn encode(st: &SkyState) -> String {
-    let mut s = format!("#ceu?modo={}", mode_key(st.mode));
+    // A Galáxia é o outro desenho do Céu: no link, um modo próprio.
+    let mut s = format!("#ceu?modo={}", if st.in_galaxy() { "galaxia" } else { mode_key(st.mode) });
     if let Some(id) = st.sel {
         s.push_str(&format!("&foco={id}"));
     }
@@ -46,6 +47,8 @@ pub(super) fn encode(st: &SkyState) -> String {
 #[derive(Debug, PartialEq)]
 pub(super) struct Wanted {
     mode: Option<Mode>,
+    /// `modo=galaxia` liga a Galáxia de Fibonacci e `modo=ceu` a desliga (os dois são o Céu).
+    galaxy: Option<bool>,
     focus: Option<u32>,
     layers: Option<Vec<usize>>,
     /// `data=AAAA-MM-DD`: abre a máquina do tempo nesse dia (meio-dia UTC, longe da virada).
@@ -66,13 +69,18 @@ pub(super) fn parse(h: &str) -> Option<Wanted> {
     let h = h.trim_start_matches('#');
     let rest = h.strip_prefix("ceu")?;
     let q = rest.strip_prefix('?').unwrap_or("");
-    let mut w = Wanted { mode: None, focus: None, layers: None, date: None };
+    let mut w = Wanted { mode: None, galaxy: None, focus: None, layers: None, date: None };
     for kv in q.split('&').filter(|s| !s.is_empty()) {
         let (k, v) = kv.split_once('=').unwrap_or((kv, ""));
         match k {
             "modo" => {
+                w.galaxy = match v {
+                    "ceu" => Some(false),
+                    "galaxia" => Some(true),
+                    _ => None,
+                };
                 w.mode = match v {
-                    "ceu" => Some(Mode::Synergy),
+                    "ceu" | "galaxia" => Some(Mode::Synergy),
                     "linha" => Some(Mode::Timeline),
                     "elementos" => Some(Mode::Elements),
                     "convocacoes" => Some(Mode::Galaxy),
@@ -93,6 +101,9 @@ pub(super) fn apply(st: &mut SkyState, w: Wanted, t: f64) {
     if let Some(m) = w.mode {
         st.switch_mode(m, t);
     }
+    if let Some(g) = w.galaxy {
+        st.galaxy = g;
+    }
     if let Some(ls) = w.layers {
         for (k, on) in st.layers.iter_mut().enumerate() {
             *on = ls.contains(&k);
@@ -102,8 +113,9 @@ pub(super) fn apply(st: &mut SkyState, w: Wanted, t: f64) {
         st.select(Some(id), t);
         st.fly = Some(id);
     }
-    // A data não passa de hoje: a régua acaba em hoje.
-    st.chrono = w.date.map(|d| super::chrono::Chrono { t: d.min(crate::views::convene::now_unix()) as f64, playing: false });
+    // A data não passa de hoje: a régua acaba em hoje. A Galáxia não tem régua (o peso é o de hoje).
+    let date = w.date.filter(|_| !st.in_galaxy());
+    st.chrono = date.map(|d| super::chrono::Chrono { t: d.min(crate::views::convene::now_unix()) as f64, playing: false });
 }
 
 /// Endereço completo para copiar.
@@ -196,16 +208,32 @@ mod tests {
         let h = encode(&st);
         assert_eq!(h, "#ceu?modo=elementos&foco=1404&camadas=0.2");
         let w = parse(&h).unwrap();
-        assert_eq!(w, Wanted { mode: Some(Mode::Elements), focus: Some(1404), layers: Some(vec![0, 2]), date: None });
+        assert_eq!(w, Wanted { mode: Some(Mode::Elements), galaxy: None, focus: Some(1404), layers: Some(vec![0, 2]), date: None });
     }
 
     #[test]
     fn link_tolerante() {
         assert_eq!(parse("#catalogo"), None);
         let w = parse("ceu?foco=abc&camadas=1.999.x&modo=?&data=2024-13-01").unwrap();
-        assert_eq!(w, Wanted { mode: None, focus: None, layers: Some(vec![1]), date: None });
+        assert_eq!(w, Wanted { mode: None, galaxy: None, focus: None, layers: Some(vec![1]), date: None });
         assert!(parse("#ceu").is_some());
         assert_eq!(parse("#ceu?data=2024-05").unwrap().date, None);
+    }
+
+    #[test]
+    fn link_da_galaxia_ida_e_volta() {
+        let st = SkyState { mode: Mode::Synergy, galaxy: true, sel: Some(1404), layers: [false; N_LAYERS], ..Default::default() };
+        let h = encode(&st);
+        assert_eq!(h, "#ceu?modo=galaxia&foco=1404&camadas=");
+        let mut outro = SkyState::default();
+        apply(&mut outro, parse(&h).unwrap(), 0.0);
+        assert!(outro.in_galaxy());
+        assert_eq!(outro.sel, Some(1404));
+        // O link do Céu volta às constelações, e a data não abre a régua dentro da Galáxia.
+        apply(&mut outro, parse("#ceu?modo=galaxia&data=2024-05-23").unwrap(), 1.0);
+        assert!(outro.in_galaxy() && outro.chrono.is_none());
+        apply(&mut outro, parse("#ceu?modo=ceu").unwrap(), 2.0);
+        assert!(!outro.in_galaxy());
     }
 
     #[test]

@@ -40,6 +40,8 @@ pub(super) fn open(st: &mut SkyState, main: u32, now: f64) -> bool {
     if cands.len() < 2 {
         return false;
     }
+    // O instrumento é das constelações: na Galáxia, abre lá.
+    st.galaxy &= st.mode != Mode::Synergy;
     let pair = pair_map(&graph);
     // Começa no melhor trio (abre já travado; trocar mostra as alternativas).
     let (i, j) = best(&pair, main, &cands).1;

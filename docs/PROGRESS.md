@@ -1,8 +1,8 @@
 # Estado do projeto
 
-> Atualizado em 2026-12-23, depois da versão **0.1.9** (o refinamento do app inteiro e a Rotação
-> ao vivo ainda não saíram numa versão). O que mudou em cada versão está no
-> [CHANGELOG](CHANGELOG.md); este arquivo diz onde o projeto está e o que falta.
+> Atualizado em 2026-12-23, na versão **0.2.0** (a Galáxia, a Rotação ao vivo e o refinamento do
+> app inteiro). O que mudou em cada versão está no [CHANGELOG](CHANGELOG.md); este arquivo diz onde
+> o projeto está e o que falta.
 > O histórico das fases antigas (protótipo HTML e Bloom 4 a 7) fica no git.
 
 ## O que existe
@@ -12,7 +12,7 @@ sincronizada das fontes e guardada localmente.
 
 | Área | Tela | Doc |
 |---|---|---|
-| Início | **Céu do Tethys**: quatro arranjos (Céu, Linha do tempo, Elementos, Convocações), camadas de relação, constelações por facção, zoom até o sistema da estrela, máquina do tempo, céu em profundidade, minijogos e modo cinema | [SKY.md](SKY.md) |
+| Início | **Céu do Tethys**: quatro arranjos (Céu, Linha do tempo, Elementos, Convocações), a **Galáxia** (anéis de Fibonacci em volta do buraco negro), camadas de relação, constelações por facção, zoom até o sistema da estrela, máquina do tempo, céu em profundidade, minijogos e modo cinema | [SKY.md](SKY.md) |
 | Arquivo | Resonators (catálogo e ficha completa), Armas, Echoes e Sonatas, Inimigos | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Planejamento | **Builds** (sistema de ecos do jogo, metas do guia), **Equipes** (times com quem você tem), Plano de farm | — |
 | Conta | **Convene e pity** (histórico importado do jogo, planejador), exportar e importar a conta | [CONVENE.md](CONVENE.md) |
@@ -25,6 +25,8 @@ Distribuição: portátil (zip) e instalador (Inno Setup), gerados pelo CI na ta
 
 - **Seções "em breve"** na barra lateral: Calculadora de dano, Facções, Regiões, Linha do tempo
   e Glossário. A calculadora precisa de fórmula de fonte documentada; sem ela, não entra.
+- **O novo Céu:** a etapa 1 (a Galáxia e a gravidade em conjunto) saiu na 0.2.0. As etapas 2 a 6
+  estão em [CEU_NOVO.md](CEU_NOVO.md).
 - **Conferir na tela** o refinamento: Fontes, Configurações, Plano de farm, "Quem eu tenho" e o
   histórico do Convene, e o Tab em cada uma.
 - **Auto-update:** falta a etapa 6, assinatura ed25519 do manifesto

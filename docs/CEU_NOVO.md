@@ -1,6 +1,6 @@
 # O novo Céu do Tethys
 
-> **Proposta, esperando aprovação** (2026-12-23). Só o desenho novo do buraco negro já está no app.
+> **A etapa 1 está no app** (2026-12-23): a Galáxia e a gravidade em conjunto. O que ela faz de fato está em [SKY.md](SKY.md). As etapas 2 a 6 continuam como proposta.
 > Substitui a proposta da Maré, que só tratava das convocações. Esta trata do Céu inteiro: a ideia e a animação.
 > A Galáxia, com a gravidade e a câmera novas, está nas partes 5, 6 e 7.
 
@@ -211,7 +211,7 @@ Todo gesto forte tem consequência, e ela **leva tempo para chegar**. Arremessar
 | **Dá dois cliques** | Devolve todos de uma vez |
 | **Rola a roda em cima dele** | A câmera mergulha. A luz se curva, os anéis passam por trás, e insistindo você **atravessa e sai nas constelações**. Se parar antes, ele te empurra de volta |
 
-Engolir e resgatar já existem hoje na camada Buraco negro, e a lista de estrelas engolidas passa a ser a da Galáxia. **Ela não vale nas Constelações:** engolir alguém aqui não abre um buraco na figura de lá, onde só se engole a constelação inteira.
+**O disco é um só.** Quem entrou nele pelas Constelações está aqui, e vice-versa. Lá, arrastar leva a constelação inteira; com Ctrl, só a estrela.
 
 #### A poeira
 
@@ -263,7 +263,7 @@ Parado, o Céu mostra só os arranjos, a busca, o menu e a legenda do protagonis
 | Céu dividido | **Sai:** a lente Meus responde à mesma pergunta |
 | Cartão do céu e Copiar link | Um botão só, "Compartilhar" |
 | Modo cinema | Vira o descanso: depois de 2 min parado, os protagonistas se alternam |
-| Buraco negro de engolir | Passa a ser o próprio centro. Na Galáxia, engole uma estrela; nas Constelações, a constelação inteira. Nos outros arranjos, não há |
+| Buraco negro de engolir | **Feito:** é o próprio centro. Na Galáxia, engole uma estrela; nas Constelações, a constelação inteira ou, com Ctrl, uma estrela |
 | Os dois minijogos | Menu ☰, em "Brincar" |
 
 Inclinar, Laço, comparação, passeio e busca continuam como estão. Links antigos com `camadas=` abrem na lente equivalente.
@@ -325,7 +325,7 @@ Regras para todas:
 
 Cada uma termina com o app funcionando, um commit e a medição no F3.
 
-1. **A Galáxia e a gravidade em conjunto.** Na Galáxia: entrada, anéis, gravidade, ondas, buraco negro e câmera, com o peso vindo dos guias e de quem está em foco. Nas Constelações: a gravidade passa a mover a constelação inteira, e o buraco negro a engoli-la inteira. O resto do Céu fica como está. **Paro aqui para você ver no app.**
+1. **Feita. A Galáxia e a gravidade em conjunto.** Na Galáxia: entrada, anéis, gravidade, ondas, buraco negro e câmera, com o peso vindo dos guias e de quem está em foco. Nas Constelações: a gravidade move a constelação inteira, e o buraco negro a engole inteira. O resto do Céu ficou como estava.
 2. **A poeira e o protagonista.** Abertura, foco, abrir a ficha e voltar. Na Galáxia, a poeira passa a se juntar em quem pesa e a deixar o rastro do elemento. **Paro aqui também.** Se não convencer rodando de verdade, o resto não é feito.
 3. **As três alturas.** A cena da constelação e a personagem no centro do zoom infinito.
 4. **As lentes e a limpeza.** As 17 camadas viram 4, cada lente passa a mudar os pesos da Galáxia, e o trilho e o Observatório saem.

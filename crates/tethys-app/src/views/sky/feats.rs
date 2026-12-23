@@ -338,6 +338,9 @@ pub(super) struct Scene<'a> {
     pub timeline: f32,
     /// Câmera: centro do quadro, zoom e deslocamento (mundo → tela).
     pub cam: (Pos2, f32, Vec2),
+    /// Cauda em quem espera reprise. Na Galáxia as estrelas já deixam rastro: uma segunda cauda, em
+    /// outra direção, confundiria.
+    pub tails: bool,
 }
 
 impl Scene<'_> {
@@ -385,13 +388,13 @@ pub(super) fn under(p: &egui::Painter, ui: &egui::Ui, cx: &Ctx, lib: &Library, f
                             p.line_segment([sc.pos[i] + vec2(a0.cos(), a0.sin()) * rr, sc.pos[i] + vec2((a0 + 0.2).cos(), (a0 + 0.2).sin()) * rr], Stroke::new(1.0, with_alpha(STAR, 0.6 * hz)));
                         }
                     }
-                    When::Rerun(_) => {
+                    When::Rerun(_) if sc.tails => {
                         // Cometa que já passou: cauda apagada para fora do centro.
                         let dir = (sc.pos[i] - sc.plot.center()).normalized();
                         let tail = sc.pos[i] + dir * 26.0;
                         p.line_segment([sc.pos[i] + dir * (sc.radius[i] + 3.0), tail], Stroke::new(1.0, with_alpha(MUTED, 0.35 * hz)));
                     }
-                    When::Unknown => {}
+                    When::Rerun(_) | When::Unknown => {}
                 }
             }
         }
@@ -923,13 +926,17 @@ pub(super) fn panels(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     }
     items.push(("\u{e35a}  Poço dos desejos", "Quem você quer, a agenda e se o seu pity e Astrite dão conta", st.feats.well_open));
     items.push(("\u{e0f9}  Cartão do céu", "Salva uma imagem do céu como está, sem os controles", false));
+    // Os instrumentos das constelações (régua, lâmina, astrolábio, cinema) não aparecem na Galáxia.
+    let plain = !st.in_galaxy();
     // Só com parceiros nos guias (sem eles, o instrumento não teria o que mostrar).
-    if st.sel.is_some_and(|id| st.graph.as_ref().is_some_and(|g| g.neighbors(id).len() >= 2)) {
+    if plain && st.sel.is_some_and(|id| st.graph.as_ref().is_some_and(|g| g.neighbors(id).len() >= 2)) {
         items.push(("\u{e09f}  Astrolábio", "Os parceiros da estrela em foco voam para um anel em volta dela; clique em dois para montar o trio (tecla A)", st.astro.as_ref().is_some_and(super::astrolabe::active)));
     }
-    items.push(("\u{e09c}  Céu dividido", "Uma lâmina arrastável divide o céu: à direita, a lente do que você tem (ou dos favoritos)", st.split.is_some_and(|s| s.closing.is_none())));
-    items.push(("\u{e1f4}  Máquina do tempo", "Leva o céu para uma data: quem já tinha chegado, os banners abertos, a sua conta e o meta naquele dia (tecla P)", st.chrono.is_some()));
-    items.push(("\u{e29a}  Cinema", "O céu sem controles: a câmera passeia pelas constelações (tecla C; liga sozinho depois de 2 min parado)", false));
+    if plain {
+        items.push(("\u{e09c}  Céu dividido", "Uma lâmina arrastável divide o céu: à direita, a lente do que você tem (ou dos favoritos)", st.split.is_some_and(|s| s.closing.is_none())));
+        items.push(("\u{e1f4}  Máquina do tempo", "Leva o céu para uma data: quem já tinha chegado, os banners abertos, a sua conta e o meta naquele dia (tecla P)", st.chrono.is_some()));
+        items.push(("\u{e29a}  Cinema", "O céu sem controles: a câmera passeia pelas constelações (tecla C; liga sozinho depois de 2 min parado)", false));
+    }
     // Link só faz sentido na web (é um endereço do site); no app do Windows não aparece.
     if cfg!(target_arch = "wasm32") {
         items.push(("\u{e107}  Copiar link", "Copia o endereço deste céu: arranjo, estrela em foco e camadas", false));

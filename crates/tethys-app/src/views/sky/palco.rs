@@ -140,6 +140,53 @@ impl Palco {
         Rect::from_center_size(pos2(cx, cy) - pan, vec2(w, h))
     }
 
+    fn click(&mut self, q: Pos2, times: usize) {
+        self.mouse(q);
+        for _ in 0..times {
+            self.button(PointerButton::Primary, true);
+            self.button(PointerButton::Primary, false);
+        }
+    }
+
+    fn wheel(&mut self, lines: f32) {
+        self.queue.push(Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: vec2(0.0, lines), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel, modifiers: self.mods });
+        self.frame();
+    }
+
+    /// Entra na Galáxia pela tecla O e espera ela assentar.
+    fn galaxy(&mut self) {
+        self.key(Key::O);
+        self.run(9.0);
+        assert_eq!(self.st.fib.stage, fib::Stage::On);
+    }
+
+    fn still(&mut self, on: bool) {
+        self.ctx.data_mut(|d| d.insert_temp(egui::Id::unique(theme::REDUCE_MOTION), on));
+        self.frame();
+    }
+
+    /// Onde cada estrela está na tela agora.
+    fn all(&self) -> Vec<(u32, Pos2)> {
+        let lib = self.store.library.as_ref().unwrap();
+        lib.resonators.iter().filter_map(|r| Some((r.id, handoff::star_at(&self.ctx, r.id)?))).collect()
+    }
+
+    /// Onde está o buraco negro da Galáxia.
+    fn core(&self) -> Pos2 {
+        self.st.fib.view().at(Vec2::ZERO, 0.0).0
+    }
+
+    /// Uma estrela do anel `ring` da Galáxia que o mouse alcança (nada por cima dela).
+    fn on_ring(&self, ring: usize) -> u32 {
+        let f = &self.st.fib;
+        let v = f.view();
+        let at = |i: usize| v.at(f.orbs[i].p, 0.0).0;
+        let gap = if f.small { 18.0 } else { 40.0 };
+        let free = |i: &usize| (0..f.orbs.len()).all(|j| j == *i || !f.orbs[j].live() || at(j).distance(at(*i)) > gap) && !self.st.blocked.iter().any(|b| b.expand(30.0).contains(at(*i)));
+        let i = (0..f.orbs.len()).filter(|i| f.ring(*i) == Some(ring)).find(free).expect("estrela livre no anel");
+        f.orbs[i].m.id
+    }
+
     /// Um membro da constelação `g` e o nome dela.
     fn member(&self, g: usize) -> (u32, String) {
         let gr = self.st.graph.as_ref().unwrap();
@@ -205,4 +252,198 @@ fn palco_gesto_rapido_pega_a_estrela_e_nao_o_ceu() {
     let (pan, void) = (p.st.pan, p.plot().left_top() + vec2(4.0, 4.0));
     p.flick(void, void + vec2(90.0, 40.0));
     assert!((p.st.pan - pan - vec2(90.0, 40.0)).length() < 12.0, "o céu anda com a mão: {:?}", p.st.pan - pan);
+}
+
+#[test]
+#[ignore]
+fn palco_galaxia_responde_a_mao_e_devolve_o_ceu_igual() {
+    let mut p = Palco::new(1440.0, 900.0);
+    let (cam, before) = ((p.st.zoom, p.st.pan), p.all());
+    p.galaxy();
+    assert!(p.st.fib.orbs.iter().all(|o| o.live()), "todas nos anéis");
+
+    // Clique: a estrela escolhida, com os parceiros nos anéis de dentro. Esc desfaz.
+    let id = p.on_ring(3);
+    p.click(p.at(id), 1);
+    p.run(2.0);
+    assert_eq!(p.st.sel, Some(id));
+    let f = p.st.fib.index(id).unwrap();
+    assert_eq!((p.st.fib.focus, p.st.fib.ring(f)), (Some(f), Some(0)));
+    let first = p.st.fib.partners(f).next().map(|x| x.0);
+    assert!(first.is_none_or(|j| p.st.fib.ring(j) == Some(0)), "o parceiro mais forte fica no mesmo anel");
+    p.key(Key::Escape);
+    p.run(2.0);
+    assert_eq!((p.st.sel, p.st.fib.focus), (None, None));
+
+    // Arremesso para o vazio: volta ao anel, ninguém entra no buraco negro.
+    let id = p.on_ring(4);
+    let from = p.at(id);
+    let out = from + (from - p.core()).normalized() * 60.0;
+    p.flick(from, out);
+    p.run(6.0);
+    let i = p.st.fib.index(id).unwrap();
+    assert!(p.st.fib.settled(i) > 0.9 && p.st.swallowed.is_empty(), "volta ao anel");
+
+    // Até o buraco negro: ela entra, sozinha. O clique no ponto dela no disco devolve.
+    let id = p.on_ring(4);
+    let i = p.st.fib.index(id).unwrap();
+    p.drag(p.at(id), p.core());
+    p.run(2.0);
+    assert_eq!(p.st.swallowed, [id]);
+    assert!(p.st.eaten.is_empty() && p.st.fib.orbs[i].eaten);
+    // O ponto gira rápido: o mouse chega nele no quadro do clique.
+    let dot = |p: &Palco| p.st.fib.view().at(p.st.fib.orbs[i].p, 0.0).0;
+    p.mouse(dot(&p));
+    p.click(dot(&p), 1);
+    p.run(3.0);
+    assert!(p.st.swallowed.is_empty() && p.st.fib.orbs[i].live(), "o disco devolve");
+
+    // Segurar o buraco negro puxa a galáxia e, ao soltar, não abre nada.
+    p.mouse(p.core());
+    p.run(0.3);
+    p.button(PointerButton::Primary, true);
+    p.run(1.5);
+    assert!(p.st.fib.pull > 0.8, "puxou {}", p.st.fib.pull);
+    p.button(PointerButton::Primary, false);
+    p.run(3.0);
+    assert!(p.st.fib.pull < 0.1 && p.st.game.is_none() && p.st.hole_click.is_none());
+
+    // De volta: a câmera e cada estrela onde estavam.
+    p.mouse(pos2(-1.0, -1.0));
+    p.key(Key::O);
+    p.run(6.0);
+    assert!(!p.st.fib.showing() && !p.st.in_galaxy());
+    assert_eq!((p.st.zoom, p.st.pan), cam);
+    let after: HashMap<u32, Pos2> = p.all().into_iter().collect();
+    let far = before.iter().map(|(id, q)| after.get(id).map_or(f32::INFINITY, |a| a.distance(*q))).fold(0.0, f32::max);
+    assert!(far < 24.0, "uma estrela voltou {far} pontos longe");
+}
+
+#[test]
+#[ignore]
+fn palco_galaxia_mergulho_e_constelacao_engolida() {
+    let mut p = Palco::new(1440.0, 900.0);
+    // A constelação que está no buraco negro das constelações está no disco daqui também.
+    let n = p.st.graph.as_ref().unwrap().groups.len();
+    let (id, name) = p.member(n - 1);
+    let members = p.st.graph.as_ref().unwrap().groups[n - 1].1.clone();
+    p.drag(p.at(id), p.hole());
+    p.run(1.0);
+    assert_eq!(p.st.eaten, std::slice::from_ref(&name));
+    p.galaxy();
+    let in_hole: Vec<u32> = p.st.fib.orbs.iter().filter(|o| o.eaten).map(|o| o.m.id).collect();
+    assert!(in_hole.len() == members.len() && members.iter().all(|m| in_hole.contains(m)));
+    // Duplo clique devolve todas, e não abre os minijogos.
+    p.mouse(p.core());
+    p.run(0.3);
+    p.click(p.core(), 2);
+    p.run(3.0);
+    assert!(p.st.eaten.is_empty() && p.st.swallowed.is_empty() && p.st.game.is_none(), "{:?} {:?}", p.st.eaten, p.st.swallowed);
+    // Um clique só abre os minijogos.
+    p.click(p.core(), 1);
+    p.run(1.0);
+    assert!(p.st.game.is_some());
+    p.key(Key::Escape);
+    p.run(1.5);
+    assert!(p.st.game.is_none());
+    // Rolar em cima dele atravessa até as constelações, e o resto da rolagem não mexe no zoom delas.
+    let zoom = p.st.zoom_t;
+    p.mouse(p.core());
+    for _ in 0..40 {
+        p.wheel(2.0);
+        p.run(0.05);
+    }
+    p.run(4.0);
+    assert!(!p.st.in_galaxy() && !p.st.fib.showing(), "do outro lado, as constelações");
+    assert_eq!(p.st.zoom_t, zoom);
+    // Depois de uma pausa, a roda é do céu de novo.
+    p.wheel(2.0);
+    p.run(0.5);
+    assert!(p.st.zoom_t > zoom);
+}
+
+#[test]
+#[ignore]
+fn palco_galaxia_troca_de_arranjo_a_qualquer_hora() {
+    for (w, h) in [(1440.0, 900.0), (390.0, 844.0)] {
+        let mut p = Palco::new(w, h);
+        for wait in [0.05, 0.5, 1.4, 3.0, 5.0] {
+            for key in [Key::Num2, Key::Num3, Key::Num4, Key::O] {
+                p.key(Key::Num1);
+                if !p.st.in_galaxy() {
+                    p.key(Key::O);
+                }
+                p.run(wait);
+                p.key(key);
+                p.run(wait);
+            }
+        }
+        p.key(Key::Num1);
+        p.st.galaxy = true;
+        p.run(6.0);
+        assert_eq!(p.st.fib.stage, fib::Stage::On);
+        // Uma estrela pedida pela busca, e o filtro que a tira de cena.
+        let id = p.on_ring(2);
+        p.st.fly = Some(id);
+        p.run(2.0);
+        assert_eq!(p.st.fib.focus, p.st.fib.index(id));
+        let el = p.store.library.as_ref().unwrap().resonator(id).unwrap().element_id;
+        p.st.hidden = vec![el];
+        p.run(1.0);
+        assert!(p.st.fib.focus.is_none() && p.st.fib.orbs[p.st.fib.index(id).unwrap()].off);
+        p.st.hidden.clear();
+        p.run(3.0);
+        assert!(p.st.fib.orbs.iter().all(|o| o.live()));
+    }
+}
+
+#[test]
+#[ignore]
+fn palco_galaxia_com_reduzir_movimento_fica_parada() {
+    let mut p = Palco::new(1440.0, 900.0);
+    p.still(true);
+    p.key(Key::O);
+    p.run(0.2);
+    assert_eq!(p.st.fib.stage, fib::Stage::On);
+    let a = p.all();
+    p.run(3.0);
+    assert_eq!(a, p.all(), "nada se mexe sozinho");
+    let id = p.on_ring(3);
+    p.click(p.at(id), 1);
+    p.run(0.2);
+    assert_eq!(p.st.sel, Some(id));
+    p.drag(p.at(id), p.core());
+    p.run(0.2);
+    assert_eq!(p.st.swallowed, [id], "arrastar também vale com tudo parado");
+    p.key(Key::O);
+    p.run(0.2);
+    assert!(!p.st.fib.showing());
+}
+
+/// Zoom até o sistema da estrela em foco, ir a outra de lá de dentro, abrir a ficha e voltar.
+#[test]
+#[ignore]
+fn palco_galaxia_sistema_e_ficha() {
+    let mut p = Palco::new(1440.0, 900.0);
+    p.galaxy();
+    let id = p.on_ring(2);
+    p.click(p.at(id), 1);
+    p.run(1.5);
+    // Até o sistema, sem chegar ao zoom que já abre o cartão de um planeta (aí o Esc fecha ele antes).
+    while p.st.fib.zoom_target() < 18.0 {
+        p.mouse(p.at(id));
+        p.wheel(3.0);
+        p.run(0.05);
+    }
+    p.run(2.5);
+    assert_eq!(p.st.sys.id, Some(id));
+    assert!(p.st.sys.w > 0.9, "dentro do sistema: {}", p.st.sys.w);
+    let mid = p.st.fib.view().at(p.st.fib.orbs[p.st.fib.index(id).unwrap()].p, 0.0).0;
+    assert!(mid.x > 200.0 && mid.x < 1240.0 && mid.y > 100.0 && mid.y < 800.0, "no meio da tela: {mid:?}");
+    p.key(Key::Escape);
+    p.run(3.0);
+    assert!(p.st.sys.w < 0.01 && p.st.sel == Some(id), "Esc sai do sistema e fica na estrela: {} {:?} zoom {}", p.st.sys.w, p.st.sel, p.st.fib.zoom());
+    p.click(p.at(id), 2);
+    p.run(2.5);
+    assert!(p.actions.iter().any(|a| matches!(a, Action::Go(View::Resonator(x)) if *x == id)), "duplo clique abre a ficha");
 }
