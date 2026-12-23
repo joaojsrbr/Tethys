@@ -44,6 +44,8 @@ mod hud;
 mod inspector;
 pub mod link;
 mod meta;
+#[cfg(test)]
+mod palco;
 mod relations;
 mod split;
 mod summon;
@@ -98,8 +100,8 @@ pub enum Layer {
     Constellations,
     /// Via Láctea, cintilação e estrelas cadentes.
     Ambience,
-    /// Buraco negro: quem não tem laço nos guias orbita o disco; arraste estrelas até ele para
-    /// escondê-las, clique no disco para resgatar.
+    /// O buraco negro do centro engole: a constelação arrastada até ele (com Ctrl, só a estrela);
+    /// quem não tem laço nos guias já orbita o disco. Clique num ponto do disco para devolver.
     BlackHole,
     /// Os membros de cada constelação orbitam devagar a estrela do centro.
     Orbits,
@@ -171,8 +173,8 @@ impl Layer {
             Layer::Synergy => "Teia de sinergia: quem aparece junto nos mesmos guias (cosseno: guias juntos ÷ √(guias de cada um)). Liga as linhas de fundo, o tamanho por centralidade (PageRank, ◆) e os mais ligados. Desligue tudo para um céu limpo, só com as constelações.",
             Layer::Constellations => "Facções do jogo (a Afiliação do perfil oficial) como constelações: cada uma na sua região, traço curto entre vizinhas (árvore mínima), névoa e o nome da facção. ✦ = as 3 maiores. Com uma estrela em foco e a Equipe ligada, surgem as Constelações do Sentinela: o Time 1 e o Time 2 dela, unindo as facções de onde vêm. Clique no nome para voar até lá.",
             Layer::Ambience => "Via Láctea ao fundo, estrelas cintilando e, de tempos em tempos, uma estrela cadente que cai em alguém de verdade.",
-            Layer::BlackHole => "Um buraco negro num canto do céu. Arraste uma constelação até ele e ela entra inteira; clique num ponto do disco para devolvê-la. Estrela solta sem laço nenhum nos guias (ninguém leva para o time) já orbita o disco. Segure B para uma lente gravitacional no cursor. Em Elementos ele vai para o centro, os aglomerados orbitam em volta dele e as estrelas entram uma a uma.",
-            Layer::Orbits => "Tudo gira devagar em volta da singularidade central. No Céu, cada constelação gira rígida em volta da estrela-guia e orbita o centro; arraste uma até a singularidade para tirá-la da frente. Em Elementos, cada aglomerado faz o mesmo giro. Indisponível na Linha do tempo. Desligue para o céu parado.",
+            Layer::BlackHole => "O buraco negro do centro passa a engolir. No Céu, arraste uma constelação até ele e ela entra inteira; segurando Ctrl, vai só a estrela que você pegou. Em Elementos, entra uma estrela de cada vez. Clique num ponto do disco para devolver e dê um duplo clique no buraco para devolver tudo. Quem não tem laço nenhum nos guias (ninguém leva para o time) já orbita o disco. Segure B para uma lente gravitacional no cursor.",
+            Layer::Orbits => "Tudo gira devagar em volta do buraco negro do centro. No Céu, cada constelação gira rígida em volta da estrela-guia e orbita o centro. Em Elementos, cada aglomerado faz o mesmo giro. Indisponível na Linha do tempo. Desligue para o céu parado.",
             Layer::Meteors => "As 5★ de personagem do seu histórico de convocações (a conta importada por último no Convene): um anel por cópia e uma rachadura se alguma veio de 50/50 perdido. \"Reviver convocações\", na barra de baixo, toca o histórico em ordem, um meteoro por 5★.",
             Layer::Horizon => "A agenda de banners do Convene: halo pulsando em quem está em banner agora (com a data de fim), anel girando e contagem em quem já tem banner marcado, cauda apagada em quem espera reprise. Só 5★ em destaque têm data.",
             Layer::Fog => "Névoa sobre quem você ainda não tem (histórico de convocações, Rover e as marcações em Equipes). Quem chegou desde a última visita ao céu estoura numa supernova.",
@@ -193,8 +195,8 @@ impl Layer {
             Layer::Synergy => "Linhas de quem aparece junto nos guias",
             Layer::Constellations => "Facções do jogo como constelações",
             Layer::Ambience => "Via Láctea, cintilação e estrelas cadentes",
-            Layer::BlackHole => "Engole a constelação que você leva até ele",
-            Layer::Orbits => "O céu gira em volta da singularidade",
+            Layer::BlackHole => "O centro engole o que você arrasta até ele",
+            Layer::Orbits => "O céu gira em volta do centro",
             Layer::Meteors => "Suas 5★ convocadas, como crateras",
             Layer::Horizon => "Quem está ou vai entrar em banner",
             Layer::Fog => "Névoa em quem você não tem",
@@ -390,9 +392,9 @@ struct SkyPrefs {
     /// Índice em `ORBIT_SPEEDS`.
     #[serde(default)]
     orbit_speed: u8,
-    /// Constelações dentro do buraco negro (nome, e se é o da camada; senão, o do centro).
+    /// Constelações inteiras dentro do buraco negro (pelo nome).
     #[serde(default)]
-    eaten: Vec<(String, bool)>,
+    eaten_sets: Vec<String>,
 }
 
 const PREFS_KEY: &str = "sky_prefs";
@@ -413,7 +415,7 @@ impl SkyState {
             new_seen: self.new_seen.clone(),
             new_sync: self.new_sync,
             orbit_speed: self.orbit_speed,
-            eaten: self.eaten.clone(),
+            eaten_sets: self.eaten.clone(),
         }
     }
     fn apply(&mut self, p: SkyPrefs) {
@@ -451,7 +453,7 @@ impl SkyState {
         self.new_seen = p.new_seen;
         self.new_sync = p.new_sync;
         self.orbit_speed = p.orbit_speed.min(ORBIT_SPEEDS.len() as u8 - 1);
-        self.eaten = p.eaten;
+        self.eaten = p.eaten_sets;
         if layers.len() == N_LAYERS {
             self.layers.copy_from_slice(&layers);
         }
@@ -514,8 +516,8 @@ pub struct SkyState {
     idle_t: f64,
     /// A gravidade das constelações, cada uma um corpo só (ver `gravity.rs`).
     grav: gravity::Gravity,
-    /// Constelações dentro do buraco negro: nome, e se é o da camada (senão, o do centro).
-    eaten: Vec<(String, bool)>,
+    /// Constelações inteiras dentro do buraco negro, pelo nome (quem entrou só, em `swallowed`).
+    eaten: Vec<String>,
     /// Máquina do tempo aberta (a data do céu).
     chrono: Option<chrono::Chrono>,
     /// Quem ainda não existia na data da máquina do tempo (refeito por quadro).
@@ -591,7 +593,7 @@ pub struct SkyState {
     /// Estrelas novas do último sync já vistas (focadas ou abertas) e de qual sync é a lista.
     new_seen: Vec<u32>,
     new_sync: u64,
-    /// Minijogo aberto (clique na singularidade ou no buraco negro).
+    /// Minijogo aberto (clique no buraco negro).
     game: Option<games::Game>,
     /// Camadas abertas dentro da barra de cima.
     layers_open: bool,

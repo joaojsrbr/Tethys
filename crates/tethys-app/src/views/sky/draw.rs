@@ -120,9 +120,12 @@ pub(super) fn hold_thread(p: &egui::Painter, star: Pos2, hand: Pos2, col: Color3
     p.extend(grains.collect::<Vec<_>>());
 }
 
-/// Raio do horizonte da singularidade central, em volta da qual o Céu inteiro gira. O disco cabe
-/// na zona proibida das órbitas (64 × 34 pontos): nenhuma estrela passa por cima dele.
+/// Raio do horizonte do buraco negro do centro (com zoom 1×), em volta do qual o Céu inteiro gira.
+/// O disco cabe na zona proibida das órbitas (64 × 34 pontos): nenhuma estrela passa por cima dele.
 pub(super) const CORE_R: f32 = 16.0;
+
+/// Até quantos raios do centro soltar uma estrela conta como jogar no buraco negro.
+pub(super) const HOLE_REACH: f32 = 3.4;
 
 /// Ease-out com um leve passo além do fim (o retrato "chega" com peso).
 pub(super) fn back_out(t: f32) -> f32 {

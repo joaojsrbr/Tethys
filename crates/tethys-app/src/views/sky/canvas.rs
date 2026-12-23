@@ -87,7 +87,9 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     let panning = resp.dragged_by(egui::PointerButton::Primary) || resp.dragged_by(egui::PointerButton::Middle);
     if panning && ptr_raw.is_some() && st.drag_star.is_none() && st.grav.hold.is_none() && !lassoing {
         st.follow = None;
-        let d = resp.drag_delta();
+        // No quadro em que o arrasto começa o céu espera: primeiro se vê se a mão pegou uma estrela
+        // (com o céu já andando, ela escapava de um gesto rápido). Ninguém pego: anda lá embaixo.
+        let d = if resp.drag_started() { Vec2::ZERO } else { resp.drag_delta() };
         st.pan_t += d;
         st.pan = st.pan_t;
         // Velocidade do arrasto, suavizada: um quadro parado no fim já "freia" a inércia.
@@ -274,8 +276,6 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     let to_w = |m: Mode| if st.mode == m { 1.0 } else { 0.0 };
     let w_orb = if reduced { 0.0 } else { layer_k(Layer::Orbits) * (to_w(Mode::Synergy) + to_w(Mode::Elements)) };
     let w_orb_draw = if reduced { 0.0 } else { layer_k(Layer::Orbits) * (mode_w(Mode::Synergy) + mode_w(Mode::Elements)).min(1.0) };
-    // Em Elementos o buraco negro ocupa o centro (é ele que os aglomerados orbitam).
-    let hole_center = mode_w(Mode::Elements);
     // Pesos dos passes de órbita (calculados aqui: o bloco das órbitas escreve em `st`).
     let k_orb = if reduced { 0.0 } else { layer_k(Layer::Orbits) };
     let (w_orb_sky, w_orb_el) = (k_orb * to_w(Mode::Synergy), k_orb * to_w(Mode::Elements));
@@ -286,35 +286,29 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     laps.lap("céu · decoração");
     // --- Buraco negro ---
     // Quem não tem laço nenhum nos guias (ninguém leva para o time) e quem você jogou nele orbitam
-    // o disco de acreção, num canto do arranjo longe das estrelas. Entrar é uma espiral; o
-    // resgate (clique) devolve a estrela ao lugar dela pelo caminho inverso.
+    // o disco de acreção. Entrar é uma espiral; o resgate (clique) devolve a estrela ao lugar dela
+    // pelo caminho inverso.
     // Sem nenhum laço no grafo (guias não sincronizados, como na web, onde o servidor deles bloqueia
     // o navegador) não há como saber quem ficou de fora: ninguém é esquecido.
-    // Nas constelações ninguém sai da figura: só vai para o disco quem não tem constelação, e o que
-    // se joga nele é a constelação inteira (`st.eaten`, na parte da gravidade).
+    // Nas constelações, arrastar leva a constelação inteira (`st.eaten`, na parte da gravidade); com
+    // Ctrl, vai só aquela estrela (`st.swallowed`). Quem tem constelação nunca é esquecido.
     let sky = st.mode == Mode::Synergy;
     let set_of: HashMap<u32, usize> = graph.groups.iter().enumerate().flat_map(|(g, (_, m, _))| m.iter().map(move |id| (*id, g))).collect();
     let forgotten = |id: u32| !graph.edges.is_empty() && graph.neighbors(id).is_empty() && !st.rescued.contains(&id);
-    let sinks = |id: u32| if sky { !set_of.contains_key(&id) && forgotten(id) } else { st.swallowed.contains(&id) || forgotten(id) };
+    let sinks = |id: u32| st.swallowed.contains(&id) || (forgotten(id) && !(sky && set_of.contains_key(&id)));
     let mut in_hole: Vec<usize> = if w_bh > 0.01 { stars.iter().enumerate().filter(|(_, s)| sinks(s.r.id)).map(|(i, _)| i).collect() } else { vec![] };
-    let hole_u = {
-        // Canto mais vazio do arranjo atual (o de destino, para não pular no meio do voo).
-        let free = |u: Pos2| stars.iter().enumerate().filter(|(i, _)| !in_hole.contains(i)).map(|(_, s)| unit_in(st.mode, s).distance(u)).fold(f32::MAX, f32::min);
-        let corner = [pos2(0.05, 0.93), pos2(0.95, 0.93), pos2(0.95, 0.07), pos2(0.05, 0.07)].into_iter().max_by(|a, b| free(*a).total_cmp(&free(*b))).unwrap_or(pos2(0.95, 0.93));
-        // Em Elementos ele desliza do canto para o centro (e volta), junto com o voo do arranjo.
-        corner.lerp(pos2(0.5, 0.5), smooth(hole_center))
-    };
-    let hole = to_screen(world_of(hole_u));
-    let hr = (12.0 * zoom.sqrt()).clamp(9.0, 24.0);
-    // Lugar no disco de um buraco negro (centro e raio): a k-ésima estrela, a partir do ângulo `a`.
-    let disc_at = |at: Pos2, hr: f32, k: usize, a: f32, id: u32| -> Pos2 {
+    // Um só, no centro: o céu gira em volta dele e é ele que engole.
+    let hole = to_screen(world_of(pos2(0.5, 0.5)));
+    let hr = (CORE_R * zoom.sqrt()).clamp(11.0, 26.0);
+    // Lugar no disco da k-ésima estrela, espalhadas pelo ângulo áureo: ninguém muda de lugar
+    // quando chega mais gente.
+    let orbit = |k: usize, id: u32| -> Pos2 {
         let ring = (k % 3) as f32;
-        let rr = hr * (2.2 + 0.9 * ring);
+        let rr = hr * (1.75 + 0.7 * ring);
         let w = if reduced { 0.0 } else { 0.45 / (1.0 + 0.6 * ring) };
-        let a = a + Rng::new(id as u64 + 11).next() * 0.7 + now * w;
-        at + vec2(a.cos() * rr, a.sin() * rr * 0.42)
+        let a = k as f32 * 2.399_963 + Rng::new(id as u64 + 11).next() * 0.7 + now * w;
+        hole + vec2(a.cos() * rr, a.sin() * rr * 0.42)
     };
-    let orbit = |k: usize, m: usize, id: u32| disc_at(hole, hr, k, k as f32 / m.max(1) as f32 * TAU, id);
     st.hole_anim.retain(|_, (t0, _)| t_now - *t0 < 1.3);
     let spiral = |from: Pos2, to: Pos2, k: f32| -> Pos2 {
         let e = smooth(k);
@@ -323,7 +317,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     };
     for (k, &i) in in_hole.iter().enumerate() {
         let id = stars[i].r.id;
-        let target = orbit(k, in_hole.len(), id);
+        let target = orbit(k, id);
         let pos = match st.hole_anim.get(&id) {
             // Solta perto do buraco: entra em espiral de fora do disco até a órbita.
             Some((t0, true)) => spiral(hole + (target - hole) * 2.2, target, ((t_now - t0) / 1.1) as f32),
@@ -335,7 +329,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     for (id, (t0, entering)) in st.hole_anim.iter() {
         if !*entering {
             if let Some(i) = idx_of(*id).filter(|i| !in_hole.contains(i)) {
-                let from = orbit(0, 1, *id);
+                let from = orbit(0, *id);
                 screen[i] = spiral(from, screen[i], ((t_now - t0) / 1.1) as f32);
             }
         }
@@ -553,7 +547,8 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
         // segue o disco, mais larga que alta); quem cai dentro é empurrado para a borda.
         for &i in &free {
             let d = screen[i] - core;
-            let (ex, ey) = (64.0 + stars[i].size * scale, 34.0 + stars[i].size * scale);
+            let grow = hr / CORE_R;
+            let (ex, ey) = (64.0 * grow + stars[i].size * scale, 34.0 * grow + stars[i].size * scale);
             let k = ((d.x / ex).powi(2) + (d.y / ey).powi(2)).sqrt();
             if k < 1.0 {
                 let dir = if d.length() > 0.5 { d } else { vec2(1.0, -0.4) };
@@ -607,7 +602,10 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     // está parado (1 = em repouso): em movimento, a separação entre estrelas não empurra ninguém.
     let mut pres = vec![1.0f32; stars.len()];
     let mut calm = vec![1.0f32; stars.len()];
-    let sky_ptr = st.grav.hold.and_then(|h| {
+    // Com Ctrl, o puxão é numa estrela só: a mão larga o conjunto (ele volta ao lugar) sem soltar a
+    // estrela, e largar a tecla o traz de novo.
+    let solo = sky && w_bh > 0.5 && ui.input(|i| i.modifiers.command);
+    let sky_ptr = st.grav.hold.filter(|_| !solo).and_then(|h| {
         let q = ui.input(|i| i.pointer.interact_pos().or(i.pointer.hover_pos()))?;
         Some(to_sky(depth::unproject(q, graph.height.get(&h.star).copied().unwrap_or(0.0) * lift_px, c0, st.depth.tilt, focal)))
     });
@@ -615,6 +613,8 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
         st.grav.clear();
     }
     // Os conjuntos só são montados quando algo se move (ou alguém está no buraco negro).
+    // Quem já está no disco por conta própria fica fora do conjunto: a figura se mexe sem ela.
+    let alone = in_hole.clone();
     let mut sets: Vec<gravity::Set> = vec![];
     let mut set_ix: Vec<Vec<usize>> = vec![];
     if sky {
@@ -626,42 +626,35 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
             }
         }
         if st.grav.busy() || !st.eaten.is_empty() {
-            (sets, set_ix) = star_sets(&graph, &stars, &set_of, &st.bones, |i| to_sky(screen[i]));
+            (sets, set_ix) = star_sets(&graph, &stars, &set_of, &st.bones, &alone, |i| to_sky(screen[i]));
         }
     }
     if !sets.is_empty() {
-        let gone: Vec<usize> = (0..sets.len()).filter(|g| graph.groups.get(*g).is_some_and(|x| st.eaten.iter().any(|e| e.0 == x.2)) || set_ix[*g].iter().any(|i| in_hole.contains(i))).collect();
+        let eaten = |g: usize| w_bh > 0.01 && graph.groups.get(g).is_some_and(|x| st.eaten.contains(&x.2));
+        let gone: Vec<usize> = (0..sets.len()).filter(|g| eaten(*g) || sets[*g].ids.is_empty()).collect();
         if !reduced {
             st.grav.step(&sets, &graph.bridges, sky_ptr, &gone, dt, t_now);
         }
         let w_sky = mode_w(Mode::Synergy);
-        // Quem mora em cada buraco negro: 0 = o do centro, 1 = o da camada.
-        let mut homes: [Vec<usize>; 2] = [vec![], in_hole.clone()];
-        let side = |g: usize| graph.groups.get(g).and_then(|x| st.eaten.iter().find(|e| e.0 == x.2)).map(|e| usize::from(if e.1 { w_bh > 0.01 } else { w_orb_draw <= 0.01 }));
+        // Quantas já têm lugar no disco (as que entraram sozinhas vêm primeiro).
+        let mut seats = alone.len();
         for g in 0..sets.len() {
             let off = if reduced { vec![Vec2::ZERO; sets[g].ids.len()] } else { st.grav.offsets(g, &sets[g]) };
-            let at = side(g);
+            let inside = eaten(g);
             for (k, &i) in set_ix[g].iter().enumerate() {
                 screen[i] += off[k] * zoom;
                 calm[i] = (1.0 - off[k].length() * zoom / 40.0).clamp(0.0, 1.0);
-                let here = if reduced { f32::from(at.is_none()) } else { st.grav.presence(g, k, at.is_some(), t_now) };
-                if here >= 1.0 {
+                let here = if reduced { f32::from(!inside) } else { st.grav.presence(g, k, inside, t_now) };
+                if here >= 1.0 || w_bh <= 0.01 {
                     continue;
                 }
-                // Voltando, o conjunto já saiu da lista: parte do buraco negro de onde estava.
-                let s = at.unwrap_or(usize::from(st.grav.at_layer(g)));
-                let (c, r, w) = if s == 1 { (hole, hr, w_bh) } else { (core, CORE_R, w_orb_draw) };
-                if w <= 0.01 {
-                    continue;
-                }
-                // Espalhadas pelo ângulo áureo: ninguém muda de lugar quando chega mais gente.
-                let seat = disc_at(c, r, homes[s].len(), homes[s].len() as f32 * 2.399_963, stars[i].r.id);
-                homes[s].push(i);
-                pres[i] = 1.0 - w * w_sky * (1.0 - here);
+                let seat = orbit(seats, stars[i].r.id);
+                seats += 1;
+                pres[i] = 1.0 - w_bh * w_sky * (1.0 - here);
                 // Espiral até o disco: o raio encolhe e o ângulo acelera perto do fim.
                 let q = 1.0 - pres[i];
-                let d = Vec2::angled((screen[i] - c).angle() + q * q * 3.4) * (screen[i] - c).length();
-                screen[i] = c + d * pres[i] + (seat - c) * q;
+                let d = Vec2::angled((screen[i] - hole).angle() + q * q * 3.4) * (screen[i] - hole).length();
+                screen[i] = hole + d * pres[i] + (seat - hole) * q;
                 stars[i].size *= egui::lerp(0.5..=1.0, pres[i]);
                 calm[i] = 0.0;
                 if pres[i] < 0.02 {
@@ -789,30 +782,19 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
                 p.line_segment([ell(r, t0), ell(r, t1)], Stroke::new(0.6 + 1.2 * fade, with_alpha(*col, 0.38 * fade * a)));
             }
         }
-        // Em Elementos, com a camada Buraco negro, o próprio buraco negro (o de engolir) é o
-        // centro: a singularidade decorativa some para não haver dois.
-        let sa = a * (1.0 - smooth(hole_center) * w_bh);
+        // Sem a camada Buraco negro, ele fica só como o eixo do giro: o mesmo desenho, sem engolir.
+        let sa = a * (1.0 - w_bh);
         if sa > 0.01 {
-            hole_halo(&p, plane(core), CORE_R, sa);
-            holes.push((plane(core), CORE_R, sa, sky && st.grav.hold.is_some()));
-        }
-        let hit = Rect::from_center_size(plane(core), Vec2::splat(44.0));
-        let cresp = ui.interact(hit, egui::Id::unique("sky_tethys_core"), Sense::click());
-        if cresp.hovered() && sa > 0.01 {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
-        // Com uma constelação dentro, o clique a devolve; vazio, abre o minijogo.
-        let inside = st.eaten.iter().rev().find(|e| sky && !(e.1 && w_bh > 0.01)).map(|e| e.0.clone());
-        let what = match (&inside, sky) {
-            (Some(n), _) => format!("**{n}** está aqui dentro.\nO céu inteiro gira em volta deste buraco negro, como um disco."),
-            (None, true) => "O céu inteiro gira em volta deste buraco negro, como um disco. Arraste uma constelação até ele para tirá-la da frente: ela entra inteira.\nA camada **Órbitas** desliga o giro.".to_string(),
-            (None, false) => "Cada aglomerado gira em volta deste buraco negro. A camada **Órbitas** desliga o giro.".to_string(),
-        };
-        let act = if inside.is_some() { "Clique: devolve a constelação" } else { "Clique: minijogo \"Quem é essa estrela?\"" };
-        if super::rich_tip(cresp, Some("Centro do Céu"), "Singularidade central", &what, Some(act)).clicked() && sa > 0.01 {
-            match inside {
-                Some(n) => free_set(st, &graph, &stars, &set_of, &n, false, t_now),
-                None => st.game = Some(games::Game::new(games::Kind::Quiz, core, t_now, lib)),
+            hole_halo(&p, hole, hr, sa);
+            holes.push((hole, hr, sa, false));
+            let hit = Rect::from_center_size(hole, Vec2::splat(44.0));
+            let cresp = ui.interact(hit, egui::Id::unique("sky_tethys_core"), Sense::click());
+            if cresp.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            let what = "Tudo gira em volta dele. Com a camada **Buraco negro** ligada, ele também engole o que você arrasta até aqui.\nA camada **Órbitas** desliga o giro.";
+            if super::rich_tip(cresp, Some("Centro do Céu"), "Buraco negro", what, Some("Clique: minijogos")).clicked() {
+                st.game = Some(games::Game::new(games::Kind::Quiz, hole, t_now, lib));
             }
         }
     }
@@ -842,7 +824,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
             if let Some((t0, true)) = st.hole_anim.get(&id) {
                 let kk = ((t_now - t0) / 1.1) as f32;
                 jet = jet.max((1.0 - (kk - 0.6).abs() / 0.5).clamp(0.0, 1.0));
-                let target = orbit(k, in_hole.len(), id);
+                let target = orbit(k, id);
                 let from = hole + (target - hole) * 2.2;
                 let tail: Vec<Pos2> = (0..10).map(|j| spiral(from, target, (kk - j as f32 * 0.03).max(0.0))).collect();
                 p.add(egui::Shape::line(tail, Stroke::new(2.0, with_alpha(mix(stars[i].color, HOLE, 0.5), 0.5 * (1.0 - kk).max(0.0)))));
@@ -875,9 +857,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     if w_bh > 0.01 {
         hole_halo(&p, hole, hr, w_bh);
         holes.push((hole, hr, w_bh, st.drag_star.is_some() || (sky && st.grav.hold.is_some())));
-        // Só quem está neste (as constelações podem estar no do centro).
-        let here: Vec<usize> = in_hole.iter().copied().filter(|i| !sky || screen[*i].distance(hole) < hr * 5.0).collect();
-        let n_in = here.len();
+        let n_in = in_hole.len();
         let g = p.layout_no_wrap(if n_in == 0 { "buraco negro".to_string() } else { format!("buraco negro · {n_in}") }, FontId::proportional(FS_LABEL - 1.0), with_alpha(mix(FAINT, HOLE, 0.35), 0.85 * w_bh));
         // Embaixo, em cima ou dos lados: o lado com menos estrelas por perto (antes ficava
         // sempre embaixo, em cima da constelação vizinha).
@@ -920,8 +900,8 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
                 ui.ctx().request_repaint();
             }
         }
-        if hresp.double_clicked() && !here.is_empty() {
-            for &i in here.iter().filter(|i| !(sky && set_of.contains_key(&stars[**i].r.id))) {
+        if hresp.double_clicked() && !in_hole.is_empty() {
+            for &i in &alone {
                 let id = stars[i].r.id;
                 if !st.swallowed.contains(&id) && !st.rescued.contains(&id) {
                     st.rescued.push(id);
@@ -929,24 +909,23 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
                 st.hole_anim.insert(id, (t_now, false));
             }
             if sky {
-                for (name, _) in st.eaten.clone().iter().filter(|e| e.1) {
-                    free_set(st, &graph, &stars, &set_of, name, true, t_now);
+                for name in st.eaten.clone() {
+                    free_set(st, &graph, &stars, &set_of, &alone, &name, t_now);
                 }
-            } else {
-                st.swallowed.clear();
             }
+            st.swallowed.clear();
             st.hole_burst = Some(t_now);
         }
         hresp.on_hover_ui(|ui| {
             super::tip_title(ui, "Buraco negro", Some(&format!("{n_in} no disco")));
             if sky {
-                super::tip_body(ui, "Orbitam aqui as constelações que você arrastou até ele e as estrelas soltas sem laço nos guias (ninguém leva para o time).");
+                super::tip_body(ui, "Orbita aqui o que você arrastou até ele: constelações inteiras ou uma estrela só. Quem não tem constelação nem laço nos guias também cai no disco.");
                 super::tip_section(ui, "O que dá para fazer");
-                super::tip_body(ui, "**Clique no buraco:** minijogo \"Pôr em órbita\".\n**Arraste uma constelação até ele:** ela entra inteira.\n**Clique num ponto do disco:** devolve.\n**Duplo clique no buraco:** devolve todas.\n**Segure B:** lente gravitacional no cursor.");
+                super::tip_body(ui, "**Arraste uma constelação até ele:** ela entra inteira.\n**Arraste segurando Ctrl:** vai só aquela estrela.\n**Clique num ponto do disco:** devolve.\n**Duplo clique no buraco:** devolve tudo.\n**Clique no buraco:** minijogos.\n**Segure B:** lente gravitacional no cursor.");
             } else {
                 super::tip_body(ui, "Orbitam aqui quem não tem laço nos guias (ninguém leva para o time) e quem você arrastou até ele.");
                 super::tip_section(ui, "O que dá para fazer");
-                super::tip_body(ui, "**Clique no buraco:** minijogo \"Pôr em órbita\".\n**Arraste uma estrela até ele:** ela entra em espiral.\n**Clique numa estrela do disco:** resgata.\n**Duplo clique no buraco:** devolve todas.\n**Segure B:** lente gravitacional no cursor.");
+                super::tip_body(ui, "**Arraste uma estrela até ele:** ela entra em espiral.\n**Clique numa estrela do disco:** resgata.\n**Duplo clique no buraco:** devolve todas.\n**Clique no buraco:** minijogos.\n**Segure B:** lente gravitacional no cursor.");
             }
         });
         if !reduced {
@@ -1314,7 +1293,8 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     // só das posições do quadro, então o movimento continua contínuo (órbitas, voo, lente).
     let mut shown = shown;
     laps.lap("céu · lente");
-    // --- Pegar uma constelação: qualquer estrela dela serve; ela inteira vem junto ---
+    // --- Pegar uma constelação: qualquer estrela dela serve; ela inteira vem junto (com Ctrl, só a
+    // estrela) ---
     if sky && st.grav.hold.is_none() && resp.drag_started_by(egui::PointerButton::Primary) && st.warp.is_none() && !lassoing {
         let o = ui.input(|i| i.pointer.press_origin());
         let hit = o.and_then(|o| shown.iter().enumerate().filter(|(i, _)| visible(&stars[*i]) && !in_hole.contains(i) && pres[*i] >= 1.0).map(|(i, (q, _))| (i, q.distance(o))).filter(|(_, d)| *d < 22.0).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i));
@@ -1324,48 +1304,54 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
             let z = graph.height.get(&id).copied().unwrap_or(0.0) * lift_px;
             let now_at = |q: Pos2| to_sky(depth::unproject(q, z, c0, tilt, focal));
             if sets.is_empty() {
-                (sets, set_ix) = star_sets(&graph, &stars, &set_of, &st.bones, |i| now_at(screen[i]));
+                (sets, set_ix) = star_sets(&graph, &stars, &set_of, &st.bones, &alone, |i| now_at(screen[i]));
             }
             if let Some((g, k)) = set_ix.iter().enumerate().find_map(|(g, v)| Some((g, v.iter().position(|x| *x == i)?))) {
                 let off = st.grav.offsets(g, &sets[g])[k];
                 st.grav.grab(g, &sets[g], id, now_at(o) - sets[g].rest[k] - off);
             }
-            // Desfaz o pedaço de arrasto que já moveu o céu neste quadro.
-            st.pan_t -= resp.drag_delta();
-            st.pan = st.pan_t;
             st.fling = Vec2::ZERO;
         }
     }
+    let held = st.grav.hold.is_some();
     if let Some((h, i)) = st.grav.hold.and_then(|h| Some((h, idx_of(h.star)?))) {
         let at = ui.input(|i| i.pointer.interact_pos().or(i.pointer.hover_pos())).unwrap_or(shown[i].0);
-        // Os dois buracos negros engolem: o do centro (Órbitas) e o da camada.
-        let on_core = w_orb_draw > 0.5 && at.distance(plane(core)) < CORE_R * 3.4;
-        let on_layer = w_bh > 0.5 && at.distance(hole) < hr * 4.5;
-        let name = graph.groups.get(h.set).map(|g| g.2.clone());
+        let near = w_bh > 0.5 && at.distance(hole) < hr * HOLE_REACH;
+        // Estrela sem constelação vai sozinha, com ou sem Ctrl.
+        let set = graph.groups.get(h.set).map(|g| g.2.clone()).filter(|_| !solo);
+        let one = loc(&stars[i].r.name);
         if !ui.input(|i| i.pointer.primary_down()) {
             st.grav.hold = None;
-            if let (Some(n), true) = (&name, on_core || on_layer) {
-                let layer = !on_core;
-                st.eaten.retain(|e| e.0 != *n);
-                st.eaten.push((n.clone(), layer));
-                st.grav.pass(h.set, &sets[h.set], Some(h.star), true, layer, t_now);
-                if st.sel.is_some_and(|s| set_of.get(&s) == Some(&h.set)) {
-                    st.select(None, t_now);
+            match set {
+                Some(n) if near => {
+                    if !st.eaten.contains(&n) {
+                        st.eaten.push(n.clone());
+                    }
+                    st.grav.pass(h.set, &sets[h.set], Some(h.star), true, t_now);
+                    if st.sel.is_some_and(|s| set_of.get(&s) == Some(&h.set)) {
+                        st.select(None, t_now);
+                    }
+                    st.feats.toast = Some((format!("{n} entrou no buraco negro. Clique num ponto do disco para devolver."), t_now));
                 }
-                st.feats.toast = Some((format!("{n} entrou no buraco negro. Clique num ponto do disco para devolver."), t_now));
+                None if near => swallow_one(st, h.star, one, t_now),
+                _ => {}
             }
         } else {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-            hold_thread(&p, shown[i].0, at, stars[i].color, if reduced { 0.0 } else { now });
-            if on_core || on_layer {
-                let txt = match &name {
-                    Some(n) => format!("Solte: {n} entra inteira"),
-                    None => format!("{} não tem constelação", loc(&stars[i].r.name)),
-                };
-                let g = p.layout_no_wrap(txt, FontId::proportional(FS_LABEL - 1.0), STAR);
-                let br = Rect::from_min_size(at + vec2(16.0, 12.0), g.size() + vec2(14.0, 8.0));
-                p.rect(br, 9.0, with_alpha(theme::hex_color("#0B0D14").unwrap_or(BASE), 0.92), Stroke::new(1.0, with_alpha(HOLE, 0.6)), egui::StrokeKind::Inside);
-                p.galley(br.min + vec2(7.0, 4.0), g, STAR);
+            if solo {
+                hand_star(&p, shown[i].0, at, stars[i].color);
+            } else {
+                hold_thread(&p, shown[i].0, at, stars[i].color, if reduced { 0.0 } else { now });
+            }
+            let ctrl = if ui.ctx().os().is_mac() { "⌘" } else { "Ctrl" };
+            let txt = match &set {
+                Some(n) if near => Some(format!("Solte: {n} entra inteira  ·  com {ctrl}, só {one}")),
+                None if near => Some(format!("Solte: só {one} entra")),
+                None if solo => Some(format!("Só {one}  ·  leve até o buraco negro")),
+                _ => None,
+            };
+            if let Some(txt) = txt {
+                hand_note(&p, at, txt, HOLE);
             }
         }
         ui.ctx().request_repaint();
@@ -1463,38 +1449,28 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
         let hit = o.and_then(|o| shown.iter().enumerate().filter(|(i, _)| visible(&stars[*i]) && !in_hole.contains(i)).map(|(i, (q, _))| (i, q.distance(o))).filter(|(_, d)| *d < 22.0).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i));
         if let Some(i) = hit {
             st.drag_star = Some(stars[i].r.id);
-            // Desfaz o pedaço de arrasto que já moveu o céu neste quadro.
-            st.pan_t -= resp.drag_delta();
-            st.pan = st.pan_t;
+            st.fling = Vec2::ZERO;
         }
+    }
+    // A mão não pegou ninguém: o primeiro pedaço do arrasto é do céu.
+    if resp.drag_started() && panning && ptr_raw.is_some() && st.drag_star.is_none() && !held && !lassoing {
+        st.pan_t += resp.drag_delta();
+        st.pan = st.pan_t;
+        ui.ctx().request_repaint();
     }
     if let Some(did) = st.drag_star {
         let at = ui.input(|i| i.pointer.interact_pos().or(i.pointer.hover_pos()));
-        let near = at.is_some_and(|q| q.distance(hole) < hr * 4.5);
+        let near = at.is_some_and(|q| q.distance(hole) < hr * HOLE_REACH);
         if resp.drag_stopped() || !ui.input(|i| i.pointer.primary_down()) {
-            if near && !st.swallowed.contains(&did) {
-                st.swallowed.push(did);
-                st.rescued.retain(|x| *x != did);
-                st.hole_anim.insert(did, (t_now, true));
-                if st.sel == Some(did) {
-                    st.select(None, t_now);
-                }
+            if let Some(i) = idx_of(did).filter(|_| near) {
+                swallow_one(st, did, loc(&stars[i].r.name), t_now);
             }
             st.drag_star = None;
         } else if let (Some(q), Some(i)) = (at, idx_of(did)) {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-            let col = stars[i].color;
-            p.extend(egui::Shape::dashed_line(&[shown[i].0, q], Stroke::new(1.0, with_alpha(col, 0.45)), 3.0, 4.0));
-            radial(&p, q, Vec2::splat(26.0), with_alpha(col, 0.35));
-            p.circle_filled(q, 4.0, mix(col, STAR, 0.6));
-            if near {
-                p.line_segment([q, hole], Stroke::new(1.2, with_alpha(HOLE, 0.6)));
-            }
-            let txt = if near { format!("soltar: {} entra no buraco negro", loc(&stars[i].r.name)) } else { format!("{} · leve até o buraco negro", loc(&stars[i].r.name)) };
-            let g = p.layout_no_wrap(txt, FontId::proportional(FS_LABEL - 1.0), STAR);
-            let br = Rect::from_min_size(q + vec2(14.0, 10.0), g.size() + vec2(14.0, 8.0));
-            p.rect(br, 9.0, with_alpha(theme::hex_color("#0B0D14").unwrap_or(BASE), 0.9), Stroke::new(1.0, with_alpha(if near { HOLE } else { col }, 0.6)), egui::StrokeKind::Inside);
-            p.galley(br.min + vec2(7.0, 4.0), g, STAR);
+            let (col, one) = (stars[i].color, loc(&stars[i].r.name));
+            hand_star(&p, shown[i].0, q, col);
+            hand_note(&p, q, if near { format!("Solte: {one} entra no buraco negro") } else { format!("{one}  ·  leve até o buraco negro") }, if near { HOLE } else { col });
             ui.ctx().request_repaint();
         }
     }
@@ -2229,7 +2205,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
             format!("{el} · {}{undated}", "★".repeat(s.r.rarity as usize)),
             format!("em {calls} outros times · {near} ligações"),
             match hub {
-                Some(h) if in_hole.contains(&i) && sky => format!("{h} no buraco negro · clique para devolver"),
+                Some(h) if in_hole.contains(&i) && sky && !alone.contains(&i) => format!("{h} no buraco negro · clique para devolver"),
                 _ if in_hole.contains(&i) => "no buraco negro · clique para resgatar".to_string(),
                 // Diz por qual caminho do perfil a estrela entrou (nada fica sem explicação).
                 Some(h) => {
@@ -2346,12 +2322,13 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
         }
     } else if resp.clicked() && ptr.is_some() {
         match (hovered, shift, st.sel) {
-            // Clique numa estrela do disco: resgata (volta ao lugar pelo caminho inverso).
-            // Nas constelações, a constelação inteira.
+            // Clique numa estrela do disco: devolve o que entrou com ela (a constelação inteira ou só
+            // ela), pelo caminho inverso.
             (Some(i), _, _) if in_hole.contains(&i) => {
                 let id = stars[i].r.id;
-                if let Some((n, layer)) = set_of.get(&id).filter(|_| sky).and_then(|g| graph.groups.get(*g)).and_then(|x| st.eaten.iter().find(|e| e.0 == x.2)).cloned() {
-                    free_set(st, &graph, &stars, &set_of, &n, layer, t_now);
+                let set = set_of.get(&id).filter(|_| sky && !alone.contains(&i)).and_then(|g| graph.groups.get(*g));
+                if let Some(x) = set {
+                    free_set(st, &graph, &stars, &set_of, &alone, &x.2, t_now);
                 } else {
                     if st.swallowed.contains(&id) {
                         st.swallowed.retain(|x| *x != id);
@@ -2428,12 +2405,13 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
 }
 
 /// Os conjuntos do Céu neste quadro, na ordem das constelações e depois as estrelas soltas (cada
-/// uma é um conjunto de uma), e os índices em `stars` de cada um. `at` dá o lugar de repouso, em
-/// pontos do céu. As linhas são as que estão desenhadas (`bones`); sem elas, as do grafo.
-fn star_sets(graph: &Synergy, stars: &[Star], set_of: &HashMap<u32, usize>, bones: &HashMap<usize, Bones>, at: impl Fn(usize) -> Vec2) -> (Vec<gravity::Set>, Vec<Vec<usize>>) {
+/// uma é um conjunto de uma), e os índices em `stars` de cada um. `alone` = quem está sozinho no
+/// buraco negro e fica de fora. `at` dá o lugar de repouso, em pontos do céu. As linhas são as que
+/// estão desenhadas (`bones`); sem elas, as do grafo.
+fn star_sets(graph: &Synergy, stars: &[Star], set_of: &HashMap<u32, usize>, bones: &HashMap<usize, Bones>, alone: &[usize], at: impl Fn(usize) -> Vec2) -> (Vec<gravity::Set>, Vec<Vec<usize>>) {
     let mut ix: Vec<Vec<usize>> = vec![vec![]; graph.groups.len()];
     let mut loose: Vec<Vec<usize>> = vec![];
-    for (i, s) in stars.iter().enumerate() {
+    for (i, s) in stars.iter().enumerate().filter(|(i, _)| !alone.contains(i)) {
         match set_of.get(&s.r.id) {
             Some(g) => ix[*g].push(i),
             None => loose.push(vec![i]),
@@ -2458,10 +2436,41 @@ fn star_sets(graph: &Synergy, stars: &[Star], set_of: &HashMap<u32, usize>, bone
 }
 
 /// Devolve ao céu uma constelação que está no buraco negro: ela sai inteira, em fila, na ordem
-/// das linhas a partir da estrela-guia. `layer` = o buraco negro da camada (e não o do centro).
-fn free_set(st: &mut SkyState, graph: &Synergy, stars: &[Star], set_of: &HashMap<u32, usize>, name: &str, layer: bool, t: f64) {
-    st.eaten.retain(|e| e.0 != name);
+/// das linhas a partir da estrela-guia.
+fn free_set(st: &mut SkyState, graph: &Synergy, stars: &[Star], set_of: &HashMap<u32, usize>, alone: &[usize], name: &str, t: f64) {
+    st.eaten.retain(|e| e != name);
     let Some(g) = graph.groups.iter().position(|x| x.2 == name) else { return };
-    let (sets, _) = star_sets(graph, stars, set_of, &st.bones, |_| Vec2::ZERO);
-    st.grav.pass(g, &sets[g], Some(graph.groups[g].0), false, layer, t);
+    let (sets, _) = star_sets(graph, stars, set_of, &st.bones, alone, |_| Vec2::ZERO);
+    st.grav.pass(g, &sets[g], Some(graph.groups[g].0), false, t);
+}
+
+/// Uma estrela só entra no buraco negro: cai em espiral até o disco.
+fn swallow_one(st: &mut SkyState, id: u32, name: &str, t: f64) {
+    if !st.swallowed.contains(&id) {
+        st.swallowed.push(id);
+    }
+    st.rescued.retain(|x| *x != id);
+    st.hole_anim.insert(id, (t, true));
+    if st.sel == Some(id) {
+        st.select(None, t);
+    }
+    st.feats.toast = Some((format!("{name} entrou no buraco negro. Clique num ponto do disco para devolver."), t));
+}
+
+/// Uma estrela só na mão: a luz dela no mouse, presa por um tracejado ao lugar de onde saiu.
+fn hand_star(p: &egui::Painter, from: Pos2, at: Pos2, col: Color32) {
+    p.extend(egui::Shape::dashed_line(&[from, at], Stroke::new(1.0, with_alpha(col, 0.45)), 3.0, 4.0));
+    radial(p, at, Vec2::splat(26.0), with_alpha(col, 0.35));
+    p.circle_filled(at, 4.0, mix(col, STAR, 0.6));
+}
+
+/// O que acontece se soltar agora, ao lado do mouse (sem sair da tela).
+fn hand_note(p: &egui::Painter, at: Pos2, txt: String, edge: Color32) {
+    let g = p.layout_no_wrap(txt, FontId::proportional(FS_LABEL - 1.0), STAR);
+    let size = g.size() + vec2(14.0, 8.0);
+    let clip = p.clip_rect().shrink(8.0);
+    let min = at + vec2(16.0, 12.0);
+    let br = Rect::from_min_size(pos2(min.x.min(clip.right() - size.x).max(clip.left()), min.y.min(clip.bottom() - size.y)), size);
+    p.rect(br, 9.0, with_alpha(theme::hex_color("#0B0D14").unwrap_or(BASE), 0.92), Stroke::new(1.0, with_alpha(edge, 0.6)), egui::StrokeKind::Inside);
+    p.galley(br.min + vec2(7.0, 4.0), g, STAR);
 }

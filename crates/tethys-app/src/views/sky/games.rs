@@ -1,9 +1,10 @@
-//! Minijogos do Céu, abertos por clique nos dois buracos negros. Tudo com dado real da
-//! biblioteca (retrato, nome, elemento e raridade de cada Resonator); nada é inventado.
+//! Minijogos do Céu, abertos por clique no buraco negro do centro; o cabeçalho troca de um para o
+//! outro. Tudo com dado real da biblioteca (retrato, nome, elemento e raridade de cada Resonator);
+//! nada é inventado.
 //!
-//! - **Quem é essa estrela?** (clique na singularidade central): a silhueta de um Resonator e
-//!   quatro nomes; a resposta revela o retrato. Dez rodadas.
-//! - **Pôr em órbita** (clique no buraco negro): estilingue gravitacional. Puxe a estrela da vez e
+//! - **Quem é essa estrela?**: a silhueta de um Resonator e quatro nomes; a resposta revela o
+//!   retrato. Dez rodadas.
+//! - **Pôr em órbita**: estilingue gravitacional. Puxe a estrela da vez e
 //!   solte; ela cai sob a gravidade do buraco (simulação de verdade, órbitas de Kepler). Uma volta
 //!   inteira sem cair no horizonte, escapar ou bater em quem já orbita = em órbita, e ela fica
 //!   girando. Órbita quase circular vale ponto extra. Três vidas.
@@ -197,6 +198,14 @@ impl Game {
         Self { kind, origin, t0: now, closing: None, rng, play }
     }
 
+    /// No meio de uma partida, trocar de jogo jogaria fora a pontuação.
+    fn halfway(&self) -> bool {
+        match &self.play {
+            Play::Quiz(q) => q.done.is_none() && (q.picked.is_some() || !q.history.is_empty()),
+            Play::Orbit(o) => o.over.is_none() && (o.flying.is_some() || o.aim.is_some() || !o.bodies.is_empty() || o.lives < LIVES),
+        }
+    }
+
     fn restart(&mut self, lib: &Library, now: f64) {
         self.play = match self.kind {
             Kind::Quiz => Play::Quiz(Quiz::new(&mut self.rng, lib)),
@@ -369,12 +378,30 @@ pub(super) fn show(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyS
             }
             let inner = pr.shrink(S5);
             // Cabeçalho comum.
-            let (kicker, title, tint) = match g.kind {
-                Kind::Quiz => ("MINIJOGO · SINGULARIDADE", "Quem é essa estrela?", CONSTELLATION[1]),
-                Kind::Orbit => ("MINIJOGO · BURACO NEGRO", "Pôr em órbita", HOLE),
+            let name = |k: Kind| if k == Kind::Quiz { "Quem é essa estrela?" } else { "Pôr em órbita" };
+            let (tint, other) = match g.kind {
+                Kind::Quiz => (CONSTELLATION[1], Kind::Orbit),
+                Kind::Orbit => (HOLE, Kind::Quiz),
             };
-            p.text(inner.left_top(), Align2::LEFT_TOP, kicker, FontId::new(FS_LABEL - 1.0, theme::strong()), with_alpha(tint, 0.9));
-            p.text(inner.left_top() + vec2(0.0, 16.0), Align2::LEFT_TOP, title, FontId::new(FS_PANEL_TITLE + 4.0, theme::display()), STAR);
+            let kr = p.text(inner.left_top(), Align2::LEFT_TOP, "MINIJOGO", FontId::new(FS_LABEL - 1.0, theme::strong()), with_alpha(tint, 0.9));
+            p.text(inner.left_top() + vec2(0.0, 16.0), Align2::LEFT_TOP, name(g.kind), FontId::new(FS_PANEL_TITLE + 4.0, theme::display()), STAR);
+            // O outro jogo fica a um clique (some com a partida em andamento).
+            if !g.halfway() {
+                let gl = p.layout_no_wrap(format!("trocar para \"{}\"", name(other)), FontId::proportional(FS_LABEL - 1.0), Color32::PLACEHOLDER);
+                let at = pos2(kr.right() + S3, kr.center().y - gl.size().y / 2.0);
+                let r = Rect::from_min_size(at, gl.size());
+                let sw = ui.interact(r.expand2(vec2(6.0, 8.0)), egui::Id::unique("sky_game_switch"), Sense::click());
+                let h = ctx.animate_bool_with_time(sw.id, sw.hovered(), 0.12);
+                p.galley(at, gl, mix(MUTED, STAR, h));
+                p.line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, with_alpha(STAR, 0.15 + 0.45 * h)));
+                if sw.hovered() {
+                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                if sw.clicked() {
+                    g.kind = other;
+                    g.restart(lib, now);
+                }
+            }
             let xr = Rect::from_center_size(pos2(pr.right() - 22.0, pr.top() + 22.0), Vec2::splat(28.0));
             let xresp = ui.interact(xr, egui::Id::unique("sky_game_x"), Sense::click());
             let xh = ctx.animate_bool_with_time(xresp.id, xresp.hovered(), 0.12);

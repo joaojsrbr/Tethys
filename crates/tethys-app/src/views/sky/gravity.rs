@@ -105,8 +105,6 @@ pub(super) struct Hold {
 struct Pass {
     t0: f64,
     entering: bool,
-    /// É o buraco negro da camada (`false` = o do centro).
-    layer: bool,
     wait: Vec<f32>,
 }
 
@@ -161,22 +159,16 @@ impl Gravity {
     }
 
     /// O conjunto entra no buraco negro (ou sai), em fila, na ordem das linhas a partir de `first`.
-    /// `layer` diz qual buraco negro: o da camada ou o do centro.
-    pub fn pass(&mut self, set: usize, s: &Set, first: Option<u32>, entering: bool, layer: bool, now: f64) {
+    pub fn pass(&mut self, set: usize, s: &Set, first: Option<u32>, entering: bool, now: f64) {
         let from = first.and_then(|f| s.ids.iter().position(|x| *x == f)).unwrap_or(0);
         let hops = s.hops(from);
         let far = hops.iter().max().copied().unwrap_or(0).max(1) as f32;
         let queue = (s.ids.len() as f32 * 0.05).min(0.6);
         let wait = hops.iter().map(|h| *h as f32 / far * queue).map(|w| if entering { w } else { queue - w }).collect();
-        self.passes.insert(set, Pass { t0: now, entering, layer, wait });
+        self.passes.insert(set, Pass { t0: now, entering, wait });
         if self.hold.is_some_and(|h| h.set == set) {
             self.hold = None;
         }
-    }
-
-    /// O conjunto está atravessando o buraco negro da camada (e não o do centro)?
-    pub fn at_layer(&self, set: usize) -> bool {
-        self.passes.get(&set).is_some_and(|p| p.layer)
     }
 
     /// Quanto a estrela `i` do conjunto está no céu: 1 no lugar dela, 0 dentro do buraco negro.
@@ -449,15 +441,14 @@ mod tests {
     fn o_buraco_negro_engole_e_devolve_o_conjunto_inteiro_em_fila() {
         let sets = sky();
         let mut g = Gravity::default();
-        g.pass(1, &sets[1], Some(100), true, false, 10.0);
+        g.pass(1, &sets[1], Some(100), true, 10.0);
         let pres = |g: &Gravity, eaten: bool, t: f64| (0..12).map(|i| g.presence(1, i, eaten, t)).collect::<Vec<_>>();
         let mid = pres(&g, true, 10.5);
         assert!(mid[0] < mid[11], "a da mão entra primeiro");
         g.step(&sets, &[], None, &[1], 1.0 / 60.0, 12.0);
         assert!(!g.busy(), "a travessia acaba");
         assert!(pres(&g, true, 12.0).iter().all(|k| *k == 0.0), "ninguém fica de fora");
-        g.pass(1, &sets[1], None, false, true, 20.0);
-        assert!(g.at_layer(1) && !g.at_layer(0));
+        g.pass(1, &sets[1], None, false, 20.0);
         g.step(&sets, &[], None, &[], 1.0 / 60.0, 22.0);
         assert!(pres(&g, false, 22.0).iter().all(|k| *k == 1.0), "volta inteira");
         assert_eq!(g.presence(0, 3, false, 20.4), 1.0, "e só ela se mexe");

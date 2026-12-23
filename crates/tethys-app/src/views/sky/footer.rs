@@ -107,7 +107,7 @@ pub(super) fn footer(ui: &mut egui::Ui, p: &egui::Painter, st: &mut SkyState, re
             let rows: Vec<(u8, &str)> = {
                 let mut v = vec![(0u8, "Mesma constelação (região ou casa)"), (1, "Também jogam juntos nos guias"), (2, "Ponte: as duas constelações jogam juntas"), (3, "Estrela-guia: a mais votada da constelação")];
                 if w_bh > 0.5 {
-                    v.push((4, "Buraco negro: sem laço nos guias"));
+                    v.push((4, "Buraco negro: arraste até ele e solte"));
                 }
                 v
             };
