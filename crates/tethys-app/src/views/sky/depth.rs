@@ -86,6 +86,17 @@ pub fn foot(p: Pos2, c: Pos2, tilt: f32, focal: f32) -> Pos2 {
     project(p, 0.0, c, tilt, focal).0
 }
 
+/// O inverso de [`project`]: que ponto do plano, à altura `h`, aparece em `q` na tela.
+pub fn unproject(q: Pos2, h: f32, c: Pos2, tilt: f32, focal: f32) -> Pos2 {
+    if tilt.abs() < 1e-4 {
+        return q;
+    }
+    let d = q - c;
+    let (s, co) = tilt.sin_cos();
+    let y = focal * (d.y + h * s) / (focal * co + d.y * s).max(focal * 0.05);
+    c + vec2(d.x * (focal - y * s) / focal, y)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -118,6 +129,17 @@ mod tests {
         let (lifted, _) = project(pos2(500.0, 400.0), 60.0, c, 0.6, 900.0);
         assert!(lifted.y < 400.0, "quem tem altura sobe");
         assert_eq!(foot(pos2(500.0, 400.0), c, 0.6, 900.0), c);
+    }
+
+    #[test]
+    fn da_tela_de_volta_ao_plano() {
+        let c = pos2(500.0, 400.0);
+        for q in [pos2(500.0, 400.0), pos2(120.0, 90.0), pos2(880.0, 700.0)] {
+            for (h, tilt) in [(0.0, 0.0), (0.0, 0.7), (60.0, MAX_TILT)] {
+                let back = unproject(project(q, h, c, tilt, 900.0).0, h, c, tilt, 900.0);
+                assert!(back.distance(q) < 0.05, "{q:?} virou {back:?}");
+            }
+        }
     }
 
     #[test]

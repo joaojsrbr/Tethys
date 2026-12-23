@@ -101,6 +101,25 @@ pub(super) fn hole_disc(p: &egui::Painter, c: Pos2, hr: f32, a: f32, t: f32, tar
     }
 }
 
+/// O fio de poeira entre a estrela na mão e o mouse: os grãos correm para ela, e o fio fica mais
+/// ralo quanto mais a constelação resiste.
+pub(super) fn hold_thread(p: &egui::Painter, star: Pos2, hand: Pos2, col: Color32, t: f32) {
+    let d = hand - star;
+    let len = d.length();
+    if len < 14.0 {
+        return;
+    }
+    let side = d.rot90() / len;
+    let n = (len / 7.0).clamp(4.0, 60.0) as usize;
+    let grains = (0..n).map(|i| {
+        let u = (i as f32 / n as f32 + 1.0 - (t * 0.7).fract() / n as f32).fract();
+        let bow = (u * PI).sin();
+        let q = star + d * u + side * ((i as f32 * 2.4 + t * 5.0).sin() * 2.4 * bow);
+        egui::Shape::circle_filled(q, 0.8 + 0.5 * bow, with_alpha(mix(col, STAR, 0.35), 0.25 + 0.6 * bow))
+    });
+    p.extend(grains.collect::<Vec<_>>());
+}
+
 /// Raio do horizonte da singularidade central, em volta da qual o Céu inteiro gira. O disco cabe
 /// na zona proibida das órbitas (64 × 34 pontos): nenhuma estrela passa por cima dele.
 pub(super) const CORE_R: f32 = 16.0;
