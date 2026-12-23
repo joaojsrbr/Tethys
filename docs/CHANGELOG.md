@@ -6,6 +6,10 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ## [Não lançado]
 
+---
+
+## [0.2.0 · 2026-12-23] — Galáxia e Rotação ao vivo
+
 ### Adicionado
 - **Galáxia**, um segundo desenho do Céu (tecla O, ou o seletor ao lado de Camadas): todos os Resonators, com o rosto, em volta do buraco negro, em anéis de Fibonacci. Quem aparece em mais guias oficiais com time fica mais perto do centro.
   - **A entrada:** as constelações caem no buraco negro, uma onda sai dele e os anéis nascem de dentro para fora. Dura uns 5 s na primeira vez do dia e bem menos depois. Um clique ou a roda a encurta, e sair devolve as constelações como estavam.
