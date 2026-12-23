@@ -249,7 +249,7 @@ pub(super) fn panel(ui: &mut egui::Ui, st: &mut SkyState, lib: &Library, l: &Lin
     p.multiply_opacity(e);
     p.rect(r, 14.0, with_alpha(theme::hex_color("#0B0D14").unwrap_or(BASE), 0.93), Stroke::new(1.0, with_alpha(LINE_STRONG, 0.8)), egui::StrokeKind::Inside);
     let x = r.left() + 16.0;
-    p.text(pos2(x, r.top() + 14.0), Align2::LEFT_CENTER, "MÁQUINA DO TEMPO", FontId::new(FS_LABEL - 2.0, theme::strong()), FAINT);
+    p.text(pos2(x, r.top() + 14.0), Align2::LEFT_CENTER, "MÁQUINA DO TEMPO", FontId::new(FS_LABEL - 1.0, theme::strong()), FAINT);
     // Fechar (volta para hoje).
     let cb = Rect::from_center_size(pos2(r.right() - 18.0, r.top() + 14.0), Vec2::splat(20.0));
     let cresp = ui.interact(cb, egui::Id::unique("sky_chrono_close"), Sense::click());
@@ -280,7 +280,7 @@ pub(super) fn panel(ui: &mut egui::Ui, st: &mut SkyState, lib: &Library, l: &Lin
     let t = c.t as i64;
     // Data e o resumo do céu naquele dia.
     let born = lib.resonators.len() - absent(l, t).len();
-    let mut head = format!("{}  ·  {born} estrelas no céu", date_txt(t));
+    let mut head = format!("{}  ·  {} no céu", date_txt(t), super::plural(born, "estrela", "estrelas"));
     if !l.first_pull.is_empty() {
         head.push_str(&format!("  ·  você tinha {}", l.first_pull.values().filter(|a| **a <= t).count()));
     }
@@ -318,7 +318,7 @@ pub(super) fn panel(ui: &mut egui::Ui, st: &mut SkyState, lib: &Library, l: &Lin
             p.vline(qx, track.top() + 20.0..=track.bottom(), Stroke::new(1.0, with_alpha(LINE, 0.8)));
             if qx - last_lbl > 34.0 {
                 let txt = if m == 1 { format!("{y}") } else { MONTHS[(m - 1) as usize].to_string() };
-                p.text(pos2(qx + 2.0, track.bottom() + 2.0), Align2::LEFT_TOP, txt, FontId::proportional(FS_LABEL - 3.0), FAINT);
+                p.text(pos2(qx + 2.0, track.bottom() + 2.0), Align2::LEFT_TOP, txt, FontId::proportional(FS_LABEL - 1.0), FAINT);
                 last_lbl = qx;
             }
         }

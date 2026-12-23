@@ -1198,10 +1198,10 @@ fn tour_panel(ui: &mut egui::Ui, lib: &Library, st: &mut SkyState, plot: Rect, n
     p.add(egui::epaint::Shadow { offset: [0, 8], blur: 24, spread: 0, color: with_alpha(Color32::BLACK, 0.45 * a) }.as_shape(r, 14.0));
     p.rect(r, 14.0, with_alpha(theme::hex_color("#0B0D14").unwrap_or(BASE), 0.94 * a), Stroke::new(1.0, with_alpha(col, 0.45 * a)), egui::StrokeKind::Inside);
     let x = r.left() + 18.0;
-    p.text(pos2(x, r.top() + 14.0), Align2::LEFT_CENTER, format!("PASSEIO · {}/{}", k + 1, n), FontId::proportional(FS_LABEL - 2.0), with_alpha(FAINT, a));
+    p.text(pos2(x, r.top() + 14.0), Align2::LEFT_CENTER, format!("PASSEIO · {}/{}", k + 1, n), FontId::proportional(FS_LABEL - 1.0), with_alpha(FAINT, a));
     let title = p.text(pos2(x, r.top() + 34.0), Align2::LEFT_CENTER, name, FontId::new(FS_PANEL_TITLE, theme::strong()), with_alpha(mix(col, STAR, 0.35), a));
     let guide = lib.resonator(*hub).map(|r| loc(&r.name)).unwrap_or("—");
-    p.text(pos2(title.right() + 10.0, r.top() + 35.0), Align2::LEFT_CENTER, format!("{} estrelas · ✦ {guide}", members.len()), FontId::proportional(FS_LABEL - 1.0), with_alpha(MUTED, a));
+    p.text(pos2(title.right() + 10.0, r.top() + 35.0), Align2::LEFT_CENTER, format!("{} · ✦ {guide}", plural(members.len(), "estrela", "estrelas")), FontId::proportional(FS_LABEL - 1.0), with_alpha(MUTED, a));
     let names: Vec<&str> = members.iter().filter(|m| *m != hub).filter_map(|m| lib.resonator(*m)).map(|r| loc(&r.name)).collect();
     let more = names.len().saturating_sub(6);
     let list = format!("{}{}", names.iter().take(6).copied().collect::<Vec<_>>().join(" · "), if more > 0 { format!(" · +{more}") } else { String::new() });
@@ -1339,7 +1339,7 @@ fn mini_inspector(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkySt
         avatar(ui, cx.store, ar, sr.icon.as_deref(), col);
         let tx = ar.right() + 12.0;
         let maxw = hit.right() - 8.0 - tx;
-        super::text_elided(&p, pos2(tx, r.center().y - 17.0), &format!("TEMPORADA · {}", reg.to_uppercase()), FontId::proportional(FS_LABEL - 2.0), mix(FAINT, col, 0.4), maxw);
+        super::text_elided(&p, pos2(tx, r.center().y - 17.0), &format!("TEMPORADA · {}", reg.to_uppercase()), FontId::proportional(FS_LABEL - 1.0), mix(FAINT, col, 0.4), maxw);
         super::text_elided(&p, pos2(tx, r.center().y - 1.0), &format!("{} · o mais novo", loc(&sr.name)), FontId::new(FS_LABEL + 1.0, theme::strong()), mix(TEXT, STAR, hov), maxw);
         if resp.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);

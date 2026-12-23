@@ -780,7 +780,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     if w_bh > 0.01 {
         paint_black_hole(&p, hole, hr, w_bh, if reduced { 0.0 } else { now }, st.drag_star.is_some());
         let n_in = in_hole.len();
-        let g = p.layout_no_wrap(if n_in == 0 { "buraco negro".to_string() } else { format!("buraco negro · {n_in}") }, FontId::proportional(FS_LABEL - 2.0), with_alpha(mix(FAINT, HOLE, 0.35), 0.85 * w_bh));
+        let g = p.layout_no_wrap(if n_in == 0 { "buraco negro".to_string() } else { format!("buraco negro · {n_in}") }, FontId::proportional(FS_LABEL - 1.0), with_alpha(mix(FAINT, HOLE, 0.35), 0.85 * w_bh));
         // Embaixo, em cima ou dos lados: o lado com menos estrelas por perto (antes ficava
         // sempre embaixo, em cima da constelação vizinha).
         let sz = g.size();
@@ -1992,7 +1992,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
             }
             let pulse = if reduced { 0.6 } else { 0.5 + 0.5 * ((t_now * 2.4) as f32).sin() };
             p.circle_stroke(q, r + 5.0 + 2.0 * pulse, Stroke::new(1.2, with_alpha(SIGNAL, 0.35 + 0.4 * pulse)));
-            let tag = p.layout_no_wrap("novo".into(), FontId::new(FS_LABEL - 3.0, theme::strong()), STAR);
+            let tag = p.layout_no_wrap("novo".into(), FontId::new(FS_LABEL - 1.0, theme::strong()), STAR);
             let tr = Rect::from_min_size(q + vec2(r * 0.7 + 2.0, -r - 12.0), tag.size() + vec2(10.0, 4.0));
             p.rect_filled(tr, 6.0, with_alpha(SIGNAL, 0.85));
             p.galley(tr.min + vec2(5.0, 2.0), tag, STAR);
@@ -2009,9 +2009,9 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
         let font = FontId::new(FS_LABEL - 1.0, if top3 { theme::strong() } else { egui::FontFamily::Proportional });
         // Com o nome em arco, a etiqueta diz só "✦ 18 estrelas" (o nome já está no céu).
         let arc = arc_named.contains(&g);
-        let text = if arc { format!("{}{count} estrelas", if top3 { "✦ " } else { "" }) } else { format!("{}{faction}", if top3 { "✦ " } else { "" }) };
+        let text = if arc { format!("{}{}", if top3 { "✦ " } else { "" }, super::plural(count, "estrela", "estrelas")) } else { format!("{}{faction}", if top3 { "✦ " } else { "" }) };
         let gal = p.layout_no_wrap(text, font, with_alpha(mix(col, STAR, 0.4), a));
-        let cnt = p.layout_no_wrap(if arc { String::new() } else { count.to_string() }, FontId::monospace(FS_LABEL - 2.0), with_alpha(col, 0.9 * a));
+        let cnt = p.layout_no_wrap(if arc { String::new() } else { count.to_string() }, FontId::monospace(FS_LABEL - 1.0), with_alpha(col, 0.9 * a));
         let size = vec2(gal.size().x + if arc { 18.0 } else { cnt.size().x + 26.0 }, 19.0);
         // Embaixo do grupo (como o nome numa carta celeste); sem lugar, em cima, depois dos lados.
         let c = bounds.center();
@@ -2055,7 +2055,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     for (at, col, n, factions, likes) in sentinel {
         let unite = if factions.is_empty() { "sem facção".to_string() } else { factions.join(" × ") };
         let gal = p.layout_no_wrap(format!("Time {n}"), FontId::new(FS_LABEL - 1.0, theme::strong()), col);
-        let sub = p.layout_no_wrap(unite.clone(), FontId::proportional(FS_LABEL - 2.0), mix(MUTED, col, 0.4));
+        let sub = p.layout_no_wrap(unite.clone(), FontId::proportional(FS_LABEL - 1.0), mix(MUTED, col, 0.4));
         let size = vec2(gal.size().x + sub.size().x + 30.0, 19.0);
         let Some(lr) = [0.0, 24.0, -24.0, 48.0].into_iter().map(|dy| Rect::from_center_size(at + vec2(0.0, dy), size)).find(|r| rect.shrink(4.0).contains_rect(*r) && !taken.iter().any(|t| t.expand(3.0).intersects(*r))) else { continue };
         taken.push(lr);

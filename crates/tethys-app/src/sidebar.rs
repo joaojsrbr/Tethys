@@ -615,7 +615,7 @@ fn group(ui: &mut egui::Ui, k: f32, title: &str, count: Option<usize>, closed: &
     let la = la(ui.ctx());
     let g = p.text(pos2(r.left() + S2, r.center().y), Align2::LEFT_CENTER, label, FontId::proportional(11.0), with_alpha(mix(FAINT, TEXT, hov), la));
     if let Some(c) = count {
-        p.text(pos2(g.right() + S2, r.center().y), Align2::LEFT_CENTER, c.to_string(), FontId::monospace(10.0), with_alpha(FAINT, la));
+        p.text(pos2(g.right() + S2, r.center().y), Align2::LEFT_CENTER, c.to_string(), FontId::monospace(FS_LABEL - 1.0), with_alpha(FAINT, la));
     }
     views::chevron(&p, pos2(r.right() - S3, r.center().y), openness, with_alpha(mix(FAINT, STAR, hov), la * (0.4 + 0.6 * hov.max(1.0 - openness))));
     if resp.clicked() {
@@ -1119,7 +1119,7 @@ fn obs_dock(ui: &mut egui::Ui, store: &Store, c: &views::sky::SkyCard, acts: &mu
             Some(r) => {
                 views::avatar(ui, store, Rect::from_min_size(pos2(x, card.top() + 10.0), Vec2::splat(22.0)), r.icon.as_deref(), tint);
                 views::text_elided(p, pos2(x + 28.0, card.top() + 8.0), views::loc(&r.name), FontId::new(FS_LABEL + 1.0, theme::strong()), STAR, maxw - 28.0);
-                views::text_elided(p, pos2(x + 28.0, card.top() + 24.0), c.why, FontId::proportional(FS_LABEL - 2.0), MUTED, maxw - 28.0);
+                views::text_elided(p, pos2(x + 28.0, card.top() + 24.0), c.why, FontId::proportional(FS_LABEL - 1.0), MUTED, maxw - 28.0);
                 if fresp.hovered() {
                     ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
                 }
@@ -1232,7 +1232,7 @@ fn sky_card(ui: &mut egui::Ui, store: &Store, c: &views::sky::SkyCard, outer: Re
     let mr = Rect::from_min_size(card.min + vec2(8.0, 8.0), vec2(card.width() - 16.0, map_h));
     minimap(ui, c, mr, true);
     // Arranjo por cima do mapa.
-    ui.painter_at(mr).text(pos2(mr.right() - 9.0, mr.top() + 8.0), Align2::RIGHT_TOP, c.mode, FontId::proportional(FS_LABEL - 2.0), with_alpha(views::sky::SYN, 0.9 * la));
+    ui.painter_at(mr).text(pos2(mr.right() - 9.0, mr.top() + 8.0), Align2::RIGHT_TOP, c.mode, FontId::proportional(FS_LABEL - 1.0), with_alpha(views::sky::SYN, 0.9 * la));
     // Foco.
     let fr = Rect::from_min_size(pos2(card.left() + 8.0, mr.bottom() + 6.0), vec2(card.width() - 16.0, 36.0));
     let fresp = ui.interact(fr, Id::unique("sky_card_focus"), Sense::click());
@@ -1354,7 +1354,7 @@ fn sync_chip(ui: &mut egui::Ui, rect: Rect, store: &Store, st: &SyncStatus, acts
         ("Sincronizando", label, SKY)
     } else if st.last_error.is_some() {
         p.circle_stroke(c, 6.0, Stroke::new(1.5, LAMENT));
-        p.text(c, Align2::CENTER_CENTER, "!", FontId::new(FS_LABEL - 2.0, theme::strong()), LAMENT);
+        p.text(c, Align2::CENTER_CENTER, "!", FontId::new(FS_LABEL - 1.0, theme::strong()), LAMENT);
         ("Falha no sync", "erro".to_string(), LAMENT)
     } else if let Some(sum) = last {
         p.circle_stroke(c, 6.0, Stroke::new(1.5, with_alpha(CALM, 0.7)));
@@ -1364,7 +1364,7 @@ fn sync_chip(ui: &mut egui::Ui, rect: Rect, store: &Store, st: &SyncStatus, acts
         p.circle_stroke(c, 6.0, Stroke::new(1.5, SIGNAL));
         ("Biblioteca vazia", "vazia".to_string(), SIGNAL)
     };
-    views::text_elided(&p, pos2(c.x + 10.0, rect.center().y - 7.0), &detail, FontId::proportional(FS_LABEL - 2.0), mix(MUTED, color, 0.4), rect.right() - c.x - 14.0);
+    views::text_elided(&p, pos2(c.x + 10.0, rect.center().y - 7.0), &detail, FontId::proportional(FS_LABEL - 1.0), mix(MUTED, color, 0.4), rect.right() - c.x - 14.0);
     if !st.running && resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }

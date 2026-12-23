@@ -259,7 +259,7 @@ pub(super) fn draw(ui: &mut egui::Ui, cx: &Ctx, lib: &Library, st: &mut SkyState
             glyph(ui, cx.store, node.icon.as_deref(), Rect::from_center_size(q, Vec2::splat(nr * 1.4)), with_alpha(Color32::WHITE, k1 * if lit { 1.0 } else { 0.45 }), &format!("{}", node.index), false);
             p.circle_stroke(q, nr, Stroke::new(if picked { 1.8 } else { 1.0 }, with_alpha(if picked { STAR } else { col }, if lit { 0.95 } else { 0.4 } * k1)));
             if u > 34.0 {
-                p.text(q + vec2(0.0, nr + 3.0), Align2::CENTER_TOP, format!("S{}", node.index), FontId::proportional(FS_LABEL - 2.0), with_alpha(if lit { STAR } else { FAINT }, k1));
+                p.text(q + vec2(0.0, nr + 3.0), Align2::CENTER_TOP, format!("S{}", node.index), FontId::proportional(FS_LABEL - 1.0), with_alpha(if lit { STAR } else { FAINT }, k1));
             }
             if hit.is_none() && near(q, nr * 1.2) {
                 hit = Some((Hit::Chain(j), q, format!("S{} · {}{}", node.index, node.name, if lit { " · você tem" } else { "" }), col));

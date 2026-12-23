@@ -563,7 +563,7 @@ fn suggestions(ui: &mut egui::Ui, cx: &Ctx, st: &mut BuildsState, env: &Env, d: 
             }
             ui.add_space(S1);
         }
-        if link(ui, &with_icon(theme::icon::SEARCH, &format!("Ver os {} ecos na biblioteca", env.pool.len()))).clicked() {
+        if link(ui, &with_icon(theme::icon::SEARCH, &format!("Abrir a biblioteca ({})", plural(env.pool.len(), "eco", "ecos")))).clicked() {
             st.open_sheet(SheetKind::Echo(i), env.now, son);
         }
     });

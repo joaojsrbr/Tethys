@@ -100,7 +100,7 @@ pub(super) fn sky_summary(ui: &mut egui::Ui, lib: &Library, st: &SkyState) {
     let in_groups: std::collections::HashSet<u32> = g.groups.iter().flat_map(|x| x.1.iter().copied()).collect();
     let loose = lib.resonators.iter().filter(|r| !in_groups.contains(&r.id)).count();
     ui.add_space(S3);
-    ui.label(RichText::new(format!("{} estrelas · {} constelações · {loose} soltas", lib.resonators.len(), g.groups.len())).monospace().size(FS_LABEL).color(MUTED));
+    ui.label(RichText::new(format!("{} · {} · {}", super::plural(lib.resonators.len(), "estrela", "estrelas"), super::plural(g.groups.len(), "constelação", "constelações"), super::plural(loose, "solta", "soltas"))).monospace().size(FS_LABEL).color(MUTED));
     // Uma linha clicável: ponto na cor, texto e um número à direita.
     let row = |ui: &mut egui::Ui, col: Color32, text: &str, n: &str, tip: &str| -> bool {
         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::click());
@@ -184,7 +184,7 @@ pub(super) fn inspector(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut
         let g = p.text(pos2(hr.left() + 16.0, hr.bottom() - 20.0), Align2::LEFT_BOTTOM, el, FontId::proportional(FS_LABEL + 1.0), col);
         p.text(pos2(g.right() + 8.0, hr.bottom() - 20.0), Align2::LEFT_BOTTOM, "★".repeat(r.rarity as usize), FontId::proportional(FS_LABEL), rarity_color(r.rarity));
         // Motivo do foco, no alto à esquerda.
-        let tag = p.layout_no_wrap(why.to_uppercase(), FontId::proportional(FS_LABEL - 2.0), STAR);
+        let tag = p.layout_no_wrap(why.to_uppercase(), FontId::proportional(FS_LABEL - 1.0), STAR);
         let tr = Rect::from_min_size(hr.min + vec2(12.0, 12.0), tag.size() + vec2(14.0, 8.0));
         p.rect(tr, 9.0, with_alpha(BASE, 0.8), Stroke::new(1.0, with_alpha(col, 0.5)), egui::StrokeKind::Inside);
         p.galley(tr.min + vec2(7.0, 4.0), tag, STAR);
@@ -221,38 +221,37 @@ pub(super) fn inspector(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut
                 }
             });
             ui.add_space(S2);
+            // A ação principal em destaque; as outras no mesmo peso, quebrando linha se faltar espaço.
             ui.horizontal(|ui| {
-                let bw = ui.available_width();
-                if ui.add_sized(vec2(bw * 0.62, 32.0), egui::Button::new(RichText::new("Abrir ficha").color(ON_SKY).family(theme::strong())).fill(STAR).corner_radius(8)).clicked() {
+                ui.spacing_mut().item_spacing.x = S2;
+                if super::pill(ui, "Abrir ficha", super::Btn::Primary, true).clicked() {
                     open_sheet(st, cx, r.id, now, theme::reduced(ui.ctx()));
                 }
-                let centered = ui.add_sized(vec2(ui.available_width(), 32.0), egui::Button::new(RichText::new("Centralizar").color(TEXT)).fill(with_alpha(CONTROL, 0.8)).corner_radius(8));
-                if super::action_tip(centered, "Levar a câmera até esta estrela", None).clicked() {
+                if super::action_tip(super::pill(ui, "Centralizar", super::Btn::Ghost, true), "Levar a câmera até esta estrela", None).clicked() {
                     st.fly = Some(r.id);
                 }
             });
             ui.add_space(S1);
-            let build = ui.add_sized(vec2(ui.available_width(), 30.0), egui::Button::new(RichText::new("Montar time com ela").color(TEXT)).fill(with_alpha(CONTROL, 0.6)).stroke(Stroke::new(1.0, with_alpha(Layer::Mine.color(), 0.35))).corner_radius(8));
-            if super::action_tip(build, &format!("Abre Equipes com {} de principal e os colegas dos guias", loc(&r.name)), None).clicked() {
-                cx.actions.push(Action::BuildTeam(r.id));
-            }
-            ui.add_space(S1);
-            let ob = ui.add_sized(vec2(ui.available_width(), 30.0), egui::Button::new(RichText::new("Montar build").color(TEXT)).fill(with_alpha(CONTROL, 0.6)).stroke(Stroke::new(1.0, LINE)).corner_radius(8));
-            if super::action_tip(ob, &format!("Abre Builds com {}: ecos, sonatas, arma e habilidades do guia", loc(&r.name)), None).clicked() {
-                cx.actions.push(Action::OpenBuild(r.id));
-            }
-            ui.add_space(S1);
-            ui.horizontal(|ui| {
-                let half = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(S2, S2);
+                let ghost = |ui: &mut egui::Ui, t: &str| super::pill_small(ui, t, super::Btn::Ghost, true);
+                let build = ghost(ui, "Montar time");
+                if super::action_tip(build, &format!("Abre Equipes com {} de principal e os colegas dos guias", loc(&r.name)), None).clicked() {
+                    cx.actions.push(Action::BuildTeam(r.id));
+                }
+                let ob = ghost(ui, "Montar build");
+                if super::action_tip(ob, &format!("Abre Builds com {}: ecos, sonatas, arma e habilidades do guia", loc(&r.name)), None).clicked() {
+                    cx.actions.push(Action::OpenBuild(r.id));
+                }
                 let picking = st.feats.picking == Some(r.id);
-                let cmp = ui.add_sized(vec2(half, 30.0), egui::Button::new(RichText::new(if picking { "Escolha a outra…" } else { "Comparar" }).color(TEXT)).fill(with_alpha(CONTROL, if picking { 0.9 } else { 0.6 })).stroke(Stroke::new(1.0, with_alpha(STAR, 0.25))).corner_radius(8));
+                let cmp = ghost(ui, if picking { "Escolha a outra…" } else { "Comparar" });
                 if super::action_tip(cmp, "Estrela binária: clique em outra estrela para comparar as duas", Some("Esc cancela")).clicked() {
                     st.feats.picking = if picking { None } else { Some(r.id) };
                     st.feats.compare = None;
                 }
                 let fd = feats::data(ui.ctx(), cx, lib);
                 let wished = fd.wishes.contains(&r.id);
-                let well = ui.add_sized(vec2(ui.available_width(), 30.0), egui::Button::new(RichText::new(if wished { "Tirar do poço" } else { "Pôr no poço" }).color(TEXT)).fill(with_alpha(CONTROL, 0.6)).stroke(Stroke::new(1.0, with_alpha(rarity_color(5), 0.35))).corner_radius(8));
+                let well = ghost(ui, if wished { "Tirar do poço" } else { "Pôr no poço" });
                 if super::action_tip(well, "Poço dos desejos: cruza a agenda de banners com o seu pity e o planejador do Convene", None).clicked() {
                     let mut w = fd.wishes.clone();
                     if wished {
@@ -291,7 +290,7 @@ pub(super) fn inspector(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut
                         sec_head(ui, ROUTE, "Rota de sinergia", path.len().saturating_sub(1));
                         for (k, id) in path.iter().enumerate() {
                             if let Some(m) = lib.resonator(*id) {
-                                let sub = if k == 0 { "início".to_string() } else { format!("{} guias juntos com o anterior", g.weight(path[k - 1], *id)) };
+                                let sub = if k == 0 { "início".to_string() } else { format!("{} com o anterior", super::plural(g.weight(path[k - 1], *id), "guia junto", "guias juntos")) };
                                 if person(ui, cx.store, lib, m, &sub, ROUTE, &format!("{}", k + 1)).clicked() {
                                     pick = Some(m.id);
                                 }
@@ -319,7 +318,8 @@ pub(super) fn inspector(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut
                     for (k, wid) in rel.rec_weapons.iter().enumerate() {
                         if let Some(w) = lib.weapon(*wid) {
                             let users = cx.store.usage().get(wid).map_or(0, |u| u.recommended_by.len());
-                            let sub = if k == 0 { format!("1ª recomendada · {users} Resonators") } else { format!("{users} Resonators") };
+                            let users = super::plural(users, "Resonator", "Resonators");
+                            let sub = if k == 0 { format!("1ª recomendada · {users}") } else { users };
                             if weapon_line(ui, cx.store, w, &sub).clicked() {
                                 cx.actions.push(Action::Go(View::Weapon(*wid)));
                             }

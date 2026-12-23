@@ -268,14 +268,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut OverlayState) {
     }
     capture(ui, st, &dir);
     let Some(lib) = cx.store.library.clone() else {
-        egui::Frame::new().inner_margin(S5 as i8).show(ui, |ui| {
-            ui.label(theme::title(Section::Overlay.title(), FS_PAGE));
-            ui.add_space(S3);
-            theme::panel_frame().show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                empty_state(ui, "Biblioteca vazia", "Sincronize em Fontes de dados para escolher o time.");
-            });
-        });
+        empty_page(ui, cx, Section::Overlay.title(), "Biblioteca vazia", "Os Resonators do time vêm da biblioteca, que ainda não foi baixada.");
         return;
     };
     let roster = roster::get(ui.ctx(), cx.store, cx.entered);

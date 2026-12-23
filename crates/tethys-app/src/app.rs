@@ -1410,9 +1410,9 @@ impl TethysApp {
                         ui.painter().rect_stroke(r, R_PANEL, Stroke::new(1.0, theme::mix(LINE_STRONG, theme::with_alpha(SKY, 0.5), hov)), egui::StrokeKind::Inside);
                         let g = ui.painter().layout_job(theme::ic(theme::icon::SEARCH, "Buscar Resonators, armas, Echoes…", FS_CONTROL, Some(theme::mix(FAINT, TEXT, hov))));
                         ui.painter().galley(egui::pos2(r.left() + S3, r.center().y - g.size().y / 2.0), g, TEXT);
-                        let kr = egui::Rect::from_center_size(r.right_center() - Vec2::new(30.0, 0.0), Vec2::new(44.0, 18.0));
+                        let kr = egui::Rect::from_center_size(r.right_center() - Vec2::new(32.0, 0.0), Vec2::new(50.0, 18.0));
                         ui.painter().rect_filled(kr, R_CONTROL, CONTROL);
-                        ui.painter().text(kr.center(), egui::Align2::CENTER_CENTER, "Ctrl K", egui::FontId::monospace(10.0), MUTED);
+                        ui.painter().text(kr.center(), egui::Align2::CENTER_CENTER, "Ctrl K", egui::FontId::monospace(FS_LABEL - 1.0), MUTED);
                         if resp.clicked() {
                             self.actions.push(Action::OpenPalette);
                         }
@@ -1691,7 +1691,7 @@ impl TethysApp {
                     ..entry(
                         Kind::Echo,
                         views::loc(&e.name),
-                        format!("Classe {} · {} · {} Sonatas", e.class + 1, el.map(|x| views::loc(&x.name)).unwrap_or("—"), e.sonatas.len()),
+                        format!("Classe {} · {} · {}", e.class + 1, el.map(|x| views::loc(&x.name)).unwrap_or("—"), views::plural(e.sonatas.len(), "Sonata", "Sonatas")),
                         Action::Go(View::Echo(e.id)),
                     )
                 });
@@ -1705,7 +1705,7 @@ impl TethysApp {
                     icon: s.icon.clone(),
                     round: true,
                     color: SKY,
-                    ..entry(Kind::Sonata, views::loc(&s.name), format!("{n} Echoes{pcs}"), Action::OpenSonata(s.id))
+                    ..entry(Kind::Sonata, views::loc(&s.name), format!("{}{pcs}", views::plural(n, "Echo", "Echoes")), Action::OpenSonata(s.id))
                 });
             }
             // A fonte repete variantes com mesmo nome e imagem: um resultado por grupo.
@@ -1927,7 +1927,7 @@ impl TethysApp {
                             if let Some(h) = header {
                                 ui.add_space(if i == 0 { 2.0 } else { S2 });
                                 let (hr, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 20.0), Sense::hover());
-                                ui.painter().text(hr.left_center() + Vec2::new(S2, 0.0), egui::Align2::LEFT_CENTER, h.to_uppercase(), egui::FontId::proportional(10.5), FAINT);
+                                ui.painter().text(hr.left_center() + Vec2::new(S2, 0.0), egui::Align2::LEFT_CENTER, h.to_uppercase(), egui::FontId::proportional(FS_LABEL - 1.0), FAINT);
                             }
                             let sel = i == self.palette.selected;
                             let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), Sense::click());
@@ -1988,7 +1988,7 @@ impl TethysApp {
                             };
                             views::text_elided(ui.painter(), egui::pos2(tx, rect.top() + 25.0), &sub, egui::FontId::proportional(FS_LABEL), MUTED, rect.right() - tx - 110.0);
                             // tipo à direita
-                            let kt = ui.painter().layout_no_wrap(e.kind.one().to_string(),egui::FontId::proportional(10.5), theme::mix(FAINT, MUTED, hov));
+                            let kt = ui.painter().layout_no_wrap(e.kind.one().to_string(),egui::FontId::proportional(FS_LABEL - 1.0), theme::mix(FAINT, MUTED, hov));
                             let kr = egui::Rect::from_min_size(egui::pos2(rect.right() - kt.size().x - 22.0, rect.center().y - 10.0), kt.size() + Vec2::new(12.0, 6.0));
                             ui.painter().rect_stroke(kr, 10, Stroke::new(1.0, theme::mix(LINE, LINE_STRONG, hov)), egui::StrokeKind::Inside);
                             ui.painter().galley(kr.min + Vec2::new(6.0, 3.0), kt, MUTED);
@@ -2013,7 +2013,7 @@ impl TethysApp {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
                         let key = |ui: &mut egui::Ui, k: &str, what: &str| {
-                            let g = ui.painter().layout_no_wrap(k.to_string(), egui::FontId::monospace(10.0), TEXT);
+                            let g = ui.painter().layout_no_wrap(k.to_string(), egui::FontId::monospace(FS_LABEL - 1.0), TEXT);
                             let (r, _) = ui.allocate_exact_size(g.size() + Vec2::new(10.0, 6.0), Sense::hover());
                             ui.painter().rect(r, R_CONTROL, CONTROL, Stroke::new(1.0, LINE_STRONG), egui::StrokeKind::Inside);
                             ui.painter().galley(r.min + Vec2::new(5.0, 3.0), g, TEXT);

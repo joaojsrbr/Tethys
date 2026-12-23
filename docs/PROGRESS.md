@@ -1,6 +1,7 @@
 # Estado do projeto
 
-> Atualizado em 2026-12-21, na versão **0.1.9**. O que mudou em cada versão está no
+> Atualizado em 2026-12-23, depois da versão **0.1.9** (o refinamento do app inteiro e a Rotação
+> ao vivo ainda não saíram numa versão). O que mudou em cada versão está no
 > [CHANGELOG](CHANGELOG.md); este arquivo diz onde o projeto está e o que falta.
 > O histórico das fases antigas (protótipo HTML e Bloom 4 a 7) fica no git.
 
@@ -24,8 +25,8 @@ Distribuição: portátil (zip) e instalador (Inno Setup), gerados pelo CI na ta
 
 - **Seções "em breve"** na barra lateral: Calculadora de dano, Facções, Regiões, Linha do tempo
   e Glossário. A calculadora precisa de fórmula de fonte documentada; sem ela, não entra.
-- **Aprofundar** Builds, Equipes, a ficha do Resonator e o Início fora do Céu: mais identidade,
-  mais animação de verdade e os recursos que um app atual tem.
+- **Conferir na tela** o refinamento: Fontes, Configurações, Plano de farm, "Quem eu tenho" e o
+  histórico do Convene, e o Tab em cada uma.
 - **Auto-update:** falta a etapa 6, assinatura ed25519 do manifesto
   ([AUTO_UPDATE_PLAN.md](AUTO_UPDATE_PLAN.md)).
 - **`LICENSE` na raiz.** O `Cargo.toml` declara MIT, mas o arquivo não existe, e o release o

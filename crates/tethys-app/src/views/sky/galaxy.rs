@@ -471,7 +471,7 @@ pub(super) fn under(p: &egui::Painter, gx: &Gx, w: f32, aspect: f32, to_screen: 
     }
     // Marcas de mês: um traço curto do lado de fora, além do traço mais longo de um dia (para não
     // ser lido como um dia), e o nome do mês no vão até a próxima volta.
-    let small = FontId::proportional(FS_LABEL - 2.0);
+    let small = FontId::proportional(FS_LABEL - 1.0);
     for (t, label) in &gx.ticks {
         if *t > reach {
             continue;
@@ -499,7 +499,7 @@ pub(super) fn under(p: &egui::Painter, gx: &Gx, w: f32, aspect: f32, to_screen: 
 
     // Legenda: números, a barra da parte de cada banner e os nomes.
     if gx.history {
-        let big = p.layout_no_wrap(format!("{} tiros", gx.total), FontId::proportional(FS_LABEL + 1.0), Color32::PLACEHOLDER);
+        let big = p.layout_no_wrap(super::plural(gx.total, "tiro", "tiros"), FontId::proportional(FS_LABEL + 1.0), Color32::PLACEHOLDER);
         let five = p.layout_no_wrap(format!("  {} 5★", gx.n5), FontId::proportional(FS_LABEL + 1.0), Color32::PLACEHOLDER);
         let span = p.layout_no_wrap(format!("   {}  →  {}", ddmmyyyy(&gx.first), ddmmyyyy(&gx.last)), FontId::proportional(FS_LABEL - 1.0), Color32::PLACEHOLDER);
         let tw = big.size().x + five.size().x + span.size().x;
@@ -540,7 +540,7 @@ pub(super) fn under(p: &egui::Painter, gx: &Gx, w: f32, aspect: f32, to_screen: 
         }
     } else {
         p.text(base, Align2::CENTER_CENTER, "Do primeiro lançamento (centro) ao mais recente (borda)", FontId::proportional(FS_LABEL), with_alpha(MUTED, w));
-        p.text(base + vec2(0.0, 20.0), Align2::CENTER_CENTER, "Importe o histórico em Convocações para ver os seus tiros neste sulco", FontId::proportional(FS_LABEL - 2.0), with_alpha(FAINT, w));
+        p.text(base + vec2(0.0, 20.0), Align2::CENTER_CENTER, "Importe o histórico em Convocações para ver os seus tiros neste sulco", FontId::proportional(FS_LABEL - 1.0), with_alpha(FAINT, w));
     }
 }
 

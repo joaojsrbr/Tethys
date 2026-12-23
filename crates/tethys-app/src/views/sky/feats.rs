@@ -460,7 +460,7 @@ pub(super) fn under(p: &egui::Painter, ui: &egui::Ui, cx: &Ctx, lib: &Library, f
             if mine.len() > 1 {
                 let b = q + vec2(rr * 0.78, -rr * 0.78);
                 p.circle_filled(b, 7.5, with_alpha(belt_col, bk));
-                p.text(b, Align2::CENTER_CENTER, mine.len().to_string(), FontId::new(FS_LABEL - 3.0, theme::strong()), with_alpha(BASE, bk));
+                p.text(b, Align2::CENTER_CENTER, mine.len().to_string(), FontId::new(FS_LABEL - 1.0, theme::strong()), with_alpha(BASE, bk));
             }
         }
         // Luas: uma por material dos seus planos, girando em volta de quem o gasta.
@@ -697,7 +697,7 @@ pub(super) fn over(p: &egui::Painter, ui: &egui::Ui, lib: &Library, fs: &mut Fea
                 p.line_segment([c + vec2(-4.0, -3.0 * s), c], Stroke::new(1.3, a));
                 p.line_segment([c, c + vec2(4.0, -3.0 * s)], Stroke::new(1.3, a));
             }
-            let g = p.layout_no_wrap(format!("{}{} guias", if up { "+" } else { "−" }, dlt.abs()), FontId::monospace(FS_LABEL - 2.0), col);
+            let g = p.layout_no_wrap(format!("{}{}", if up { "+" } else { "−" }, super::plural(dlt.abs(), "guia", "guias")), FontId::monospace(FS_LABEL - 1.0), col);
             p.galley(q + vec2(sc.radius[i] + 8.0, -g.size().y / 2.0), g, with_alpha(col, tk));
         }
         if !d.trend_ready {
@@ -712,7 +712,7 @@ pub(super) fn over(p: &egui::Painter, ui: &egui::Ui, lib: &Library, fs: &mut Fea
             let w = 260.0;
             let title = p.layout(loc(&item.name).to_string(), FontId::new(FS_BODY, theme::strong()), STAR, w - 24.0);
             let body = p.layout(format!("Nos seus planos: {}", names.join(", ")), FontId::proportional(FS_LABEL - 1.0), TEXT, w - 24.0);
-            let foot = p.layout_no_wrap(format!("{} Resonators gastam este material", all.len()), FontId::proportional(FS_LABEL - 2.0), MUTED);
+            let foot = p.layout_no_wrap(super::plural(all.len(), "Resonator gasta este material", "Resonators gastam este material"), FontId::proportional(FS_LABEL - 1.0), MUTED);
             let h = title.size().y + body.size().y + foot.size().y + 12.0 + 2.0 * S2;
             let mut r = Rect::from_min_size(q + vec2(24.0, -h / 2.0), vec2(w, h));
             if r.right() > sc.rect.right() - 8.0 {
@@ -747,7 +747,7 @@ pub(super) fn over(p: &egui::Painter, ui: &egui::Ui, lib: &Library, fs: &mut Fea
             let n_born = sc.order.iter().filter(|o| **o <= c).count();
             let newest = (0..sc.ids.len()).filter(|i| sc.order[*i] <= c).max_by(|a, b| sc.order[*a].total_cmp(&sc.order[*b]));
             let name = newest.and_then(|i| lib.resonator(sc.ids[i])).map(|r| loc(&r.name).to_string()).unwrap_or_default();
-            let g = p.layout_no_wrap(format!("{n_born} estrelas"), FontId::new(FS_PAGE, theme::display()), STAR);
+            let g = p.layout_no_wrap(super::plural(n_born, "estrela", "estrelas"), FontId::new(FS_PAGE, theme::display()), STAR);
             p.galley(pos2(sc.plot.center().x - g.size().x / 2.0, sc.rect.top() + 90.0), g, with_alpha(STAR, timeline));
             if !name.is_empty() {
                 p.text(pos2(sc.plot.center().x, sc.rect.top() + 132.0), Align2::CENTER_TOP, format!("a mais nova: {name}"), FontId::proportional(FS_BODY), with_alpha(MUTED, timeline));
@@ -773,7 +773,7 @@ fn crater(p: &egui::Painter, q: Pos2, r: f32, d: &Data, id: u32, _t: f64, upto: 
         p.circle_stroke(q, r + 4.0 + 3.0 * k as f32, Stroke::new(1.0, with_alpha(gold, 0.55 - 0.1 * k as f32)));
     }
     if mine.len() > 1 {
-        let g = p.layout_no_wrap(format!("×{}", mine.len()), FontId::monospace(FS_LABEL - 2.0), gold);
+        let g = p.layout_no_wrap(format!("×{}", mine.len()), FontId::monospace(FS_LABEL - 1.0), gold);
         p.galley(q + vec2(r + 8.0, r + 2.0), g, gold);
     }
     if mine.iter().any(|m| matches!(m.ff, Some(FiftyFifty::Lost))) {
@@ -1071,7 +1071,7 @@ pub(super) fn panels(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
                 ui.label(RichText::new(d.wishes.len().to_string()).monospace().color(FAINT));
             });
             let sub = match (&d.pity, d.budget) {
-                (Some(p), Some(b)) => format!("Pity do banner de personagem: {} de {} · você tem {b} tiros (planejador do Convene)", p.pity5, p.hard),
+                (Some(p), Some(b)) => format!("Pity do banner de personagem: {} de {} · você tem {} (planejador do Convene)", p.pity5, p.hard, super::plural(b, "tiro", "tiros")),
                 (Some(p), None) => format!("Pity do banner de personagem: {} de {} · digite Astrite e bilhetes no planejador do Convene", p.pity5, p.hard),
                 _ => "Importe o histórico no Convene para o Poço saber o seu pity.".into(),
             };
@@ -1112,7 +1112,7 @@ pub(super) fn panels(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
                 set_wishes(ui.ctx(), &w);
             }
             ui.add_space(S1);
-            ui.label(RichText::new("Pior caso: até o pity máximo e, se a próxima for 50/50, mais um ciclo. Não conta Astrite que ainda vai entrar.").size(FS_LABEL - 2.0).color(FAINT));
+            ui.label(RichText::new("Pior caso: até o pity máximo e, se a próxima for 50/50, mais um ciclo. Não conta Astrite que ainda vai entrar.").size(FS_LABEL - 1.0).color(FAINT));
         });
     }
     // --- Estrela binária ---
@@ -1214,7 +1214,7 @@ pub(super) fn poster(ui: &mut egui::Ui, st: &mut SkyState, d: &Data, area: Rect,
     let p = ui.painter();
     let total = d.roster.owned.len();
     p.text(pos2(area.left() + 40.0, area.top() + 36.0), Align2::LEFT_TOP, "Meu Céu do Tethys", FontId::new(40.0, theme::display()), STAR);
-    p.text(pos2(area.left() + 42.0, area.top() + 86.0), Align2::LEFT_TOP, format!("{total} Resonators · {teams} times · {} 5★ convocadas", d.meteors.len()), FontId::proportional(FS_BODY), MUTED);
+    p.text(pos2(area.left() + 42.0, area.top() + 86.0), Align2::LEFT_TOP, format!("{} · {} · {}", super::plural(total, "Resonator", "Resonators"), super::plural(teams, "time", "times"), super::plural(d.meteors.len(), "5★ convocada", "5★ convocadas")), FontId::proportional(FS_BODY), MUTED);
     p.text(pos2(area.right() - 40.0, area.bottom() - 30.0), Align2::RIGHT_BOTTOM, "TETHYS", FontId::new(FS_LABEL, theme::strong()), FAINT);
     // Espera o céu assentar (sem o painel) e pede a captura.
     if !asked && t - t0 > 0.6 {

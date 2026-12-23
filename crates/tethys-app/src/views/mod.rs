@@ -249,7 +249,7 @@ pub fn tip_link(ui: &mut egui::Ui, kind: &str, name: &str, primary: bool) -> boo
     let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
     let p = ui.painter();
     p.rect_filled(r, R_CONTROL, with_alpha(STAR, 0.03 + 0.06 * hov));
-    p.text(egui::pos2(r.left() + 10.0, r.top() + 12.0), egui::Align2::LEFT_CENTER, kind.to_uppercase(), egui::FontId::proportional(FS_LABEL - 2.0), SKY);
+    p.text(egui::pos2(r.left() + 10.0, r.top() + 12.0), egui::Align2::LEFT_CENTER, kind.to_uppercase(), egui::FontId::proportional(FS_LABEL - 1.0), SKY);
     text_elided(p, egui::pos2(r.left() + 10.0, r.top() + 19.0), name, egui::FontId::proportional(FS_CONTROL), mix(TEXT, STAR, hov), r.width() - 90.0);
     let tc = if primary { mix(MUTED, STAR, hov) } else { mix(FAINT, STAR, hov) };
     let tag = p.layout_job(theme::ic_after(if primary { "próxima" } else { "" }, theme::icon::ARROW_RIGHT, FS_LABEL, Some(tc)));
@@ -820,7 +820,7 @@ pub fn item_tile(ui: &mut egui::Ui, store: &Store, it: &tethys_sync::model::Item
     }
     p.rect_stroke(ir, R_CONTROL, egui::Stroke::new(1.0, with_alpha(t, 0.25 + 0.5 * hov)), egui::StrokeKind::Inside);
     let label = if it.count >= 10_000 { format!("{}k", it.count / 1000) } else { it.count.to_string() };
-    let g = p.layout_no_wrap(label, egui::FontId::monospace(10.5), STAR);
+    let g = p.layout_no_wrap(label, egui::FontId::monospace(FS_LABEL - 1.0), STAR);
     let br = Rect::from_min_size(ir.right_bottom() - g.size() - egui::vec2(5.0, 3.0), g.size() + egui::vec2(4.0, 2.0));
     p.rect_filled(br, 3.0, with_alpha(SHELL, 0.75));
     p.galley(br.min + egui::vec2(2.0, 1.0), g, STAR);

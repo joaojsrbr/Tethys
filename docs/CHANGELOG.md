@@ -21,8 +21,22 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
   - **No Histórico**, cada luta mostra o tempo de cada volta da rotação e quanto dela saiu como no alvo. Dá para comparar duas lutas, cortar o começo e o fim (com desfazer) e anotar um instante.
   - **Tempo desde o último uso** de habilidade, Liberação e Eco de cada personagem, desligado de início. É o tempo que passou, e não a recarga.
   - **Aparências guardadas** com nome, com o lugar e o tamanho na tela, para trocar com um clique.
+- **Teclado em todas as telas:** Tab passa por tudo o que se clica, as setas andam nas listas e grades, Enter abre, "/" leva à busca e Esc limpa.
+- **Desfazer** ao apagar um time, limpar quem você tem, voltar à build do guia, tirar um plano de farm ou desmarcar tudo nele.
+- **Builds:** cada linha diz se a build é sua ou do guia, com o filtro "Minhas".
+- **Equipes:** busca, elemento e "Falta marcar" em "Quem eu tenho". Do time se vai à build de cada um e à Rotação ao vivo num clique.
+- **Fichas de arma e de Echo:** anterior e próximo na ordem da lista filtrada (← →). A ficha do Resonator ganhou atalhos para a build e o time.
+- **Plano de farm:** resumo do que falta no topo, filtro "Só o que falta" e progresso em cada card.
+
+### Mudado
+- **Um desenho só** para botões, chips, buscas, títulos e avisos no app inteiro, sem textos miúdos nos controles e com a contagem no singular e no plural certos.
+- **Convene:** no histórico, a vista e a raridade ficam em cima e os filtros embaixo, com "Limpar filtros" quando há algum. Um trecho que começou antes do histórico mostra a faixa dos tiros que ficaram de fora.
+- **Configurações** com índice das seções ao lado, e **Fontes de dados** na ordem do que importa: estado do arquivo, sua conta, pasta e, recolhidos, os detalhes técnicos.
+- **Telas vazias** resolvem ali mesmo: sincronizar ou limpar os filtros.
 
 ### Corrigido
+- **Builds:** só abrir um encaixe já salvava a build como sua. Agora só conta o que ficou diferente do guia.
+- **Rotação ao vivo:** se o arquivo de configuração estragar, uma cópia dele é guardada antes de o app voltar ao padrão.
 - **Convene:** o trecho em andamento dizia "tiros até agora" mesmo com uma importação antiga. Passado um dia, diz há quanto tempo o número foi lido.
 
 ### Desenvolvimento

@@ -44,7 +44,7 @@ pub(super) fn hud(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkySt
                                 ui.vertical(|ui| {
                                     ui.spacing_mut().item_spacing.y = 0.0;
                                     ui.label(RichText::new("Céu do Tethys").family(theme::strong()).size(FS_BODY + 1.0).color(STAR));
-                                    let sub = if shown == lib.resonators.len() { format!("{shown} estrelas") } else { format!("{shown} de {} estrelas", lib.resonators.len()) };
+                                    let sub = if shown == lib.resonators.len() { super::plural(shown, "estrela", "estrelas") } else { format!("{shown} de {} estrelas", lib.resonators.len()) };
                                     ui.label(RichText::new(sub).size(FS_LABEL - 1.0).color(FAINT));
                                 });
                                 ui.add_space(14.0);
@@ -143,7 +143,7 @@ pub(super) fn hud(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkySt
                                 let (b, resp) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
                                 let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
                                 ui.painter().circle_filled(b.center(), 11.0, with_alpha(STAR, 0.04 + 0.08 * hov));
-                                ui.painter().text(b.center(), Align2::CENTER_CENTER, "×", FontId::proportional(16.0), mix(MUTED, STAR, hov));
+                                theme::paint_icon(ui.painter(), b.center(), theme::icon::X, 13.0, mix(MUTED, STAR, hov));
                                 if super::action_tip(resp, "Limpar filtros", None).clicked() {
                                     st.hidden.clear();
                                     st.rarity = 0;
@@ -352,7 +352,7 @@ pub(super) fn search_dropdown(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st
             super::text_elided(&p, pos2(r.left() + 14.0, r.top() + head_h / 2.0 - 6.0), ans, FontId::proportional(FS_LABEL - 1.0), with_alpha(SYN, a), r.width() - 28.0);
         }
         None => {
-            p.text(pos2(r.left() + 14.0, r.top() + head_h / 2.0 + 2.0), Align2::LEFT_CENTER, title.to_uppercase(), FontId::proportional(FS_LABEL - 2.0), with_alpha(FAINT, a));
+            p.text(pos2(r.left() + 14.0, r.top() + head_h / 2.0 + 2.0), Align2::LEFT_CENTER, title.to_uppercase(), FontId::proportional(FS_LABEL - 1.0), with_alpha(FAINT, a));
         }
     }
     let graph = st.graph.clone();
@@ -399,7 +399,7 @@ pub(super) fn search_dropdown(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st
             ex += 16.0;
         }
         let g = p.text(pos2(ex, row.center().y + 3.0), Align2::LEFT_TOP, e.map(|e| loc(&e.name)).unwrap_or("—"), FontId::proportional(FS_LABEL - 1.0), with_alpha(mix(MUTED, col, 0.6), a));
-        p.text(pos2(g.right() + 6.0, row.center().y + 3.0), Align2::LEFT_TOP, "★".repeat(res.rarity as usize), FontId::proportional(FS_LABEL - 2.0), with_alpha(rarity_color(res.rarity), a));
+        p.text(pos2(g.right() + 6.0, row.center().y + 3.0), Align2::LEFT_TOP, "★".repeat(res.rarity as usize), FontId::proportional(FS_LABEL - 1.0), with_alpha(rarity_color(res.rarity), a));
         // À direita: a sugestão ativa mostra a tecla (↵); as outras, a posição no ranking de
         // centralidade.
         if on > 0.5 {
@@ -424,8 +424,8 @@ pub(super) fn search_dropdown(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st
     let mut x = r.left() + 12.0;
     for (k, what) in [("↑↓", "passear"), ("↵", "focar"), ("Shift ↵", "abrir"), ("Esc", "fechar")] {
         let kr = kbd(&p, pos2(x, fy), k, a, Align2::LEFT_CENTER);
-        let t = p.text(pos2(kr.right() + 4.0, fy), Align2::LEFT_CENTER, what, FontId::proportional(FS_LABEL - 2.0), with_alpha(FAINT, 0.9 * a));
-        x = t.right() + 10.0;
+        let t = p.text(pos2(kr.right() + 4.0, fy), Align2::LEFT_CENTER, what, FontId::proportional(FS_LABEL - 1.0), with_alpha(FAINT, 0.9 * a));
+        x = t.right() + 8.0;
     }
     st.blocked.push(r);
     if let Some((id, open)) = chosen {
@@ -444,7 +444,7 @@ pub(super) fn search_dropdown(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st
 
 /// Tecla desenhada (keycap pequena) ancorada em `at`; devolve o retângulo.
 pub(super) fn kbd(p: &egui::Painter, at: Pos2, key: &str, a: f32, align: Align2) -> Rect {
-    let g = p.layout_no_wrap(key.to_owned(), FontId::proportional(FS_LABEL - 2.5), with_alpha(MUTED, a));
+    let g = p.layout_no_wrap(key.to_owned(), FontId::proportional(FS_LABEL - 1.0), with_alpha(MUTED, a));
     let size = vec2((g.size().x + 10.0).max(18.0), 17.0);
     let r = align.anchor_size(at, size);
     p.rect(r, 4.0, with_alpha(STAR, 0.05 * a), Stroke::new(1.0, with_alpha(LINE_STRONG, 0.8 * a)), egui::StrokeKind::Inside);
@@ -585,7 +585,7 @@ pub(super) fn hud_group(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut eg
         .horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             ui.add_space(11.0);
-            let g = ui.painter().layout_no_wrap(title.to_uppercase(), FontId::proportional(FS_LABEL - 2.5), FAINT);
+            let g = ui.painter().layout_no_wrap(title.to_uppercase(), FontId::proportional(FS_LABEL - 1.0), FAINT);
             let (lr, _) = ui.allocate_exact_size(vec2(g.size().x + 6.0, 30.0), Sense::hover());
             ui.painter().galley(pos2(lr.left(), lr.center().y - g.size().y / 2.0), g, FAINT);
             add(ui);
@@ -601,14 +601,14 @@ pub(super) fn hud_group(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut eg
 /// Largura que `layer_chip` vai ocupar (para decidir a quebra de linha antes de alocar).
 pub(super) fn layer_chip_w(ui: &egui::Ui, l: Layer, n: usize) -> f32 {
     let tw = ui.painter().layout_no_wrap(l.label().to_owned(), FontId::proportional(FS_LABEL), TEXT).size().x;
-    let nw = if n > 0 { ui.painter().layout_no_wrap(n.to_string(), FontId::monospace(FS_LABEL - 2.0), TEXT).size().x + 8.0 + 5.0 } else { 0.0 };
+    let nw = if n > 0 { ui.painter().layout_no_wrap(n.to_string(), FontId::monospace(FS_LABEL - 1.0), TEXT).size().x + 8.0 + 5.0 } else { 0.0 };
     20.0 + tw + nw + 8.0
 }
 
 pub(super) fn layer_chip(ui: &mut egui::Ui, l: Layer, on: bool, n: usize) -> egui::Response {
     let c = l.color();
     let font = FontId::proportional(FS_LABEL);
-    let ng = (n > 0).then(|| ui.painter().layout_no_wrap(n.to_string(), FontId::monospace(FS_LABEL - 2.0), TEXT));
+    let ng = (n > 0).then(|| ui.painter().layout_no_wrap(n.to_string(), FontId::monospace(FS_LABEL - 1.0), TEXT));
     let (slot, resp) = ui.allocate_exact_size(vec2(layer_chip_w(ui, l, n), 30.0), Sense::click());
     let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
     let k = ui.ctx().animate_bool_with_time(resp.id.with("on"), on, crate::motion::QUICK);
@@ -629,7 +629,7 @@ pub(super) fn layer_chip(ui: &mut egui::Ui, l: Layer, on: bool, n: usize) -> egu
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
-    let sub = if n > 0 { format!("{} {n} relações da estrela em foco nesta camada.", l.hint()) } else { l.hint().to_owned() };
+    let sub = if n > 0 { format!("{} {} da estrela em foco nesta camada.", l.hint(), super::plural(n, "relação", "relações")) } else { l.hint().to_owned() };
     super::rich_tip(resp, Some(l.short()), l.label(), &sub, Some(if on { "Ligada · clique para desligar." } else { "Desligada · clique para ligar." }))
 }
 

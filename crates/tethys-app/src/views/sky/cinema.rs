@@ -162,7 +162,7 @@ pub(super) fn overlay(ui: &egui::Ui, lib: &Library, st: &SkyState, now: f64) {
         let label = p.layout_no_wrap(format!("CONSTELAÇÃO {:02}", c.k + 1), FontId::new(FS_LABEL - 1.0, theme::strong()), with_alpha(mix(col, STAR, 0.3), 0.9 * a));
         let title = p.layout_no_wrap(name.to_string(), FontId::new(46.0, theme::display()), with_alpha(STAR, a));
         let guide = lib.resonator(*hub).map(|r| loc(&r.name)).unwrap_or("—");
-        let sub = p.layout_no_wrap(format!("✦ {guide}  ·  {} estrelas", members.len()), FontId::proportional(FS_BODY), with_alpha(mix(col, STAR, 0.55), 0.95 * a));
+        let sub = p.layout_no_wrap(format!("✦ {guide}  ·  {}", super::plural(members.len(), "estrela", "estrelas")), FontId::proportional(FS_BODY), with_alpha(mix(col, STAR, 0.55), 0.95 * a));
         let names: Vec<&str> = members.iter().filter(|m| *m != hub).filter_map(|m| lib.resonator(*m)).map(|r| loc(&r.name)).take(6).collect();
         let list = p.layout_no_wrap(names.join("   "), FontId::proportional(FS_LABEL), with_alpha(MUTED, 0.85 * a));
         let y_list = base_y - list.size().y;

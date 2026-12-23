@@ -255,7 +255,7 @@ pub fn paint(ctx: &egui::Context) {
     painter.rect_stroke(r, 10.0, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
     let mono = |s: f32| FontId::monospace(s);
     let x = r.left() + 12.0;
-    painter.text(pos2(x, r.top() + 12.0), Align2::LEFT_CENTER, "DESEMPENHO · F3", FontId::new(theme::FS_LABEL - 2.0, theme::strong()), FAINT);
+    painter.text(pos2(x, r.top() + 12.0), Align2::LEFT_CENTER, "DESEMPENHO · F3", FontId::new(theme::FS_LABEL - 1.0, theme::strong()), FAINT);
     let warn = |v: f32, ok: f32, bad: f32| if v <= ok { TEXT } else if v >= bad { theme::LAMENT } else { SIGNAL };
     let rows = [
         ("quadros/s", format!("{fps}"), TEXT),
@@ -272,8 +272,8 @@ pub fn paint(ctx: &egui::Context) {
     // Trechos medidos com `span`, logo abaixo das linhas fixas.
     for (k, (label, ms)) in spans.iter().enumerate() {
         let y = r.top() + 32.0 + 5.0 * 16.0 + k as f32 * 14.0;
-        painter.text(pos2(x, y), Align2::LEFT_CENTER, *label, mono(10.0), FAINT);
-        painter.text(pos2(r.right() - 12.0, y), Align2::RIGHT_CENTER, format!("{ms:.2} ms"), mono(10.0), warn(*ms, 1.0, 4.0));
+        painter.text(pos2(x, y), Align2::LEFT_CENTER, *label, mono(11.0), FAINT);
+        painter.text(pos2(r.right() - 12.0, y), Align2::RIGHT_CENTER, format!("{ms:.2} ms"), mono(11.0), warn(*ms, 1.0, 4.0));
     }
     // Gráfico do tempo de CPU por quadro: a linha tracejada é o orçamento de 60 Hz (16,7 ms).
     let g = Rect::from_min_max(pos2(x, r.bottom() - 22.0), pos2(r.right() - 12.0, r.bottom() - 8.0));

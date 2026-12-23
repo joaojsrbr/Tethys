@@ -8,7 +8,7 @@ use super::*;
 pub(super) fn footer(ui: &mut egui::Ui, p: &egui::Painter, st: &mut SkyState, rect: Rect, route: &[u32], hovered: Option<usize>, t_now: f64, w_bh: f32, w_con: f32) {
     // Dica de rodapé (esquerda).
     // Dica de rodapé: teclas em "keycaps", e o que fazem.
-    let steps = format!("rota de sinergia · {} passos", route.len().saturating_sub(1));
+    let steps = format!("rota de sinergia · {}", super::plural(route.len().saturating_sub(1), "passo", "passos"));
     let hint: Vec<(&str, &str)> = if !route.is_empty() {
         vec![("", steps.as_str()), ("Esc", "limpa")]
     } else if st.tour.is_some() {

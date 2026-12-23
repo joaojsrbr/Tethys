@@ -430,7 +430,7 @@ fn button(ui: &mut egui::Ui, r: Rect, id: &str, label: &str, primary: bool, key:
     let tx = if key.is_some() { r.center().x - 10.0 } else { r.center().x };
     p.text(pos2(tx, r.center().y), Align2::CENTER_CENTER, label, FontId::new(FS_CONTROL, theme::strong()), fg);
     if let Some(k) = key {
-        let g = p.layout_no_wrap(k.to_string(), FontId::proportional(FS_LABEL - 2.0), with_alpha(fg, 0.6));
+        let g = p.layout_no_wrap(k.to_string(), FontId::proportional(FS_LABEL - 1.0), with_alpha(fg, 0.6));
         let kr = Rect::from_center_size(pos2(r.right() - 10.0 - g.size().x / 2.0 - 4.0, r.center().y), g.size() + vec2(8.0, 4.0));
         p.rect_stroke(kr, 4, Stroke::new(1.0, with_alpha(fg, 0.25)), egui::StrokeKind::Inside);
         p.galley(kr.center() - g.size() / 2.0, g, fg);
@@ -444,7 +444,7 @@ fn button(ui: &mut egui::Ui, r: Rect, id: &str, label: &str, primary: bool, key:
 /// Placar no topo direito: "rótulo valor".
 fn stat(p: &egui::Painter, right_top: Pos2, label: &str, value: &str, col: Color32) -> f32 {
     let gv = p.layout_no_wrap(value.to_string(), FontId::new(FS_READOUT, theme::display()), col);
-    let gl = p.layout_no_wrap(label.to_string(), FontId::new(FS_LABEL - 2.0, theme::strong()), FAINT);
+    let gl = p.layout_no_wrap(label.to_string(), FontId::new(FS_LABEL - 1.0, theme::strong()), FAINT);
     let w = gv.size().x.max(gl.size().x);
     p.galley(pos2(right_top.x - gl.size().x, right_top.y), gl, FAINT);
     p.galley(pos2(right_top.x - gv.size().x, right_top.y + 12.0), gv, col);
@@ -660,7 +660,7 @@ fn orbit(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, o: &mut Orbit, rng: &mu
             }
         }
     }
-    p.text(pos2(lx - (LIVES - 1) as f32 * 16.0 - 5.0, top.y), Align2::LEFT_TOP, "VIDAS", FontId::new(FS_LABEL - 2.0, theme::strong()), FAINT);
+    p.text(pos2(lx - (LIVES - 1) as f32 * 16.0 - 5.0, top.y), Align2::LEFT_TOP, "VIDAS", FontId::new(FS_LABEL - 1.0, theme::strong()), FAINT);
 
     // Arena: raio 1 = metade do lado menor.
     let c = body.center();
