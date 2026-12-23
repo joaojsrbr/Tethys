@@ -263,7 +263,7 @@ pub fn weapon_card(ui: &mut egui::Ui, store: &Store, lib: &Library, wp: &Weapon,
     let tp = ui.painter_at(rect.shrink(4.0));
     let ty = img.bottom() + 7.0;
     text_elided(&tp, pos2(rect.left() + 8.0, ty), loc(&wp.name), FontId::new(FS_CONTROL, theme::strong()), mix(TEXT, STAR, hov), rect.width() - 16.0);
-    tp.text(pos2(rect.left() + 8.0, ty + 19.0), Align2::LEFT_TOP, "★".repeat(wp.rarity as usize), FontId::proportional(10.0), top);
+    tp.text(pos2(rect.left() + 8.0, ty + 19.0), Align2::LEFT_TOP, "★".repeat(wp.rarity as usize), FontId::proportional(FS_LABEL - 1.0), top);
     if let Some(icon) = weapon(lib, wp.weapon_type_id).and_then(|t| t.icon.as_deref()) {
         super::paint_icon(ui, &store.asset_uri(icon), Rect::from_min_size(pos2(rect.right() - 24.0, ty + 16.0), Vec2::splat(16.0)), MUTED);
     }

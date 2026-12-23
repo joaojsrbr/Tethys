@@ -304,7 +304,8 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
     let Some(r) = lib.resonator(id) else {
         egui::Frame::new().inner_margin(S5 as i8).show(ui, |ui| {
             empty_state(ui, "Registro não encontrado", "Este Resonator não está na biblioteca sincronizada atual.");
-            if ui.button("Voltar ao catálogo").clicked() {
+            ui.add_space(S3);
+            if pill(ui, &with_icon(theme::icon::ARROW_LEFT, "Voltar à lista"), Btn::Ghost, true).clicked() {
                 cx.actions.push(Action::Go(View::Catalog));
             }
         });
@@ -402,11 +403,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
                 ui.add_space(S5);
                 theme::panel_frame().show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.label(theme::title("Dado indisponível nesta versão", FS_PANEL_TITLE));
-                    ui.label(RichText::new("O detalhe deste Resonator ainda não está na pasta do app. Rode uma sincronização em Fontes de dados.").color(MUTED));
-                    if ui.button(crate::theme::ic_ui(ui, crate::theme::icon::REFRESH, "Sincronizar agora", None)).clicked() {
-                        cx.actions.push(Action::Sync { force_assets: false });
-                    }
+                    empty_sync(ui, cx, "Ficha ainda não baixada", "O detalhe deste Resonator vem na próxima sincronização.");
                 });
                 return;
             };
@@ -734,19 +731,38 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
     if fresp.clicked() {
         cx.actions.push(Action::ToggleFavorite(r.id));
     }
+    // Atalhos ao lado do favorito, sempre à mão (o cabeçalho é fixo): a build e o time dele.
+    let mut tools_left = fr.left();
+    for (key, glyph, tip, act) in [
+        ("hero_team", theme::icon::USERS, "Montar time com este principal", Action::BuildTeam(r.id)),
+        ("hero_build", theme::icon::HAMMER, "Abrir a build em Builds", Action::OpenBuild(r.id)),
+    ] {
+        let br = fr.translate(vec2(tools_left - S2 - fr.right(), 0.0));
+        let resp = super::action_tip(ui.interact(br, ui.scope_id().with((key, id)), Sense::click()), tip, None);
+        let hov = ui.ctx().animate_bool(resp.id, resp.hovered());
+        ui.painter().circle(br.center(), 16.0, with_alpha(SHELL, 0.6 + 0.3 * hov), Stroke::new(1.0, mix(LINE_STRONG, STAR, hov * 0.4)));
+        theme::paint_icon(ui.painter(), br.center(), glyph, 15.0, mix(MUTED, STAR, hov));
+        if resp.clicked() {
+            cx.actions.push(act);
+        }
+        tools_left = br.left();
+    }
     if t > 0.3 {
         let a = (t - 0.3) / 0.7;
         let source = lib.meta.sources.iter().find(|s| s.id == r.source).map(|s| s.name.as_str()).unwrap_or("—");
         let g = p.layout_no_wrap(format!("#{}  ·  {source}  ·  {}", r.id, ago(lib.meta.synced_at_unix)), FontId::monospace(FS_LABEL), with_alpha(MUTED, a));
-        let gr = Rect::from_min_size(pos2(fr.left() - S3 - g.size().x - 2.0 * S2, fr.center().y - 12.0), vec2(g.size().x + 2.0 * S2, 24.0));
-        p.rect_filled(gr, 12.0, with_alpha(SHELL, 0.7 * a));
-        p.galley(pos2(gr.left() + S2, gr.center().y - g.size().y / 2.0), g, MUTED);
+        let gr = Rect::from_min_size(pos2(tools_left - S3 - g.size().x - 2.0 * S2, fr.center().y - 12.0), vec2(g.size().x + 2.0 * S2, 24.0));
+        // No celular os botões ficam com o espaço (a fonte também está no rodapé da ficha).
+        if gr.left() > hero.left() + S4 {
+            p.rect_filled(gr, 12.0, with_alpha(SHELL, 0.7 * a));
+            p.galley(pos2(gr.left() + S2, gr.center().y - g.size().y / 2.0), g, MUTED);
+        }
     }
 
     // --- Navegação de seções (fixa, com scrollspy) ------------------------
     let pinned = 1.0 - t;
     if page.docked && pinned > 0.5 {
-        let br = Rect::from_center_size(pos2(fr.left() - S3 - 40.0, hero.top() + HERO_MIN / 2.0), vec2(80.0, 26.0));
+        let br = Rect::from_center_size(pos2(tools_left - S3 - 40.0, hero.top() + HERO_MIN / 2.0), vec2(80.0, 26.0));
         let resp = ui.interact(br, ui.scope_id().with("to_top_compact"), Sense::click());
         let hov = ui.ctx().animate_bool(resp.id, resp.hovered());
         ui.painter().rect_filled(br, R_CONTROL, with_alpha(STAR, 0.03 + 0.05 * hov));
@@ -998,6 +1014,19 @@ fn head(ui: &mut egui::Ui, kicker: &str, title: &str) {
     ui.label(RichText::new(kicker).size(FS_LABEL).color(MUTED));
     ui.label(theme::title(title, FS_READOUT));
     ui.add_space(S3);
+}
+
+/// Botão pequeno de uma fileira em que um fica ligado (níveis do gráfico, abas do leitor).
+fn tab_btn(ui: &mut egui::Ui, text: &str, on: bool) -> egui::Response {
+    let font = FontId::new(FS_LABEL, if on { theme::strong() } else { egui::FontFamily::Proportional });
+    let g = ui.painter().layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER);
+    let (r, resp) = ui.allocate_exact_size(vec2((g.size().x + 2.0 * S2 + 4.0).max(30.0), 26.0), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, text));
+    let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
+    let p = ui.painter();
+    p.rect(r, R_CONTROL, if on { ACTIVE } else { mix(BASE, CONTROL, hov) }, Stroke::new(1.0, if on { LINE_STRONG } else { LINE }), egui::StrokeKind::Inside);
+    p.galley(r.center() - g.size() / 2.0, g, if on { STAR } else { mix(MUTED, TEXT, hov) });
+    resp
 }
 
 fn unavailable(ui: &mut egui::Ui, what: &str) {
@@ -1278,8 +1307,7 @@ fn stats(ui: &mut egui::Ui, store: &Store, page: &mut PageState, d: &ResonatorDe
             ui.add(egui::Slider::new(level, 1..=max_level).show_value(false));
             ui.add_space(S2);
             for q in [1, 20, 40, 50, 60, 70, 80, 90].into_iter().filter(|q| *q <= max_level) {
-                let on = *level == q;
-                if ui.add(egui::Button::new(RichText::new(q.to_string()).monospace().size(FS_LABEL).color(if on { ON_SKY } else { MUTED })).fill(if on { SKY } else { CONTROL }).min_size(vec2(30.0, 22.0))).clicked() {
+                if tab_btn(ui, &q.to_string(), *level == q).clicked() {
                     *level = q;
                 }
             }
@@ -1331,10 +1359,10 @@ pub(super) fn growth_chart(ui: &mut egui::Ui, stat: &Stat, level: &mut u32, max_
         let v = vmax * k as f64 / 4.0;
         let y = y_of(v);
         p.line_segment([pos2(plot.left(), y), pos2(plot.right(), y)], Stroke::new(1.0, LINE));
-        p.text(pos2(plot.left() - S2, y), Align2::RIGHT_CENTER, fmt_num(v), FontId::monospace(10.0), FAINT);
+        p.text(pos2(plot.left() - S2, y), Align2::RIGHT_CENTER, fmt_num(v), FontId::monospace(FS_LABEL - 1.0), FAINT);
     }
     for lv in [1, 20, 40, 60, 80, 90].into_iter().filter(|l| *l <= max_level) {
-        p.text(pos2(x_of(lv as f32), plot.bottom() + 6.0), Align2::CENTER_TOP, lv.to_string(), FontId::monospace(10.0), FAINT);
+        p.text(pos2(x_of(lv as f32), plot.bottom() + 6.0), Align2::CENTER_TOP, lv.to_string(), FontId::monospace(FS_LABEL - 1.0), FAINT);
     }
     let pts: Vec<Pos2> = stat.levels.iter().map(|sp| pos2(x_of(sp.level as f32), y_of(sp.value))).collect();
     if pts.len() >= 2 {
@@ -1422,18 +1450,14 @@ fn skills(ui: &mut egui::Ui, store: &Store, page: &mut PageState, d: &ResonatorD
                 ui.add_space(S1);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
-                    ui.label(RichText::new(s.kind.to_uppercase()).size(10.5).color(SKY).extra_letter_spacing(1.0));
+                    ui.label(RichText::new(s.kind.to_uppercase()).size(FS_LABEL - 1.0).color(SKY).extra_letter_spacing(1.0));
                     ui.label(theme::title(&s.name, FS_PANEL_TITLE));
                 });
                 if !s.attributes.is_empty() {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         // "Custo" leva à linha desta habilidade na Mesa de farm.
                         if let Some(k) = mesa_k {
-                            let b = ui.add(egui::Button::new(RichText::new("custo").color(SKY).size(FS_LABEL)).frame(false));
-                            if b.hovered() {
-                                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                            }
-                            if super::action_tip(b, "Ver quanto falta para subir esta habilidade na Mesa de farm", None).clicked() {
+                            if super::action_tip(link(ui, "custo"), "Ver quanto falta para subir esta habilidade na Mesa de farm", None).clicked() {
                                 cost_click = Some(k);
                             }
                             ui.label(RichText::new("·").color(FAINT).size(FS_LABEL));
@@ -1478,7 +1502,7 @@ fn skills(ui: &mut egui::Ui, store: &Store, page: &mut PageState, d: &ResonatorD
                             super::tip_body(ui, "Aparece só nesta habilidade.");
                             return;
                         }
-                        super::tip_section(ui, &format!("Também em {} {}", others.len(), if others.len() == 1 { "habilidade" } else { "habilidades" }));
+                        super::tip_section(ui, &format!("Também em {}", plural(others.len(), "habilidade", "habilidades")));
                         for j in &others {
                             let o = &d.skills[*j];
                             if super::tip_link(ui, &o.kind, &o.name, Some(*j) == next) {
@@ -1644,16 +1668,13 @@ fn chain(ui: &mut egui::Ui, store: &Store, page: &mut PageState, d: &ResonatorDe
             ui.label(RichText::new(format!("S{}", c.index)).monospace().color(tint));
             ui.label(theme::title(&c.name, FS_PANEL_TITLE));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.add_enabled_ui(page.chain_sel + 1 < d.chain.len(), |ui| {
-                    if super::action_tip(ui.small_button("›"), "Próximo nó", None).clicked() {
-                        page.chain_sel += 1;
-                    }
-                });
-                ui.add_enabled_ui(page.chain_sel > 0, |ui| {
-                    if super::action_tip(ui.small_button("‹"), "Nó anterior", None).clicked() {
-                        page.chain_sel -= 1;
-                    }
-                });
+                let sel = page.chain_sel;
+                if icon_btn(ui, theme::icon::CHEVRON_RIGHT, "Próximo nó", None, sel + 1 < d.chain.len()).clicked() {
+                    page.chain_sel += 1;
+                }
+                if icon_btn(ui, theme::icon::CHEVRON_LEFT, "Nó anterior", None, sel > 0).clicked() {
+                    page.chain_sel -= 1;
+                }
             });
         });
         ui.add_space(S1);
@@ -1912,33 +1933,19 @@ fn story_reader(ui: &mut egui::Ui, page_state: &mut PageState, d: &ResonatorDeta
                         continue;
                     }
                     let on = active_sec == sec_key;
-                    let text = format!("{label} {count}");
-                    let b = ui.add(
-                        egui::Button::new(RichText::new(text).size(FS_LABEL).color(if on { STAR } else { MUTED }).family(if on { theme::strong() } else { egui::FontFamily::Proportional }))
-                            .fill(if on { ACTIVE } else { CONTROL })
-                            .stroke(Stroke::new(1.0, if on { LINE_STRONG } else { LINE }))
-                            .corner_radius(R_CONTROL),
-                    );
-                    if b.hovered() && !on {
-                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                    }
-                    if b.clicked() && !on {
+                    if tab_btn(ui, &format!("{label} {count}"), on).clicked() && !on {
                         if let Some(first) = all.iter().position(|x| x.section_key() == sec_key) {
                             *pick = Some(first);
                         }
                     }
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.add_enabled_ui(sel + 1 < all.len(), |ui| {
-                        if super::action_tip(ui.small_button("›"), "Próxima", None).clicked() {
-                            *pick = Some(sel + 1);
-                        }
-                    });
-                    ui.add_enabled_ui(sel > 0, |ui| {
-                        if super::action_tip(ui.small_button("‹"), "Anterior", None).clicked() {
-                            *pick = Some(sel - 1);
-                        }
-                    });
+                    if icon_btn(ui, theme::icon::CHEVRON_RIGHT, "Próxima", None, sel + 1 < all.len()).clicked() {
+                        *pick = Some(sel + 1);
+                    }
+                    if icon_btn(ui, theme::icon::CHEVRON_LEFT, "Anterior", None, sel > 0).clicked() {
+                        *pick = Some(sel - 1);
+                    }
                 });
             });
             ui.add_space(6.0);
@@ -1953,17 +1960,7 @@ fn story_reader(ui: &mut egui::Ui, page_state: &mut PageState, d: &ResonatorDeta
                             let idx = match item {
                                 ReaderEntry::Single { index, .. } | ReaderEntry::Voices { index, .. } => *index + 1,
                             };
-                            let lbl = format!("{idx:02}  {}", item.nav_title());
-                            let b = ui.add(
-                                egui::Button::new(RichText::new(lbl).size(FS_LABEL).color(if on { STAR } else { TEXT }))
-                                    .fill(if on { CONTROL } else { BASE })
-                                    .stroke(Stroke::new(1.0, if on { LINE_STRONG } else { LINE }))
-                                    .corner_radius(R_CONTROL),
-                            );
-                            if b.hovered() && !on {
-                                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                            }
-                            if b.clicked() {
+                            if tab_btn(ui, &format!("{idx:02}  {}", item.nav_title()), on).clicked() {
                                 *pick = Some(k);
                             }
                         }
@@ -1997,13 +1994,13 @@ fn story_reader(ui: &mut egui::Ui, page_state: &mut PageState, d: &ResonatorDeta
                     let filtered_n = filter_voices(entries, query).len();
                     let has_q = !query.trim().is_empty();
                     let count_meta = if has_q {
-                        format!("· {filtered_n} de {} {}", entries.len(), if entries.len() == 1 { "fala" } else { "falas" })
+                        format!("· {filtered_n} de {}", plural(entries.len(), "fala", "falas"))
                     } else if *chapter == VoiceChapter::Profile {
                         let chars: usize = entries.iter().map(|v| v.content.chars().count()).sum();
                         let mins = ((chars as f32) / 1000.0).ceil().max(1.0) as usize;
-                        format!("· {} {} · ~{} min", entries.len(), if entries.len() == 1 { "fala" } else { "falas" }, mins)
+                        format!("· {} · ~{mins} min", plural(entries.len(), "fala", "falas"))
                     } else {
-                        format!("· {} {}", entries.len(), if entries.len() == 1 { "fala" } else { "falas" })
+                        format!("· {}", plural(entries.len(), "fala", "falas"))
                     };
                     let header_wide = ui.available_width() >= 480.0;
                     let filter_w = (ui.available_width() * 0.30).clamp(150.0, 210.0);
@@ -2018,30 +2015,9 @@ fn story_reader(ui: &mut egui::Ui, page_state: &mut PageState, d: &ResonatorDeta
                                 ui.label(RichText::new(*title).size(22.0).family(theme::serif()).color(STAR));
                             });
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if !query.is_empty() {
-                                    let clr = ui.add(egui::Button::new(RichText::new(theme::icon::X).family(theme::icons()).size(FS_LABEL + 1.0).color(MUTED)).frame(false));
-                                    if clr.hovered() {
-                                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                                    }
-                                    if super::action_tip(clr, "Limpar filtro", Some("Esc")).clicked() {
-                                        query.clear();
-                                        *filter_changed = true;
-                                    }
-                                }
-                                let search = ui.add(
-                                    egui::TextEdit::singleline(query)
-                                        .hint_text(crate::theme::ic_ui(ui, crate::theme::icon::SEARCH, "Filtrar falas…", None))
-                                        .desired_width(filter_w)
-                                        .margin(egui::Margin::symmetric(S2 as i8, 5)),
-                                );
-                                if search.changed() {
-                                    *filter_changed = true;
-                                }
-                                if search.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                                    query.clear();
-                                    *filter_changed = true;
-                                    search.surrender_focus();
-                                }
+                                let before = query.clone();
+                                search_field(ui, query, "Filtrar falas", filter_w);
+                                *filter_changed |= *query != before;
                             });
                         });
                     } else {
@@ -2052,26 +2028,9 @@ fn story_reader(ui: &mut egui::Ui, page_state: &mut PageState, d: &ResonatorDeta
                         ui.add_space(2.0);
                         ui.label(RichText::new(*title).size(20.0).family(theme::serif()).color(STAR));
                         ui.add_space(6.0);
-                        ui.horizontal(|ui| {
-                            let search = ui.add(
-                                egui::TextEdit::singleline(query)
-                                    .hint_text(crate::theme::ic_ui(ui, crate::theme::icon::SEARCH, "Filtrar falas…", None))
-                                    .desired_width((ui.available_width() - 28.0).max(120.0))
-                                    .margin(egui::Margin::symmetric(S2 as i8, 5)),
-                            );
-                            if search.changed() {
-                                *filter_changed = true;
-                            }
-                            if search.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                                query.clear();
-                                *filter_changed = true;
-                                search.surrender_focus();
-                            }
-                            if !query.is_empty() && super::action_tip(ui.add(egui::Button::new(RichText::new(theme::icon::X).family(theme::icons()).size(FS_LABEL + 1.0).color(MUTED)).frame(false)), "Limpar filtro", Some("Esc")).clicked() {
-                                query.clear();
-                                *filter_changed = true;
-                            }
-                        });
+                        let before = query.clone();
+                        search_field(ui, query, "Filtrar falas", f32::INFINITY);
+                        *filter_changed |= *query != before;
                     }
                 }
             }
@@ -2132,19 +2091,11 @@ fn story_reader(ui: &mut egui::Ui, page_state: &mut PageState, d: &ResonatorDeta
                                             ui.spacing_mut().item_spacing.x = S3;
                                             if let Some((ok, otitle, n)) = other {
                                                 let lbl = format!("Ver {n} em {otitle}");
-                                                let b = ui.add(egui::Button::new(theme::ic_after(&lbl, theme::icon::ARROW_RIGHT, FS_CONTROL, Some(STAR))).frame(false));
-                                                if b.hovered() {
-                                                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                                                }
-                                                if b.clicked() {
+                                                if link(ui, &format!("{lbl} {}", theme::icon::ARROW_RIGHT)).clicked() {
                                                     *pick = Some(ok);
                                                 }
                                             }
-                                            let clr = ui.add(egui::Button::new(RichText::new("Limpar filtro").size(FS_CONTROL).color(MUTED)).frame(false));
-                                            if clr.hovered() {
-                                                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                                            }
-                                            if clr.clicked() {
+                                            if link(ui, &with_icon(theme::icon::X, "Limpar filtro")).clicked() {
                                                 query.clear();
                                                 *filter_changed = true;
                                             }
@@ -2262,12 +2213,8 @@ fn story_reader(ui: &mut egui::Ui, page_state: &mut PageState, d: &ResonatorDeta
             ui.horizontal(|ui| {
                 let nav = |ui: &mut egui::Ui, k: usize, back: bool| -> bool {
                     let t = all[k].nav_title();
-                    let text = if back { theme::ic(theme::icon::ARROW_LEFT, t, FS_LABEL + 0.5, Some(TEXT)) } else { theme::ic_after(t, theme::icon::ARROW_RIGHT, FS_LABEL + 0.5, Some(TEXT)) };
-                    let b = ui.add(egui::Button::new(text).frame(false));
-                    if b.hovered() {
-                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                    }
-                    super::action_tip(b, if back { "Anterior" } else { "Próxima" }, None).clicked()
+                    let text = if back { with_icon(theme::icon::ARROW_LEFT, t) } else { format!("{t} {}", theme::icon::ARROW_RIGHT) };
+                    super::action_tip(link(ui, &text),if back { "Anterior" } else { "Próxima" }, None).clicked()
                 };
                 if sel > 0 && nav(ui, sel - 1, true) {
                     *pick = Some(sel - 1);
@@ -2372,7 +2319,7 @@ fn weapons_sec(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, r: &Resonator, d:
                 small_icon(ui, cx.store, wt.and_then(|w| w.icon.as_deref()), 18.0);
                 let more = if sig.is_none() && recs.is_empty() { "" } else { "Outras " };
                 ui.label(RichText::new(format!("{more}{wt_name} 5★ e 4★ · {}", list.len())).color(TEXT).size(FS_CONTROL));
-                if ui.add(egui::Button::new(theme::ic_after("Ver todas as armas", theme::icon::ARROW_RIGHT, FS_LABEL, Some(SKY))).frame(false)).clicked() {
+                if link(ui, &format!("Ver todas as armas {}", theme::icon::ARROW_RIGHT)).clicked() {
                     cx.actions.push(Action::Go(View::Weapons));
                 }
                 if max_x > 1.0 {
@@ -2380,10 +2327,10 @@ fn weapons_sec(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, r: &Resonator, d:
                         // Sempre para no começo de um card (ou no fim da lista).
                         let step = per_page * pitch;
                         let snap = |x: f32| ((x / pitch).round() * pitch).clamp(0.0, max_x);
-                        if carousel_arrow(ui, "›", cur < max_x - 1.0).clicked() {
+                        if carousel_arrow(ui, theme::icon::CHEVRON_RIGHT,cur < max_x - 1.0).clicked() {
                             goto = Some(snap(cur + step));
                         }
-                        if carousel_arrow(ui, "‹", cur > 1.0).clicked() {
+                        if carousel_arrow(ui, theme::icon::CHEVRON_LEFT,cur > 1.0).clicked() {
                             goto = Some(snap(cur - step));
                         }
                     });
@@ -2476,8 +2423,12 @@ fn team_block(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, r: &Resonator, t: 
             }
             ui.add_space(S3);
         }
-        let b = ui.add(egui::Button::new(theme::ic_after("Montar build", theme::icon::ARROW_RIGHT, FS_LABEL, Some(SKY))).frame(false));
-        if super::action_tip(b, &format!("Abre Builds com {}: ecos, sonatas, arma e habilidades do guia", loc(&r.name)), None).clicked() {
+        let b = link(ui, &format!("Montar time {}", theme::icon::ARROW_RIGHT));
+        if super::action_tip(b, &format!("Abre Equipes com {} de principal", loc(&r.name)), None).clicked() {
+            cx.actions.push(Action::BuildTeam(r.id));
+        }
+        let b = link(ui, &format!("Montar build {}", theme::icon::ARROW_RIGHT));
+        if super::action_tip(b,&format!("Abre Builds com {}: ecos, sonatas, arma e habilidades do guia", loc(&r.name)), None).clicked() {
             cx.actions.push(Action::OpenBuild(r.id));
         }
     });
@@ -2529,7 +2480,7 @@ fn team_block(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, r: &Resonator, t: 
     let by = t.author.as_deref().map(|a| format!(" de {a}")).unwrap_or_default();
     let which = if pick == 1 { "guia mais curtido com outros titulares" } else { "guia mais curtido" };
     ui.label(
-        RichText::new(format!("Fonte: {which}{by} ({} curtidas) na plataforma oficial de guias da Kuro, entre {} guias deste Resonator. Funções: Encore.", fmt_thousands(t.likes as u64), t.guides))
+        RichText::new(format!("Fonte: {which}{by} ({}) na plataforma oficial de guias da Kuro, entre {} deste Resonator. Funções: Encore.", plural(t.likes, "curtida", "curtidas"), plural(t.guides, "guia", "guias")))
             .color(FAINT)
             .size(FS_LABEL),
     );
@@ -2581,7 +2532,7 @@ fn called_by_block(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, r: &Resonator
                     }
                 }
                 if rows.len() > FEW {
-                    let label = if all { "mostrar menos".to_string() } else { format!("+{} Resonators", rows.len() - FEW) };
+                    let label = if all { "mostrar menos".to_string() } else { format!("+{}", plural(rows.len() - FEW, "Resonator", "Resonators")) };
                     let (pr, resp) = ui.allocate_exact_size(vec2(ui.painter().layout_no_wrap(label.clone(), FontId::proportional(FS_LABEL + 1.0), TEXT).size().x + 24.0, 34.0), Sense::click());
                     let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
                     ui.painter().rect(pr, 17.0, with_alpha(STAR, 0.03 + 0.05 * hov), Stroke::new(1.0, mix(LINE, LINE_STRONG, hov)), egui::StrokeKind::Inside);
@@ -3153,7 +3104,7 @@ fn signature_block(ui: &mut egui::Ui, store: &Store, lib: &Library, wp: &tethys_
                 }
             }
             ui.add_space(S1);
-            open |= ui.add(egui::Button::new(theme::ic_after("Abrir arma", theme::icon::ARROW_RIGHT, FS_LABEL, Some(SKY))).frame(false)).clicked();
+            open |= link(ui, &format!("Abrir arma {}", theme::icon::ARROW_RIGHT)).clicked();
         });
     });
     open.then_some(wp.id)
@@ -3180,7 +3131,7 @@ fn weapon_row(ui: &mut egui::Ui, store: &Store, wp: &tethys_sync::model::Weapon,
     let x = ic.right() + S3;
     let room = row.right() - x - S3;
     let name = text_elided(&tp, pos2(x, row.top() + 10.0), loc(&wp.name), FontId::new(FS_CONTROL, theme::strong()), mix(TEXT, STAR, hov), room - 60.0);
-    tp.text(pos2(name.right() + 8.0, name.center().y), Align2::LEFT_CENTER, "★".repeat(wp.rarity as usize), FontId::proportional(10.0), top);
+    tp.text(pos2(name.right() + 8.0, name.center().y), Align2::LEFT_CENTER, "★".repeat(wp.rarity as usize), FontId::proportional(FS_LABEL - 1.0), top);
     if let Some(d) = &det {
         let stats: Vec<String> = max_stats(d).into_iter().map(|(_, n, v)| format!("{n} {v}")).collect();
         if !stats.is_empty() {
@@ -3236,10 +3187,7 @@ fn carousel_arrow(ui: &mut egui::Ui, glyph: &str, enabled: bool) -> egui::Respon
     let hov = ui.ctx().animate_bool_with_time(resp.id, enabled && resp.hovered(), 0.12);
     let p = ui.painter();
     p.rect(r, R_CONTROL, mix(BASE, CONTROL, 0.5 + 0.5 * hov), Stroke::new(1.0, if enabled { mix(LINE, LINE_STRONG, hov) } else { LINE }), egui::StrokeKind::Inside);
-    p.text(r.center() - vec2(0.0, 1.0), Align2::CENTER_CENTER, glyph, FontId::proportional(16.0), if enabled { mix(TEXT, STAR, hov) } else { FAINT });
-    if enabled && resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
+    theme::paint_icon(p, r.center(), glyph, 14.0, if enabled { mix(TEXT, STAR, hov) } else { FAINT });
     resp
 }
 
