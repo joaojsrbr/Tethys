@@ -1,8 +1,8 @@
 # O novo Céu do Tethys
 
-> **Proposta, esperando aprovação** (2026-12-23). Nada daqui foi implementado.
+> **Proposta, esperando aprovação** (2026-12-23). Só o desenho novo do buraco negro já está no app.
 > Substitui a proposta da Maré, que só tratava das convocações. Esta trata do Céu inteiro: a ideia e a animação.
-> Acrescentado depois da primeira versão: a gravidade única (parte 5) e a órbita de Fibonacci (parte 6).
+> A Galáxia, com a gravidade e a câmera novas, está nas partes 5, 6 e 7.
 
 ## O que está errado hoje
 
@@ -13,7 +13,7 @@ Olhei o Céu rodando, nos 4 arranjos e com uma estrela em foco:
 3. **Os 4 arranjos parecem 4 gráficos**, e não o mesmo lugar visto de outro jeito.
 4. **São 17 camadas para ligar e desligar**, mais o trilho de instrumentos, a legenda, o cartão, o zoom e o Observatório, que repete o menu de camadas.
 5. **A animação é sempre a mesma:** pontos indo de um lugar a outro. Nenhum momento fica na memória.
-6. **A gravidade é de mentira.** O céu gira inteiro com um ângulo só, como um disco, e nenhuma estrela pesa mais que outra.
+6. **Falta um momento de espanto.** O buraco negro do centro é um enfeite pequeno, o céu gira inteiro como um disco, e nenhuma estrela pesa mais que outra.
 
 ## A ideia
 
@@ -73,7 +73,7 @@ A poeira segue **a roda, não um relógio**: se você rola devagar, ela junta de
 
 Na troca, o céu inteiro vira poeira, corre para as novas posições e se refaz.
 
-- **Céu:** gira de dois jeitos, à sua escolha: em **constelações**, como acima, ou em **órbita de Fibonacci** (parte 6).
+- **Céu:** gira de dois jeitos, à sua escolha: em **constelações**, como acima, ou na **Galáxia**, a órbita de Fibonacci (parte 5).
 - **Tempo:** a linha achatada vira um **corredor em profundidade**. Cada versão do jogo é um portal, com quem chegou nela dos dois lados. Rolar é andar no tempo, e hoje fica no fim. Absorve a Máquina do tempo e o Big Bang, que respondem à mesma pergunta.
 - **Elementos:** seis **climas**. A poeira de cada um se comporta como o elemento:
 
@@ -86,7 +86,7 @@ Na troca, o céu inteiro vira poeira, corre para as novas posições e se refaz.
 
 ### 4. Quatro lentes no lugar de 17 camadas
 
-Uma lente por vez, cada uma com uma pergunta. Com uma estrela em foco, a lente responde sobre ela; sem foco, sobre o céu todo.
+Uma lente por vez, cada uma com uma pergunta. Com uma estrela em foco, a lente responde sobre ela; sem foco, sobre o céu todo. Na Galáxia, ela também decide quem pesa (parte 6).
 
 | Lente | Pergunta | Camadas que ela junta |
 |---|---|---|
@@ -97,48 +97,28 @@ Uma lente por vez, cada uma com uma pergunta. Com uma estrela em foco, a lente r
 
 Constelações, Céu vivo e Órbitas deixam de ser opção: são o próprio Céu. A velocidade do giro (1×, 2×, 4×) vai para o menu ☰, e "Reduzir movimento" continua parando as órbitas.
 
-### 5. Uma gravidade só, em que peso é dado
+### 5. A Galáxia: a órbita de Fibonacci
 
-Hoje existem três gravidades que não se conhecem:
+O momento "uau" do app. É um segundo jeito de girar o Céu, ao lado das constelações. Alterna no seletor embaixo de "Céu" ou na tecla O, e o app lembra o último usado.
 
-| Hoje | O problema |
-|---|---|
-| **Órbitas** | É um giro calculado, com o mesmo ângulo para todos. As sobreposições são corrigidas a empurrões, a cada quadro |
-| **Molas da sinergia** | Só existem no arranjo Céu, ao arrastar alguém ou quando chega uma 5★ nova. Todos têm o mesmo peso, e elas desligam com o buraco negro ligado |
-| **Buraco negro** | Só desloca os pontos na tela, sem conversar com as outras duas |
+**Esta órbita só existe aqui.** No Céu, só na Galáxia as estrelas andam uma a uma. Nas Constelações elas continuam em conjunto, e cada modo tem a sua gravidade (parte 6). Ao sair da Galáxia, tudo volta ao lugar exato de antes.
 
-Elas viram um motor só, que vale em todos os arranjos. A regra central: **cada estrela tem um peso, e o peso vem dos seus dados.** Trocar a lente troca quem pesa, e o céu se rearruma sozinho.
+**No centro fica o buraco negro, nunca um personagem.** É a singularidade que o Céu já tem no meio, agora do tamanho que merece. Todos orbitam ele.
 
-| Lente | Quem pesa mais | Com uma estrela em foco |
-|---|---|---|
-| Nenhuma | Quem tem mais guias oficiais com time | Quem mais divide guias com ela |
-| **Times** | Quem mais aparece nos times dos outros | Quem mais divide guias com ela |
-| **Meus** | Quem você tem, por número de cópias. Quem falta fica leve e apagado | O mesmo |
-| **Agora** | Quem está em banner, depois quem vem, depois quem ganhou guias | O mesmo |
-| **Preparo** | Quem gasta os materiais dos seus planos de farm | Quem divide materiais com ela |
+#### A entrada
 
-Empates se resolvem por guias, depois raridade, depois lançamento. Em constelações, as regiões ficam onde estão: o peso muda o tamanho, o brilho e quem fica mais perto da estrela-guia. Na órbita de Fibonacci, ele decide o lugar de cada um.
+A galáxia nasce na sua frente, em cerca de 4 s:
 
-**O que você sente na mão:**
+1. **A queda (1,2 s).** O buraco negro cresce no centro e as constelações se soltam. Cada estrela vira luz e cai em espiral. A câmera sai de cima e mergulha até a beira do disco.
+2. **O silêncio (0,2 s).** Só o buraco negro na tela, com o anel de luz no máximo.
+3. **O nascimento (1,4 s).** Uma onda sai do centro e os anéis disparam de dentro para fora. Até o ritmo é Fibonacci: eles saem aos 8, 13, 21, 34, 55, 89 e 144 centésimos de segundo.
+4. **A chegada (1,2 s).** A câmera recua e enquadra tudo. Cada luz alcança o seu anel e **vira um rosto**.
 
-| Você | O céu |
-|---|---|
-| Passa o mouse em alguém | O anel ou a constelação dela para, e quem joga junto se inclina na direção dela. Ao sair, o anel acelera de leve até recuperar o atraso |
-| Arrasta uma estrela | A constelação vem atrás. As pesadas resistem, as leves vêm fácil |
-| Solta com velocidade | Ela é arremessada, faz a curva em volta de quem pesa e volta ao lugar em cerca de 2 s |
-| Escolhe alguém | Essa estrela vira a mais pesada, e a lente decide quem chega perto. Sem lente, é quem joga com ela |
-| Liga o buraco negro | Ele puxa de verdade: quem está perto desvia, quem está longe quase não sente |
-| Tira uma 5★ nova | Ela cai do alto, e a chegada balança os vizinhos |
+Depois da primeira vez no dia, ela dura 1,2 s. Qualquer clique ou rolagem a corta na hora. Sair faz o inverso: tudo cai no centro e as constelações saem dele, **uma de cada vez e já em conjunto**. Quando a última estrela de cada uma chega, as linhas acendem.
 
-**A poeira também cai.** Os grãos giram em volta de quem pesa e se juntam ali. Dá para ver o peso pelo brilho em volta da estrela, sem número nem legenda.
+#### Os anéis
 
-**O mapa nunca se bagunça.** Gravidade livre entre 63 corpos vira caos em minutos. Aqui cada estrela tem um trilho fixo, e a gravidade só mexe no desvio em volta dele. Tudo sempre volta. Com todos no trilho, só o giro continua e o cálculo da gravidade desliga, como já é hoje.
-
-### 6. A órbita de Fibonacci
-
-Um segundo jeito de girar o Céu, ao lado das constelações. Alterna no seletor embaixo de "Céu" ou na tecla O, e o app lembra o último usado.
-
-**Quem mais pesa fica no centro.** Os outros se distribuem em anéis, do mais pesado para o mais leve, e tanto os lugares quanto as voltas seguem Fibonacci:
+Quem mais pesa fica nos anéis de dentro. Os lugares e as voltas seguem Fibonacci:
 
 | Anel, de dentro para fora | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
 |---|---|---|---|---|---|---|---|
@@ -147,23 +127,131 @@ Um segundo jeito de girar o Céu, ao lado das constelações. Alterna no seletor
 
 É a mesma sequência nos dois sentidos. Dentro de cada anel, as estrelas são espaçadas pelo ângulo áureo (137,5°), o mesmo das sementes do girassol.
 
-- **Perto do centro gira mais rápido,** como numa órbita de verdade. A dica do Céu já diz isso hoje, mas não é o que o app faz.
+- **Perto do buraco negro gira mais rápido,** como numa galáxia de verdade. A dica do Céu já diz isso hoje, mas não é o que o app faz.
 - **A cada ciclo de 8 minutos tudo volta ao ponto de partida,** porque todos os anéis completam voltas inteiras.
-- **Responde a uma pergunta:** quem importa mais? É só ler do centro para fora. Com a lente trocada, a pergunta muda e os anéis se refazem.
-- **Todos têm rosto.** O retrato é grande no centro e diminui até o anel de fora.
-- **Sobra lugar para quem vem.** Com 63 personagens, o último anel tem 10 dos 34 lugares ocupados. Depois de 87, abre-se um anel de 55.
+- **Responde a uma pergunta:** quem importa mais? É só ler de dentro para fora. Com a lente trocada, a pergunta muda e os anéis se refazem.
+- **Todos têm rosto.** O retrato é maior no anel de dentro e diminui até o de fora.
+- **Sobra lugar para quem vem.** Com 63 personagens, o último anel tem 11 dos 34 lugares ocupados. Depois de 86, abre-se um anel de 55.
 - **As constelações não somem:** passar o mouse em alguém acende os outros da mesma região, onde estiverem.
-- **As três alturas continuam.** De perto, a tela fica com o centro e os três primeiros anéis. Mais perto ainda, é o Resonator.
+- **As três alturas continuam.** De perto, a tela fica com o buraco negro e os três primeiros anéis. Mais perto ainda, é o Resonator.
 
 **Por que resolve um problema antigo.** Cada constelação já teve a sua própria velocidade, mas as de dentro alcançavam e atravessavam as de fora. Por isso o céu passou a girar como um disco. Com um anel por distância, ninguém cruza com ninguém.
 
+### 6. A gravidade
+
+**A gravidade move junto o que o modo mostra junto.** Cada modo tem a sua:
+
+| Modo | O que se move como um corpo só | Quem atrai quem | O que nunca acontece |
+|---|---|---|---|
+| **Constelações** | A constelação inteira: estrelas, linhas, emblema e nome | Constelações que jogam juntas | Uma estrela sair da figura, ou uma de outra constelação vir atrás |
+| **Galáxia** | Cada estrela no seu anel, com os parceiros atrás | O buraco negro e os guias em comum | Uma estrela ficar fora do anel |
+| **Tempo** | Quem chegou na mesma versão | Ninguém: a ordem é um dado | Alguém mudar de versão |
+| **Elementos** | O clima inteiro do elemento | Ninguém: os climas só abrem espaço | Alguém mudar de elemento |
+| **Convocações** | A 5★, presa na sua altura | Ninguém: as vizinhas abrem caminho para o lado | Alguém subir ou descer: a altura é o número de tiros |
+
+#### Nas Constelações, o conjunto é um corpo só
+
+Hoje não é assim. As molas ligam estrela com estrela pelos guias em comum, sem saber de constelação. Das 239 molas, 193 ligam constelações diferentes. Arrastar a Guardiã da Costa puxa 49 estrelas de fora e só uma da constelação dela, e as figuras se deformam.
+
+- **Pegar uma estrela é pegar a constelação.** A que está na sua mão vai na frente. O puxão corre pelas linhas, de vizinha em vizinha, e a figura inteira vem atrás, como um móbile.
+- **A figura continua legível.** Ela inclina e estica no máximo 8%. Linhas, emblema e nome vão junto, e nenhuma linha se solta.
+- **O tamanho é o peso.** Huanglong, com 21 estrelas, cede pouco. Costa Negra, com 2, vem fácil. Um fio de poeira entre o mouse e a estrela mostra a força do puxão.
+- **As vizinhas abrem caminho inteiras,** sem se deformar.
+- **Quem joga junto se inclina junto.** Ao arrastar Huanglong, Nova Federação e Rinascita pendem na direção dela, porque são as que mais dividem guias com ela. O app já calcula essa ligação entre constelações.
+- **Soltou, ela volta** ao lugar na órbita em cerca de 1,5 s, com um balanço só.
+- **O buraco negro engole a constelação inteira.** As estrelas entram em fila, na ordem das linhas, e o emblema vira poeira no disco. Resgatar faz o inverso: ela sai completa, e as linhas se acendem uma a uma.
+- **Quem chega cai no seu lugar da figura,** e só a constelação dele balança.
+
+**Testado fora do app,** com as 10 constelações de verdade e um traçado provisório, sem os emblemas:
+
+| O que medi | Resultado |
+|---|---|
+| Deformação da figura, mesmo num puxão brusco | Nunca passa de 8% |
+| Volta ao lugar depois de soltar | De 0,9 a 1,4 s, passando do ponto em no máximo 5 px |
+| Mesmo puxão, pesos diferentes | Costa Negra (2 estrelas) andou 172 px; Huanglong (21), 82 px |
+| Quem se inclina ao arrastar Huanglong | Nova Federação e Rinascita, cerca de 18 px. As que quase não dividem guias com ela ficam paradas |
+| Buraco negro | Rinascita entrou e saiu inteira, com as 12 estrelas de volta no lugar |
+
+#### Na Galáxia, cada estrela tem o seu peso
+
+O peso vem dos seus dados, e a lente escolhe qual:
+
+| Lente | Quem pesa mais | Com uma estrela em foco |
+|---|---|---|
+| Nenhuma | Quem tem mais guias oficiais com time | Quem mais divide guias com ela |
+| **Times** | Quem mais aparece nos times dos outros | Quem mais divide guias com ela |
+| **Meus** | Quem você tem, por número de cópias. Quem falta fica nos anéis de fora, apagado | O mesmo |
+| **Agora** | Quem está em banner, depois quem vem, depois quem ganhou guias | O mesmo |
+| **Preparo** | Quem gasta os materiais dos seus planos de farm | Quem divide materiais com ela |
+
+Empates se resolvem por guias, depois raridade, depois lançamento. Trocar a lente refaz os anéis.
+
+#### Suave em tudo
+
+- **Nada dá tranco.** Toda força entra e sai aos poucos, com um limite. Uma estrela solta volta ao anel em 2 a 3 s, sem ficar quicando.
+- **O trilho manda.** Gravidade livre entre 63 corpos vira caos em minutos. Aqui cada estrela tem um lugar fixo, e a gravidade só mexe no desvio em volta dele.
+- **Só se mexe quem precisa.** Se alguém sai, uma estrela por anel sobe para fechar a vaga, e as outras nem percebem. Em foco, os parceiros entram e quem estava ali vai para as vagas que eles deixaram.
+- **O mouse segura o anel.** Com ele em cima de alguém, o anel desacelera até parar, e quem joga junto se inclina na direção dela. Ao sair, o anel acelera de leve até recuperar o atraso.
+- **Pesadas resistem, leves vêm fácil.** Ao arrastar alguém, os parceiros vêm atrás, cada um no seu tempo.
+- **Quem viaja vira luz.** Fora do anel, o rosto encolhe até um ponto da cor do elemento. Ao chegar, volta a ser rosto. Assim ninguém passa por cima de ninguém.
+
+#### Ondas gravitacionais
+
+Todo gesto forte tem consequência, e ela **leva tempo para chegar**. Arremessar, engolir ou devolver alguém solta uma onda que atravessa a galáxia em pouco mais de 1 s. Cada anel sobe e desce quando ela passa, e a poeira mostra a frente da onda. É o que faz a galáxia parecer uma coisa só, e não 63 bolinhas.
+
+#### Brincar com o buraco negro
+
+| Você | O que acontece |
+|---|---|
+| **Leva uma estrela até ele** | Ela estica, desacelera e avermelha na beira, e é engolida. Vira um ponto no disco, e **a poeira do disco ganha a cor do elemento dela**. Serve para tirar da frente quem não te interessa |
+| **Arremessa perto dele** | A gravidade dobra o caminho e a estrela faz um estilingue de volta ao anel. Se acertar em cheio, é engolida, com "Desfazer" por alguns segundos |
+| **Passa o mouse no disco** | Aparecem os nomes de quem está lá |
+| **Clica num ponto do disco** | Resgata: a estrela sai em espiral e volta ao anel |
+| **Segura o botão nele** | Ele puxa a galáxia inteira: os anéis encolhem até quase 60% e giram mais rápido. Soltou, tudo se abre com uma onda |
+| **Dá dois cliques** | Devolve todos de uma vez |
+| **Rola a roda em cima dele** | A câmera mergulha. A luz se curva, os anéis passam por trás, e insistindo você **atravessa e sai nas constelações**. Se parar antes, ele te empurra de volta |
+
+Engolir e resgatar já existem hoje na camada Buraco negro, e a lista de estrelas engolidas passa a ser a da Galáxia. **Ela não vale nas Constelações:** engolir alguém aqui não abre um buraco na figura de lá, onde só se engole a constelação inteira.
+
+#### A poeira
+
+- **Ela cai no buraco negro em espiral** e forma o disco, mais rápida e mais clara perto da beira.
+- **Ela se junta em quem pesa.** O brilho em volta da estrela mostra o peso, sem número nem legenda.
+- **Cada estrela deixa um rastro com o jeito do elemento:** brasas em Fusion, cristais em Glacio, faíscas em Electro. São os mesmos climas do arranjo Elementos.
+- **O buraco negro dobra a luz.** A poeira de trás contorna a borda dele.
+
+### 7. A câmera
+
+Hoje ela anda reto e só inclina. Na Galáxia, ela vira parte do espetáculo:
+
+| Momento | O que a câmera faz |
+|---|---|
+| **Em repouso** | Olha a galáxia inclinada, em perspectiva: quem está perto é maior e mais claro. Respira devagar, e para quando o mouse se mexe |
+| **Escolher alguém** | Contorna o buraco negro até trazer a estrela para a frente, com ele ao fundo e os parceiros em volta. Depois **pega carona**: a estrela fica parada na tela e a galáxia gira atrás dela |
+| **Trocar de alguém para outro** | Viaja em arco, sem voltar para longe e sem passar por dentro do buraco negro |
+| **Botão direito** | Gira e inclina à vontade, de cima até quase de lado |
+| **Roda** | Aproxima de onde o mouse está: numa estrela, vai até o Resonator; no buraco negro, mergulha |
+| **Esc, ou botão direito sem arrastar** | Volta ao enquadramento de repouso |
+
+- **A galáxia sempre cabe na tela.** O enquadramento leva em conta que o lado de perto aparece maior.
+- **Uma câmera só.** Todos os movimentos usam a mesma mola, sem quique. Um gesto novo continua do ponto e da velocidade em que ela está.
+- **Nos outros modos** muda só a suavidade: a câmera acelera e freia, em vez de partir de uma vez. O ângulo, o enquadramento e os gestos continuam os de hoje.
+- **Reduzir movimento:** sem entrada, sem respiração, sem carona e sem ondas. A câmera troca de lugar com uma transição simples.
+
 **Testado fora do app,** com os 63 retratos e os guias de verdade:
 
-- numa volta completa, a menor distância entre os centros de duas estrelas foi 46 px, exatamente o vão entre os anéis. O maior par de retratos precisa de 41 px;
-- com a Carlotta no centro, os parceiros dela ocuparam os anéis de dentro;
-- na troca de centro, os retratos passaram uns por cima dos outros por cerca de 1,2 s. **Correção prevista:** quem muda de anel vira luz no caminho e volta a ter rosto ao chegar.
+| O que medi, a 1440×900 | Resultado |
+|---|---|
+| Folga entre retratos num ciclo inteiro, no ângulo de repouso (52°) | 3 px no pior momento |
+| De cima (0°) | 22 px |
+| Quase de lado (70°) | Os da frente cobrem os de trás em até 14 px, como em qualquer cena em 3D |
+| Engolir uma estrela | No máximo 6 mudam de anel, uma por anel, e ninguém se sobrepõe |
+| Escolher alguém | Só se movem a pessoa escolhida, os parceiros e quem cede a vaga: 12 estrelas na maioria dos casos e 22 no pior, testando os 63. A última chega em menos de 3 s. No caminho, duas luzes se sobrepõem em até 13 px, por no máximo 0,2 s |
+| Arremesso | A estrela volta ao anel em cerca de 2,5 s; direto no centro, é engolida |
 
-### 7. A interface sai da frente
+Ainda não testei a gravidade de Tempo, Elementos e Convocações, a travessia do buraco negro, o rastro por elemento e a poeira se juntando em quem pesa.
+
+### 8. A interface sai da frente
 
 Parado, o Céu mostra só os arranjos, a busca, o menu e a legenda do protagonista. O resto aparece quando o mouse se mexe.
 
@@ -175,7 +263,8 @@ Parado, o Céu mostra só os arranjos, a busca, o menu e a legenda do protagonis
 | Céu dividido | **Sai:** a lente Meus responde à mesma pergunta |
 | Cartão do céu e Copiar link | Um botão só, "Compartilhar" |
 | Modo cinema | Vira o descanso: depois de 2 min parado, os protagonistas se alternam |
-| Buraco negro e os dois minijogos | Menu ☰, em "Brincar" |
+| Buraco negro de engolir | Passa a ser o próprio centro. Na Galáxia, engole uma estrela; nas Constelações, a constelação inteira. Nos outros arranjos, não há |
+| Os dois minijogos | Menu ☰, em "Brincar" |
 
 Inclinar, Laço, comparação, passeio e busca continuam como estão. Links antigos com `camadas=` abrem na lente equivalente.
 
@@ -189,12 +278,15 @@ Inclinar, Laço, comparação, passeio e busca continuam como estão. Links anti
 | Estrela em foco | A figura se forma com o jeito do elemento; a anterior se desfaz | 0,9 s |
 | Mudar de altura | A poeira segue a roda | a da sua mão |
 | Trocar de arranjo | Tudo vira poeira, corre e se refaz | 1,2 s |
-| Constelações ↔ Fibonacci | Cada estrela solta da constelação e cai no seu anel, começando pelas pesadas. Na volta, o inverso | 1,2 s |
-| Trocar de lente | Uma onda sai do foco e acende quem responde à pergunta. Os pesos mudam e o céu se rearruma | 0,4 s, mais até 2 s para assentar |
-| Arremessar uma estrela | Curva em volta de quem pesa e volta ao trilho | cerca de 2 s |
+| Entrar na Galáxia | Queda, silêncio, nascimento e chegada (parte 5) | 4 s na primeira do dia; 1,2 s depois |
+| Sair da Galáxia | Tudo cai no centro e as constelações saem dele | 1,2 s |
+| Trocar de lente | Uma onda sai do foco e acende quem responde à pergunta. Na Galáxia, os anéis se refazem | 0,4 s, mais até 2 s para assentar |
+| Arrastar uma constelação | A figura inteira vem atrás. Ao soltar, volta com um balanço só | cerca de 1,5 s para voltar |
+| Arremessar uma estrela na Galáxia | Estilingue no buraco negro e volta ao anel, com onda | 2 a 3 s |
+| Engolir ou devolver | Estica e some na beira, ou sai em espiral, com onda | cerca de 1 s |
 | Abrir a ficha | A figura voa e **vira** a arte da ficha, sem corte | 0,7 s |
 | Voltar ao Céu | O caminho inverso, sempre, venha de onde vier | 0,6 s |
-| 5★ nova na conta | Cai do alto, balança os vizinhos e se forma da poeira no lugar dela, uma única vez | 2,4 s |
+| 5★ nova na conta | Cai do alto, balança a constelação dela e se forma da poeira no lugar dela, uma única vez | 2,4 s |
 
 Regras para todas:
 
@@ -218,23 +310,26 @@ Regras para todas:
 ## Custo e riscos
 
 - **Desempenho.** A placa calcula cada grão sozinha, então o processador quase não trabalha. No teste, 86 mil grãos a 1440×900 custaram cerca de 0,1 ms numa RX 7600. **Não medi em vídeo integrado nem em celular.** Por isso a quantidade começa em 40 mil, cai para 15 mil em tela pequena e diminui sozinha se o quadro atrasar.
-- **Custo da gravidade.** No teste, em JavaScript, cada passo com as 63 estrelas levou 0,17 ms, e são dois passos por quadro. O Céu inteiro gasta hoje cerca de 1 ms por quadro; a meta é ficar abaixo de 1,5 ms no F3. A poeira reage só às 16 estrelas mais pesadas.
-- **Fibonacci no celular.** Em 390 px de largura, os anéis ficam a 19 px um do outro, apertado para retratos. Lá só o centro e os três primeiros anéis têm rosto; os outros são luz até você aproximar.
-- **Trocar a gravidade mexe no que já funciona.** A separação de hoje continua como rede de segurança. Testes automáticos conferem que ninguém se sobrepõe num ciclo inteiro, que toda estrela volta ao trilho e que o movimento nunca cresce sozinho.
+- **Custo da Galáxia.** No teste, em JavaScript, cada passo da gravidade com as 63 estrelas levou 0,17 ms, e são dois passos por quadro. O Céu inteiro gasta hoje cerca de 1 ms por quadro; a meta é ficar abaixo de 1,5 ms no F3. A poeira reage só às 16 estrelas mais pesadas.
+- **Galáxia no celular.** Em 390 px de largura, os anéis ficam a 19 px um do outro, apertado para retratos. Lá a câmera olha de cima, só os três primeiros anéis têm rosto, e os outros são luz até você aproximar.
+- **A gravidade de um modo não pode vazar para outro.** Cada modo diz quais são os seus corpos, e só eles entram na conta. Testes automáticos conferem que:
+  - nas Constelações, a distância entre duas estrelas da mesma figura nunca muda mais de 8%, e nenhuma estrela se mexe sem a constelação dela;
+  - as constelações ficam idênticas antes e depois de uma visita à Galáxia;
+  - toda estrela volta ao anel, e o movimento nunca cresce sozinho.
+- **Enjoo.** Câmera em 3D incomoda algumas pessoas. A velocidade dela tem limite, nada treme, e "Reduzir movimento" desliga a entrada, a carona e as ondas.
 - **Nitidez.** A arte tem 524×720. Em monitor 1440p ela seria esticada e ficaria mole. A figura terá um teto de altura, e a poeira completa o resto da cena.
 - **Corte da arte.** Ela termina na cintura. A borda de baixo e as laterais se desfazem em poeira, para o corte não aparecer.
 - **Muita coisa sai do lugar.** Quem já usa vai procurar as camadas. Na primeira abertura, o menu de lentes mostra onde cada uma foi parar.
-- **Há mudanças abertas de outra sessão** em `sky.rs`, `canvas.rs` e `hud.rs`. A implementação só começa depois do commit delas.
 
 ## Etapas
 
 Cada uma termina com o app funcionando, um commit e a medição no F3.
 
-1. **A poeira e o protagonista.** Abertura, foco, abrir a ficha e voltar, no arranjo Céu que existe hoje. **Paro aqui para você ver no app.** Se a ideia não convencer rodando de verdade, o resto não é feito.
-2. **A gravidade e a órbita de Fibonacci.** O motor único, com o peso vindo dos guias e de quem está em foco, e a poeira caindo em quem pesa. **Paro aqui também.**
+1. **A Galáxia e a gravidade em conjunto.** Na Galáxia: entrada, anéis, gravidade, ondas, buraco negro e câmera, com o peso vindo dos guias e de quem está em foco. Nas Constelações: a gravidade passa a mover a constelação inteira, e o buraco negro a engoli-la inteira. O resto do Céu fica como está. **Paro aqui para você ver no app.**
+2. **A poeira e o protagonista.** Abertura, foco, abrir a ficha e voltar. Na Galáxia, a poeira passa a se juntar em quem pesa e a deixar o rastro do elemento. **Paro aqui também.** Se não convencer rodando de verdade, o resto não é feito.
 3. **As três alturas.** A cena da constelação e a personagem no centro do zoom infinito.
-4. **As lentes e a limpeza.** As 17 camadas viram 4, cada lente passa a mudar os pesos, e o trilho e o Observatório saem.
-5. **Os arranjos.** Climas, corredor do tempo, Convocações e a troca entre eles.
+4. **As lentes e a limpeza.** As 17 camadas viram 4, cada lente passa a mudar os pesos da Galáxia, e o trilho e o Observatório saem.
+5. **Os arranjos.** Climas, corredor do tempo e Convocações, cada um com a sua gravidade, e a troca entre eles.
 6. **O descanso e o celular.** Rodízio de protagonistas, toque, `SKY.md` atualizado e código antigo removido.
 
 ## Decisões que dependem de você
@@ -244,4 +339,4 @@ Se aprovar sem comentar, sigo com o que está escrito. As que mais mudam o app:
 1. **Tirar o Céu dividido** e juntar a Máquina do tempo ao arranjo Tempo.
 2. **Trocar as 17 camadas por 4 lentes**, uma de cada vez. Hoje dá para combinar várias.
 3. **Esconder os controles** com o mouse parado.
-4. **Abrir em constelações** na primeira vez, com Fibonacci a um toque. Se preferir, Fibonacci vira o padrão.
+4. **Abrir em constelações** na primeira vez, com a Galáxia a um toque. Se preferir, a Galáxia vira o padrão.

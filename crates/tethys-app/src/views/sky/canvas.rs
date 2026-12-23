@@ -670,6 +670,9 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
         st.sys.centered = false;
         st.sys.u_prev = None;
     }
+    // Buracos negros deste quadro (centro, raio, opacidade, alvo de soltar): só o halo sai aqui; o
+    // disco espera os emblemas, para tapar o que está atrás dele.
+    let mut holes: Vec<(Pos2, f32, f32, bool)> = vec![];
     // Singularidade central (buraco negro supermassivo) e os trilhos das órbitas em volta dela.
     if w_orb_draw > 0.01 {
         let a = w_orb_draw;
@@ -703,12 +706,12 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
                 p.line_segment([ell(r, t0), ell(r, t1)], Stroke::new(0.6 + 1.2 * fade, with_alpha(*col, 0.38 * fade * a)));
             }
         }
-        let tt = if reduced { 0.0 } else { now };
         // Em Elementos, com a camada Buraco negro, o próprio buraco negro (o de engolir) é o
         // centro: a singularidade decorativa some para não haver dois.
         let sa = a * (1.0 - smooth(hole_center) * w_bh);
         if sa > 0.01 {
-            core_singularity(&p, plane(core), sa, tt);
+            hole_halo(&p, plane(core), CORE_R, sa);
+            holes.push((plane(core), CORE_R, sa, false));
         }
         let hit = Rect::from_center_size(core, Vec2::splat(44.0));
         let cresp = ui.interact(hit, egui::Id::unique("sky_tethys_core"), Sense::click());
@@ -778,7 +781,8 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     // Lugar do nome do buraco negro (os nomes das constelações desviam dele).
     let mut hole_label: Option<Rect> = None;
     if w_bh > 0.01 {
-        paint_black_hole(&p, hole, hr, w_bh, if reduced { 0.0 } else { now }, st.drag_star.is_some());
+        hole_halo(&p, hole, hr, w_bh);
+        holes.push((hole, hr, w_bh, st.drag_star.is_some()));
         let n_in = in_hole.len();
         let g = p.layout_no_wrap(if n_in == 0 { "buraco negro".to_string() } else { format!("buraco negro · {n_in}") }, FontId::proportional(FS_LABEL - 1.0), with_alpha(mix(FAINT, HOLE, 0.35), 0.85 * w_bh));
         // Embaixo, em cima ou dos lados: o lado com menos estrelas por perto (antes ficava
@@ -1095,6 +1099,9 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
         }
     }
 
+    for (c, r, a, target) in holes {
+        hole_disc(&p, c, r, a, if reduced { 0.0 } else { now }, target);
+    }
     laps.lap("céu · órbitas+constelações");
     // --- Lente (perto do cursor as estrelas se afastam e viram retratos) ---
     let lens_r = 110.0;

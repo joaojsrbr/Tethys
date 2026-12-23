@@ -27,98 +27,83 @@ pub(super) fn grad_line(p: &egui::Painter, pts: &[Pos2], w: f32, c: Color32, a0:
     p.extend(shapes);
 }
 
-/// Buraco negro visto quase de lado: halo escuro, disco de acreção em elipse (metade de trás,
-/// horizonte negro por cima, metade da frente), anel de fótons e, com `target`, um anel pulsando
-/// avisando que dá para soltar a estrela ali. O lado que vem na nossa direção brilha mais
-/// (Doppler) e o disco tem estrias que giram com `t`.
-pub(super) fn paint_black_hole(p: &egui::Painter, c: Pos2, hr: f32, a: f32, t: f32, target: bool) {
-    paint_hole_tinted(p, c, hr, a, t, target, HOLE);
+/// Um grão do disco: fase da queda (0–1), ângulo de partida e brilho.
+struct Grain {
+    phase: f32,
+    ang: f32,
+    lum: f32,
 }
 
-pub(super) fn paint_hole_tinted(p: &egui::Painter, c: Pos2, hr: f32, a: f32, t: f32, target: bool, tint: Color32) {
-    let void = theme::hex_color("#020306").unwrap_or(Color32::BLACK);
-    radial(p, c, Vec2::splat(hr * 9.0), with_alpha(void, 0.55 * a));
-    radial(p, c, Vec2::splat(hr * 6.0), with_alpha(tint, 0.05 * a));
-    let hot = mix(tint, STAR, 0.65);
-    let disk = |front: bool| {
-        let mut m = egui::Mesh::default();
-        let rings = [(hr * 1.25, 0.95), (hr * 2.0, 0.45), (hr * 3.6, 0.0)];
-        let n = 48;
-        for j in 0..=n {
-            // Metade de trás: ângulos de π a 2π (em cima na tela); da frente: 0 a π.
-            let th = if front { 0.0 } else { PI } + j as f32 / n as f32 * PI;
-            let dop = 0.55 + 0.45 * (-th.cos());
-            let streak = 0.72 + 0.28 * (5.0 * th - 1.6 * t).sin();
-            for (k, (r, al)) in rings.iter().enumerate() {
-                let q = c + vec2(th.cos() * r, th.sin() * r * 0.42);
-                let col = if k == 0 { hot } else { tint };
-                m.colored_vertex(q, with_alpha(col, (al * dop * streak * a).clamp(0.0, 1.0)));
-            }
-        }
-        for j in 0..n as u32 {
-            for k in 0..2u32 {
-                let (v0, v1) = (j * 3 + k, (j + 1) * 3 + k);
-                m.add_triangle(v0, v1, v0 + 1);
-                m.add_triangle(v1, v1 + 1, v0 + 1);
-            }
-        }
-        p.add(m);
-    };
-    disk(false);
-    // Imagem do disco dobrada por cima do horizonte (a luz de trás contorna o buraco).
-    p.add(egui::Shape::line(
-        (0..=24).map(|j| { let th = PI + j as f32 / 24.0 * PI; c + vec2(th.cos() * hr * 1.18, th.sin() * hr * 1.18) }).collect(),
-        Stroke::new(2.2, with_alpha(hot, 0.55 * a)),
-    ));
-    p.circle_filled(c, hr, with_alpha(void, a));
-    disk(true);
-    p.circle_stroke(c, hr * 1.04, Stroke::new(1.0, with_alpha(hot, 0.7 * a)));
+/// Grãos do disco de poeira, sorteados uma vez só.
+fn grains() -> &'static [Grain] {
+    static G: std::sync::OnceLock<Vec<Grain>> = std::sync::OnceLock::new();
+    G.get_or_init(|| {
+        let mut r = Rng::new(0x5EA);
+        (0..900).map(|_| Grain { phase: r.next(), ang: r.next() * TAU, lum: r.next() }).collect()
+    })
+}
+
+/// Onde o grão está na queda `u` (0 = borda do disco, 1 = horizonte): raio em horizontes e giro
+/// acumulado desde a borda. O giro depende só da queda, e não do relógio: a velocidade cresce
+/// perto do horizonte e nunca dispara com o app aberto por horas.
+fn grain_fall(u: f32) -> (f32, f32) {
+    (1.12 + 1.55 * (1.0 - u).powf(1.4), 9.0 * u + 9.0 * u * u * u)
+}
+
+/// Buraco negro: horizonte preto, um anel fino de luz e um disco de poeira que cai em espiral,
+/// passando por trás e pela frente dele. O lado que vem na nossa direção brilha mais (Doppler).
+/// Com `target`, um anel pulsando avisa que dá para soltar a estrela ali.
+pub(super) fn paint_black_hole(p: &egui::Painter, c: Pos2, hr: f32, a: f32, t: f32, target: bool) {
+    hole_halo(p, c, hr, a);
+    hole_disc(p, c, hr, a, t, target);
+}
+
+/// Cor do horizonte.
+fn void() -> Color32 {
+    theme::hex_color("#020308").unwrap_or(Color32::BLACK)
+}
+
+/// O escuro e a luz fraca em volta do buraco negro. No Céu, vai atrás das constelações.
+pub(super) fn hole_halo(p: &egui::Painter, c: Pos2, hr: f32, a: f32) {
+    if a > 0.0 {
+        radial(p, c, Vec2::splat(hr * 7.0), with_alpha(void(), 0.55 * a));
+        radial(p, c, Vec2::splat(hr * 5.0), with_alpha(HOLE, 0.16 * a));
+    }
+}
+
+/// O horizonte e o disco. No Céu, vai na frente dos emblemas: por cima dele, o preto virava cinza.
+pub(super) fn hole_disc(p: &egui::Painter, c: Pos2, hr: f32, a: f32, t: f32, target: bool) {
+    if a <= 0.0 {
+        return;
+    }
+    let rim = mix(HOLE, STAR, 0.7);
+    // Mais grãos quanto maior o buraco: a densidade na tela fica parecida.
+    let n = ((hr * 26.0) as usize).clamp(200, grains().len());
+    let size = (hr / 26.0).clamp(0.55, 1.0);
+    let (mut back, mut front) = (Vec::with_capacity(n / 2), Vec::with_capacity(n / 2));
+    for g in &grains()[..n] {
+        let u = (g.phase + t * 0.035).fract();
+        let (r, turn) = grain_fall(u);
+        let (s, co) = (g.ang + turn).sin_cos();
+        // Nasce aos poucos na borda e some ao tocar o horizonte.
+        let al = (u * 5.0).min(1.0) * ((1.0 - u) * 25.0).min(1.0) * (0.3 + 0.7 * g.lum) * (1.0 - 0.3 * co);
+        let q = c + vec2(co * r * 1.5, s * r * 0.5) * hr;
+        let dot = egui::Shape::circle_filled(q, (0.55 + 0.6 * g.lum) * size.max(0.7), with_alpha(mix(HOLE, STAR, 0.45 * u * u), (al * a).clamp(0.0, 1.0)));
+        if s > 0.0 { front.push(dot) } else { back.push(dot) }
+    }
+    p.extend(back);
+    p.circle_filled(c, hr, with_alpha(void(), a));
+    p.circle_stroke(c, hr * 1.05, Stroke::new((hr * 0.045).clamp(1.0, 1.8), with_alpha(rim, 0.95 * a)));
+    p.extend(front);
     if target {
         let ph = (t * 3.0).sin() * 0.5 + 0.5;
-        p.circle_stroke(c, hr * (4.0 + 0.4 * ph), Stroke::new(1.2, with_alpha(tint, (0.35 + 0.35 * ph) * a)));
+        p.circle_stroke(c, hr * (4.0 + 0.4 * ph), Stroke::new(1.2, with_alpha(HOLE, (0.35 + 0.35 * ph) * a)));
     }
 }
 
-/// Singularidade central: o buraco negro supermassivo em volta do qual o Céu inteiro gira.
-/// Tudo em vetor, sem arquivo de terceiros. De fora para dentro: vazio escuro que "come" o fundo;
-/// dois braços de matéria caindo em espiral logarítmica (partículas que esquentam do azul-petróleo
-/// ao branco conforme se aproximam e somem no horizonte); anel de Einstein tênue com leve
-/// cintilação; o disco de acreção inclinado (mesmo desenho do buraco de engolir, em tom frio) e
-/// dois jatos polares bem fracos, pulsando devagar.
-pub(super) fn core_singularity(p: &egui::Painter, c: Pos2, a: f32, t: f32) {
-    let teal = CONSTELLATION[1];
-    let pale = mix(teal, STAR, 0.6);
-    let void = theme::hex_color("#010204").unwrap_or(Color32::BLACK);
-    radial(p, c, Vec2::splat(150.0), with_alpha(void, 0.7 * a));
-    radial(p, c, Vec2::splat(90.0), with_alpha(teal, 0.05 * a));
-    // Braços de matéria em queda (espiral logarítmica r = r0·(ri/r0)^u), contínuos e girando
-    // devagar; cada braço esquenta do azul-petróleo ao branco perto do horizonte e leva alguns
-    // grãos brilhantes descendo por ele (o fluxo nunca para).
-    let r_out = 74.0f32;
-    let r_in = 18.0f32;
-    let at = |arm: usize, u: f32| {
-        let r = r_out * (r_in / r_out).powf(u);
-        let th = arm as f32 * PI + u * 2.6 * PI - t * 0.2;
-        c + vec2(th.cos() * r, th.sin() * r * 0.5)
-    };
-    for arm in 0..2 {
-        let n = 64;
-        for j in 0..n {
-            let (u0, u1) = (j as f32 / n as f32, (j + 1) as f32 / n as f32);
-            let fade = (u0 * 3.0).min(1.0) * 0.32;
-            p.line_segment([at(arm, u0), at(arm, u1)], Stroke::new(0.6 + 1.2 * u0, with_alpha(mix(teal, STAR, u0 * u0), fade * a)));
-        }
-        for k in 0..5 {
-            let u = (k as f32 / 5.0 + t * 0.05).fract();
-            let al = (u * 4.0).min(1.0) * (1.0 - ((u - 0.85) / 0.15).clamp(0.0, 1.0));
-            p.circle_filled(at(arm, u), 1.0 + 0.8 * u, with_alpha(mix(teal, STAR, u), 0.8 * al * a));
-        }
-    }
-    // Anel de Einstein: luz das estrelas de trás dobrada em volta do horizonte.
-    let shimmer = 0.5 + 0.5 * (t * 1.3).sin();
-    p.circle_stroke(c, 24.0, Stroke::new(0.7, with_alpha(pale, (0.14 + 0.1 * shimmer) * a)));
-    paint_hole_tinted(p, c, 11.0, a, t, false, teal);
-}
+/// Raio do horizonte da singularidade central, em volta da qual o Céu inteiro gira. O disco cabe
+/// na zona proibida das órbitas (64 × 34 pontos): nenhuma estrela passa por cima dele.
+pub(super) const CORE_R: f32 = 16.0;
 
 /// Ease-out com um leve passo além do fim (o retrato "chega" com peso).
 pub(super) fn back_out(t: f32) -> f32 {
@@ -159,4 +144,24 @@ pub(super) fn glass() -> egui::Frame {
         .stroke(Stroke::new(1.0, with_alpha(LINE_STRONG, 0.7)))
         .corner_radius(12)
         .shadow(egui::Shadow { offset: [0, 10], blur: 28, spread: 0, color: Color32::from_black_alpha(110) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn disco_cabe_na_zona_livre_e_acelera_para_dentro() {
+        let (r, _) = grain_fall(0.0);
+        assert!(r * 1.5 * CORE_R <= 65.0 && r * 0.5 * CORE_R <= 34.0, "disco invade as órbitas: {r}");
+        let turn = |u: f32| grain_fall(u + 0.01).1 - grain_fall(u).1;
+        let mut last = (f32::MAX, 0.0);
+        for k in 0..99 {
+            let u = k as f32 / 100.0;
+            let now = (grain_fall(u).0, turn(u));
+            assert!(now.0 < last.0 && now.1 > last.1, "cai e acelera em u = {u}");
+            last = now;
+        }
+        assert!(grain_fall(1.0).0 > 1.0, "some antes de entrar no horizonte");
+    }
 }

@@ -33,6 +33,7 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 - **Convene:** no histórico, a vista e a raridade ficam em cima e os filtros embaixo, com "Limpar filtros" quando há algum. Um trecho que começou antes do histórico mostra a faixa dos tiros que ficaram de fora.
 - **Configurações** com índice das seções ao lado, e **Fontes de dados** na ordem do que importa: estado do arquivo, sua conta, pasta e, recolhidos, os detalhes técnicos.
 - **Telas vazias** resolvem ali mesmo: sincronizar ou limpar os filtros.
+- **Buraco negro do Céu** com desenho novo: horizonte preto, um anel fino de luz e um disco de poeira que cai em espiral, por trás e pela frente dele. Vale para o centro do Céu (com as Órbitas ligadas), a camada Buraco negro e o minijogo.
 
 ### Corrigido
 - **Builds:** só abrir um encaixe já salvava a build como sua. Agora só conta o que ficou diferente do guia.
