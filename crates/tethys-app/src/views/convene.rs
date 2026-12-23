@@ -346,7 +346,9 @@ impl Account {
             }
             tails.insert(pool.pool_type, tail);
         }
-        segs.sort_by(|a, b| b.last_time().cmp(a.last_time()).then(a.pool_type.cmp(&b.pool_type)));
+        // Um multi pode fechar mais de um trecho no mesmo segundo: aí vale a posição no banner,
+        // para a 5★ que saiu depois ficar em cima.
+        segs.sort_by(|a, b| b.last_time().cmp(a.last_time()).then(a.pool_type.cmp(&b.pool_type)).then(b.key.1.cmp(&a.key.1)));
         multis.sort_by(|a, b| b.time.cmp(&a.time).then(a.pool_type.cmp(&b.pool_type)));
         let multis = pack_singles(multis);
         // 5★ em ordem (para contar as cópias), depois da mais nova para a mais antiga.
@@ -1119,7 +1121,7 @@ fn paint_hero(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, st: &Import
 
     // A última 5★ de Ressonante do banner (ou de qualquer banner de Ressonantes) dá a arte.
     let star = fs.fives.iter().find(|f| f.pull.resource_type != "weapon").or_else(|| {
-        acc.stats.iter().flat_map(|s| s.fives.iter()).filter(|f| f.pull.resource_type != "weapon").max_by(|a, b| a.pull.obtained_at.cmp(&b.pull.obtained_at))
+        acc.fives.iter().map(|f| &f.star).find(|f| f.pull.resource_type != "weapon")
     });
     let art = star.map(|f| item_art(cx.store, &f.pull.resource_type, &f.pull.resource_id, &f.pull.name, true));
     let tint = art.as_ref().map_or(MUTED, |a| a.tint);
@@ -2944,7 +2946,7 @@ fn flow_paint(ui: &egui::Ui, cx: &mut Ctx, acc: &Account, pool_type: u32, slots:
         }
         let art = item_art(cx.store, &sl.kind, &sl.resource_id, &sl.name, false);
         let (d, t) = date_br(&sl.time);
-        let resp = line_tip(resp, &format!("{} · {}★\nPity naquele tiro: {}\n{pool} · {d} {t}", art.name, sl.rarity, sl.pity));
+        let resp = line_tip(resp, &format!("{} · {}★\nPity naquele tiro: {}\n{pool} · {d} {t}, hora do servidor", art.name, sl.rarity, sl.pity));
         if resp.clicked() {
             let from = if art.weapon { r.shrink(r.width() * 0.12) } else { Rect::from_min_size(r.min, Vec2::splat(r.width())) };
             open_item(cx, ui.ctx(), &sl.kind, &sl.resource_id, from, 6.0);
@@ -3332,7 +3334,7 @@ fn multis_view(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Acco
             let p = ui.painter_at(hr);
             let n: usize = group.iter().map(|m| m.slots.len()).sum();
             let dr = text(&p, pos2(hr.left(), hr.center().y), Align2::LEFT_CENTER, &date_br(&group[0].time).0, FontId::new(FS_LABEL, theme::strong()), TEXT);
-            let nr = text(&p, pos2(dr.right() + 8.0, hr.center().y), Align2::LEFT_CENTER, &tiros(n as u32), FontId::proportional(11.0), FAINT);
+            let nr = text(&p, pos2(dr.right() + 8.0, hr.center().y), Align2::LEFT_CENTER, &if i == 0 { format!("{} · hora do servidor", tiros(n as u32)) } else { tiros(n as u32) }, FontId::proportional(11.0), FAINT);
             p.line_segment([pos2(nr.right() + S3, hr.center().y), pos2(hr.right(), hr.center().y)], Stroke::new(1.0, with_alpha(LINE, 0.6)));
         }
         // Cada multi é um bloco do tamanho dos seus tiros; os blocos se encaixam na largura.
@@ -3415,7 +3417,7 @@ fn table_view(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Accou
     p.rect(r, CornerRadius::same(R_PANEL), PANEL, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
     let cols = [r.left() + S4, r.left() + S4 + 140.0, r.left() + w * 0.58, r.left() + w * 0.78];
     let hy = r.top() + head / 2.0;
-    for (x, label) in cols.iter().zip(["Quando", "Item", "Banner", "Raridade"]) {
+    for (x, label) in cols.iter().zip(["Hora do servidor", "Item", "Banner", "Raridade"]) {
         text(&p, pos2(*x, hy), Align2::LEFT_CENTER, label, FontId::proportional(11.0), FAINT);
     }
     text(&p, pos2(r.right() - S4, hy), Align2::RIGHT_CENTER, "Pity", FontId::proportional(11.0), FAINT);
@@ -3874,6 +3876,21 @@ mod tests {
         assert_eq!(acc.segs[1].slots.len(), 2);
         assert_eq!(acc.segs[1].first_time(), "2025-01-01 10:00:00");
         assert_ne!(acc.segs[0].key, acc.segs[1].key);
+    }
+
+    #[test]
+    fn duas_cinco_estrelas_no_mesmo_multi_ficam_em_ordem() {
+        let profile = Profile { id: 1, player_id: "1".into(), server_id: "s".into(), region: "global".into(), language_code: "pt".into(), first_imported_at: 0, last_imported_at: 0, pulls: 0 };
+        // Perdeu o 50/50 no multi e a garantida veio 2 tiros depois, no mesmo segundo.
+        let t = "2026-12-21 20:10:37";
+        let pulls = vec![pull(1, t, 0, 3, "depois"), pull(1, t, 1, 5, "garantida"), pull(1, t, 2, 3, "meio"), pull(1, t, 3, 5, "perdida"), pull(1, t, 4, 3, "antes")];
+        let acc = Account::build(profile, convene::known_pools(), pulls, None);
+        let segs: Vec<(Option<&str>, usize)> = acc.segs.iter().map(|g| (g.five.as_ref().map(|f| f.pull.name.as_str()), g.slots.len())).collect();
+        assert_eq!(segs, vec![(None, 1), (Some("garantida"), 2), (Some("perdida"), 2)]);
+        let fives: Vec<&str> = acc.fives.iter().map(|f| f.star.pull.name.as_str()).collect();
+        assert_eq!(fives, vec!["garantida", "perdida"]);
+        let stats: Vec<&str> = acc.stats[0].fives.iter().map(|f| f.pull.name.as_str()).collect();
+        assert_eq!(stats, vec!["garantida", "perdida"]);
     }
 
     #[test]

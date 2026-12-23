@@ -37,6 +37,7 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ### Corrigido
 - **Builds:** só abrir um encaixe já salvava a build como sua. Agora só conta o que ficou diferente do guia.
 - **Rotação ao vivo:** se o arquivo de configuração estragar, uma cópia dele é guardada antes de o app voltar ao padrão.
+- **Convene:** duas 5★ no mesmo multi apareciam trocadas no histórico: a garantida ficava abaixo da que perdeu o 50/50. Agora a mais nova fica em cima. Onde a hora do tiro aparece, a tela diz que é a do servidor.
 - **Convene:** o trecho em andamento dizia "tiros até agora" mesmo com uma importação antiga. Passado um dia, diz há quanto tempo o número foi lido.
 
 ### Desenvolvimento
