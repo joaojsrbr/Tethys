@@ -85,6 +85,10 @@ pub struct TeamsState {
     only_owned: bool,
     roster_open: bool,
     query: String,
+    /// Filtros de "Quem você tem".
+    roster_query: String,
+    roster_els: Vec<u32>,
+    roster_todo: bool,
     // --- Animação ---
     /// Entrada da aba atual e do time atual.
     tab_t0: f64,
@@ -242,125 +246,23 @@ fn swap_for(store: &Store, roster: &Roster, main: u32, t: &SavedTeam, missing: u
 }
 
 // ---------------------------------------------------------------------------
-// Peças visuais
-// ---------------------------------------------------------------------------
-
-#[derive(Clone, Copy, PartialEq)]
-pub(crate) enum Btn {
-    Primary,
-    Ghost,
-}
-
-/// Botão em cápsula com hover e pressão. Desabilitado vira sempre o fantasma apagado (o primário
-/// claro desabilitado ficava um bloco branco com texto ilegível).
-pub(crate) fn pill(ui: &mut egui::Ui, text: &str, kind: Btn, enabled: bool) -> Response {
-    let kind = if enabled { kind } else { Btn::Ghost };
-    let font = FontId::new(FS_CONTROL, if kind == Btn::Primary { theme::strong() } else { egui::FontFamily::Proportional });
-    // PLACEHOLDER: a cor vem na pintura (layout com cor fixa ignora a cor do `galley`).
-    // Texto que começa com um ícone Lucide (área de uso privado) leva o ícone na fonte dele.
-    let lead = text.chars().next().filter(|c| ('\u{e000}'..='\u{f8ff}').contains(c));
-    let g = match lead {
-        Some(c) => {
-            let fmt = |font_id: FontId| egui::TextFormat { font_id, color: Color32::PLACEHOLDER, valign: egui::Align::Center, ..Default::default() };
-            let mut j = egui::text::LayoutJob::default();
-            j.append(&c.to_string(), 0.0, fmt(FontId::new(FS_CONTROL, theme::icons())));
-            j.append(text[c.len_utf8()..].trim_start(), (FS_CONTROL * 0.45).round(), fmt(font));
-            ui.painter().layout_job(j)
-        }
-        None => ui.painter().layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER),
-    };
-    let (rect, resp) = ui.allocate_exact_size(vec2(g.size().x + 28.0, 34.0), if enabled { Sense::click() } else { Sense::hover() });
-    let hov = ui.ctx().animate_bool_with_time(resp.id, enabled && resp.hovered(), crate::motion::QUICK);
-    let press = ui.ctx().animate_bool_with_time(resp.id.with("p"), enabled && resp.is_pointer_button_down_on(), crate::motion::PRESS);
-    let r = Rect::from_center_size(rect.center(), rect.size() * (1.0 - 0.03 * press));
-    let a = if enabled { 1.0 } else { 0.45 };
-    let p = ui.painter();
-    let (fill, stroke, color) = match kind {
-        Btn::Primary => (mix(with_alpha(STAR, 0.9), STAR, hov), Stroke::NONE, ON_SKY),
-        Btn::Ghost => (with_alpha(STAR, (0.03 + 0.06 * hov) * a), Stroke::new(1.0, with_alpha(mix(LINE_STRONG, with_alpha(STAR, 0.5), hov), a)), with_alpha(mix(TEXT, STAR, hov), a)),
-    };
-    if kind == Btn::Primary && hov > 0.0 {
-        crate::backdrop::radial(p, r.center(), r.size() * 0.9, with_alpha(STAR, 0.12 * hov));
-    }
-    p.rect(r, 17.0, fill, stroke, egui::StrokeKind::Inside);
-    p.galley(r.center() - g.size() / 2.0, g, color);
-    if enabled && resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    resp
-}
-
-/// Plaquinha (texto pequeno sobre fundo escuro).
-fn badge(p: &egui::Painter, at: Pos2, text: &str, color: Color32) -> Rect {
-    let g = p.layout_no_wrap(text.to_owned(), FontId::proportional(FS_LABEL - 1.0), color);
-    let r = Rect::from_min_size(at, g.size() + vec2(12.0, 6.0));
-    p.rect(r, 10.0, with_alpha(BASE, 0.82), Stroke::new(1.0, with_alpha(STAR, 0.10)), egui::StrokeKind::Inside);
-    p.galley(r.min + vec2(6.0, 3.0), g, color);
-    r
-}
-
-/// Contorno tracejado de um retângulo (vaga vazia).
-pub(crate) fn dashed_rect(p: &egui::Painter, r: Rect, stroke: Stroke) {
-    let pts = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
-    p.extend(egui::Shape::dashed_line(&pts, stroke, 6.0, 5.0));
-}
-
-/// Segmentado com o marcador deslizando entre as opções.
-pub(crate) fn segmented(ui: &mut egui::Ui, id: &str, labels: &[&str], sel: usize) -> Option<usize> {
-    let font = FontId::proportional(FS_CONTROL);
-    let ws: Vec<f32> = labels.iter().map(|l| ui.painter().layout_no_wrap((*l).to_owned(), font.clone(), TEXT).size().x + 28.0).collect();
-    let (rect, _) = ui.allocate_exact_size(vec2(ws.iter().sum::<f32>() + 6.0, 36.0), Sense::hover());
-    let p = ui.painter();
-    p.rect(rect, 18.0, with_alpha(BASE, 0.6), Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
-    let xs: Vec<f32> = ws
-        .iter()
-        .scan(rect.left() + 3.0, |x, w| {
-            let at = *x;
-            *x += w;
-            Some(at)
-        })
-        .collect();
-    let k = ui.ctx().animate_value_with_time(egui::Id::unique(("teams_seg", id)), sel as f32, crate::motion::SETTLE);
-    let i0 = (k.floor() as usize).min(labels.len() - 1);
-    let i1 = (i0 + 1).min(labels.len() - 1);
-    let f = k - i0 as f32;
-    let mx = egui::lerp(xs[i0]..=xs[i1], f);
-    let mw = egui::lerp(ws[i0]..=ws[i1], f);
-    ui.painter().rect_filled(Rect::from_min_size(pos2(mx, rect.top() + 3.0), vec2(mw, rect.height() - 6.0)), 15.0, ACTIVE);
-    let mut out = None;
-    for (i, l) in labels.iter().enumerate() {
-        let r = Rect::from_min_size(pos2(xs[i], rect.top()), vec2(ws[i], rect.height()));
-        let resp = ui.interact(r, egui::Id::unique(("teams_seg_btn", id, i)), Sense::click());
-        let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
-        let on = (1.0 - (k - i as f32).abs()).clamp(0.0, 1.0);
-        ui.painter().text(r.center(), Align2::CENTER_CENTER, *l, font.clone(), mix(mix(MUTED, TEXT, hov), STAR, on));
-        if resp.hovered() {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
-        if resp.clicked() && i != sel {
-            out = Some(i);
-        }
-    }
-    out
-}
-
-// ---------------------------------------------------------------------------
 // Tela
 // ---------------------------------------------------------------------------
 
 pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState) {
     let Some(lib) = cx.store.library.clone() else {
-        egui::Frame::new().inner_margin(S5 as i8).show(ui, |ui| {
-            ui.label(theme::title("Equipes", FS_PAGE));
-            ui.add_space(S3);
-            theme::panel_frame().show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                empty_state(ui, "Biblioteca vazia", "Sincronize em Fontes de dados para montar times.");
-            });
-        });
+        empty_page(ui, cx, "Equipes", "Biblioteca vazia", "Os times usam os Resonators e os guias que a sincronização baixa.");
         return;
     };
     st.load(ui.ctx(), &cx.store.data_dir);
+    if let Some((i, t)) = undo_take::<(usize, SavedTeam)>(ui.ctx(), "team_delete") {
+        st.sel = i.min(st.teams.len());
+        st.teams.insert(st.sel, t);
+        st.shown_sel = None;
+    }
+    if let Some(marks) = undo_take::<std::collections::BTreeMap<u32, bool>>(ui.ctx(), "roster_clear") {
+        roster::replace_manual(ui.ctx(), cx.store, &marks);
+    }
     if st.tab_t0 == 0.0 || st.tab_t0 < cx.entered {
         st.tab_t0 = ui.input(|i| i.time);
         st.shown_sel = None;
@@ -437,7 +339,7 @@ fn header(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Library, r
     let k = ui.ctx().animate_bool_with_time(egui::Id::unique("teams_roster_open"), st.roster_open, crate::motion::SETTLE);
     if k > 0.0 {
         ui.add_space(S3 * k);
-        crate::motion::with_opacity(ui, ease_out(k), |ui| roster_panel(ui, cx, lib, roster));
+        crate::motion::with_opacity(ui, ease_out(k), |ui| roster_panel(ui, cx, st, lib, roster));
     }
 }
 
@@ -445,7 +347,9 @@ fn header(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Library, r
 // Quem você tem
 // ---------------------------------------------------------------------------
 
-fn roster_panel(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, roster: &Roster) {
+fn roster_panel(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Library, roster: &Roster) {
+    // "Falta marcar": não consta como seu e você ainda não disse nada sobre ele.
+    let todo = |r: &Resonator| !roster.has(r.id) && !roster.manual.contains_key(&r.id);
     theme::panel_frame().show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
@@ -453,7 +357,9 @@ fn roster_panel(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, roster: &Roster)
             ui.label(RichText::new(format!("{} de {}", roster.owned.len(), lib.resonators.len())).monospace().color(FAINT));
             if !roster.manual.is_empty() {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if pill(ui, "Desfazer minhas marcações", Btn::Ghost, true).clicked() {
+                    let n = roster.manual.len();
+                    if action_tip(link(ui, "Tirar minhas marcações"), "Volta ao que o histórico de convocações diz", None).clicked() {
+                        undo_offer(ui.ctx(), "roster_clear", plural(n, "marcação tirada", "marcações tiradas"), roster.manual.clone());
                         roster::clear_manual(ui.ctx(), cx.store);
                     }
                 });
@@ -468,13 +374,53 @@ fn roster_panel(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, roster: &Roster)
             ui.label(RichText::new(format!("Não deu para ler o histórico: {e}")).color(LAMENT).size(FS_LABEL));
         }
         ui.add_space(S3);
-        let mut list: Vec<&Resonator> = lib.resonators.iter().collect();
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(S2, S2);
+            search_field(ui, &mut st.roster_query, "Buscar nome", 180.0);
+            for e in &lib.elements {
+                let sel = st.roster_els.contains(&e.id);
+                if chip(ui, cx.store, sel, e.icon.as_deref(), None, loc(&e.name), None).clicked() {
+                    if sel {
+                        st.roster_els.retain(|x| *x != e.id);
+                    } else {
+                        st.roster_els.push(e.id);
+                    }
+                }
+            }
+            let n = lib.resonators.iter().filter(|r| todo(r)).count();
+            let resp = chip(ui, cx.store, st.roster_todo, None, None, "Falta marcar", Some(n));
+            if action_tip(resp, "Só quem não consta como seu e você ainda não marcou", None).clicked() {
+                st.roster_todo = !st.roster_todo;
+            }
+        });
+        ui.add_space(S3);
+        let q = fold(st.roster_query.trim());
+        let mut list: Vec<&Resonator> = lib
+            .resonators
+            .iter()
+            .filter(|r| q.is_empty() || fold(loc(&r.name)).contains(&q) || fold(en_name(r)).contains(&q))
+            .filter(|r| st.roster_els.is_empty() || st.roster_els.contains(&r.element_id))
+            .filter(|r| !st.roster_todo || todo(r))
+            .collect();
         list.sort_by_key(|r| (std::cmp::Reverse(r.rarity), r.source_order));
-        let w = fill_width(ui.available_width(), 78.0, S2);
+        if list.is_empty() {
+            let (title, body) = if st.roster_todo && q.is_empty() && st.roster_els.is_empty() {
+                ("Tudo marcado", "Todos os Resonators já têm resposta: seus ou marcados como não.")
+            } else {
+                ("Ninguém nesse filtro", "Nenhum Resonator passa na busca e nos filtros escolhidos.")
+            };
+            if empty_filtered(ui, title, body) {
+                st.roster_query.clear();
+                st.roster_els.clear();
+                st.roster_todo = false;
+            }
+            return;
+        }
+        let w = fill_width(ui.available_width(), 104.0, S2);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(S2, S2);
             for r in list {
-                let (rect, resp) = ui.allocate_exact_size(vec2(w, 86.0), Sense::click());
+                let (rect, resp) = ui.allocate_exact_size(vec2(w, 92.0), Sense::click());
                 if !ui.is_rect_visible(rect) {
                     continue;
                 }
@@ -497,12 +443,16 @@ fn roster_panel(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, roster: &Roster)
                     p.circle_filled(c, 6.5 * ease_out(on), CALM);
                     crate::theme::paint_icon(p, c, crate::theme::icon::CHECK, (9.0 * on).max(1.0), ON_SKY);
                 }
-                text_elided(p, pos2(rect.left() + 4.0, rect.top() + 52.0), loc(&r.name), FontId::proportional(FS_LABEL - 1.0), mix(FAINT, TEXT, on), rect.width() - 8.0);
+                // Centralizados sob o retrato (o nome comprido encosta à esquerda e reticencia).
+                let line = |y: f32, text: &str, size: f32, color: Color32| {
+                    let max = rect.width() - 8.0;
+                    let font = FontId::proportional(size);
+                    let tw = p.layout_no_wrap(text.to_owned(), font.clone(), color).size().x.min(max);
+                    text_elided(p, pos2(rect.center().x - tw / 2.0, y), text, font, color, max + 1.0);
+                };
+                line(rect.top() + 52.0, loc(&r.name), FS_LABEL, mix(MUTED, TEXT, on));
                 if let Some(s) = roster.source(r.id) {
-                    text_elided(p, pos2(rect.left() + 4.0, rect.top() + 68.0), s.label(), FontId::proportional(FS_LABEL - 2.0), FAINT, rect.width() - 8.0);
-                }
-                if resp.hovered() {
-                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    line(rect.top() + 70.0, s.label(), FS_LABEL - 1.0, FAINT);
                 }
                 let tip = if has { "Clique: não tenho" } else { "Clique: tenho" };
                 if action_tip(resp, tip, None).clicked() {
@@ -555,7 +505,14 @@ fn build(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Library, ro
     ui.add_space(S5);
     candidates(ui, cx, st, lib, roster, sch.as_deref(), now);
     if delete {
-        st.teams.remove(st.sel);
+        let t = st.teams.remove(st.sel);
+        if t.members().next().is_some() {
+            let text = match t.main.and_then(|m| lib.resonator(m)) {
+                Some(r) => format!("Time de {} apagado", loc(&r.name)),
+                None => "Time apagado".to_string(),
+            };
+            undo_offer(ui.ctx(), "team_delete", text, (st.sel, t));
+        }
         st.sel = st.sel.saturating_sub(1);
         st.slot = 0;
         st.shown_sel = None;
@@ -612,10 +569,7 @@ fn team_strip(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Librar
                 p.rect_filled(seg, 1.5, c);
             }
             let have = t.members().filter(|m| roster.has(*m)).count();
-            p.text(pos2(tx + 52.0, cy + 9.5), Align2::LEFT_CENTER, format!("{have}/3"), FontId::monospace(FS_LABEL - 2.0), FAINT);
-            if resp.hovered() {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            }
+            p.text(pos2(tx + 52.0, cy + 9.5), Align2::LEFT_CENTER, format!("{have}/3"), FontId::monospace(FS_LABEL - 1.0), FAINT);
             if resp.clicked() && i != st.sel {
                 st.sel = i;
                 st.slot = (0..SLOTS).find(|s| st.teams[i].slot(*s).is_none()).unwrap_or(0);
@@ -627,9 +581,6 @@ fn team_strip(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Librar
         p.rect_filled(rect, R_PANEL, with_alpha(STAR, 0.03 * hov));
         dashed_rect(p, rect.shrink(1.0), Stroke::new(1.0, mix(LINE_STRONG, with_alpha(STAR, 0.6), hov)));
         p.text(rect.center(), Align2::CENTER_CENTER, "+  Novo time", FontId::proportional(FS_CONTROL), mix(MUTED, STAR, hov));
-        if resp.hovered() {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
         if resp.clicked() {
             new = true;
         }
@@ -662,7 +613,12 @@ fn candidates(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Librar
             if chip(ui, cx.store, st.only_owned, None, Some(CALM), "Só quem eu tenho", None).clicked() {
                 st.only_owned = !st.only_owned;
             }
-            ui.add(egui::TextEdit::singleline(&mut st.query).hint_text("Buscar nome").desired_width(160.0));
+            // Com "Quem eu tenho" aberto, o "/" é da busca de lá: duas não brigam pela tecla.
+            if st.roster_open {
+                ui.add(egui::TextEdit::singleline(&mut st.query).hint_text("Buscar nome").desired_width(180.0));
+            } else {
+                search_field(ui, &mut st.query, "Buscar nome", 180.0);
+            }
         });
     });
     ui.add_space(S3);
@@ -688,7 +644,11 @@ fn candidates(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Librar
         st.list_t0 = now_t;
     }
     if list.is_empty() {
-        ui.label(RichText::new(if st.only_owned { "Ninguém que você tem passa nesse filtro." } else { "Nenhum nome encontrado." }).color(MUTED));
+        let body = if st.only_owned { "Ninguém que você tem passa nesse filtro." } else { "Nenhum Resonator com esse nome." };
+        if empty_filtered(ui, "Nada encontrado", body) {
+            st.query.clear();
+            st.only_owned = false;
+        }
         return;
     }
     let reduced = theme::reduced(ui.ctx());
@@ -697,10 +657,12 @@ fn candidates(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Librar
     let members: Vec<u32> = t.members().collect();
     let mut picked: Option<u32> = None;
     let mut animating = false;
+    let mut keys = ListKeys::begin(ui, "teams_pick");
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(S2, S2);
         for (n, (r, pres)) in list.into_iter().enumerate() {
             let (slot, resp) = ui.allocate_exact_size(vec2(w, h), Sense::click());
+            keys.item(ui, r.id, &resp);
             if !ui.is_rect_visible(slot) {
                 continue;
             }
@@ -757,8 +719,8 @@ fn candidates(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Librar
                 let border = if in_team { with_alpha(CALM, 0.7) } else { mix(with_alpha(LINE, 0.8), with_alpha(ec, 0.85), hov) };
                 p.rect_stroke(rect, R_PANEL, Stroke::new(1.0, border), egui::StrokeKind::Inside);
             });
-            if resp.hovered() && !in_team {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            if resp.hovered() && in_team {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::NotAllowed);
             }
             let resp = resp.on_hover_ui(|ui| {
                 tip_title(ui, loc(&r.name), Some(&"★".repeat(r.rarity as usize)));
@@ -778,6 +740,7 @@ fn candidates(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Librar
             }
         }
     });
+    keys.end(ui.ctx());
     if animating {
         ui.ctx().request_repaint();
     }
@@ -828,7 +791,16 @@ fn when_tab(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Library,
     if st.teams.iter().all(|t| t.main.is_none()) {
         theme::panel_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            empty_state(ui, "Nenhum time montado", "Monte um time na aba Montar: aqui aparece em que banner cada um fica completo.");
+            empty_state(ui, "Nenhum time montado", "Com um time montado, aqui aparece em que banner ele fica completo.");
+            ui.add_space(S3);
+            if pill(ui, "Montar um time", Btn::Primary, true).clicked() {
+                if st.teams.is_empty() {
+                    st.teams.push(SavedTeam::default());
+                }
+                st.tab = Tab::Build;
+                st.tab_t0 = now_t;
+                st.shown_sel = None;
+            }
         });
         return;
     }
@@ -836,7 +808,7 @@ fn when_tab(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Library,
     let closing = rows.iter().filter(|(_, t)| t.full() && t.members().all(|m| roster.has(m))).count();
     ui.horizontal(|ui| {
         ui.label(RichText::new(format!("{closing}")).size(FS_PAGE).family(theme::display()).color(STAR));
-        ui.label(RichText::new(format!("de {} times fecham com quem você já tem", rows.len())).color(MUTED));
+        ui.label(RichText::new(format!("de {} {} com quem você já tem", plural(rows.len(), "time", "times"), if closing == 1 { "fecha" } else { "fecham" })).color(MUTED));
         if running {
             ui.add(egui::Spinner::new().size(12.0).color(FAINT));
         }
@@ -953,9 +925,6 @@ fn when_tab(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Library,
                 let vx = (x1 - g.size().x).clamp(x0, rr.right() - g.size().x - 4.0);
                 ui.painter().galley(pos2(vx, cy + 16.0), g, verdict.1);
             });
-            if resp.hovered() {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            }
             if action_tip(resp, "Abrir este time em Montar", None).clicked() {
                 open = Some(i);
             }
@@ -969,7 +938,7 @@ fn when_tab(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Library,
     }
     ui.add_space(S2);
     let src = match sch {
-        Some(s) => format!("Agenda com {} banners confirmados, baixada {}. Só 5★ em destaque têm data; 4★ aparecem em vários banners e ficam em Sem data.", s.banners.len(), ago(s.fetched_at)),
+        Some(s) => format!("Agenda com {}, baixada {}. Só 5★ em destaque têm data; 4★ aparecem em vários banners e ficam em Sem data.", plural(s.banners.len(), "banner confirmado", "banners confirmados"), ago(s.fetched_at)),
         None if running => "Baixando a agenda de banners…".into(),
         None => "Sem agenda de banners: tudo que falta fica em Sem data.".into(),
     };

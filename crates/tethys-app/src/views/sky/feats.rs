@@ -284,7 +284,7 @@ pub(super) fn verdict(d: &Data, r: &Resonator) -> (String, Color32) {
     } else if have >= left {
         (format!("{when} · chega ao pity máximo; destaque garantido só se ganhar o 50/50 (faltam {} no pior caso)", worst - have), SIGNAL)
     } else {
-        (format!("{when} · faltam {} tiros para o pity máximo", left - have), LAMENT)
+        (format!("{when} · {} {} para o pity máximo", if left - have == 1 { "falta" } else { "faltam" }, plural(left - have, "tiro", "tiros")), LAMENT)
     }
 }
 
@@ -1096,7 +1096,7 @@ pub(super) fn panels(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
                             ui.horizontal(|ui| {
                                 ui.label(RichText::new(loc(&r.name)).color(STAR).family(theme::strong()));
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    if ui.add(egui::Label::new(RichText::new("×").color(FAINT)).sense(Sense::click())).on_hover_text("Tirar do poço").clicked() {
+                                    if icon_btn(ui, theme::icon::X, "Tirar do poço", None, true).clicked() {
                                         remove = Some(*id);
                                     }
                                 });
@@ -1128,7 +1128,7 @@ pub(super) fn panels(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
                 ui.horizontal(|ui| {
                     ui.label(theme::title("Estrela binária", FS_PANEL_TITLE));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("Fechar").clicked() {
+                        if icon_btn(ui, theme::icon::X, "Fechar", Some("Esc"), true).clicked() {
                             close = true;
                         }
                     });
@@ -1194,7 +1194,7 @@ fn compare_rows(ui: &mut egui::Ui, cx: &Ctx, lib: &Library, d: &Data, a: &Resona
                 if let Some(ic) = &it.icon {
                     paint_icon(ui, &cx.store.asset_uri(ic), r, Color32::WHITE);
                 }
-                resp.on_hover_text(loc(&it.name));
+                action_tip(resp, loc(&it.name), None);
             }
         }
     });

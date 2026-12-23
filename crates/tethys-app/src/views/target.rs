@@ -5,8 +5,6 @@ use super::overlay::{keycap, node, skill_icon};
 use super::runs::{secs, who};
 use super::*;
 use crate::app::Ctx;
-use crate::views::settings::switch;
-use crate::views::teams::{pill, Btn};
 use egui::{pos2, vec2, Align2, FontId};
 use std::path::{Path, PathBuf};
 use tethys_input::input;

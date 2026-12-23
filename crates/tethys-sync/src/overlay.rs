@@ -627,8 +627,21 @@ pub(crate) fn write_json<T: Serialize>(path: &Path, v: &T) -> Result<()> {
     Ok(())
 }
 
+/// Cópia de um `config.json` que não abriu (desligou no meio da gravação, edição à mão).
+pub const CONFIG_BAD: &str = "config.corrompido.json";
+
+/// A configuração guardada; sem arquivo, o padrão. Um arquivo que existe e não abre é posto de
+/// lado em [`CONFIG_BAD`] antes: a próxima gravação não apaga o que a pessoa tinha escolhido.
 pub fn load_config(data_dir: &Path) -> Config {
-    read_json::<Config>(&dir(data_dir).join(CONFIG)).unwrap_or_default().clamped()
+    let path = dir(data_dir).join(CONFIG);
+    let c = match std::fs::read_to_string(&path) {
+        Ok(text) => serde_json::from_str::<Config>(&text).unwrap_or_else(|_| {
+            let _ = std::fs::rename(&path, dir(data_dir).join(CONFIG_BAD));
+            Config::default()
+        }),
+        Err(_) => Config::default(),
+    };
+    c.clamped()
 }
 
 pub fn save_config(data_dir: &Path, c: &Config) -> Result<()> {
@@ -954,6 +967,11 @@ mod tests {
         assert_eq!(old.style, Style::List);
         assert_eq!(old.layout, Layout::Full);
         assert_eq!((old.binds, old.hotkeys, old.pad), Default::default());
+        // Arquivo estragado: abre no padrão e o conteúdo fica guardado ao lado.
+        std::fs::write(dir(&tmp).join(CONFIG), r#"{"style": "Li"#).unwrap();
+        assert_eq!(load_config(&tmp), Config::default());
+        save_config(&tmp, &Config::default()).unwrap();
+        assert_eq!(std::fs::read_to_string(dir(&tmp).join(CONFIG_BAD)).unwrap(), r#"{"style": "Li"#);
         save_place(&tmp, &Place { x: 0.1, y: 0.7, scale: 9.0 }).unwrap();
         assert_eq!(load_place(&tmp).map(|p| p.scale), Some(2.5));
         reset_place(&tmp);

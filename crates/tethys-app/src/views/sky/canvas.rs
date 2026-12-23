@@ -715,8 +715,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
         if cresp.hovered() && sa > 0.01 {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
-        if cresp
-            .on_hover_text("Singularidade central\nO buraco negro supermassivo no centro do Céu: cada constelação gira em volta dele e, dentro dela, as estrelas giram em volta da estrela-guia (velocidade de Kepler: as de perto mais rápido). Estrelas soltas acompanham a constelação mais próxima. Camada Órbitas desliga.\n\n• Clique: minijogo \"Quem é essa estrela?\"")
+        if super::rich_tip(cresp, Some("Centro do Céu"), "Singularidade central", "Cada constelação gira em volta deste buraco negro e, dentro dela, as estrelas giram em volta da estrela-guia (as de perto, mais rápido). Estrelas soltas acompanham a constelação mais próxima. A camada **Órbitas** desliga o giro.", Some("Clique: minijogo \"Quem é essa estrela?\""))
             .clicked()
             && sa > 0.01
         {
@@ -834,10 +833,12 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
             st.swallowed.clear();
             st.hole_burst = Some(t_now);
         }
-        hresp.on_hover_text(format!(
-            "Buraco negro · {} no disco\n\nOrbitam aqui quem não tem laço nos guias (ninguém leva para o time) e quem você arrastou até ele. Perto do horizonte a luz das outras estrelas se curva.\n\n• Clique no buraco: minijogo \"Pôr em órbita\".\n• Arraste uma estrela até ele: ela entra em espiral (e o buraco solta jatos).\n• Clique numa estrela do disco: resgata.\n• Duplo clique no buraco: ejeta todas de volta.\n• Segure B: lente gravitacional no cursor.",
-            in_hole.len()
-        ));
+        hresp.on_hover_ui(|ui| {
+            super::tip_title(ui, "Buraco negro", Some(&format!("{} no disco", in_hole.len())));
+            super::tip_body(ui, "Orbitam aqui quem não tem laço nos guias (ninguém leva para o time) e quem você arrastou até ele.");
+            super::tip_section(ui, "O que dá para fazer");
+            super::tip_body(ui, "**Clique no buraco:** minijogo \"Pôr em órbita\".\n**Arraste uma estrela até ele:** ela entra em espiral.\n**Clique numa estrela do disco:** resgata.\n**Duplo clique no buraco:** devolve todas.\n**Segure B:** lente gravitacional no cursor.");
+        });
         if !reduced {
             crate::motion::ambient(ui.ctx(), 33);
         }
@@ -2041,10 +2042,10 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
             _ => "região: a Origem do perfil oficial; sem Origem, entra pela afiliação, pela casa ou pela dupla de time — o hover de cada estrela diz o caminho",
         };
         let season = match graph.season {
-            Some((sg, sid)) if sg == g => format!("\nTemporada: é a região de {}, o Resonator mais recente; o fundo do céu ganha a cor dela.", lib.resonator(sid).map(|r| loc(&r.name)).unwrap_or("—")),
+            Some((sg, sid)) if sg == g => format!("\n**Temporada:** é a região de {}, o Resonator mais recente; o fundo do céu ganha a cor dela.", lib.resonator(sid).map(|r| loc(&r.name)).unwrap_or("—")),
             _ => String::new(),
         };
-        if resp.on_hover_text(format!("{faction}: {count} estrelas ({src}). ✦ {guide}, a mais votada, no centro. Clique para ir até lá.{season}")).clicked() {
+        if super::rich_tip(resp, Some(&super::plural(count, "estrela", "estrelas")), faction, &format!("**{guide}**, a mais votada, fica no centro.\nAgrupadas por {src}.{season}"), Some("Clique para ir até lá")).clicked() {
             send(ui.ctx(), SkyCmd::Focus(id));
         }
     }
@@ -2066,8 +2067,8 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
         p.galley(pos2(lr.left() + 19.0, lr.center().y - gal.size().y / 2.0), gal, col);
         p.galley(pos2(lr.left() + 25.0 + gw, lr.center().y - sub.size().y / 2.0), sub, MUTED);
         let which = if n == 1 { "o guia oficial mais curtido" } else { "o guia mais curtido com outros titulares" };
-        ui.interact(lr, egui::Id::unique(("sky_sentinel", n)), Sense::hover())
-            .on_hover_text(format!("Constelação do Sentinela · Time {n}\nDe {which} ({likes} curtidas).\nUne: {unite}."));
+        let resp = ui.interact(lr, egui::Id::unique(("sky_sentinel", n)), Sense::hover());
+        super::rich_tip(resp, Some("Constelação do Sentinela"), &format!("Time {n}"), &format!("De {which} ({}).\nUne: {unite}.", super::plural(likes, "curtida", "curtidas")), None);
     }
 
     laps.lap("céu · rótulos");

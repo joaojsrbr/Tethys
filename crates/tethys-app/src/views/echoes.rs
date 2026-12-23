@@ -13,13 +13,39 @@ use tethys_sync::model::{Echo, Monster};
 
 impl Default for EchoesState {
     fn default() -> Self {
-        Self { query: String::new(), sonata: None, elements: BTreeSet::new(), classes: BTreeSet::new(), sonatas_open: false, grid: 1 }
+        Self { query: String::new(), sonata: None, elements: BTreeSet::new(), classes: BTreeSet::new(), sonatas_open: false, grid: 1, sort: Sort::Source }
+    }
+}
+
+/// Ordem das listas de Echoes e de inimigos.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Sort {
+    /// Como a fonte lista.
+    Source,
+    /// Classe maior primeiro.
+    Class,
+    Name,
+}
+
+const SORTS: [(Sort, &str); 3] = [(Sort::Source, "Ordem da fonte"), (Sort::Class, "Classe"), (Sort::Name, "Nome")];
+
+impl EchoesState {
+    /// Tira busca e filtros; a grade e a ordem ficam.
+    fn clear(&mut self) {
+        *self = Self { sonatas_open: self.sonatas_open, grid: self.grid, sort: self.sort, ..Default::default() };
+    }
+}
+
+impl MonstersState {
+    /// Tira busca e filtros; a grade, a ordem e o inimigo aberto ficam.
+    fn clear(&mut self) {
+        *self = Self { grid: self.grid, sort: self.sort, selected: self.selected, ..Default::default() };
     }
 }
 
 impl Default for MonstersState {
     fn default() -> Self {
-        Self { query: String::new(), elements: BTreeSet::new(), classes: BTreeSet::new(), selected: None, grid: 1 }
+        Self { query: String::new(), elements: BTreeSet::new(), classes: BTreeSet::new(), selected: None, grid: 1, sort: Sort::Source }
     }
 }
 
@@ -33,6 +59,7 @@ pub struct EchoesState {
     pub sonatas_open: bool,
     /// Densidade da grade (0 compacta, 1 padrão, 2 ampla).
     pub grid: u8,
+    pub sort: Sort,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -44,6 +71,7 @@ pub struct MonstersState {
     pub selected: Option<u32>,
     /// Densidade da grade (0 compacta, 1 padrão, 2 ampla).
     pub grid: u8,
+    pub sort: Sort,
 }
 
 fn toggle<T: Ord>(set: &mut BTreeSet<T>, v: T) {
@@ -79,18 +107,12 @@ fn class_tip(resp: egui::Response, class: u8) -> egui::Response {
 // ---------------------------------------------------------------------------
 
 pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut EchoesState) {
-    let Some(lib) = cx.store.library.clone() else { return };
-    if lib.echoes.is_empty() {
-        egui::Frame::new().inner_margin(S5 as i8).show(ui, |ui| {
-            empty_state(ui, "Nenhum Echo na pasta do app", "Sincronize de novo para baixar Echoes e Sonatas.");
-            if ui.button(crate::theme::ic_ui(ui, crate::theme::icon::REFRESH, "Sincronizar agora", None)).clicked() {
-                cx.actions.push(Action::Sync { force_assets: false });
-            }
-        });
+    let Some(lib) = cx.store.library.clone().filter(|l| !l.echoes.is_empty()) else {
+        empty_page(ui, cx, "Echoes e Sonatas", "Nenhum Echo na pasta do app", "Sincronize para baixar os Echoes e as Sonatas.");
         return;
-    }
-    let q = fold(&st.query);
-    let items: Vec<&Echo> = lib
+    };
+    let q = fold(st.query.trim());
+    let mut items: Vec<&Echo> = lib
         .echoes
         .iter()
         .filter(|e| q.is_empty() || e.name.values().any(|n| fold(n).contains(&q)))
@@ -98,17 +120,20 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut EchoesState) {
         .filter(|e| st.elements.is_empty() || e.element_id.is_some_and(|x| st.elements.contains(&x)))
         .filter(|e| st.classes.is_empty() || st.classes.contains(&e.class))
         .collect();
+    match st.sort {
+        Sort::Source => {}
+        Sort::Class => items.sort_by_key(|e| (std::cmp::Reverse(e.class), fold(loc(&e.name)))),
+        Sort::Name => items.sort_by_key(|e| fold(loc(&e.name))),
+    }
 
     let mut hdr = ListHeader::begin(ui.ctx(), "echoes");
     let active = st.elements.len() + st.classes.len() + st.sonata.is_some() as usize;
     egui::Panel::top("echoes-toolbar").frame(hdr.frame()).show(ui, |ui| {
         hdr.title_row(ui, "Echoes e Sonatas", count_label(items.len(), lib.echoes.len()), active, |ui| {
-            grid_toggle(ui, &mut st.grid);
-            ui.add_space(S2);
-            let sw = super::search_w(ui, 260.0);
-            ui.add(egui::TextEdit::singleline(&mut st.query).hint_text(crate::theme::ic_ui(ui, crate::theme::icon::SEARCH, "Buscar Echo (PT ou EN)", None)).desired_width(sw).margin(egui::Margin::symmetric(S2 as i8, 6)));
-            if (active > 0 || !st.query.is_empty()) && ui.add(egui::Button::new(crate::theme::ic_ui(ui, crate::theme::icon::X, "Limpar filtros", Some(SKY))).frame(false)).clicked() {
-                *st = EchoesState { sonatas_open: st.sonatas_open, grid: st.grid, ..Default::default() };
+            let filtered = active > 0 || !st.query.is_empty();
+            let EchoesState { grid, sort, query, .. } = st;
+            if list_tools(ui, grid, |ui| sort_menu(ui, "echoes-sort", sort, &SORTS), query, "Buscar Echo (PT ou EN)", filtered) {
+                st.clear();
             }
         });
         hdr.filters(ui, |ui| {
@@ -146,15 +171,20 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut EchoesState) {
             // --- grade ---
             ui.add_space(S4);
             if items.is_empty() {
-                empty_state(ui, "Nenhum Echo com esses filtros", "Tente outra Sonata ou remova um filtro.");
+                if empty_filtered(ui, "Nenhum Echo com esses filtros", "Tente outra Sonata ou remova um filtro.") {
+                    st.clear();
+                }
                 return;
             }
             let w = fill_width(ui.available_width(), 120.0 * grid_scale(st.grid), S3);
             ui.spacing_mut().item_spacing = Vec2::splat(S3);
             let mut grid = crate::motion::Grid::begin(ui, "echoes", crate::motion::key_of(items.iter().map(|e| e.id as u64)));
+            let mut keys = ListKeys::begin(ui, "echoes");
+            list_order(ui.ctx(), "echoes", items.iter().map(|e| e.id));
             ui.horizontal_wrapped(|ui| {
                 for e in &items {
                     let (rect, resp) = ui.allocate_exact_size(vec2(w, w + 48.0), Sense::click());
+                    keys.item(ui, e.id, &resp);
                     if !ui.is_rect_visible(rect) {
                         continue;
                     }
@@ -219,7 +249,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut EchoesState) {
                     } else {
                         resp.on_hover_ui(|ui| {
                             super::tip_title(ui, loc(&e.name), Some(&class_name(e.class)));
-                            super::tip_section(ui, &format!("{} {}", names.len(), if names.len() == 1 { "Sonata" } else { "Sonatas" }));
+                            super::tip_section(ui, &plural(names.len(), "Sonata", "Sonatas"));
                             for n in &names {
                                 ui.label(RichText::new(*n).size(FS_LABEL + 1.0).color(TEXT));
                             }
@@ -234,6 +264,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut EchoesState) {
                 }
             });
             grid.end(ui.ctx());
+            keys.end(ui.ctx());
         });
     });
     hdr.end(ui, Some(&out));
@@ -247,7 +278,7 @@ fn sonata_picker(ui: &mut egui::Ui, store: &Store, lib: &tethys_sync::model::Lib
         ui.set_width(ui.available_width());
         let (hr, hresp) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::click());
         let open = ui.ctx().animate_bool_with_time(hresp.id, st.sonatas_open, 0.2);
-        ui.painter().text(hr.left_center(), Align2::LEFT_CENTER, format!("SONATAS · {}", sonatas.len()), FontId::proportional(11.0), FAINT);
+        ui.painter().text(hr.left_center(), Align2::LEFT_CENTER, format!("SONATAS · {}", sonatas.len()), FontId::proportional(FS_LABEL - 1.0), FAINT);
         let current = st.sonata.and_then(|id| sonatas.iter().find(|s| s.id == id));
         if current.is_none() && !st.sonatas_open {
             ui.painter().text(hr.left_center() + vec2(110.0, 0.0), Align2::LEFT_CENTER, "Todas · clique para filtrar por Sonata", FontId::proportional(FS_CONTROL), MUTED);
@@ -285,13 +316,11 @@ fn sonata_picker(ui: &mut egui::Ui, store: &Store, lib: &tethys_sync::model::Lib
                     if let Some(i) = &s.icon {
                         super::paint_icon(ui, &store.asset_uri(i), Rect::from_center_size(pos2(r.left() + 20.0, r.center().y), Vec2::splat(28.0)), Color32::WHITE);
                     }
-                    ui.painter().text(pos2(r.right() - 8.0, r.center().y), Align2::RIGHT_CENTER, n.to_string(), FontId::monospace(10.0), FAINT);
+                    ui.painter().text(pos2(r.right() - 8.0, r.center().y), Align2::RIGHT_CENTER, n.to_string(), FontId::monospace(FS_LABEL - 1.0), FAINT);
                     let tp = ui.painter_at(Rect::from_min_max(r.min, pos2(r.right() - 28.0, r.bottom())));
                     tp.text(pos2(r.left() + 40.0, r.center().y),Align2::LEFT_CENTER, loc(&s.name), FontId::proportional(FS_LABEL + 0.5), if sel { STAR } else { mix(TEXT, STAR, hov) });
-                    super::rich_tip(resp.clone(), Some("Sonata"), loc(&s.name), "", Some(&format!("{n} Echoes · clique para filtrar")));
-                    if resp.hovered() {
-                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                    }
+                    let hint = if sel { "clique para tirar o filtro" } else { "clique para filtrar" };
+                    let resp = super::rich_tip(resp, Some("Sonata"), loc(&s.name), "", Some(&format!("{} · {hint}", plural(n, "Echo", "Echoes"))));
                     if resp.clicked() {
                         st.sonata = if sel { None } else { Some(s.id) };
                         st.sonatas_open = false;
@@ -329,12 +358,9 @@ fn sonata_picker(ui: &mut egui::Ui, store: &Store, lib: &tethys_sync::model::Lib
                         let rt = lib.elements.iter().find(|x| x.id == r.element_id).map(|x| element_color(&x.key)).unwrap_or(MUTED);
                         super::avatar(ui, store, ar.shrink(2.0 - 2.0 * hov), r.icon.as_deref(), with_alpha(rt, 0.5 + 0.5 * hov));
                         let c = ar.right_bottom() - vec2(6.0, 6.0);
-                        ui.painter().circle(c, 7.5, PANEL, Stroke::new(1.0, if *n >= 5 { SKY } else { LINE_STRONG }));
-                        ui.painter().text(c, Align2::CENTER_CENTER, n.to_string(), FontId::monospace(9.0), if *n >= 5 { SKY } else { MUTED });
-                        if resp.hovered() {
-                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                        }
-                        if super::rich_tip(resp, Some("Build do guia"), loc(&r.name), &format!("{n} peças desta Sonata no guia mais curtido."), Some("Clique para abrir a build.")).clicked() {
+                        ui.painter().circle(c, 9.0, PANEL, Stroke::new(1.0, if *n >= 5 { SKY } else { LINE_STRONG }));
+                        ui.painter().text(c, Align2::CENTER_CENTER, n.to_string(), FontId::monospace(FS_LABEL - 1.0), if *n >= 5 { SKY } else { MUTED });
+                        if super::rich_tip(resp, Some("Build do guia"), loc(&r.name), &format!("{} desta Sonata no guia mais curtido.", plural(*n, "peça", "peças")), Some("Clique para abrir a build.")).clicked() {
                             *go = Some(r.id);
                         }
                     }
@@ -348,7 +374,13 @@ fn sonata_picker(ui: &mut egui::Ui, store: &Store, lib: &tethys_sync::model::Lib
 pub fn echo_page(ui: &mut egui::Ui, cx: &mut Ctx, id: u32) {
     let Some(lib) = cx.store.library.clone() else { return };
     let Some(e) = lib.echo(id) else {
-        egui::Frame::new().inner_margin(S5 as i8).show(ui, |ui| empty_state(ui, "Echo não encontrado", "Este Echo não está na biblioteca sincronizada atual."));
+        egui::Frame::new().inner_margin(S5 as i8).show(ui, |ui| {
+            empty_state(ui, "Echo não encontrado", "Este Echo não está na biblioteca sincronizada atual.");
+            ui.add_space(S3);
+            if pill(ui, "Voltar aos Echoes", Btn::Ghost, true).clicked() {
+                cx.actions.push(Action::Go(View::Echoes));
+            }
+        });
         return;
     };
     let d = cx.store.echo_detail(id);
@@ -384,6 +416,13 @@ pub fn echo_page(ui: &mut egui::Ui, cx: &mut Ctx, id: u32) {
                         }
                         let kicker = format!("ECHO · {}", el.map(|x| loc(&x.name).to_uppercase()).unwrap_or_else(|| "—".into()));
                         ui.label(RichText::new(kicker).size(FS_LABEL).color(tint).extra_letter_spacing(1.5));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            // ← → andam pela lista como ela estava (filtros e ordem).
+                            let around = list_around(ui.ctx(), "echoes", id, lib.echoes.iter().map(|e| e.id));
+                            if let Some(to) = page_steps(ui, around, |i| lib.echo(i).map_or(String::new(), |e| loc(&e.name).to_owned())) {
+                                cx.actions.push(Action::Turn(View::Echo(to)));
+                            }
+                        });
                     });
                     ui.add_space(S1);
                     ui.label(RichText::new(loc(&e.name)).font(FontId::new(34.0, theme::display())).color(STAR));
@@ -403,25 +442,28 @@ pub fn echo_page(ui: &mut egui::Ui, cx: &mut Ctx, id: u32) {
         });
         egui::Frame::new().inner_margin(egui::Margin { left: side_wide(ui), right: side_wide(ui), top: 0, bottom: 48 }).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            theme::panel_frame().inner_margin(S5 as i8).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    if let Some(i) = d.as_ref().and_then(|d| d.skill_icon.as_deref()) {
-                        let (r, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
-                        ui.painter().circle_filled(r.center(), 20.0, CONTROL);
-                        super::paint_icon(ui, &cx.store.asset_uri(i), r.shrink(4.0), Color32::WHITE);
+            let store = cx.store;
+            let skill = |ui: &mut egui::Ui, extra: f32| {
+                theme::panel_frame().inner_margin(S5 as i8).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        if let Some(i) = d.as_ref().and_then(|d| d.skill_icon.as_deref()) {
+                            let (r, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
+                            ui.painter().circle_filled(r.center(), 20.0, CONTROL);
+                            super::paint_icon(ui, &store.asset_uri(i), r.shrink(4.0), Color32::WHITE);
+                        }
+                        ui.label(RichText::new("HABILIDADE DO ECHO").size(FS_LABEL).color(tint).extra_letter_spacing(1.5));
+                    });
+                    ui.add_space(S2);
+                    match d.as_ref().and_then(|d| d.skill.clone()) {
+                        Some(t) => rich_text(ui, &t, 15.0, TEXT, egui::FontFamily::Proportional),
+                        None => {
+                            ui.label(RichText::new("Dado indisponível nesta versão.").color(MUTED));
+                        }
                     }
-                    ui.label(RichText::new("HABILIDADE DO ECHO").size(FS_LABEL).color(tint).extra_letter_spacing(1.5));
+                    ui.add_space(extra);
                 });
-                ui.add_space(S2);
-                match d.as_ref().and_then(|d| d.skill.clone()) {
-                    Some(t) => rich_text(ui, &t, 15.0, TEXT, egui::FontFamily::Proportional),
-                    None => {
-                        ui.label(RichText::new("Dado indisponível nesta versão.").color(MUTED));
-                    }
-                }
-            });
-            ui.add_space(S4);
+            };
             // Eco principal nas builds dos guias (Kuro): quem põe este eco no encaixe principal da
             // build do guia mais curtido (formação principal ou alternativa).
             let users: Vec<(&tethys_sync::model::Resonator, bool, u32)> = lib
@@ -434,36 +476,39 @@ pub fn echo_page(ui: &mut egui::Ui, cx: &mut Ctx, id: u32) {
                     Some((r, k == 0, b.likes))
                 })
                 .collect();
-            if !users.is_empty() {
-                let l = ui.label(theme::label(format!("Eco principal nas builds dos guias · {}", users.len())));
-                rich_tip(l, Some("Fonte: guias da Kuro"), "Eco principal nas builds dos guias", "Resonators que levam este Echo no encaixe principal da build do **guia mais curtido**.", None);
-                ui.add_space(S2);
+            if users.is_empty() {
+                skill(ui, 0.0);
+            } else {
+                // Habilidade e quem usa lado a lado, com a mesma altura.
                 let mut go = None;
-                theme::panel_frame().show(ui, |ui| {
+                two_cols(ui, "echo", 0.62, skill, |ui, extra| {
+                theme::panel_frame().inner_margin(S5 as i8).show(ui, |ui| {
                     ui.set_width(ui.available_width());
+                    let l = ui.label(theme::label(format!("Eco principal nas builds dos guias · {}", users.len())));
+                    rich_tip(l, Some("Fonte: guias da Kuro"), "Eco principal nas builds dos guias", "Resonators que levam este Echo no encaixe principal da build do **guia mais curtido**.", None);
+                    ui.add_space(S3);
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                         for (r, main, likes) in &users {
                             let (ar, resp) = ui.allocate_exact_size(Vec2::splat(46.0), Sense::click());
                             let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.12);
                             let rt = lib.elements.iter().find(|x| x.id == r.element_id).map(|x| element_color(&x.key)).unwrap_or(MUTED);
-                            super::avatar(ui, cx.store, ar.shrink(2.0 - 2.0 * hov), r.icon.as_deref(), with_alpha(rt, 0.5 + 0.5 * hov));
-                            if resp.hovered() {
-                                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                            }
+                            super::avatar(ui, store, ar.shrink(2.0 - 2.0 * hov), r.icon.as_deref(), with_alpha(rt, 0.5 + 0.5 * hov));
                             let which = if *main { "formação principal" } else { "formação alternativa" };
-                            let body = format!("No guia mais curtido ({} curtidas), {which}.", super::fmt_thousands(*likes as u64));
+                            let body = format!("No guia mais curtido ({}), {which}.", plural(*likes, "curtida", "curtidas"));
                             if rich_tip(resp, Some("Build do guia"), loc(&r.name), &body, Some("Clique para abrir a build.")).clicked() {
                                 go = Some(r.id);
                             }
                         }
                     });
+                    ui.add_space(extra);
+                });
                 });
                 if let Some(id) = go {
                     cx.actions.push(Action::OpenBuild(id));
                 }
-                ui.add_space(S4);
             }
+            ui.add_space(S4);
             ui.label(theme::label(format!("Sonatas possíveis · {}", e.sonatas.len())));
             ui.add_space(S2);
             for sid in &e.sonatas {
@@ -473,6 +518,13 @@ pub fn echo_page(ui: &mut egui::Ui, cx: &mut Ctx, id: u32) {
                     ui.horizontal(|ui| {
                         small_icon(ui, cx.store, s.icon.as_deref(), 32.0);
                         ui.label(theme::title(loc(&s.name), FS_PANEL_TITLE));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            let n = lib.echoes.iter().filter(|x| x.sonatas.contains(sid)).count();
+                            let l = link(ui, &format!("{} e quem usa {}", plural(n, "Echo", "Echoes"), theme::icon::ARROW_RIGHT));
+                            if action_tip(l, "Abrir os Echoes desta Sonata e as builds dos guias que a usam", None).clicked() {
+                                cx.actions.push(Action::OpenSonata(*sid));
+                            }
+                        });
                     });
                     ui.add_space(S3);
                     sonata_effects(ui, &s.effects, tint);
@@ -488,24 +540,23 @@ pub fn echo_page(ui: &mut egui::Ui, cx: &mut Ctx, id: u32) {
 // ---------------------------------------------------------------------------
 
 pub fn monsters(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut MonstersState) {
-    let Some(lib) = cx.store.library.clone() else { return };
-    if lib.monsters.is_empty() {
-        egui::Frame::new().inner_margin(S5 as i8).show(ui, |ui| {
-            empty_state(ui, "Nenhum inimigo na pasta do app", "Sincronize de novo para baixar os inimigos.");
-            if ui.button(crate::theme::ic_ui(ui, crate::theme::icon::REFRESH, "Sincronizar agora", None)).clicked() {
-                cx.actions.push(Action::Sync { force_assets: false });
-            }
-        });
+    let Some(lib) = cx.store.library.clone().filter(|l| !l.monsters.is_empty()) else {
+        empty_page(ui, cx, "Inimigos", "Nenhum inimigo na pasta do app", "Sincronize para baixar os inimigos.");
         return;
-    }
-    let q = fold(&st.query);
-    let items: Vec<&Monster> = lib
+    };
+    let q = fold(st.query.trim());
+    let mut items: Vec<&Monster> = lib
         .monsters
         .iter()
         .filter(|m| q.is_empty() || m.name.values().any(|n| fold(n).contains(&q)))
         .filter(|m| st.elements.is_empty() || st.elements.contains(loc(&m.element_name)))
         .filter(|m| st.classes.is_empty() || st.classes.contains(&m.class))
         .collect();
+    match st.sort {
+        Sort::Source => {}
+        Sort::Class => items.sort_by_key(|m| (std::cmp::Reverse(m.class), fold(loc(&m.name)))),
+        Sort::Name => items.sort_by_key(|m| fold(loc(&m.name))),
+    }
     let mut elements: Vec<(String, Option<String>)> = vec![];
     for m in &lib.monsters {
         let n = loc(&m.element_name).to_string();
@@ -526,7 +577,8 @@ pub fn monsters(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut MonstersState) {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new("Inimigo").color(MUTED).size(FS_LABEL));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui.add(egui::Button::new(RichText::new("Fechar").size(FS_LABEL))).clicked() {
+                            let esc = !ui.ctx().egui_wants_keyboard_input() && ui.input(|i| i.key_pressed(egui::Key::Escape));
+                            if icon_btn(ui, theme::icon::X, "Fechar", Some("Esc"), true).clicked() || esc {
                                 close = true;
                             }
                         });
@@ -568,14 +620,10 @@ pub fn monsters(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut MonstersState) {
     let active = st.elements.len() + st.classes.len();
     egui::Panel::top("monsters-toolbar").frame(hdr.frame()).show(ui, |ui| {
         hdr.title_row(ui, "Inimigos", count_label(items.len(), lib.monsters.len()), active, |ui| {
-            grid_toggle(ui, &mut st.grid);
-            ui.add_space(S2);
-            let sw = super::search_w(ui, 260.0);
-            ui.add(egui::TextEdit::singleline(&mut st.query).hint_text(crate::theme::ic_ui(ui, crate::theme::icon::SEARCH, "Buscar inimigo", None)).desired_width(sw).margin(egui::Margin::symmetric(S2 as i8, 6)));
-            if (active > 0 || !st.query.is_empty()) && ui.add(egui::Button::new(crate::theme::ic_ui(ui, crate::theme::icon::X, "Limpar filtros", Some(SKY))).frame(false)).clicked() {
-                st.query.clear();
-                st.elements.clear();
-                st.classes.clear();
+            let filtered = active > 0 || !st.query.is_empty();
+            let MonstersState { grid, sort, query, .. } = st;
+            if list_tools(ui, grid, |ui| sort_menu(ui, "monsters-sort", sort, &SORTS), query, "Buscar inimigo", filtered) {
+                st.clear();
             }
         });
         hdr.filters(ui, |ui| {
@@ -604,7 +652,9 @@ pub fn monsters(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut MonstersState) {
     let out = hdr.scroll_area(ui.ctx(), "monsters-grid").show(ui, |ui| {
         egui::Frame::new().inner_margin(egui::Margin { left: side(ui), right: side(ui), top: 6, bottom: 48 }).show(ui, |ui| {
             if items.is_empty() {
-                empty_state(ui, "Nenhum inimigo com esses filtros", "Tente remover um filtro ou buscar por outro nome.");
+                if empty_filtered(ui, "Nenhum inimigo com esses filtros", "Tente remover um filtro ou buscar por outro nome.") {
+                    st.clear();
+                }
                 return;
             }
             let w = fill_width(ui.available_width(), 112.0 * grid_scale(st.grid), S3);
@@ -618,10 +668,12 @@ pub fn monsters(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut MonstersState) {
             }
             ui.spacing_mut().item_spacing = Vec2::splat(S3);
             let mut grid = crate::motion::Grid::begin(ui, "monsters", crate::motion::key_of(groups.iter().map(|(m, _)| m.id as u64)));
+            let mut keys = ListKeys::begin(ui, "monsters");
             ui.horizontal_wrapped(|ui| {
                 for (m, count) in &groups {
                     let count = *count;
                     let (rect, resp) = ui.allocate_exact_size(vec2(w, w + 46.0), Sense::click());
+                    keys.item(ui, m.id, &resp);
                     if !ui.is_rect_visible(rect) {
                         continue;
                     }
@@ -677,6 +729,7 @@ pub fn monsters(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut MonstersState) {
                 }
             });
             grid.end(ui.ctx());
+            keys.end(ui.ctx());
         });
     });
     hdr.end(ui, Some(&out));

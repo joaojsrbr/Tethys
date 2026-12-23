@@ -3,7 +3,6 @@
 
 use super::draft::{self, Draft};
 use super::*;
-use crate::views::teams::{pill, segmented, Btn};
 
 pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState, env: &Env, d: &mut Draft, narrow: bool) {
     header(ui, cx, st, env, d, narrow);
@@ -17,11 +16,6 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState, env: &Env, d:
         ui.add_space(S5);
         skills_block(ui, cx, env, d);
     }
-}
-
-/// "17.001 curtidas" / "1 guia".
-fn plural(n: u64, one: &str, many: &str) -> String {
-    format!("{} {}", fmt_thousands(n), if n == 1 { one } else { many })
 }
 
 /// Data (UTC) no formato dd/mm/aaaa.
@@ -72,27 +66,13 @@ fn header(ui: &mut egui::Ui, _cx: &mut Ctx, st: &mut BuildsState, env: &Env, d: 
     ui.add_space(S2);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(S2, S2);
-        if let Some(b) = st.confirm_base {
-            ui.label(RichText::new(format!("Trocar a base descarta {}.", plural(changes as u64, "mudança", "mudanças"))).color(TEXT).size(FS_CONTROL));
-            if pill(ui, "Trocar", Btn::Primary, true).clicked() {
-                if let Some(g) = &env.guide {
-                    *d = draft::carry(d, draft::guide_draft(env.lib, env.es, g, b));
-                }
-                st.confirm_base = None;
-            }
-            if pill(ui, "Cancelar", Btn::Ghost, true).clicked() {
-                st.confirm_base = None;
-            }
-            return;
-        }
         if let Some(g) = env.guide.as_ref().filter(|g| g.echoes.len() > 1) {
             let cur = d.base.unwrap_or(0).min(g.echoes.len() - 1);
             if let Some(i) = segmented(ui, "builds_base", &["Principal", "Alternativa"], cur) {
                 if changes > 0 {
-                    st.confirm_base = Some(i);
-                } else {
-                    *d = draft::carry(d, draft::guide_draft(env.lib, env.es, g, i));
+                    offer_undo(ui.ctx(), env.r.id, &format!("Base trocada, {} de fora", plural(changes, "mudança sua ficou", "mudanças suas ficaram")), d);
                 }
+                *d = draft::carry(d, draft::guide_draft(env.lib, env.es, g, i));
             }
         }
         // Situação: igual ao guia, editada (com quantas mudanças) ou em branco.
@@ -110,8 +90,9 @@ fn header(ui: &mut egui::Ui, _cx: &mut Ctx, st: &mut BuildsState, env: &Env, d: 
         p.circle_filled(pos2(r.left() + 14.0, r.center().y), 3.0, if changes > 0 { STAR } else { FAINT });
         p.galley(pos2(r.left() + 24.0, r.center().y - g.size().y / 2.0), g, c);
         if changes > 0 {
-            let label = if env.has_guide() { "Restaurar a do guia" } else { "Limpar" };
+            let (label, done) = if env.has_guide() { ("Restaurar a do guia", "Build do guia de volta") } else { ("Limpar", "Build limpa") };
             if action_tip(pill(ui, label, Btn::Ghost, true), "Volta às escolhas da base; o nível e os sub-atributos de cada eco ficam", None).clicked() {
+                offer_undo(ui.ctx(), env.r.id, done, d);
                 *d = draft::carry(d, env.base.clone());
             }
         }
@@ -129,9 +110,6 @@ fn core_card(ui: &mut egui::Ui, id: egui::Id, w: f32, on: bool, paint: impl FnOn
     paint(ui, rect, k);
     let p = ui.painter();
     crate::views::chevron(p, pos2(rect.right() - 16.0, rect.center().y), 0.0, mix(FAINT, STAR, k.max(hov)));
-    if resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
     resp
 }
 
@@ -149,7 +127,7 @@ fn core_cards(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState, env: &Env, 
             avatar(ui, cx.store, ar, r.icon.as_deref(), tint);
             let tx = ar.right() + S3;
             let p = ui.painter();
-            p.text(pos2(tx, rect.top() + 16.0), Align2::LEFT_TOP, "PERSONAGEM", FontId::proportional(FS_LABEL - 2.0), FAINT);
+            p.text(pos2(tx, rect.top() + 16.0), Align2::LEFT_TOP, "PERSONAGEM", FontId::proportional(FS_LABEL - 1.0), FAINT);
             text_elided(p, pos2(tx, rect.top() + 30.0), loc(&r.name), FontId::new(FS_BODY, theme::strong()), STAR, rect.right() - tx - 30.0);
             let g = p.layout_no_wrap(format!("{el}  "), FontId::proportional(FS_LABEL), tint);
             let gw = g.size().x;
@@ -173,7 +151,7 @@ fn core_cards(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState, env: &Env, 
                         Some(i) => format!("ARMA · {}ª DO GUIA", i + 1),
                         None => "ARMA".into(),
                     };
-                    p.text(pos2(tx, rect.top() + 16.0), Align2::LEFT_TOP, kick, FontId::proportional(FS_LABEL - 2.0), FAINT);
+                    p.text(pos2(tx, rect.top() + 16.0), Align2::LEFT_TOP, kick, FontId::proportional(FS_LABEL - 1.0), FAINT);
                     text_elided(p, pos2(tx, rect.top() + 30.0), loc(&wp.name), FontId::new(FS_BODY, theme::strong()), STAR, rect.right() - tx - 30.0);
                     let line = stats.iter().take(2).map(|(n, v)| format!("{n} {v}")).collect::<Vec<_>>().join(" · ");
                     let g = p.layout_no_wrap(format!("{}  ", stars(wp.rarity)), FontId::proportional(FS_LABEL), theme::rarity_color(wp.rarity));
@@ -182,15 +160,19 @@ fn core_cards(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState, env: &Env, 
                     text_elided(p, pos2(tx + gw, rect.top() + 50.0), &line, FontId::proportional(FS_LABEL), MUTED, rect.right() - tx - gw - 30.0);
                 }
                 None => {
-                    crate::views::teams::dashed_rect(ui.painter(), ar.shrink(2.0), Stroke::new(1.0, LINE_STRONG));
+                    dashed_rect(ui.painter(), ar.shrink(2.0), Stroke::new(1.0, LINE_STRONG));
                     let p = ui.painter();
-                    p.text(pos2(tx, rect.top() + 16.0), Align2::LEFT_TOP, "ARMA", FontId::proportional(FS_LABEL - 2.0), FAINT);
+                    p.text(pos2(tx, rect.top() + 16.0), Align2::LEFT_TOP, "ARMA", FontId::proportional(FS_LABEL - 1.0), FAINT);
                     p.text(pos2(tx, rect.top() + 30.0), Align2::LEFT_TOP, "Escolher arma", FontId::new(FS_BODY, theme::strong()), TEXT);
                     p.text(pos2(tx, rect.top() + 50.0), Align2::LEFT_TOP, "nenhuma escolhida", FontId::proportional(FS_LABEL), MUTED);
                 }
             }
         });
         if resp.clicked() {
+            // Já aberta no inspetor (ou sem arma): o próximo passo é escolher outra.
+            if st.target == Target::Weapon || w_lib.is_none() {
+                st.open_sheet(SheetKind::Weapon, env.now, None);
+            }
             st.set_target(Target::Weapon, env.now);
         }
     };
@@ -269,8 +251,10 @@ fn slots_block(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState, env: &Env,
         }
     });
     if let Some(i) = clicked {
+        // Vazio, ou já aberto no inspetor: o próximo passo é escolher o eco.
+        let again = st.target == Target::Slot(i);
         st.set_target(Target::Slot(i), env.now);
-        if d.slots[i].echo.is_none() {
+        if again || d.slots[i].echo.is_none() {
             let son = d.slots[i].sonata;
             st.open_sheet(SheetKind::Echo(i), env.now, son);
         }
@@ -338,13 +322,13 @@ fn slot_card(ui: &mut egui::Ui, cx: &Ctx, st: &BuildsState, env: &Env, d: &Draft
     match (e, so) {
         (Some(e), _) => echo_art(ui, cx.store, e, ar, Color32::WHITE),
         (None, Some(so)) => {
-            crate::views::teams::dashed_rect(ui.painter(), ar.shrink(4.0), Stroke::new(1.0, mix(LINE_STRONG, with_alpha(STAR, 0.5), hov)));
+            dashed_rect(ui.painter(), ar.shrink(4.0), Stroke::new(1.0, mix(LINE_STRONG, with_alpha(STAR, 0.5), hov)));
             if let Some(icon) = &so.icon {
                 paint_icon(ui, &cx.store.asset_uri(icon), Rect::from_center_size(ar.center(), Vec2::splat(a * 0.36)), with_alpha(Color32::WHITE, 0.55 + 0.35 * hov));
             }
         }
         (None, None) => {
-            crate::views::teams::dashed_rect(ui.painter(), ar.shrink(4.0), Stroke::new(1.0, mix(LINE_STRONG, with_alpha(STAR, 0.5), hov)));
+            dashed_rect(ui.painter(), ar.shrink(4.0), Stroke::new(1.0, mix(LINE_STRONG, with_alpha(STAR, 0.5), hov)));
             ui.painter().text(ar.center(), Align2::CENTER_CENTER, "+", FontId::proportional(24.0), mix(FAINT, STAR, hov));
         }
     }
@@ -394,12 +378,13 @@ fn slot_card(ui: &mut egui::Ui, cx: &Ctx, st: &BuildsState, env: &Env, d: &Draft
             p.text(pos2(x, sy - 1.0), Align2::LEFT_TOP, "sem sonata", FontId::proportional(FS_LABEL - 1.0), FAINT);
         }
     }
-    if resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
     let title = format!("Encaixe {:02} · custo {cost}", i + 1);
     let body = format!("{name} · {label}");
-    let hint = if e.is_none() { "Clique para escolher o eco" } else { "Clique para editar no inspetor" };
+    let hint = match (e.is_none(), on) {
+        (true, _) => "Clique para escolher o eco",
+        (false, false) => "Clique para editar no inspetor",
+        (false, true) => "Clique de novo para trocar o eco",
+    };
     rich_tip(resp, Some(&title), &name, &body, Some(hint)).clicked()
 }
 
@@ -432,7 +417,8 @@ fn sonata_cards(ui: &mut egui::Ui, cx: &Ctx, env: &Env, d: &Draft) {
                     ui.spacing_mut().item_spacing.y = S1;
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(loc(&so.name)).family(theme::strong()).color(STAR).size(FS_CONTROL + 1.0));
-                        ui.label(RichText::new(format!("{real}/{planned}")).monospace().size(FS_LABEL).color(MUTED)).on_hover_text(format!("{real} com eco escolhido, {planned} na formação"));
+                        let r = ui.label(RichText::new(format!("{real}/{planned}")).monospace().size(FS_LABEL).color(MUTED));
+                        action_tip(r, &format!("{real} com eco escolhido, {planned} na formação"), None);
                     });
                     // Trilho de peças: cheia = com eco, contorno forte = planejada; os limiares
                     // de efeito levam o número.
@@ -451,7 +437,7 @@ fn sonata_cards(ui: &mut egui::Ui, cx: &Ctx, env: &Env, d: &Draft) {
                         };
                         p.rect(cr, 3.0, fill, stroke, egui::StrokeKind::Inside);
                         if th.contains(&n) {
-                            p.text(pos2(cr.left(), cr.bottom() + 2.0), Align2::LEFT_TOP, n.to_string(), FontId::monospace(FS_LABEL - 2.0), if planned >= n { STAR } else { FAINT });
+                            p.text(pos2(cr.left(), cr.bottom() + 2.0), Align2::LEFT_TOP, n.to_string(), FontId::monospace(FS_LABEL - 1.0), if planned >= n { STAR } else { FAINT });
                         }
                     }
                     for e in &so.effects {
@@ -472,7 +458,7 @@ fn sums_block(ui: &mut egui::Ui, env: &Env, d: &Draft) {
     let Some(es) = env.es else { return };
     let rows = draft::sums(env.lib, es, d);
     let n = draft::subs_filled(es, d);
-    let note_s = format!("Principal e fixo no nível de cada eco, mais {n} {}", if n == 1 { "sub-atributo preenchido" } else { "sub-atributos preenchidos" });
+    let note_s = format!("Principal e fixo no nível de cada eco, mais {}", plural(n, "sub-atributo preenchido", "sub-atributos preenchidos"));
     block_head(ui, "Atributos dos ecos", "Soma da formação", Some(&note_s), |_| {});
     ui.add_space(S3);
     if rows.is_empty() {
@@ -491,7 +477,7 @@ fn sums_block(ui: &mut egui::Ui, env: &Env, d: &Draft) {
             text_elided(p, pos2(rect.left() + 10.0, rect.top() + 9.0), &label, FontId::proportional(FS_LABEL), lc, rect.width() - 20.0);
             p.text(pos2(rect.left() + 10.0, rect.top() + 26.0), Align2::LEFT_TOP, draft::fmt(row.total, row.pct), FontId::new(FS_READOUT, theme::display()), STAR);
             let parts: Vec<String> = [("principal", row.main), ("fixo", row.fixed), ("sub", row.sub)].iter().filter(|(_, v)| *v > 0.0).map(|(k, v)| format!("{k} {}", draft::fmt(*v, row.pct))).collect();
-            text_elided(p, pos2(rect.left() + 10.0, rect.top() + 56.0), &parts.join(" · "), FontId::monospace(FS_LABEL - 2.0), FAINT, rect.width() - 20.0);
+            text_elided(p, pos2(rect.left() + 10.0, rect.top() + 56.0), &parts.join(" · "), FontId::monospace(FS_LABEL - 1.0), FAINT, rect.width() - 20.0);
             rich_tip(resp, Some("Soma dos ecos"), &label, &parts.join(" · "), None);
         }
     });
@@ -502,7 +488,7 @@ fn sums_block(ui: &mut egui::Ui, env: &Env, d: &Draft) {
 fn skills_block(ui: &mut egui::Ui, cx: &Ctx, env: &Env, d: &mut Draft) {
     let Some(g) = &env.guide else { return };
     let max = env.max_skill();
-    block_head(ui, "Níveis de habilidade", "Ordem de subida", Some("Clique ou arraste nos segmentos · o ponto embaixo marca o nível do guia"), |_| {});
+    block_head(ui, "Níveis de habilidade", "Ordem de subida", Some("Clique, arraste ou use ← → nos segmentos · o ponto embaixo marca o nível do guia"), |_| {});
     ui.add_space(S3);
     d.skills.resize(g.skills.len(), 0);
     for (i, s) in g.skills.iter().enumerate() {
@@ -536,6 +522,10 @@ fn skills_block(ui: &mut egui::Ui, cx: &Ctx, env: &Env, d: &mut Draft) {
                     if let Some(pp) = resp.interact_pointer_pos() {
                         d.skills[i] = (((pp.x - tr.left()) / seg).floor() as u32 + 1).clamp(0, max);
                     }
+                }
+                let step = ruler_step(ui, &resp);
+                if step != 0 {
+                    d.skills[i] = d.skills[i].saturating_add_signed(step).min(max);
                 }
                 let p = ui.painter();
                 for k in 0..max {

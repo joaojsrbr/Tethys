@@ -13,7 +13,6 @@
 use super::overlay::{node, paint_overlay, skill_icon};
 use super::*;
 use crate::app::Ctx;
-use crate::views::teams::{dashed_rect, pill, segmented, Btn};
 use egui::{pos2, vec2, Align, Align2, FontId, Layout, Pos2};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -142,10 +141,6 @@ fn title_of(r: &Run) -> String {
 pub(super) fn secs(ms: u32) -> String {
     let s = ms as f32 / 1_000.0;
     if s < 10.0 { format!("{s:.2} s") } else { format!("{s:.0} s") }.replace('.', ",")
-}
-
-fn plural(n: usize, one: &str, many: &str) -> String {
-    format!("{} {}", fmt_thousands(n as u64), if n == 1 { one } else { many })
 }
 
 /// Nome de arquivo que o Windows aceita.

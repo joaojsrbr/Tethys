@@ -151,8 +151,13 @@ pub fn set_manual(ctx: &egui::Context, store: &Store, id_: u32, v: Option<bool>)
 
 /// Tira todas as marcações à mão.
 pub fn clear_manual(ctx: &egui::Context, store: &Store) {
+    replace_manual(ctx, store, &BTreeMap::new());
+}
+
+/// Troca todas as marcações de uma vez (o "Desfazer" de [`clear_manual`]).
+pub fn replace_manual(ctx: &egui::Context, store: &Store, manual: &BTreeMap<u32, bool>) {
     crate::user::init(ctx, &store.data_dir);
-    crate::user::set(ctx, KEY_MANUAL, &BTreeMap::<u32, bool>::new());
+    crate::user::set(ctx, KEY_MANUAL, manual);
     forget(ctx);
 }
 

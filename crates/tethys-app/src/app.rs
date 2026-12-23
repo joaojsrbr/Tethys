@@ -125,6 +125,12 @@ pub enum Action {
     Go(View),
     /// Vai para a tela sem reordenar Recentes (atalhos `[` e `]`).
     Switch(View),
+    /// Troca a ficha aberta pela vizinha da lista (← →) sem empilhar no Voltar: ele continua
+    /// levando à lista.
+    Turn(View),
+    /// Rotação ao vivo com este time escolhido.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    LiveTeam([Option<u32>; 3]),
     /// Pula para a seção `i` da página do Resonator (índice do card na barra lateral).
     JumpSection(usize),
     ToggleReduceMotion,
@@ -440,8 +446,6 @@ pub struct Ctx<'a> {
     pub recent: &'a [u32],
     pub sync: &'a SyncStatus,
     pub actions: &'a mut Vec<Action>,
-    /// Céu do Tethys no Início (Configurações).
-    pub sky: bool,
     /// Planos da Mesa de farm, por Resonator.
     pub farm: &'a mut views::farm::Plans,
     /// Instante em que a tela atual foi aberta pela navegação. Muda só quando se troca de tela
@@ -959,6 +963,16 @@ impl TethysApp {
                         self.forward.clear();
                     }
                 }
+                Action::Turn(v) => {
+                    self.transition_view(v);
+                }
+                #[cfg(target_arch = "wasm32")]
+                Action::LiveTeam(_) => {}
+                #[cfg(not(target_arch = "wasm32"))]
+                Action::LiveTeam(team) => {
+                    self.overlay.set_team(ctx, &self.store.data_dir, team);
+                    self.go(View::Section(Section::Overlay));
+                }
                 Action::Back => {
                     if let Some(v) = self.back.pop() {
                         let prev = self.transition_view(v);
@@ -1458,10 +1472,10 @@ impl TethysApp {
                     ui.add_space(S3);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = S2;
-                        if views::teams::pill(ui, "Atualizar agora", views::teams::Btn::Primary, true).clicked() {
+                        if views::pill(ui, "Atualizar agora", views::Btn::Primary, true).clicked() {
                             act = Some(true);
                         }
-                        let later = views::teams::pill(ui, "Depois", views::teams::Btn::Ghost, true);
+                        let later = views::pill(ui, "Depois", views::Btn::Ghost, true);
                         if views::action_tip(later, "Some até a próxima abertura. Ao fechar o app, a versão nova entra sozinha.", None).clicked() {
                             act = Some(false);
                         }
@@ -2074,6 +2088,8 @@ impl eframe::App for TethysApp {
         // Página nova: o progresso de rolagem da anterior não vale para o "Aberto agora".
         if self.shown_view.as_ref() != Some(&self.view) {
             ctx.data_mut(|d| d.remove::<(f32, f32)>(egui::Id::unique(views::OPEN_SCROLL)));
+            // "Desfazer" é da tela onde a ação aconteceu.
+            views::ui::undo_clear(&ctx);
         }
 
         // Maximizada: a faixa atrás da barra de tarefas fica reservada (o rodapé da barra lateral
@@ -2204,7 +2220,7 @@ impl eframe::App for TethysApp {
             let area = ui.max_rect();
             crate::perf::span("fundo", || self.bg_engine.paint(ui, area, &self.bg, seed, tint, self.reduce_motion));
             let rect = ui.max_rect().translate(egui::vec2(0.0, slide));
-            let mut cx = Ctx { store: &self.store, favorites: &self.favorites, recent: &self.recent, sync: &st, actions: &mut self.actions, sky: self.bg.sky_home, farm: &mut self.farm, entered: self.view_t0, came_from: match self.came_from { Some(View::Resonator(id)) => Some(id), _ => None } };
+            let mut cx = Ctx { store: &self.store, favorites: &self.favorites, recent: &self.recent, sync: &st, actions: &mut self.actions, farm: &mut self.farm, entered: self.view_t0, came_from: match self.came_from { Some(View::Resonator(id)) => Some(id), _ => None } };
             ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
             ui.multiply_opacity(enter);
             crate::perf::span("tela (ui)", || match self.view.clone() {
@@ -2254,6 +2270,8 @@ impl eframe::App for TethysApp {
         self.update_card(&ctx);
         self.resize_edges(&ctx);
         self.window_edge(&ctx);
+        views::ui::undo_toast(&ctx);
+        crate::motion::end_frame(&ctx);
         self.route.listen(&ctx);
         self.sync_route();
         self.apply_actions(&ctx);

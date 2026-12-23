@@ -15,8 +15,6 @@
 use super::*;
 use crate::app::Ctx;
 use crate::roster::{self, Roster};
-use crate::views::settings::{section, switch};
-use crate::views::teams::{dashed_rect, pill, segmented, Btn};
 use egui::{pos2, vec2, Align, Align2, CornerRadius, FontId, Layout, Pos2};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -185,7 +183,19 @@ impl OverlayState {
         let mut c = overlay::load_config(dir);
         f(&mut c);
         self.config = c;
-        let _ = overlay::save_config(dir, &c);
+        if let Err(e) = overlay::save_config(dir, &c) {
+            self.note = Some(format!("Não deu para guardar a mudança: {e:#}"));
+        }
+    }
+
+    /// O time vindo de Equipes: já fica guardado e vale para o overlay aberto.
+    pub fn set_team(&mut self, ctx: &egui::Context, dir: &Path, team: [Option<u32>; 3]) {
+        self.load(ctx, dir);
+        if self.team != team {
+            self.team = team;
+            self.preview.stale = true;
+            self.save_team(ctx, dir);
+        }
     }
 
     /// Guarda o trio e monta os arquivos que o overlay lê (nomes, cores e ícones das habilidades).
@@ -900,7 +910,7 @@ fn two(ui: &mut egui::Ui, mut add: impl FnMut(&mut egui::Ui, usize)) {
 }
 
 fn look(ui: &mut egui::Ui, st: &mut OverlayState, dir: &Path) {
-    section(ui, "Aparência", "Muda na prévia e no jogo na mesma hora.");
+    section_title(ui, "Aparência", "Muda na prévia e no jogo na mesma hora.");
     let was = st.config;
     let mut c = was;
     let keys = c.layout == Pieces::Full;
@@ -1000,7 +1010,9 @@ fn profiles(ui: &mut egui::Ui, st: &mut OverlayState, dir: &Path) {
                 st.set_config(dir, |c| *c = c.dressed(&p.look));
                 match &p.place {
                     Some(x) => {
-                        let _ = overlay::save_place(dir, x);
+                        if let Err(e) = overlay::save_place(dir, x) {
+                            st.note = Some(format!("Não deu para guardar o lugar do overlay: {e:#}"));
+                        }
                     }
                     None => overlay::reset_place(dir),
                 }

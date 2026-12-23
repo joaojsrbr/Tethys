@@ -36,6 +36,13 @@ impl Default for WeaponsState {
     }
 }
 
+impl WeaponsState {
+    /// Tira busca e filtros; a grade e a ordem ficam.
+    fn clear(&mut self) {
+        *self = Self { grid: self.grid, sort: self.sort, ..Default::default() };
+    }
+}
+
 /// Dono da arma de assinatura: o Resonator 5★ que é o único a tê-la como 1ª recomendada (a
 /// mesma regra de `Store::signature_weapon`).
 fn signature_owner<'a>(store: &Store, lib: &'a Library, wp: &Weapon) -> Option<&'a tethys_sync::model::Resonator> {
@@ -68,14 +75,12 @@ fn toggle<T: Ord>(set: &mut BTreeSet<T>, v: T) {
 // ---------------------------------------------------------------------------
 
 pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut WeaponsState) {
-    let Some(lib) = cx.store.library.clone() else { return };
+    let Some(lib) = cx.store.library.clone() else {
+        empty_page(ui, cx, "Armas", "A biblioteca está vazia", "Sincronize para baixar os dados e as imagens das fontes para a pasta do app.");
+        return;
+    };
     if lib.weapons.is_empty() {
-        egui::Frame::new().inner_margin(S5 as i8).show(ui, |ui| {
-            empty_state(ui, "Nenhuma arma na pasta do app", "Esta biblioteca foi sincronizada antes das armas entrarem no motor. Sincronize de novo para baixá-las.");
-            if ui.button(crate::theme::ic_ui(ui, crate::theme::icon::REFRESH, "Sincronizar agora", None)).clicked() {
-                cx.actions.push(Action::Sync { force_assets: false });
-            }
-        });
+        empty_page(ui, cx, "Armas", "Nenhuma arma na pasta do app", "Esta biblioteca foi sincronizada antes de o app ter armas. Sincronize de novo para baixá-las.");
         return;
     }
     // Refinamento pelo histórico: só as armas que saíram em tiros guardados (as forjadas e as de
@@ -107,26 +112,11 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut WeaponsState) {
     let active = st.types.len() + st.rarities.len() + st.only_pulled as usize;
     egui::Panel::top("weapons-toolbar").frame(hdr.frame()).show(ui, |ui| {
         hdr.title_row(ui, "Armas", count_label(items.len(), lib.weapons.len()), active, |ui| {
-            grid_toggle(ui, &mut st.grid);
-            ui.add_space(S2);
-            egui::ComboBox::from_id_salt("weapons-sort")
-                .selected_text(match st.sort {
-                    Sort::Rarity => "Raridade",
-                    Sort::Name => "Nome",
-                    Sort::Release => "Mais recentes",
-                    Sort::Kind => "Tipo",
-                })
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut st.sort, Sort::Rarity, "Raridade");
-                    ui.selectable_value(&mut st.sort, Sort::Name, "Nome");
-                    ui.selectable_value(&mut st.sort, Sort::Release, "Mais recentes");
-                    ui.selectable_value(&mut st.sort, Sort::Kind, "Tipo");
-                });
-            ui.add_space(S1);
-            let sw = super::search_w(ui, 260.0);
-            ui.add(egui::TextEdit::singleline(&mut st.query).hint_text(crate::theme::ic_ui(ui, crate::theme::icon::SEARCH, "Buscar arma (PT ou EN)", None)).desired_width(sw).margin(egui::Margin::symmetric(S2 as i8, 6)));
-            if (active > 0 || !st.query.is_empty()) && ui.add(egui::Button::new(crate::theme::ic_ui(ui, crate::theme::icon::X, "Limpar filtros", Some(SKY))).frame(false)).clicked() {
-                *st = WeaponsState { grid: st.grid, sort: st.sort, ..Default::default() };
+            let filtered = active > 0 || !st.query.is_empty();
+            let WeaponsState { grid, sort, query, .. } = st;
+            let sorting = |ui: &mut egui::Ui| sort_menu(ui, "weapons-sort", sort, &[(Sort::Rarity, "Raridade"), (Sort::Name, "Nome"), (Sort::Release, "Mais recentes"), (Sort::Kind, "Tipo")]);
+            if list_tools(ui, grid, sorting, query, "Buscar arma (PT ou EN)", filtered) {
+                st.clear();
             }
         });
         hdr.filters(ui, |ui| {
@@ -160,7 +150,9 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut WeaponsState) {
     egui::CentralPanel::default().frame(egui::Frame::new().inner_margin(egui::Margin { left: side(ui), right: side(ui), top: 0, bottom: 0 })).show(ui, |ui| {
         if items.is_empty() {
             ui.add_space(S2);
-            empty_state(ui, "Nenhuma arma com esses filtros", "Tente remover um filtro ou buscar por outro nome.");
+            if empty_filtered(ui, "Nenhuma arma com esses filtros", "Tente remover um filtro ou buscar por outro nome.") {
+                st.clear();
+            }
             hdr.end::<()>(ui, None);
             return;
         }
@@ -171,6 +163,8 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut WeaponsState) {
             // Folga no topo: o anel de foco de teclado não pode ser cortado pela borda da rolagem.
             ui.add_space(6.0);
             let mut grid = crate::motion::Grid::begin(ui, "weapons", crate::motion::key_of(items.iter().map(|wp| wp.id as u64)));
+            let mut keys = ListKeys::begin(ui, "weapons");
+            list_order(ui.ctx(), "weapons", items.iter().map(|wp| wp.id));
             // Por tipo: uma seção por tipo de arma, com o ícone dele; senão, uma só.
             let sections: Vec<&[&Weapon]> = if st.sort == Sort::Kind { items.chunk_by(|a, b| a.weapon_type_id == b.weapon_type_id).collect() } else { vec![&items[..]] };
             for (k, section) in sections.iter().enumerate() {
@@ -179,7 +173,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut WeaponsState) {
                         ui.add_space(S2);
                     }
                     let t = weapon(&lib, section[0].weapon_type_id);
-                    let mut sub = format!("{} arma{}", section.len(), if section.len() == 1 { "" } else { "s" });
+                    let mut sub = plural(section.len(), "arma", "armas");
                     if ro.has_history {
                         let mine = section.iter().filter(|w| ro.weapon_copies.contains_key(&w.id)).count();
                         sub += &format!(" · {mine} no seu histórico");
@@ -197,6 +191,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut WeaponsState) {
                 ui.horizontal_wrapped(|ui| {
                     for wp in section.iter() {
                         let (rect, resp) = ui.allocate_exact_size(vec2(w, h), Sense::click());
+                        keys.item(ui, wp.id, &resp);
                         if !ui.is_rect_visible(rect) {
                             continue;
                         }
@@ -224,7 +219,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut WeaponsState) {
                         }
                         if let Some(rf) = refine {
                             let n = ro.weapon_copies.get(&wp.id).copied().unwrap_or(0);
-                            notes.push(format!("R{rf} pelo histórico: {n} cópia{} nos tiros guardados.", if n == 1 { "" } else { "s" }));
+                            notes.push(format!("R{rf} pelo histórico: {} nos tiros guardados.", plural(n, "cópia", "cópias")));
                         }
                         if !notes.is_empty() {
                             super::rich_tip(resp, None, loc(&wp.name), &notes.join("\n\n"), None);
@@ -233,6 +228,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut WeaponsState) {
                 });
             }
             grid.end(ui.ctx());
+            keys.end(ui.ctx());
             ui.add_space(S5);
         }));
         hdr.end(ui, Some(&out));
@@ -323,7 +319,8 @@ pub fn page(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut WeaponPage, id: u32) {
     let Some(wp) = lib.weapon(id) else {
         egui::Frame::new().inner_margin(S5 as i8).show(ui, |ui| {
             empty_state(ui, "Arma não encontrada", "Esta arma não está na biblioteca sincronizada atual.");
-            if ui.button("Voltar às armas").clicked() {
+            ui.add_space(S3);
+            if pill(ui, "Voltar às armas", Btn::Ghost, true).clicked() {
                 cx.actions.push(Action::Go(View::Weapons));
             }
         });
@@ -365,6 +362,13 @@ pub fn page(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut WeaponPage, id: u32) {
                         let kicker = format!("ARMA · {}", wt.map(|t| loc(&t.name).to_uppercase()).unwrap_or_else(|| "—".into()));
                         ui.label(RichText::new(kicker).size(FS_LABEL).color(top).extra_letter_spacing(1.5));
                         ui.label(RichText::new("★".repeat(wp.rarity as usize)).size(FS_LABEL).color(rarity_color(wp.rarity)));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            // ← → andam pela lista como ela estava (filtros e ordem).
+                            let around = list_around(ui.ctx(), "weapons", id, lib.weapons.iter().map(|w| w.id));
+                            if let Some(to) = page_steps(ui, around, |i| lib.weapon(i).map_or(String::new(), |w| loc(&w.name).to_owned())) {
+                                cx.actions.push(Action::Turn(View::Weapon(to)));
+                            }
+                        });
                     });
                     ui.add_space(S1);
                     ui.label(RichText::new(loc(&wp.name)).font(FontId::new(34.0, theme::display())).color(STAR));
@@ -383,6 +387,14 @@ pub fn page(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut WeaponPage, id: u32) {
                             // Sem quebra no meio ("Nv. 90" numa linha, "· R1" na outra): desce inteiro.
                             ui.add(egui::Label::new(RichText::new(format!("Nv. {level} · R{}", page.rank + 1)).monospace().size(FS_LABEL).color(FAINT)).extend());
                         });
+                        if !d.ascension.is_empty() {
+                            ui.add_space(S3);
+                            let tracked = cx.farm.get(&wp.id).is_some_and(|p| p.tracked);
+                            let tip = if tracked { "Tirar do Plano de farm" } else { "Somar os materiais desta arma ao Plano de farm" };
+                            if action_tip(super::farm::plan_btn(ui, tracked), tip, None).clicked() {
+                                cx.farm.entry(wp.id).or_default().tracked = !tracked;
+                            }
+                        }
                     }
                 });
             });
@@ -447,10 +459,13 @@ pub fn page(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut WeaponPage, id: u32) {
                 }
             });
             ui.add_space(S4);
+            let store = cx.store;
+            let mut acts = vec![];
             two_cols(
                 ui,
+                "weapon",
                 0.56,
-                |ui| {
+                |ui, extra| {
                     // Efeito passivo no refinamento escolhido
                     egui::Frame::new().fill(PANEL).stroke(Stroke::new(1.0, with_alpha(top, 0.35))).corner_radius(R_PANEL).inner_margin(S5 as i8).show(ui, |ui| {
                         ui.set_width(ui.available_width());
@@ -472,55 +487,18 @@ pub fn page(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut WeaponPage, id: u32) {
                         }
                     });
                     ui.add_space(S3);
-                    if let Some(story) = &d.story {
-                        theme::panel_frame().inner_margin(S5 as i8).show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            ui.label(theme::label("História"));
-                            ui.add_space(S1);
-                            rich_text(ui, story, 15.0, TEXT, theme::serif());
-                        });
-                    }
-                },
-                |ui| {
-                    // Atributos por nível
+                    // Mesa de farm: o mesmo desenho da página do Resonator (nível → o que falta),
+                    // com o botão que soma a arma ao Plano de farm.
                     theme::panel_frame().show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        if d.stats.is_empty() {
-                            ui.label(RichText::new("Atributos: dado indisponível nesta versão.").color(MUTED));
-                            return;
-                        }
-                        // O nível vem da barra de ajuste; clicar no gráfico também muda.
-                        let level = page.level.get_or_insert(max_level);
-                        page.stat_sel = page.stat_sel.min(d.stats.len() - 1);
-                        ui.label(theme::label("Crescimento por nível"));
-                        ui.add_space(S2);
-                        for (i, s) in d.stats.iter().enumerate() {
-                            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
-                            let sel = page.stat_sel == i;
-                            let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.12);
-                            ui.painter().rect_filled(r, R_PANEL, if sel { CONTROL } else { mix(BASE, CONTROL, hov * 0.6) });
-                            if sel {
-                                // Marcador da linha escolhida, recuado das curvas do canto.
-                                let rp = R_PANEL as f32;
-                                ui.painter().rect_filled(Rect::from_min_max(pos2(r.left() + 4.0, r.top() + rp), pos2(r.left() + 7.0, r.bottom() - rp)), 1.5, top);
-                            }
-                            if let Some(icon) = &s.icon {
-                                super::paint_icon(ui, &cx.store.asset_uri(icon), Rect::from_center_size(pos2(r.left() + 22.0, r.center().y), Vec2::splat(18.0)), Color32::WHITE);
-                            }
-                            ui.painter().text(pos2(r.left() + 40.0, r.center().y), Align2::LEFT_CENTER, &s.name, FontId::proportional(FS_CONTROL), MUTED);
-                            let v = super::resonator::point_at(s, *level).map(super::resonator::stat_text).unwrap_or_else(|| "—".into());
-                            ui.painter().text(pos2(r.right() - S3, r.center().y), Align2::RIGHT_CENTER, v, FontId::new(FS_READOUT, theme::display()), STAR);
-                            if resp.clicked() {
-                                page.stat_sel = i;
-                            }
-                        }
-                        ui.add_space(S2);
-                        super::resonator::growth_chart(ui, &d.stats[page.stat_sel], level, max_level, top);
+                        super::farm::weapon_mesa(ui, cx, wp.id, d, false, top);
+                        ui.add_space(extra);
                     });
-                    ui.add_space(S3);
+                },
+                |ui, extra| {
                     // Quem pode usar: Resonators do mesmo tipo de arma (dado real da biblioteca)
                     // Recomendada pelo jogo para… (Nanoka, índice reverso de `recommended_weapons`).
-                    let usage = cx.store.usage();
+                    let usage = store.usage();
                     let rec_ids: Vec<u32> = usage.get(&wp.id).map(|u| u.recommended_by.clone()).unwrap_or_default();
                     let rec: Vec<_> = lib.resonators.iter().filter(|r| rec_ids.contains(&r.id)).collect();
                     // Nas builds dos guias (Kuro): quem leva esta arma na build do guia mais
@@ -530,7 +508,7 @@ pub fn page(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut WeaponPage, id: u32) {
                         .iter()
                         .filter(|r| r.weapon_type_id == wp.weapon_type_id)
                         .filter_map(|r| {
-                            let d = cx.store.detail(r.id)?;
+                            let d = store.detail(r.id)?;
                             let b = d.build.as_ref()?;
                             Some((r, b.weapons.iter().position(|w| *w == wp.id)? + 1, b.likes))
                         })
@@ -546,10 +524,7 @@ pub fn page(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut WeaponPage, id: u32) {
                                 let (ar, resp) = ui.allocate_exact_size(Vec2::splat(46.0), Sense::click());
                                 let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.12);
                                 let tint = element_color(&element_key(&lib, r));
-                                avatar(ui, cx.store, ar.shrink(2.0 - 2.0 * hov), r.icon.as_deref(), with_alpha(tint, 0.5 + 0.5 * hov));
-                                if resp.hovered() {
-                                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                                }
+                                avatar(ui, store, ar.shrink(2.0 - 2.0 * hov), r.icon.as_deref(), with_alpha(tint, 0.5 + 0.5 * hov));
                                 if resp.clicked() {
                                     actions.push(Action::Go(View::Resonator(r.id)));
                                 }
@@ -557,7 +532,6 @@ pub fn page(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut WeaponPage, id: u32) {
                             }
                         });
                     };
-                    let mut acts = vec![];
                     theme::panel_frame().show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         if !in_guides.is_empty() {
@@ -570,16 +544,13 @@ pub fn page(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut WeaponPage, id: u32) {
                                     let (ar, resp) = ui.allocate_exact_size(Vec2::splat(46.0), Sense::click());
                                     let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.12);
                                     let tint = element_color(&element_key(&lib, r));
-                                    avatar(ui, cx.store, ar.shrink(2.0 - 2.0 * hov), r.icon.as_deref(), with_alpha(tint, 0.5 + 0.5 * hov));
+                                    avatar(ui, store, ar.shrink(2.0 - 2.0 * hov), r.icon.as_deref(), with_alpha(tint, 0.5 + 0.5 * hov));
                                     // Posição no guia: selo no canto (1ª em dourado).
                                     let c = ar.right_bottom() - vec2(7.0, 7.0);
-                                    ui.painter().circle(c, 8.0, PANEL, Stroke::new(1.0, if *k == 1 { SIGNAL } else { LINE_STRONG }));
-                                    ui.painter().text(c, Align2::CENTER_CENTER, k.to_string(), FontId::monospace(9.5), if *k == 1 { SIGNAL } else { MUTED });
-                                    if resp.hovered() {
-                                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                                    }
+                                    ui.painter().circle(c, 9.0, PANEL, Stroke::new(1.0, if *k == 1 { SIGNAL } else { LINE_STRONG }));
+                                    ui.painter().text(c, Align2::CENTER_CENTER, k.to_string(), FontId::monospace(FS_LABEL - 1.0), if *k == 1 { SIGNAL } else { MUTED });
                                     let also = if rec_ids.contains(&r.id) { "\nO jogo também recomenda esta arma para este Resonator." } else { "" };
-                                    let body = format!("{k}ª arma no guia mais curtido ({} curtidas).{also}", crate::views::fmt_thousands(*likes as u64));
+                                    let body = format!("{k}ª arma no guia mais curtido ({}).{also}", plural(*likes, "curtida", "curtidas"));
                                     if super::rich_tip(resp, Some("Build do guia"), loc(&r.name), &body, Some("Clique para abrir a build.")).clicked() {
                                         acts.push(Action::OpenBuild(r.id));
                                     }
@@ -600,18 +571,57 @@ pub fn page(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut WeaponPage, id: u32) {
                         ui.add_space(S2);
                         row(ui, &users, &mut acts);
                     });
-                    cx.actions.extend(acts);
                     ui.add_space(S3);
-                    // Mesa de farm: o mesmo desenho da página do Resonator (nível → o que falta),
-                    // com o botão que soma a arma ao Plano de farm.
+                    // Atributos por nível
                     theme::panel_frame().show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        super::farm::weapon_mesa(ui, cx, wp.id, d, false, top);
+                        if d.stats.is_empty() {
+                            ui.label(RichText::new("Atributos: dado indisponível nesta versão.").color(MUTED));
+                            ui.add_space(extra);
+                            return;
+                        }
+                        // O nível vem da barra de ajuste; clicar no gráfico também muda.
+                        let level = page.level.get_or_insert(max_level);
+                        page.stat_sel = page.stat_sel.min(d.stats.len() - 1);
+                        ui.label(theme::label("Crescimento por nível"));
+                        ui.add_space(S2);
+                        for (i, s) in d.stats.iter().enumerate() {
+                            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
+                            let sel = page.stat_sel == i;
+                            let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.12);
+                            ui.painter().rect_filled(r, R_PANEL, if sel { ACTIVE } else { mix(BASE, CONTROL, hov * 0.6) });
+                            if let Some(icon) = &s.icon {
+                                super::paint_icon(ui, &store.asset_uri(icon), Rect::from_center_size(pos2(r.left() + 22.0, r.center().y), Vec2::splat(18.0)), Color32::WHITE);
+                            }
+                            ui.painter().text(pos2(r.left() + 40.0, r.center().y), Align2::LEFT_CENTER, &s.name, FontId::proportional(FS_CONTROL), if sel { STAR } else { MUTED });
+                            let v = super::resonator::point_at(s, *level).map(super::resonator::stat_text).unwrap_or_else(|| "—".into());
+                            ui.painter().text(pos2(r.right() - S3, r.center().y), Align2::RIGHT_CENTER, v, FontId::new(FS_READOUT, theme::display()), STAR);
+                            if resp.clicked() {
+                                page.stat_sel = i;
+                            }
+                        }
+                        ui.add_space(S2);
+                        super::resonator::growth_chart(ui, &d.stats[page.stat_sel], level, max_level, top);
+                        ui.add_space(extra);
                     });
                 },
             );
+            cx.actions.extend(acts);
             ui.add_space(S4);
             ascension(ui, cx.store, d, max_level);
+            if let Some(story) = &d.story {
+                ui.add_space(S4);
+                theme::panel_frame().inner_margin(S5 as i8).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(theme::label("História"));
+                    ui.add_space(S1);
+                    // Linha de leitura: na largura toda o texto corrido cansa.
+                    ui.scope(|ui| {
+                        ui.set_max_width(820.0);
+                        rich_text(ui, story, 15.0, TEXT, theme::serif());
+                    });
+                });
+            }
         });
     });
 }
@@ -734,26 +744,3 @@ fn item_icon(ui: &egui::Ui, store: &Store, it: &tethys_sync::model::ItemCost, r:
     p.rect_stroke(r, R_CONTROL, Stroke::new(1.0, with_alpha(t, 0.3)), egui::StrokeKind::Inside);
 }
 
-/// Duas colunas que empilham em janelas estreitas.
-fn two_cols(ui: &mut egui::Ui, ratio: f32, left: impl FnOnce(&mut egui::Ui), right: impl FnOnce(&mut egui::Ui)) {
-    let w = ui.available_width();
-    if w < 820.0 {
-        left(ui);
-        ui.add_space(S4);
-        right(ui);
-        return;
-    }
-    ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = S4;
-        let lw = ((w - S4) * ratio).floor();
-        let rw = w - S4 - lw;
-        ui.allocate_ui_with_layout(vec2(lw, 0.0), Layout::top_down(Align::Min), |ui| {
-            ui.set_width(lw);
-            left(ui);
-        });
-        ui.allocate_ui_with_layout(vec2(rw, 0.0), Layout::top_down(Align::Min), |ui| {
-            ui.set_width(rw);
-            right(ui);
-        });
-    });
-}

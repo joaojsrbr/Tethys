@@ -2,7 +2,6 @@
 
 use super::*;
 use crate::app::{Action, Ctx, View};
-use egui::{Key, Modifiers};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -72,23 +71,7 @@ fn toggle<T: Ord>(set: &mut BTreeSet<T>, v: T) {
 
 pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CatalogState) {
     let Some(lib) = cx.store.library.clone() else {
-        egui::Frame::new().inner_margin(S5 as i8).show(ui, |ui| {
-            ui.label(theme::title("Resonators", FS_PAGE));
-            ui.add_space(S3);
-            theme::panel_frame().show(ui, |ui| {
-                if cx.sync.running {
-                    ui.horizontal(|ui| {
-                        ui.add(egui::Spinner::new().color(SKY));
-                        ui.label("Primeira sincronização em andamento: buscando dados e assets para a pasta do app…");
-                    });
-                } else {
-                    empty_state(ui, "A biblioteca está vazia", "Sincronize para baixar os dados e os assets das fontes para a pasta do app.");
-                    if ui.button(crate::theme::ic_ui(ui, crate::theme::icon::REFRESH, "Sincronizar agora", None)).clicked() {
-                        cx.actions.push(Action::Sync { force_assets: false });
-                    }
-                }
-            });
-        });
+        empty_page(ui, cx, "Resonators", "A biblioteca está vazia", "Sincronize para baixar os dados e as imagens das fontes para a pasta do app.");
         return;
     };
 
@@ -146,45 +129,18 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CatalogState) {
         .frame(hdr.frame())
         .show(ui, |ui| {
             hdr.title_row(ui, "Resonators", count_label(items.len(), lib.resonators.len()), active, |ui| {
-                    grid_toggle(ui, &mut st.grid);
-                    ui.add_space(S2);
-                    let arrow = if st.descending { crate::theme::icon::ARROW_DOWN } else { crate::theme::icon::ARROW_UP };
-                    if super::action_tip(ui.button(crate::theme::ic_ui(ui, arrow, "", None)), "Inverter ordem", None).clicked() {
-                        st.descending = !st.descending;
+                let filtered = st.has_filters();
+                let CatalogState { grid, sort, descending, query, .. } = st;
+                let sorting = |ui: &mut egui::Ui| {
+                    let arrow = if *descending { theme::icon::ARROW_DOWN } else { theme::icon::ARROW_UP };
+                    if icon_btn(ui, arrow, "Inverter ordem", None, true).clicked() {
+                        *descending = !*descending;
                     }
-                    egui::ComboBox::from_id_salt("sort")
-                        .selected_text(match st.sort {
-                            Sort::Release => "Lançamento",
-                            Sort::Name => "Nome",
-                            Sort::Rarity => "Raridade",
-                            Sort::Element => "Elemento",
-                            Sort::Region => "Região",
-                        })
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut st.sort, Sort::Release, "Lançamento");
-                            ui.selectable_value(&mut st.sort, Sort::Name, "Nome");
-                            ui.selectable_value(&mut st.sort, Sort::Rarity, "Raridade");
-                            ui.selectable_value(&mut st.sort, Sort::Element, "Elemento");
-                            ui.selectable_value(&mut st.sort, Sort::Region, "Região");
-                        });
-                    ui.add_space(S1);
-                    let sw = super::search_w(ui, 260.0);
-                    let search = ui.add(
-                        egui::TextEdit::singleline(&mut st.query)
-                            .hint_text(crate::theme::ic_ui(ui, crate::theme::icon::SEARCH, "Buscar por nome   /", None))
-                            .desired_width(sw)
-                            .margin(egui::Margin::symmetric(S2 as i8, 6)),
-                    );
-                    if ui.input(|i| i.key_pressed(Key::Slash)) && !ui.ctx().egui_wants_keyboard_input() {
-                        search.request_focus();
-                    }
-                    if search.has_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
-                        st.query.clear();
-                        search.surrender_focus();
-                    }
-                    if st.has_filters() && ui.add(egui::Button::new(crate::theme::ic_ui(ui, crate::theme::icon::X, "Limpar filtros", Some(SKY))).frame(false)).clicked() {
-                        st.clear();
-                    }
+                    sort_menu(ui, "sort", sort, &[(Sort::Release, "Lançamento"), (Sort::Name, "Nome"), (Sort::Rarity, "Raridade"), (Sort::Element, "Elemento"), (Sort::Region, "Região")]);
+                };
+                if list_tools(ui, grid, sorting, query, "Buscar por nome", filtered) {
+                    st.clear();
+                }
             });
             hdr.filters(ui, |ui| {
             filter_row(ui, "Elemento", |ui| {
@@ -226,42 +182,12 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CatalogState) {
             });
         });
 
-    // ----- teclado: setas navegam, Enter abre -----
-    let card_w = CARD_W * grid_scale(st.grid);
-    let columns = {
-        let avail = ui.available_width() - 2.0 * super::page_margin_x(theme::compact(ui.ctx())) - 14.0;
-        super::fill_cols(avail, card_w, GAP) as isize
-    };
-    if !ui.ctx().egui_wants_keyboard_input() && !items.is_empty() {
-        let pos = st.selected.and_then(|id| items.iter().position(|r| r.id == id));
-        let step = ui.input_mut(|i| {
-            let mut s = 0isize;
-            if i.consume_key(Modifiers::NONE, Key::ArrowRight) { s = 1 }
-            if i.consume_key(Modifiers::NONE, Key::ArrowLeft) { s = -1 }
-            if i.consume_key(Modifiers::NONE, Key::ArrowDown) { s = columns }
-            if i.consume_key(Modifiers::NONE, Key::ArrowUp) { s = -columns }
-            s
-        });
-        if step != 0 {
-            let next = match pos {
-                Some(p) => (p as isize + step).clamp(0, items.len() as isize - 1) as usize,
-                None => 0,
-            };
-            st.selected = Some(items[next].id);
-        }
-        if ui.input(|i| i.key_pressed(Key::Enter)) {
-            if let Some(id) = st.selected {
-                cx.actions.push(Action::Go(View::Resonator(id)));
-            }
-        }
-    }
-
     // ----- resultados -----
+    let card_w = CARD_W * grid_scale(st.grid);
     egui::CentralPanel::default().frame(egui::Frame::new().inner_margin(egui::Margin { left: side(ui), right: side(ui), top: 0, bottom: 0 })).show(ui, |ui| {
         if items.is_empty() {
             ui.add_space(S2);
-            empty_state(ui, "Nenhum Resonator com esses filtros", "Tente remover um filtro ou buscar por outro nome.");
-            if st.has_filters() && ui.button("Limpar filtros").clicked() {
+            if empty_filtered(ui, "Nenhum Resonator com esses filtros", "Tente remover um filtro ou buscar por outro nome.") {
                 st.clear();
             }
             hdr.end::<()>(ui, None);
@@ -335,6 +261,7 @@ fn grid(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, items: &[&Resonator], st
         ui.add_space(6.0);
         ui.spacing_mut().item_spacing = Vec2::splat(GAP);
         let mut grid = crate::motion::Grid::begin(ui, "resonators", crate::motion::key_of(items.iter().map(|r| r.id as u64)));
+        let mut keys = ListKeys::begin(ui, "resonators");
         for (k, section) in sections.iter().enumerate() {
             if let Some(c) = cons {
                 if k > 0 {
@@ -342,25 +269,26 @@ fn grid(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, items: &[&Resonator], st
                 }
                 let g = group_of(section[0].id).and_then(|i| c.get(i));
                 let name = g.map_or("Sem região em comum", |g| g.name.as_str());
-                let mut sub = format!("{} Resonator{}", section.len(), if section.len() == 1 { "" } else { "s" });
+                let mut sub = plural(section.len(), "Resonator", "Resonators");
                 if own.knows {
                     let mine = section.iter().filter(|r| own.roster.has(r.id)).count();
-                    sub += &format!(" · {mine} seu{}", if mine == 1 { "" } else { "s" });
+                    sub += &format!(" · {}", plural(mine, "seu", "seus"));
                 }
                 let logo = g.and_then(|g| g.logo.as_deref());
-            let store = &*cx.store;
-            let emblem = |ui: &egui::Ui, e: Rect| match logo.and_then(|l| super::sky::emblem_texture(ui.ctx(), store, l)) {
-                Some(t) => {
-                    ui.painter().image(t, e, Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), theme::with_alpha(STAR, 0.72));
-                    true
-                }
-                None => false,
-            };
-            section_header(ui, emblem, name, &sub);
+                let store = &*cx.store;
+                let emblem = |ui: &egui::Ui, e: Rect| match logo.and_then(|l| super::sky::emblem_texture(ui.ctx(), store, l)) {
+                    Some(t) => {
+                        ui.painter().image(t, e, Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), theme::with_alpha(STAR, 0.72));
+                        true
+                    }
+                    None => false,
+                };
+                section_header(ui, emblem, name, &sub);
             }
             ui.horizontal_wrapped(|ui| {
                 for r in section.iter() {
                     let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
+                    keys.item(ui, r.id, &resp);
                     if !ui.is_rect_visible(rect) {
                         continue;
                     }
@@ -390,7 +318,7 @@ fn grid(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, items: &[&Resonator], st
                     // onde vem a sequência.
                     let seq_note = seq.map(|s| {
                         let n = own.roster.copies.get(&r.id).copied().unwrap_or(0);
-                        format!("S{s} pelo histórico: {n} cópia{} nos tiros guardados. Cópias de fora do histórico não contam.", if n == 1 { "" } else { "s" })
+                        format!("S{s} pelo histórico: {} nos tiros guardados. Cópias de fora do histórico não contam.", plural(n, "cópia", "cópias"))
                     });
                     let en = r.name.get("en").filter(|en| en.as_str() != loc(&r.name));
                     let resp = match (en, &seq_note) {
@@ -403,6 +331,7 @@ fn grid(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, items: &[&Resonator], st
             });
         }
         grid.end(ui.ctx());
+        keys.end(ui.ctx());
         ui.add_space(S5);
     });
     hdr.end(ui, Some(&out));

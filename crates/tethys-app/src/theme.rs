@@ -322,12 +322,6 @@ pub fn glow(_painter: &egui::Painter, _center: egui::Pos2, _radius: egui::Vec2, 
     // shadcn: sem brilhos. Mantido como no-op para os pontos de chamada antigos.
 }
 
-/// Linha de destaque (aba ativa, sublinhado de título): sólida, cor do primário.
-pub fn accent_bar(painter: &egui::Painter, rect: egui::Rect, horizontal: bool) {
-    let _ = horizontal;
-    painter.rect_filled(rect, 1.0, STAR);
-}
-
 /// Fontes do Google Fonts embutidas (OFL, ver `assets/fonts/README.md`); símbolos vêm do Windows como reserva.
 fn install_fonts(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();

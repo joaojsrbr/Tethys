@@ -687,7 +687,8 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
                         p.rect_filled(pr, 11.0, with_alpha(CONTROL, 0.8 * a));
                         p.rect_stroke(pr, 11.0, Stroke::new(1.0, with_alpha(LINE_STRONG, a)), egui::StrokeKind::Inside);
                         p.text(pr.center(), Align2::CENTER_CENTER, label, font.clone(), with_alpha(TEXT, a));
-                        ui.interact(pr, ui.scope_id().with(("more_tags", id)), Sense::hover()).on_hover_text(names.join("\n"));
+                        let more = ui.interact(pr, ui.scope_id().with(("more_tags", id)), Sense::hover());
+                        super::rich_tip(more, None, "Outras funções", &names.join("\n"), None);
                         break;
                     }
                     row += 1;

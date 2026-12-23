@@ -282,7 +282,7 @@ pub(super) fn controls(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut 
         if br.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
-        if br.on_hover_text(tip).clicked() {
+        if super::action_tip(br, tip, None).clicked() {
             if primary {
                 cx.actions.push(crate::app::Action::NewTeam(main, vec![x, y]));
                 st.feats.toast = Some((format!("Time salvo em Equipes: {} + {} + {}", nm(main), nm(x), nm(y)), now));

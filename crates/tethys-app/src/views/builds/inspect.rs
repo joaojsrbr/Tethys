@@ -3,7 +3,6 @@
 use super::draft::{self, Draft, Sub};
 use super::*;
 use crate::app::{Action, View};
-use crate::views::teams::{pill, Btn};
 
 pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState, env: &Env, d: &mut Draft) {
     match st.target {
@@ -39,7 +38,8 @@ fn sec(ui: &mut egui::Ui, label: &str, aside: Option<&str>, add: impl FnOnce(&mu
 /// falta (verde quando chegou).
 fn meta_row(ui: &mut egui::Ui, k: &str, kc: Color32, have: &str, goal: &str, frac: f32, missing: Option<String>) {
     let w = ui.available_width();
-    let (r, resp) = ui.allocate_exact_size(vec2(w, 40.0), Sense::hover());
+    // Quem ainda não chegou ganha uma linha a mais com o que falta.
+    let (r, resp) = ui.allocate_exact_size(vec2(w, if missing.is_some() { 50.0 } else { 36.0 }), Sense::hover());
     let p = ui.painter();
     let done = missing.is_none();
     let goal_g = p.layout_no_wrap(format!(" / {goal}"), FontId::monospace(FS_LABEL), FAINT);
@@ -55,7 +55,7 @@ fn meta_row(ui: &mut egui::Ui, k: &str, kc: Color32, have: &str, goal: &str, fra
     let fill = Rect::from_min_size(track.min, vec2(w * frac.clamp(0.0, 1.0), 3.0));
     p.rect_filled(fill, 1.5, if done { CALM } else { with_alpha(kc, 0.85) });
     if let Some(m) = &missing {
-        p.text(pos2(r.right(), r.bottom() - 2.0), Align2::RIGHT_BOTTOM, format!("faltam {m}"), FontId::proportional(FS_LABEL - 2.0), MUTED);
+        p.text(pos2(r.right(), track.bottom() + 3.0), Align2::RIGHT_TOP, format!("faltam {m}"), FontId::new(FS_LABEL, theme::strong()), SIGNAL);
     }
     rich_tip(resp, Some("Meta do guia"), k, &format!("Sua build: **{have}** · meta: **{goal}**{}", missing.as_ref().map_or(" · chegou".to_string(), |m| format!(" · faltam {m}"))), None);
 }
@@ -110,7 +110,7 @@ fn char_panel(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState, env: &Env, 
             for (sid, n) in sets {
                 let Some(so) = env.lib.sonata(sid) else { continue };
                 any = true;
-                let sub = format!("Sonata · {n} {}", if n == 1 { "peça" } else { "peças" });
+                let sub = format!("Sonata · {}", plural(n, "peça", "peças"));
                 opt_row(ui, egui::Id::unique(("builds_sum_son", sid)), false, loc(&so.name), &sub, None, |ui, ar| {
                     ui.painter().rect_filled(ar, R_CONTROL, CONTROL);
                     if let Some(i) = &so.icon {
@@ -217,6 +217,7 @@ fn weapon_panel(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState, env: &Env
             if wp.is_some() {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if pill(ui, "Remover", Btn::Ghost, true).clicked() {
+                        offer_undo(ui.ctx(), env.r.id, "Arma removida", d);
                         d.weapon = None;
                     }
                 });
@@ -239,7 +240,7 @@ fn weapon_panel(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState, env: &Env
                 });
             }
         }
-        sec(ui, if wp.is_some() { "Trocar arma" } else { "Escolher arma" }, Some(&format!("{} armas do tipo", list.len())), |ui| {
+        sec(ui, if wp.is_some() { "Trocar arma" } else { "Escolher arma" }, Some(&plural(list.len(), "arma do tipo", "armas do tipo")), |ui| {
             if pill(ui, &format!("Abrir arsenal  {}", list.len()), Btn::Primary, true).clicked() {
                 st.open_sheet(SheetKind::Weapon, env.now, None);
             }
@@ -279,7 +280,7 @@ fn slot_panel(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState, env: &Env, 
             match e {
                 Some(e) => echo_art(ui, cx.store, e, ar, Color32::WHITE),
                 None => {
-                    crate::views::teams::dashed_rect(ui.painter(), ar.shrink(2.0), Stroke::new(1.0, LINE_STRONG));
+                    dashed_rect(ui.painter(), ar.shrink(2.0), Stroke::new(1.0, LINE_STRONG));
                     if let Some(icon) = so.and_then(|s| s.icon.as_deref()) {
                         paint_icon(ui, &cx.store.asset_uri(icon), Rect::from_center_size(ar.center(), Vec2::splat(40.0)), with_alpha(Color32::WHITE, 0.6));
                     }
@@ -303,6 +304,7 @@ fn slot_panel(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState, env: &Env, 
                         st.open_sheet(SheetKind::Echo(i), env.now, d.slots[i].sonata);
                     }
                     if e.is_some() && pill(ui, "Remover", Btn::Ghost, true).clicked() {
+                        offer_undo(ui.ctx(), env.r.id, "Eco removido", d);
                         d.slots[i].echo = None;
                     }
                 });
@@ -336,12 +338,11 @@ fn level_sec(ui: &mut egui::Ui, es: &EchoSystem, d: &mut Draft, i: usize) {
     let open = es.open_subs(lv);
     sec(ui, "Nível", Some(&format!("{open} de {} sub-atributos liberados", es.sub_unlock.len())), |ui| {
         ui.horizontal(|ui| {
-            let step = |ui: &mut egui::Ui, t: &str, en: bool| ui.add_enabled(en, egui::Button::new(RichText::new(t).size(FS_BODY)).min_size(Vec2::splat(30.0)).corner_radius(R_CONTROL));
-            if step(ui, "−", lv > 0).clicked() {
+            if icon_btn(ui, theme::icon::MINUS, "Um nível a menos", None, lv > 0).clicked() {
                 d.slots[i].level = lv - 1;
             }
             ui.label(RichText::new(format!("+{lv}")).size(FS_READOUT).family(theme::display()).color(STAR));
-            if step(ui, "+", lv < max).clicked() {
+            if icon_btn(ui, theme::icon::PLUS, "Um nível a mais", None, lv < max).clicked() {
                 d.slots[i].level = lv + 1;
             }
             ui.label(RichText::new(format!("de +{max}")).size(FS_LABEL).color(FAINT));
@@ -357,6 +358,10 @@ fn level_sec(ui: &mut egui::Ui, es: &EchoSystem, d: &mut Draft, i: usize) {
                 d.slots[i].level = (f * max as f32).round() as u32;
             }
         }
+        let step = ruler_step(ui, &resp);
+        if step != 0 {
+            d.slots[i].level = d.slots[i].level.saturating_add_signed(step).min(max);
+        }
         let lv = d.slots[i].level.min(max);
         let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered() || resp.dragged(), crate::motion::QUICK);
         let p = ui.painter();
@@ -369,12 +374,13 @@ fn level_sec(ui: &mut egui::Ui, es: &EchoSystem, d: &mut Draft, i: usize) {
             let s = 5.0;
             let pts = vec![c + vec2(0.0, -s), c + vec2(s, 0.0), c + vec2(0.0, s), c + vec2(-s, 0.0)];
             p.add(egui::Shape::convex_polygon(pts, if on { STAR } else { SHELL }, Stroke::new(1.0, if on { STAR } else { LINE_STRONG })));
-            p.text(pos2(c.x, y + 12.0), Align2::CENTER_TOP, format!("+{l}"), FontId::monospace(FS_LABEL - 2.0), if on { TEXT } else { FAINT });
+            p.text(pos2(c.x, y + 12.0), Align2::CENTER_TOP, format!("+{l}"), FontId::monospace(FS_LABEL - 1.0), if on { TEXT } else { FAINT });
         }
         p.circle(pos2(x_of(lv), y), 7.0 + 1.5 * hov, STAR, Stroke::new(2.0, SHELL));
         if resp.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
+        action_tip(resp, "Clique ou arraste para o nível do eco", Some("← →"));
     });
 }
 
@@ -403,10 +409,7 @@ fn main_sec(ui: &mut egui::Ui, env: &Env, es: &EchoSystem, d: &mut Draft, i: usi
                 text_elided(p, pos2(rect.left() + 10.0, rect.top() + 9.0), &label, FontId::proportional(FS_LABEL), lc, rect.width() - 20.0 - tag_w);
                 p.text(pos2(rect.left() + 10.0, rect.top() + 28.0), Align2::LEFT_TOP, draft::fmt(es.value(m, lv), m.pct), FontId::new(FS_BODY, theme::strong()), STAR);
                 if is_guide {
-                    p.text(pos2(rect.right() - 10.0, rect.top() + 10.0), Align2::RIGHT_TOP, "guia", FontId::proportional(FS_LABEL - 2.0), MUTED);
-                }
-                if resp.hovered() {
-                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    p.text(pos2(rect.right() - 10.0, rect.top() + 10.0), Align2::RIGHT_TOP, "guia", FontId::proportional(FS_LABEL - 1.0), MUTED);
                 }
                 if resp.clicked() {
                     d.slots[i].main = Some(m.key.clone());
@@ -495,7 +498,8 @@ fn subs_sec(ui: &mut egui::Ui, env: &Env, es: &EchoSystem, d: &mut Draft, i: usi
         }
         ui.add_space(S2);
         note(ui, &format!("Valores fixos do sorteio: 8 por tipo (ATQ e DEF fixos têm 4). Lista da comunidade ({}), porque o cliente do jogo não traz essa tabela.", es.rolls_source), FAINT);
-        if d.slots[i].subs.iter().any(|x| !x.key.is_empty()) && ui.add(egui::Button::new(RichText::new("Limpar sub-atributos").size(FS_LABEL).color(SKY)).frame(false)).clicked() {
+        if d.slots[i].subs.iter().any(|x| !x.key.is_empty()) && link(ui, "Limpar sub-atributos").clicked() {
+            offer_undo(ui.ctx(), env.r.id, "Sub-atributos limpos", d);
             d.slots[i].subs.clear();
         }
     });
@@ -559,7 +563,7 @@ fn suggestions(ui: &mut egui::Ui, cx: &Ctx, st: &mut BuildsState, env: &Env, d: 
             }
             ui.add_space(S1);
         }
-        if ui.add(egui::Button::new(RichText::new(format!("Ver os {} ecos na biblioteca", env.pool.len())).size(FS_LABEL).color(SKY)).frame(false)).clicked() {
+        if link(ui, &with_icon(theme::icon::SEARCH, &format!("Ver os {} ecos na biblioteca", env.pool.len()))).clicked() {
             st.open_sheet(SheetKind::Echo(i), env.now, son);
         }
     });

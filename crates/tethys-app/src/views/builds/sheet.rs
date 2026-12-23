@@ -4,7 +4,6 @@
 
 use super::draft::{self, Draft};
 use super::*;
-use crate::views::teams::{pill, segmented, Btn};
 
 pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState, env: &Env, d: &mut Draft) {
     let Some(mut sh) = st.sheet.clone() else { return };
@@ -31,37 +30,31 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState, env: &Env, d:
                     ui.label(RichText::new(title).size(FS_PAGE - 2.0).family(theme::display()).color(STAR));
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if action_tip(pill(ui, "Fechar", Btn::Ghost, true), "Voltar à bancada", Some("Esc")).clicked() {
+                    if icon_btn(ui, theme::icon::X, "Voltar à bancada", Some("Esc"), true).clicked() {
                         close = true;
                     }
                 });
             });
             let sub = match sh.kind {
-                SheetKind::Echo(_) => format!("{} ecos que podem sair dourados (5★). Qualquer um serve em qualquer encaixe; o custo total da formação não pode passar do limite.", env.pool.len()),
+                SheetKind::Echo(_) => format!("{} que podem sair dourados (5★). Qualquer um serve em qualquer encaixe; o custo total da formação não pode passar do limite.", plural(env.pool.len(), "eco", "ecos")),
                 SheetKind::Weapon => "Armas do mesmo tipo do Resonator, da maior raridade para a menor.".to_string(),
                 SheetKind::Resonator => "Escolha de quem montar a build.".to_string(),
             };
             note(ui, &sub, MUTED);
             ui.add_space(S3);
             let hint = match sh.kind {
-                SheetKind::Echo(_) => "Buscar eco pelo nome   /",
-                SheetKind::Weapon => "Buscar arma pelo nome   /",
-                SheetKind::Resonator => "Buscar Resonator   /",
+                SheetKind::Echo(_) => "Buscar eco pelo nome",
+                SheetKind::Weapon => "Buscar arma pelo nome",
+                SheetKind::Resonator => "Buscar Resonator",
             };
-            let search = ui.add(egui::TextEdit::singleline(&mut sh.q).hint_text(crate::theme::ic_ui(ui, crate::theme::icon::SEARCH, hint, None)).desired_width(f32::INFINITY).margin(egui::Margin::symmetric(S2 as i8, 7)));
+            let search = search_field(ui, &mut sh.q, hint, f32::INFINITY);
             if sh.focus {
                 search.request_focus();
                 sh.focus = false;
             }
-            if ui.input(|i| i.key_pressed(Key::Slash)) && !ui.ctx().egui_wants_keyboard_input() {
-                search.request_focus();
-            }
-            if search.has_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
-                if sh.q.is_empty() {
-                    close = true;
-                } else {
-                    sh.q.clear();
-                }
+            // ↓ sai da busca direto para a grade (`ListKeys` pega a mesma seta).
+            if search.has_focus() && ui.input(|i| i.key_pressed(Key::ArrowDown)) {
+                search.surrender_focus();
             }
             ui.add_space(S2);
             match sh.kind {
@@ -76,11 +69,15 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState, env: &Env, d:
     egui::ScrollArea::vertical().id_salt(("builds_sheet", format!("{:?}", sh.kind))).auto_shrink([false, false]).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
         egui::Frame::new().inner_margin(egui::Margin { left: side(ui), right: side(ui), top: S3 as i8, bottom: S5 as i8 }).show(ui, |ui| {
             ui.set_width(ui.available_width());
+            let mut keys = ListKeys::begin(ui, &format!("builds_sheet{:?}", sh.kind));
             crate::motion::with_opacity(ui, k, |ui| match sh.kind {
-                SheetKind::Echo(i) => picked = echo_results(ui, cx, st, env, d, &sh, i),
-                SheetKind::Weapon => picked = weapon_results(ui, cx, st, env, d, &sh),
-                SheetKind::Resonator => picked = resonator_results(ui, cx, st, env, &sh),
+                SheetKind::Echo(i) => picked = echo_results(ui, cx, st, env, d, &mut sh, i, &mut keys),
+                SheetKind::Weapon => picked = weapon_results(ui, cx, st, env, d, &mut sh, &mut keys),
+                SheetKind::Resonator => picked = resonator_results(ui, cx, st, env, &mut sh, &mut keys),
             });
+            if !picked {
+                keys.end(ui.ctx());
+            }
         });
     });
     if close || picked {
@@ -135,9 +132,6 @@ fn echo_filters(ui: &mut egui::Ui, cx: &Ctx, env: &Env, d: &Draft, sh: &mut Shee
             if let Some(i) = &so.icon {
                 paint_icon(ui, &cx.store.asset_uri(i), Rect::from_center_size(rect.center(), Vec2::splat(20.0)), Color32::WHITE);
             }
-            if resp.hovered() {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            }
             let kick = if Some(so.id) == piece { "Sonata · desta peça" } else { "Sonata" };
             let body = so.effects.iter().map(|e| format!("{}{}", e.pieces.map_or(String::new(), |n| format!("**{n} peças** ")), unfilled_params(&e.text).0)).collect::<Vec<_>>().join("\n");
             if rich_tip(resp, Some(kick), loc(&so.name), &body, Some("Clique para filtrar")).clicked() {
@@ -153,7 +147,7 @@ fn echo_filters(ui: &mut egui::Ui, cx: &Ctx, env: &Env, d: &Draft, sh: &mut Shee
 
 /// Uma grade de ecos. Devolve o escolhido.
 #[allow(clippy::too_many_arguments)]
-fn echo_grid(ui: &mut egui::Ui, cx: &Ctx, env: &Env, d: &Draft, i: usize, list: &[&Echo], guide_echo: Option<u32>, free: Option<i64>) -> Option<u32> {
+fn echo_grid(ui: &mut egui::Ui, cx: &Ctx, env: &Env, d: &Draft, i: usize, list: &[&Echo], guide_echo: Option<u32>, free: Option<i64>, keys: &mut ListKeys) -> Option<u32> {
     let w = fill_width(ui.available_width(), 136.0, S2);
     let mut out = None;
     ui.horizontal_wrapped(|ui| {
@@ -166,11 +160,12 @@ fn echo_grid(ui: &mut egui::Ui, cx: &Ctx, env: &Env, d: &Draft, i: usize, list: 
             // Arte + nome + linha de classe/sonatas, com a mesma margem em cima e embaixo.
             let side = (w - 20.0).min(118.0);
             let (rect, _) = ui.allocate_exact_size(vec2(w, 10.0 + side + 8.0 + 26.0 + 19.0), Sense::hover());
+            // Id da grade + eco: o mesmo eco aparece em "Sugeridos" e no grupo do custo dele.
+            let resp = ui.interact(rect, ui.scope_id().with(("builds_tile", e.id)), Sense::click());
+            keys.item(ui, e.id, &resp);
             if !ui.is_rect_visible(rect) {
                 continue;
             }
-            // Id da grade + eco: o mesmo eco aparece em "Sugeridos" e no grupo do custo dele.
-            let resp = ui.interact(rect, ui.scope_id().with(("builds_tile", e.id)), Sense::click());
             let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
             let a = if over { 0.5 } else { 1.0 };
             let r = rect.translate(vec2(0.0, -2.0 * hov));
@@ -183,7 +178,7 @@ fn echo_grid(ui: &mut egui::Ui, cx: &Ctx, env: &Env, d: &Draft, i: usize, list: 
             let p = ui.painter();
             let tag = if Some(e.id) == guide_echo { Some("guia".to_string()) } else { elsewhere.map(|j| format!("no {:02}", j + 1)) };
             if let Some(t) = tag {
-                let g = p.layout_no_wrap(t, FontId::proportional(FS_LABEL - 2.0), STAR);
+                let g = p.layout_no_wrap(t, FontId::proportional(FS_LABEL - 1.0), STAR);
                 let tr = Rect::from_min_size(r.min + vec2(7.0, 7.0), g.size() + vec2(10.0, 4.0));
                 p.rect(tr, 8.0, with_alpha(BASE, 0.85), Stroke::new(1.0, with_alpha(STAR, 0.2)), egui::StrokeKind::Inside);
                 p.galley(tr.min + vec2(5.0, 2.0), g, STAR);
@@ -193,7 +188,7 @@ fn echo_grid(ui: &mut egui::Ui, cx: &Ctx, env: &Env, d: &Draft, i: usize, list: 
             // Classe e custo à esquerda; as sonatas do eco na mesma linha, encostadas à direita.
             let sons_n = e.sonatas.iter().take(4).count() as f32;
             let row_y = y + 26.0;
-            text_elided(p, pos2(r.left() + 10.0, row_y - 7.0), &format!("{} · C{cost}", draft::class_name(e.class)), FontId::proportional(FS_LABEL - 1.5), with_alpha(MUTED, a), (r.width() - 24.0 - sons_n * 20.0).max(24.0));
+            text_elided(p, pos2(r.left() + 10.0, row_y - 7.0), &format!("{} · C{cost}", draft::class_name(e.class)), FontId::proportional(FS_LABEL - 1.0), with_alpha(MUTED, a), (r.width() - 24.0 - sons_n * 20.0).max(24.0));
             for (k, sid) in e.sonatas.iter().take(4).enumerate() {
                 if let Some(icon) = env.lib.sonata(*sid).and_then(|s| s.icon.as_deref()) {
                     let c = pos2(r.right() - 18.0 - (sons_n - 1.0 - k as f32) * 20.0, row_y);
@@ -201,10 +196,7 @@ fn echo_grid(ui: &mut egui::Ui, cx: &Ctx, env: &Env, d: &Draft, i: usize, list: 
                     paint_icon(ui, &cx.store.asset_uri(icon), Rect::from_center_size(c, Vec2::splat(15.0)), with_alpha(Color32::WHITE, a));
                 }
             }
-            if resp.hovered() {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            }
-            let skill = cx.store.echo_detail(e.id).filter(|_| resp.hovered()).and_then(|x| x.skill_short.clone()).map(|s| unfilled_params(&s).0).unwrap_or_default();
+            let skill =cx.store.echo_detail(e.id).filter(|_| resp.hovered()).and_then(|x| x.skill_short.clone()).map(|s| unfilled_params(&s).0).unwrap_or_default();
             let sons = e.sonatas.iter().filter_map(|s| env.lib.sonata(*s)).map(|s| loc(&s.name)).collect::<Vec<_>>().join(", ");
             let body = if over { format!("**Passa do custo livre** (custo {cost}).\n{skill}") } else { format!("{skill}\n\nSonatas: {sons}") };
             if rich_tip(resp, Some(&format!("{} · custo {cost}", draft::class_name(e.class))), loc(&e.name), body.trim(), Some("Clique para pôr no encaixe")).clicked() {
@@ -224,7 +216,8 @@ fn group_label(ui: &mut egui::Ui, title: &str, aside: &str) {
     ui.add_space(S2);
 }
 
-fn echo_results(ui: &mut egui::Ui, cx: &Ctx, st: &mut BuildsState, env: &Env, d: &mut Draft, sh: &Sheet, i: usize) -> bool {
+#[allow(clippy::too_many_arguments)]
+fn echo_results(ui: &mut egui::Ui, cx: &Ctx, st: &mut BuildsState, env: &Env, d: &mut Draft, sh: &mut Sheet, i: usize, keys: &mut ListKeys) -> bool {
     let free = env.es.map(|es| draft::cost_free(env.lib, es, d, i));
     let guide_echo = env.base.slots.get(i).and_then(|b| b.echo);
     let piece = d.slots.get(i).and_then(|s| s.sonata);
@@ -239,22 +232,24 @@ fn echo_results(ui: &mut egui::Ui, cx: &Ctx, st: &mut BuildsState, env: &Env, d:
         if !sug.is_empty() {
             let aside = piece.and_then(|s| env.lib.sonata(s)).map_or(String::new(), |s| format!("o do guia e os de {} no custo {planned}", loc(&s.name)));
             group_label(ui, "Sugeridos para esta peça", &aside);
-            pick = pick.or(echo_grid(ui, cx, env, d, i, &sug, guide_echo, free));
+            pick = pick.or(echo_grid(ui, cx, env, d, i, &sug, guide_echo, free, keys));
         }
         for c in [4u8, 3, 1] {
             let mut v: Vec<&Echo> = env.pool.iter().copied().filter(|e| draft::echo_cost(e) == c).collect();
             sort(&mut v);
-            group_label(ui, &format!("Custo {c}"), &format!("{} ecos", v.len()));
-            pick = pick.or(echo_grid(ui, cx, env, d, i, &v, guide_echo, free));
+            group_label(ui, &format!("Custo {c}"), &plural(v.len(), "eco", "ecos"));
+            pick = pick.or(echo_grid(ui, cx, env, d, i, &v, guide_echo, free, keys));
         }
     } else {
         let mut v: Vec<&Echo> = env.pool.iter().copied().filter(|e| echo_matches(env, sh, e)).collect();
         sort(&mut v);
         group_label(ui, "Resultados", &format!("{} de {}", v.len(), env.pool.len()));
-        if v.is_empty() {
-            note(ui, "Nenhum eco com esses filtros. Tire um filtro ou mude a busca.", MUTED);
+        if v.is_empty() && empty_filtered(ui, "Nenhum eco", "Nada passa na busca e nos filtros escolhidos.") {
+            sh.q.clear();
+            sh.cost = None;
+            sh.sonata = None;
         }
-        pick = echo_grid(ui, cx, env, d, i, &v, guide_echo, free);
+        pick = echo_grid(ui, cx, env, d, i, &v, guide_echo, free, keys);
     }
     match pick {
         Some(id) => {
@@ -283,7 +278,7 @@ fn weapon_filters(ui: &mut egui::Ui, env: &Env, sh: &mut Sheet) {
     }
 }
 
-fn weapon_results(ui: &mut egui::Ui, cx: &Ctx, st: &mut BuildsState, env: &Env, d: &mut Draft, sh: &Sheet) -> bool {
+fn weapon_results(ui: &mut egui::Ui, cx: &Ctx, st: &mut BuildsState, env: &Env, d: &mut Draft, sh: &mut Sheet, keys: &mut ListKeys) -> bool {
     let q = fold(sh.q.trim());
     let mut list: Vec<&tethys_sync::model::Weapon> = env
         .lib
@@ -294,7 +289,10 @@ fn weapon_results(ui: &mut egui::Ui, cx: &Ctx, st: &mut BuildsState, env: &Env, 
     list.sort_by_key(|w| (std::cmp::Reverse(w.rarity), w.source_order));
     group_label(ui, "Armas", &format!("{} do tipo", list.len()));
     if list.is_empty() {
-        note(ui, "Nenhuma arma com esses filtros.", MUTED);
+        if empty_filtered(ui, "Nenhuma arma", "Nada passa na busca e na raridade escolhida.") {
+            sh.q.clear();
+            sh.rarity = None;
+        }
         return false;
     }
     let guide: Vec<u32> = env.guide.as_ref().map(|g| g.weapons.clone()).unwrap_or_default();
@@ -304,10 +302,11 @@ fn weapon_results(ui: &mut egui::Ui, cx: &Ctx, st: &mut BuildsState, env: &Env, 
         ui.spacing_mut().item_spacing = vec2(S2, S2);
         for wp in list {
             let (rect, _) = ui.allocate_exact_size(vec2(w, 196.0), Sense::hover());
+            let resp = ui.interact(rect, ui.scope_id().with(("builds_wtile", wp.id)), Sense::click());
+            keys.item(ui, wp.id, &resp);
             if !ui.is_rect_visible(rect) {
                 continue;
             }
-            let resp = ui.interact(rect, ui.scope_id().with(("builds_wtile", wp.id)), Sense::click());
             let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
             let current = d.weapon == Some(wp.id);
             let r = rect.translate(vec2(0.0, -2.0 * hov));
@@ -317,7 +316,7 @@ fn weapon_results(ui: &mut egui::Ui, cx: &Ctx, st: &mut BuildsState, env: &Env, 
             weapon_art(ui, cx.store, wp, ar);
             let p = ui.painter();
             if let Some(k) = guide.iter().position(|g| *g == wp.id) {
-                let g = p.layout_no_wrap(format!("{}ª do guia", k + 1), FontId::proportional(FS_LABEL - 2.0), STAR);
+                let g = p.layout_no_wrap(format!("{}ª do guia", k + 1), FontId::proportional(FS_LABEL - 1.0), STAR);
                 let tr = Rect::from_min_size(r.min + vec2(7.0, 7.0), g.size() + vec2(10.0, 4.0));
                 p.rect(tr, 8.0, with_alpha(BASE, 0.85), Stroke::new(1.0, with_alpha(STAR, 0.2)), egui::StrokeKind::Inside);
                 p.galley(tr.min + vec2(5.0, 2.0), g, STAR);
@@ -327,10 +326,7 @@ fn weapon_results(ui: &mut egui::Ui, cx: &Ctx, st: &mut BuildsState, env: &Env, 
             p.text(pos2(r.left() + 10.0, y + 18.0), Align2::LEFT_TOP, stars(wp.rarity), FontId::proportional(FS_LABEL - 1.0), theme::rarity_color(wp.rarity));
             let stats = weapon_stats(cx.store, wp.id);
             let line = stats.iter().take(2).map(|(n, v)| format!("{n} {v}")).collect::<Vec<_>>().join(" · ");
-            text_elided(ui.painter(), pos2(r.left() + 10.0, y + 34.0), &line, FontId::proportional(FS_LABEL - 1.5), MUTED, r.width() - 20.0);
-            if resp.hovered() {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            }
+            text_elided(ui.painter(), pos2(r.left() + 10.0, y + 34.0), &line, FontId::proportional(FS_LABEL - 1.0), MUTED, r.width() - 20.0);
             let det = cx.store.weapon_detail(wp.id).filter(|_| resp.hovered());
             let body = det.as_ref().and_then(|x| x.passive.clone()).map(|t| unfilled_params(&t).0).unwrap_or_else(|| line.clone());
             let kick = det.as_ref().and_then(|x| x.passive_name.clone()).unwrap_or_else(|| stars(wp.rarity));
@@ -353,9 +349,15 @@ fn weapon_results(ui: &mut egui::Ui, cx: &Ctx, st: &mut BuildsState, env: &Env, 
 // Resonators (janela estreita, sem a coluna do arquivo)
 // ---------------------------------------------------------------------------
 
-fn resonator_results(ui: &mut egui::Ui, cx: &Ctx, st: &mut BuildsState, env: &Env, sh: &Sheet) -> bool {
+fn resonator_results(ui: &mut egui::Ui, cx: &Ctx, st: &mut BuildsState, env: &Env, sh: &mut Sheet, keys: &mut ListKeys) -> bool {
     let order = list_order(env.lib);
     let list = visible(env.lib, &order, &sh.q, &BTreeSet::new());
+    if list.is_empty() {
+        if empty_filtered(ui, "Ninguém com esse nome", "Nenhum Resonator bate com a busca.") {
+            sh.q.clear();
+        }
+        return false;
+    }
     let w = fill_width(ui.available_width(), 120.0, S2);
     let mut pick = None;
     ui.horizontal_wrapped(|ui| {
@@ -363,6 +365,7 @@ fn resonator_results(ui: &mut egui::Ui, cx: &Ctx, st: &mut BuildsState, env: &En
         for id in list {
             let Some(r) = env.lib.resonator(id) else { continue };
             let (rect, resp) = ui.allocate_exact_size(vec2(w, 112.0), Sense::click());
+            keys.item(ui, id, &resp);
             if !ui.is_rect_visible(rect) {
                 continue;
             }
@@ -376,10 +379,9 @@ fn resonator_results(ui: &mut egui::Ui, cx: &Ctx, st: &mut BuildsState, env: &En
             let g = p.layout_no_wrap(name.to_owned(), FontId::new(FS_LABEL + 0.5, theme::strong()), STAR);
             let nw = g.size().x.min(rect.width() - 12.0);
             text_elided(p, pos2(rect.center().x - nw / 2.0, rect.top() + 72.0), name, FontId::new(FS_LABEL + 0.5, theme::strong()), STAR, rect.width() - 12.0);
-            p.text(pos2(rect.center().x, rect.top() + 92.0), Align2::CENTER_TOP, stars(r.rarity), FontId::proportional(FS_LABEL - 2.0), theme::rarity_color(r.rarity));
-            if resp.hovered() {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            }
+            // Com build sua, isso importa mais que a raridade (não há coluna do arquivo aqui).
+            let (sub, c) = if st.saved.contains_key(&id) { ("sua build".to_string(), TEXT) } else { (stars(r.rarity), theme::rarity_color(r.rarity)) };
+            p.text(pos2(rect.center().x, rect.top() + 90.0), Align2::CENTER_TOP, sub, FontId::proportional(FS_LABEL - 1.0), c);
             if resp.clicked() {
                 pick = Some(id);
             }

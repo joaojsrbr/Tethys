@@ -3,7 +3,6 @@
 pub mod builds;
 pub mod catalog;
 pub mod convene;
-pub mod home;
 pub mod news;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod overlay;
@@ -19,6 +18,12 @@ pub mod settings;
 pub mod sky;
 pub mod sources;
 pub mod teams;
+pub mod ui;
+
+pub use self::ui::{
+    badge, dashed_rect, empty_filtered, empty_page, empty_sync, icon_btn, link, list_around, list_order, list_tools, page_header, page_steps, pill, pill_small, search_field, section_title, segmented, sort_menu, switch,
+    two_cols, undo_offer, undo_take, with_icon, Btn, ListKeys,
+};
 
 use crate::app::{Section, Store};
 use crate::assets::{self, Fit};
@@ -50,13 +55,37 @@ pub fn fold(s: &str) -> String {
         .collect()
 }
 
+/// "1 time", "1.204 tiros": a contagem com a palavra no número certo.
+pub fn plural(n: impl Count, one: &str, many: &str) -> String {
+    let n = n.count();
+    format!("{} {}", fmt_thousands(n), if n == 1 { one } else { many })
+}
+
+/// Qualquer inteiro serve de contagem em [`plural`] (negativo conta como zero).
+pub trait Count {
+    fn count(self) -> u64;
+}
+
+macro_rules! count_for {
+    ($($t:ty),*) => {$(impl Count for $t {
+        fn count(self) -> u64 {
+            u64::try_from(self).unwrap_or(0)
+        }
+    })*};
+}
+count_for!(usize, u8, u32, u64, i32, i64);
+
 pub fn ago(unix: u64) -> String {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(unix);
-    match now.saturating_sub(unix) {
+    ago_secs(now.saturating_sub(unix))
+}
+
+fn ago_secs(s: u64) -> String {
+    match s {
         s if s < 60 => "agora".into(),
         s if s < 3600 => format!("há {} min", s / 60),
         s if s < 86_400 => format!("há {} h", s / 3600),
-        s => format!("há {} dias", s / 86_400),
+        s => format!("há {}", plural(s / 86_400, "dia", "dias")),
     }
 }
 
@@ -403,7 +432,7 @@ pub fn grid_toggle(ui: &mut egui::Ui, g: &mut u8) {
     p.rect(rect, R_CONTROL, CONTROL, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
     for k in 0..3u8 {
         let r = Rect::from_min_size(rect.min + Vec2::new(SEG.x * k as f32, 0.0), SEG);
-        let resp = ui.interact(r, ui.scope_id().with(("grid_toggle", k)), Sense::click()).on_hover_text(GRID_NAMES[k as usize]);
+        let resp = action_tip(ui.interact(r, ui.scope_id().with(("grid_toggle", k)), Sense::click()), GRID_NAMES[k as usize], None);
         let sel = *g == k;
         let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.12);
         let p = ui.painter();
@@ -489,19 +518,16 @@ impl ListHeader {
         ui.horizontal(|ui| {
             ui.set_min_height(32.0);
             let size = FS_PAGE + (19.0 - FS_PAGE) * t;
-            let tr = ui.label(theme::title(title, size));
-            let bar = Rect::from_min_size(tr.rect.left_bottom() + Vec2::new(0.0, 4.0 - 2.0 * t), Vec2::new(36.0 - 14.0 * t, 3.0 - t));
-            theme::accent_bar(ui.painter(), bar, true);
+            ui.label(theme::title(title, size));
             ui.label(RichText::new(count).color(FAINT).monospace());
             if t > 0.02 {
                 ui.add_space(S2);
                 let label = if active > 0 { format!("Filtros · {active}") } else { "Filtros".to_owned() };
-                let color = if active > 0 { SKY } else { MUTED };
                 let r = ui.scope(|ui| {
                     ui.set_opacity(t);
-                    ui.add(egui::Button::new(theme::ic(theme::icon::LIST_FILTER, &label, FS_LABEL, Some(color))).corner_radius(255).stroke(Stroke::new(1.0, LINE_STRONG)))
+                    pill_small(ui, &with_icon(theme::icon::LIST_FILTER, &label), Btn::Ghost, true)
                 });
-                if r.inner.on_hover_text("Voltar ao topo e mostrar os filtros").clicked() {
+                if action_tip(r.inner, "Voltar ao topo e mostrar os filtros", None).clicked() {
                     self.mem.to_top = true;
                 }
             }
@@ -799,7 +825,7 @@ pub fn item_tile(ui: &mut egui::Ui, store: &Store, it: &tethys_sync::model::Item
     p.rect_filled(br, 3.0, with_alpha(SHELL, 0.75));
     p.galley(br.min + egui::vec2(2.0, 1.0), g, STAR);
     let name = store.item(it.id).map(|i| loc(&i.name).to_string()).unwrap_or_else(|| format!("Item {}", it.id));
-    resp.on_hover_text(format!("{name} × {}", fmt_thousands(it.count as u64)))
+    action_tip(resp, &format!("{name} × {}", fmt_thousands(it.count as u64)), None)
 }
 
 /// Soma custos por item, mantendo a ordem da primeira aparição.
@@ -899,8 +925,8 @@ pub fn pieces_badge(ui: &mut egui::Ui, pieces: Option<u32>, tint: Color32) -> Re
         }
     }
     match pieces {
-        Some(n) => resp.on_hover_text(format!("Efeito ativo com {n} peças desta Sonata equipadas")),
-        None => resp.on_hover_text("A fonte não informa quantas peças ativam este efeito"),
+        Some(n) => action_tip(resp, &format!("Efeito ativo com {} desta Sonata", plural(n as u64, "peça equipada", "peças equipadas")), None),
+        None => action_tip(resp, "A fonte não informa quantas peças ativam este efeito", None),
     }
 }
 
@@ -934,5 +960,27 @@ pub fn count_label(shown: usize, total: usize) -> String {
         total.to_string()
     } else {
         format!("{shown} de {total}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plural_no_numero_certo() {
+        assert_eq!(plural(0u32, "time", "times"), "0 times");
+        assert_eq!(plural(1usize, "time", "times"), "1 time");
+        assert_eq!(plural(1204u64, "tiro", "tiros"), "1.204 tiros");
+        assert_eq!(plural(-3i64, "dia", "dias"), "0 dias");
+    }
+
+    #[test]
+    fn tempo_passado_em_portugues() {
+        assert_eq!(ago_secs(30), "agora");
+        assert_eq!(ago_secs(120), "há 2 min");
+        assert_eq!(ago_secs(3 * 3600), "há 3 h");
+        assert_eq!(ago_secs(86_400), "há 1 dia");
+        assert_eq!(ago_secs(3 * 86_400), "há 3 dias");
     }
 }

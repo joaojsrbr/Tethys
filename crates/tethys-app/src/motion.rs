@@ -62,13 +62,87 @@ pub fn ambient(ctx: &egui::Context, ms: u64) {
 // ---------------------------------------------------------------------------
 
 const KEYBOARD: &str = "motion_keyboard_nav";
+const RINGED: &str = "motion_ringed";
+const SCROLL_TO: &str = "motion_scroll_to";
+const LAST_FOCUS: &str = "motion_last_focus";
+
+/// Chamado uma vez no fim do quadro: vale para **todo** item clicável do app, inclusive os
+/// desenhados à mão, sem cada tela precisar lembrar.
+///
+/// - foco de teclado: anel no item em foco (quem já desenhou o seu com [`focus_ring`] fica com
+///   ele) e rolagem até ele quando está fora da vista;
+/// - cursor de mão em cima do que dá para clicar, se a tela não escolheu outro cursor.
+pub fn end_frame(ctx: &egui::Context) {
+    // Área que também arrasta (mapa, faixas) escolhe o próprio cursor; e um clique que cobre
+    // quase a tela toda é "clicar fora", não um botão.
+    let screen = ctx.content_rect();
+    let hand = ctx.viewport(|v| {
+        v.interact_widgets.hovered.iter().any(|id| {
+            v.this_pass.widgets.get(*id).is_some_and(|w| w.enabled && w.sense.senses_click() && !w.sense.senses_drag() && w.interact_rect.area() < 0.4 * screen.area())
+        })
+    });
+    if hand {
+        ctx.output_mut(|o| {
+            if o.cursor_icon == egui::CursorIcon::Default {
+                o.cursor_icon = egui::CursorIcon::PointingHand;
+            }
+        });
+    }
+
+    let focused = ctx.memory(|m| m.focused());
+    let last = ctx.data(|d| d.get_temp::<Id>(Id::unique(LAST_FOCUS)));
+    let Some(id) = focused.filter(|_| keyboard_nav(ctx)) else {
+        if last.is_some() && focused.is_none() {
+            ctx.data_mut(|d| d.remove::<Id>(Id::unique(LAST_FOCUS)));
+        }
+        return;
+    };
+    let Some(w) = ctx.viewport(|v| v.this_pass.widgets.get(id).copied()) else { return };
+    if last != Some(id) {
+        ctx.data_mut(|d| {
+            d.insert_temp(Id::unique(LAST_FOCUS), id);
+            if !w.interact_rect.expand(0.5).contains_rect(w.rect) {
+                d.insert_temp(Id::unique(SCROLL_TO), id);
+            }
+        });
+        ctx.request_repaint();
+    }
+    let pass = ctx.cumulative_pass_nr();
+    let drawn = ctx.data(|d| d.get_temp::<(Id, u64)>(Id::unique(RINGED))) == Some((id, pass));
+    // Campo de texto já mostra o foco na borda dele.
+    if drawn || ctx.text_edit_focused() || !w.interact_rect.is_positive() {
+        return;
+    }
+    // O item cortado pela rolagem não desenha o anel por cima do que está em volta.
+    let p = ctx.layer_painter(w.layer_id).with_clip_rect(w.interact_rect.expand(4.0));
+    let radius = (theme::R_CONTROL as f32 + 2.0).min(w.rect.height() / 2.0 + 2.0);
+    p.rect_stroke(w.rect.expand(2.0), radius, Stroke::new(2.0, theme::STAR), egui::StrokeKind::Middle);
+}
 
 /// Chamado uma vez por quadro: Tab liga o modo teclado; mexer ou clicar o mouse desliga.
 pub fn track_input(ctx: &egui::Context) {
+    // O foco foi parar num item fora da área visível no quadro anterior: pede à rolagem dele que
+    // o traga (o mesmo pedido que um leitor de tela faria).
+    let want = ctx.data_mut(|d| {
+        let id = d.get_temp::<Id>(Id::unique(SCROLL_TO));
+        d.remove::<Id>(Id::unique(SCROLL_TO));
+        id
+    });
+    if let Some(id) = want {
+        use egui::accesskit::{Action, ActionRequest, TreeId};
+        ctx.input_mut(|i| {
+            i.events.push(egui::Event::AccessKitActionRequest(ActionRequest { action: Action::ScrollIntoView, target_tree: TreeId::ROOT, target_node: id.accesskit_id(), data: None }));
+        });
+    }
     let (tab, pointer) = ctx.input(|i| (i.key_pressed(egui::Key::Tab), i.pointer.any_pressed() || i.pointer.delta() != Vec2::ZERO));
     if tab || pointer {
         ctx.data_mut(|d| d.insert_temp(Id::unique(KEYBOARD), tab));
     }
+}
+
+/// Liga o modo teclado sem Tab (as setas de uma lista também são teclado).
+pub fn keyboard_on(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.insert_temp(Id::unique(KEYBOARD), true));
 }
 
 pub fn keyboard_nav(ctx: &egui::Context) -> bool {
@@ -94,6 +168,8 @@ pub fn card(ui: &egui::Ui, resp: &Response, rect: Rect) -> (f32, f32, Rect) {
 /// Anel de foco de teclado: 2 px brancos, afastado 2 px da borda. Aparece sem animação.
 pub fn focus_ring(ui: &egui::Ui, resp: &Response, rect: Rect, radius: u8) {
     if resp.has_focus() && keyboard_nav(ui.ctx()) {
+        let pass = ui.ctx().cumulative_pass_nr();
+        ui.ctx().data_mut(|d| d.insert_temp(Id::unique(RINGED), (resp.id, pass)));
         let r = CornerRadius::same(radius.saturating_add(3));
         ui.painter().rect_stroke(rect.expand(3.0), r, Stroke::new(2.0, theme::STAR), egui::StrokeKind::Middle);
     }

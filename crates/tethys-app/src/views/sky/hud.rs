@@ -439,7 +439,7 @@ pub(super) fn search_dropdown(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st
     } else if !focused && !over {
         st.sugg_open = false;
     }
-    ui.ctx().request_repaint_after(std::time::Duration::from_millis(120));
+    crate::motion::ambient(ui.ctx(), 120);
 }
 
 /// Tecla desenhada (keycap pequena) ancorada em `at`; devolve o retângulo.

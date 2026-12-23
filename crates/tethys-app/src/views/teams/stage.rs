@@ -168,7 +168,8 @@ pub(super) fn stage(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &
 
     let w = ui.available_width();
     let art_h = (w * 0.34).clamp(340.0, 520.0);
-    let (area, resp) = ui.allocate_exact_size(vec2(w, art_h + RAIL_H), Sense::click());
+    // O Tab para em cada lâmina, não no palco inteiro.
+    let (area, resp) = ui.allocate_exact_size(vec2(w, art_h + RAIL_H), Sense::CLICK);
     let p = ui.painter_at(area);
 
     // --- Céu do palco ---
@@ -219,7 +220,25 @@ pub(super) fn stage(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &
         if hov_now {
             hovered = Some(i);
         }
-        let hov = ui.ctx().animate_bool_with_time(egui::Id::unique(("teams_blade_h", st.sel, i)), hov_now, crate::motion::QUICK);
+        // Teclado: Tab chega à lâmina, Enter passa a lista de baixo para ela, Delete esvazia.
+        let bl = &blades[i];
+        let inner = Rect::from_min_max(pos2(bl.x0 + bl.s, bl.top), pos2(bl.x0 + bl.w, bl.bot)).shrink(S2);
+        let kresp = ui.interact(inner, egui::Id::unique(("teams_blade", i)), Sense::focusable_noninteractive());
+        kresp.widget_info(|| {
+            let who = members[i].map_or("vazia", |r| loc(&r.name));
+            egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Vaga {}: {who}", i + 1))
+        });
+        let focused = kresp.has_focus();
+        if focused {
+            if ui.input(|inp| inp.key_pressed(egui::Key::Enter) || inp.key_pressed(egui::Key::Space)) {
+                out.pick = Some(i);
+                // Solta o foco: a próxima seta já anda pela lista de candidatos.
+                kresp.surrender_focus();
+            } else if ui.input(|inp| inp.key_pressed(egui::Key::Delete)) && t.slot(i).is_some() {
+                out.remove = Some(i);
+            }
+        }
+        let hov = ui.ctx().animate_bool_with_time(egui::Id::unique(("teams_blade_h", st.sel, i)), hov_now || focused, crate::motion::QUICK);
         let on = ui.ctx().animate_bool_with_time(egui::Id::unique(("teams_blade_on", st.sel, i)), st.slot == i, crate::motion::SETTLE);
         let b = b.translate(0.0, -4.0 * hov);
         let id = t.slot(i);
@@ -287,10 +306,7 @@ pub(super) fn stage(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &
                             p.rect(br, 15.0, with_alpha(mix(BASE, with_alpha(CALM, 0.25), bh), 0.92 * ta), Stroke::new(1.0, with_alpha(mix(with_alpha(CALM, 0.45), CALM, bh), ta)), egui::StrokeKind::Inside);
                             avatar(ui, cx.store, Rect::from_center_size(pos2(br.left() + 16.0, br.center().y), Vec2::splat(22.0)), a.icon.as_deref(), CALM);
                             text_elided(&p, pos2(br.left() + 32.0, br.center().y - 8.0), &label, FontId::proportional(FS_LABEL), with_alpha(mix(TEXT, STAR, bh), ta), br.width() - 40.0);
-                            if bresp.hovered() {
-                                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                            }
-                            if action_tip(bresp, &format!("{} você tem e aparece em {sn} de {g} guias", loc(&a.name)), None).clicked() {
+                            if action_tip(bresp, &format!("{} você tem e aparece em {sn} de {}", loc(&a.name), plural(g, "guia", "guias")), None).clicked() {
                                 out.swap = Some((i, alt));
                             }
                             y = br.top() - S2;
@@ -322,7 +338,7 @@ pub(super) fn stage(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &
                     if let Some((sn, g)) = presence(cx.store, m, r.id) {
                         let shown = if reduced { pct(sn, g) as f32 } else { pct(sn, g) as f32 * ease_out((since - 0.3) / 0.9) };
                         let big = p.layout_no_wrap(format!("{:.0}%", shown), FontId::new(30.0, theme::display()), Color32::PLACEHOLDER);
-                        let small = p.layout_no_wrap(format!("em {sn} de {g} guias"), FontId::proportional(FS_LABEL - 2.0), Color32::PLACEHOLDER);
+                        let small = p.layout_no_wrap(format!("em {sn} de {}", plural(g, "guia", "guias")), FontId::proportional(FS_LABEL - 1.0), Color32::PLACEHOLDER);
                         let right = b.x0 + b.w + b.s - S4;
                         p.galley(pos2(right - big.size().x, b.top + S3), big.clone(), with_alpha(STAR, ta));
                         p.galley(pos2(right - small.size().x, b.top + S3 + big.size().y), small, with_alpha(MUTED, ta));
@@ -370,15 +386,12 @@ pub(super) fn stage(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &
             let xr = Rect::from_center_size(pos2(b.x0 + b.w - 22.0, b.bot - 22.0), Vec2::splat(28.0));
             let xresp = ui.interact(xr, egui::Id::unique(("teams_x", st.sel, i)), Sense::click());
             let xh = ui.ctx().animate_bool_with_time(xresp.id, xresp.hovered(), crate::motion::QUICK);
-            let xa = hov.max(xh) * alpha;
+            let xa = hov.max(xh).max(if xresp.has_focus() { 1.0 } else { 0.0 }) * alpha;
             if xa > 0.01 {
                 p.circle_filled(xr.center(), 14.0, with_alpha(BASE, (0.75 + 0.2 * xh) * xa));
                 p.circle_stroke(xr.center(), 14.0, Stroke::new(1.0, with_alpha(mix(LINE_STRONG, LAMENT, xh), xa)));
-                p.text(xr.center(), Align2::CENTER_CENTER, "×", FontId::proportional(17.0), with_alpha(mix(MUTED, STAR, xh), xa));
-                if xh > 0.0 {
-                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                }
-                if action_tip(xresp, "Tirar da vaga", None).clicked() {
+                theme::paint_icon(&p, xr.center(), theme::icon::X, 13.0, with_alpha(mix(MUTED, STAR, xh), xa));
+                if action_tip(xresp, "Tirar da vaga", Some("Delete")).clicked() {
                     out.remove = Some(i);
                 }
             }
@@ -486,8 +499,8 @@ pub(super) fn stage(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &
         let shown = if reduced { avg } else { avg * ease_out((since - 0.3) / 1.1) };
         let rx = area.right() - pad;
         let g = pr.text(pos2(rx, ly + 4.0), Align2::RIGHT_CENTER, format!("{shown:.0}%"), FontId::new(34.0, theme::display()), STAR);
-        pr.text(pos2(g.left() - S2, ly - 4.0), Align2::RIGHT_CENTER, "SINERGIA DOS GUIAS", FontId::new(FS_LABEL - 2.0, theme::strong()), FAINT);
-        pr.text(pos2(g.left() - S2, ly + 12.0), Align2::RIGHT_CENTER, "média de quantos guias levam os colegas", FontId::proportional(FS_LABEL - 2.0), FAINT);
+        pr.text(pos2(g.left() - S2, ly - 4.0), Align2::RIGHT_CENTER, "SINERGIA DOS GUIAS", FontId::new(FS_LABEL - 1.0, theme::strong()), FAINT);
+        pr.text(pos2(g.left() - S2, ly + 12.0), Align2::RIGHT_CENTER, "média de quantos guias levam os colegas", FontId::proportional(FS_LABEL - 1.0), FAINT);
     }
     // Borda do palco.
     ui.painter().rect_stroke(area, R_PANEL + 4, Stroke::new(1.0, mix(LINE, with_alpha(main_tint, 0.5), tint_a)), egui::StrokeKind::Inside);
@@ -510,8 +523,10 @@ pub(super) fn stage(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &
         };
         action_tip(resp, &tip, Some("duplo clique abre a ficha"));
     }
-    if animating || since < 2.0 {
-        ui.ctx().request_repaint_after(std::time::Duration::from_millis(if since < 2.0 { 0 } else { 33 }));
+    if since < 2.0 {
+        ui.ctx().request_repaint();
+    } else if animating {
+        crate::motion::ambient(ui.ctx(), 33);
     }
 
     // Aplica o que foi pedido.
@@ -541,11 +556,11 @@ fn actions(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Library, 
     let members: Vec<u32> = t.members().collect();
     let tracked = !members.is_empty() && members.iter().all(|m| cx.farm.get(m).is_some_and(|p| p.tracked));
     let mut delete = false;
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = S2;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(S2, S2);
         let names: Vec<String> = guide.iter().filter_map(|g| lib.resonator(*g)).map(|r| loc(&r.name).to_string()).collect();
         let tip = match (&rec, names.is_empty()) {
-            (Some(rec), false) => format!("Guia mais curtido ({} curtidas): {}", rec.likes, names.join(" + ")),
+            (Some(rec), false) => format!("Guia mais curtido ({}): {}", plural(rec.likes, "curtida", "curtidas"), names.join(" + ")),
             _ => "Os guias ainda não trazem time para este principal".into(),
         };
         let r = pill(ui, "Usar o time do guia", Btn::Ghost, !guide.is_empty() && !same);
@@ -563,25 +578,48 @@ fn actions(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Library, 
             }
         }
         if tracked {
-            if action_tip(pill(ui, &format!("{} No plano de farm", crate::theme::icon::CHECK), Btn::Ghost, true), "Abrir o plano de farm", None).clicked() {
+            if action_tip(pill(ui, &with_icon(theme::icon::CHECK, "No plano de farm"), Btn::Ghost, true), "Abrir o plano de farm", None).clicked() {
                 cx.actions.push(Action::Go(View::Farm));
             }
-        } else if action_tip(pill(ui, "Pôr no plano de farm", Btn::Ghost, !members.is_empty()), "Marca os três no plano de farm", None).clicked() {
-            for m in members {
-                cx.farm.entry(m).or_default().tracked = true;
+        } else if action_tip(pill(ui, "Pôr no plano de farm", Btn::Ghost, !members.is_empty()), "Marca o time todo no plano de farm", None).clicked() {
+            for m in &members {
+                cx.farm.entry(*m).or_default().tracked = true;
             }
         }
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let (dr, dresp) = ui.allocate_exact_size(vec2(100.0, 32.0), Sense::click());
-            let dh = ui.ctx().animate_bool_with_time(dresp.id, dresp.hovered(), crate::motion::QUICK);
-            ui.painter().text(dr.center(), Align2::CENTER_CENTER, "Apagar time", FontId::proportional(FS_LABEL), mix(FAINT, LAMENT, dh));
-            if dresp.hovered() {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        // O overlay só existe no programa instalado.
+        if !cfg!(target_arch = "wasm32") {
+            let r = pill(ui, "Usar na Rotação ao vivo", Btn::Ghost, !members.is_empty());
+            if action_tip(r, "Leva este time para o overlay, na ordem das vagas", None).clicked() {
+                cx.actions.push(Action::LiveTeam([t.main, t.mates[0], t.mates[1]]));
             }
-            if dresp.clicked() {
-                delete = true;
-            }
-        });
+        }
     });
+    ui.add_space(S2);
+    let builds = |ui: &mut egui::Ui, cx: &mut Ctx| {
+        if members.is_empty() {
+            return;
+        }
+        ui.label(RichText::new("Abrir a build de").size(FS_LABEL).color(MUTED));
+        for r in members.iter().filter_map(|m| lib.resonator(*m)) {
+            if chip(ui, cx.store, false, r.icon.as_deref(), None, loc(&r.name), None).clicked() {
+                cx.actions.push(Action::OpenBuild(r.id));
+            }
+        }
+    };
+    if theme::compact(ui.ctx()) {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(S2, S2);
+            builds(ui, cx);
+            delete = link(ui, "Apagar time").clicked();
+        });
+    } else {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = S2;
+            builds(ui, cx);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                delete = link(ui, "Apagar time").clicked();
+            });
+        });
+    }
     delete
 }

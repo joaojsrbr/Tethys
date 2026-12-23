@@ -67,8 +67,8 @@ pub struct BuildsState {
     query: String,
     els: BTreeSet<u32>,
     sheet: Option<Sheet>,
-    /// Troca de base pedida, esperando confirmação (descarta mudanças).
-    confirm_base: Option<usize>,
+    /// Lista só com as builds que você mexeu.
+    mine: bool,
     sel_t0: f64,
     target_t0: f64,
     /// Chave de cada encaixe no quadro anterior e quando mudou (o card acende ao trocar).
@@ -76,13 +76,21 @@ pub struct BuildsState {
 }
 
 impl BuildsState {
-    fn load(&mut self, ctx: &egui::Context, dir: &std::path::Path) {
+    fn load(&mut self, ctx: &egui::Context, store: &crate::app::Store, lib: &Library) {
+        let dir = store.data_dir.as_path();
         if self.loaded.as_deref() == Some(dir) {
             return;
         }
         crate::user::init(ctx, dir);
         self.saved = crate::user::get(ctx, KEY_BUILDS).unwrap_or_default();
         self.persisted = self.saved.clone();
+        // Versões antigas guardavam a build só de abrir um encaixe: igual à do guia não é sua.
+        let es = lib.echo_system.as_ref();
+        self.saved.retain(|id, d| {
+            tidy(d);
+            let guide = store.detail(*id).and_then(|x| x.build.clone());
+            *d != draft_of(&Saved::default(), lib, es, guide.as_ref(), *id)
+        });
         self.loaded = Some(dir.to_path_buf());
     }
 
@@ -92,7 +100,6 @@ impl BuildsState {
             self.sel = Some(id);
             self.target = Target::Char;
             self.sheet = None;
-            self.confirm_base = None;
             self.sel_t0 = 0.0;
         }
     }
@@ -104,7 +111,6 @@ impl BuildsState {
         self.sel = Some(id);
         self.target = Target::Char;
         self.sheet = None;
-        self.confirm_base = None;
         self.sel_t0 = now;
         self.target_t0 = now;
         self.slot_keys.clear();
@@ -156,10 +162,39 @@ fn draft_of(saved: &Saved, lib: &Library, es: Option<&EchoSystem>, g: Option<&Gu
     if let Some(d) = saved.get(&id) {
         return d.clone();
     }
-    match g {
+    let mut d = match g {
         Some(g) if !g.echoes.is_empty() => draft::guide_draft(lib, es, g, 0),
         _ => draft::blank(es),
+    };
+    if let Some(g) = g {
+        d.skills.resize(g.skills.len(), 0);
     }
+    d
+}
+
+/// Tira os sub-atributos vazios do fim, que o inspetor cria só de abrir um encaixe.
+fn tidy(d: &mut Draft) {
+    for s in &mut d.slots {
+        while s.subs.last().is_some_and(|x| x.key.is_empty()) {
+            s.subs.pop();
+        }
+    }
+}
+
+/// "Desfazer" de uma mudança grande: guarda a build inteira de antes.
+pub fn offer_undo(ctx: &egui::Context, id: u32, text: &str, before: &Draft) {
+    undo_offer(ctx, "build", text, (id, before.clone()));
+}
+
+/// ← → numa régua em foco: −1, 0 ou +1. As setas ficam com ela em vez de trocar o foco.
+pub fn ruler_step(ui: &egui::Ui, resp: &Response) -> i32 {
+    if !resp.has_focus() {
+        return 0;
+    }
+    let filter = egui::EventFilter { horizontal_arrows: true, ..Default::default() };
+    ui.memory_mut(|m| m.set_focus_lock_filter(resp.id, filter));
+    crate::motion::focus_ring(ui, resp, resp.rect, R_CONTROL);
+    ui.input(|i| i.key_pressed(Key::ArrowRight) as i32 - i.key_pressed(Key::ArrowLeft) as i32)
 }
 
 // ---------------------------------------------------------------------------
@@ -230,9 +265,6 @@ pub fn opt_row(ui: &mut egui::Ui, id: egui::Id, on: bool, title: &str, sub: &str
     if let Some(t) = tag {
         p.text(pos2(rect.right() - S3, rect.center().y), Align2::RIGHT_CENTER, t, FontId::proportional(FS_LABEL - 1.0), mix(FAINT, STAR, sel));
     }
-    if resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
     resp
 }
 
@@ -275,18 +307,15 @@ pub fn weapon_stats(store: &crate::app::Store, id: u32) -> Vec<(String, String)>
 
 pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState) {
     let Some(lib) = cx.store.library.clone() else {
-        egui::Frame::new().inner_margin(S5 as i8).show(ui, |ui| {
-            ui.label(theme::title("Builds", FS_PAGE));
-            ui.add_space(S3);
-            theme::panel_frame().show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                empty_state(ui, "Biblioteca vazia", "Sincronize em Fontes de dados para montar builds.");
-            });
-        });
+        empty_page(ui, cx, "Builds", "Biblioteca vazia", "As builds usam os guias, as armas e os ecos que a sincronização baixa.");
         return;
     };
-    st.load(ui.ctx(), &cx.store.data_dir);
+    st.load(ui.ctx(), cx.store, &lib);
     let now = ui.input(|i| i.time);
+    if let Some((id, d)) = undo_take::<(u32, Draft)>(ui.ctx(), "build") {
+        st.saved.insert(id, d);
+        st.select(id, now);
+    }
     if st.sel_t0 < cx.entered {
         st.sel_t0 = now;
         st.target_t0 = now;
@@ -301,19 +330,21 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState) {
     let es = lib.echo_system.as_ref();
     let guide = detail.as_ref().and_then(|d| d.build.clone());
     let mut d = draft_of(&st.saved, &lib, es, guide.as_ref(), r.id);
+    let fresh = draft_of(&Saved::default(), &lib, es, guide.as_ref(), r.id);
     let base = draft::base_of(&lib, es, guide.as_ref(), &d);
     let env = Env { lib: &lib, es, r, detail, guide, base, pool: draft::pool(&lib), now, reduced: theme::reduced(ui.ctx()) };
     let before = d.clone();
 
-    // Teclado: Esc fecha a folha (ou volta ao personagem); ↑/↓ trocam de Resonator.
-    let typing = ui.ctx().egui_wants_keyboard_input();
-    if ui.input(|i| i.key_pressed(Key::Escape)) && !typing {
-        if st.sheet.is_some() {
-            st.sheet = None;
-        } else if st.confirm_base.is_some() {
-            st.confirm_base = None;
-        } else {
-            st.set_target(Target::Char, now);
+    // Teclado: Esc limpa a busca da folha, depois a fecha (ou volta ao personagem); ↑/↓ trocam de
+    // Resonator. Menu aberto fica com o Esc para ele.
+    if ui.input(|i| i.key_pressed(Key::Escape)) && !egui::Popup::is_any_open(ui.ctx()) {
+        match &mut st.sheet {
+            Some(sh) if !sh.q.is_empty() => {
+                sh.q.clear();
+                sh.focus = true;
+            }
+            Some(_) => st.sheet = None,
+            None => st.set_target(Target::Char, now),
         }
     }
 
@@ -359,7 +390,11 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState) {
         });
     }
 
-    if d != before {
+    tidy(&mut d);
+    if d == fresh {
+        // Igual à do guia deixa de ser sua: volta a acompanhar o guia.
+        st.saved.remove(&r.id);
+    } else if d != before {
         st.saved.insert(r.id, d);
     }
     if st.saved != st.persisted {
@@ -414,20 +449,19 @@ fn list_column(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState, lib: &Libr
         ui.set_width(ui.available_width());
         kicker(ui, "Arquivo de builds");
         ui.label(theme::title("Builds", FS_PAGE - 4.0));
-        note(ui, &format!("{with_build} de {} Resonators com build nos guias oficiais da Kuro", order.len()), MUTED);
+        note(ui, &format!("{with_build} de {} com build nos guias oficiais da Kuro", plural(order.len(), "Resonator", "Resonators")), MUTED);
         ui.add_space(S3);
-        let search = ui.add(egui::TextEdit::singleline(&mut st.query).hint_text(crate::theme::ic_ui(ui, crate::theme::icon::SEARCH, "Buscar Resonator   /", None)).desired_width(f32::INFINITY).margin(egui::Margin::symmetric(S2 as i8, 6)));
-        if st.sheet.is_none() && ui.input(|i| i.key_pressed(Key::Slash)) && !ui.ctx().egui_wants_keyboard_input() {
-            search.request_focus();
-        }
-        if search.has_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
-            st.query.clear();
-            search.surrender_focus();
-        }
+        search_field(ui, &mut st.query, "Buscar Resonator", f32::INFINITY);
         ui.add_space(S2);
         element_filter(ui, cx, lib, &mut st.els);
+        ui.add_space(S2);
+        let resp = chip(ui, cx.store, st.mine, None, None, "Minhas", Some(st.saved.len()));
+        if action_tip(resp, "Só as builds que você mudou", None).clicked() {
+            st.mine = !st.mine;
+        }
     });
-    let list = visible(lib, order, &st.query, &st.els);
+    let mut list = visible(lib, order, &st.query, &st.els);
+    list.retain(|id| !st.mine || st.saved.contains_key(id));
     // ↑/↓ percorrem a lista filtrada (sem campo de texto em foco).
     if !ui.ctx().egui_wants_keyboard_input() && st.sheet.is_none() {
         let step = ui.input(|i| i.key_pressed(Key::ArrowDown) as i32 - i.key_pressed(Key::ArrowUp) as i32);
@@ -443,7 +477,18 @@ fn list_column(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState, lib: &Libr
         egui::Frame::new().inner_margin(egui::Margin::symmetric(S2 as i8, S2 as i8)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             if list.is_empty() {
-                note(ui, "Nenhum Resonator com esse nome neste filtro.", MUTED);
+                let text = if st.mine && st.saved.is_empty() {
+                    "Nenhuma build sua ainda. Mude a arma, um eco ou um nível e ela aparece aqui."
+                } else {
+                    "Nenhum Resonator passa na busca e nos filtros."
+                };
+                note(ui, text, MUTED);
+                ui.add_space(S2);
+                if link(ui, &with_icon(theme::icon::X, "Limpar filtros")).clicked() {
+                    st.query.clear();
+                    st.els.clear();
+                    st.mine = false;
+                }
             }
             ui.spacing_mut().item_spacing.y = 2.0;
             for id in list {
@@ -470,9 +515,6 @@ fn element_filter(ui: &mut egui::Ui, cx: &Ctx, lib: &Library, els: &mut BTreeSet
             if let Some(i) = &e.icon {
                 let tint = if els.is_empty() || on { Color32::WHITE } else { with_alpha(Color32::WHITE, 0.45 + 0.3 * hov) };
                 paint_icon(ui, &cx.store.asset_uri(i), Rect::from_center_size(rect.center(), Vec2::splat(18.0)), tint);
-            }
-            if resp.hovered() {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             }
             if action_tip(resp, &format!("{} · só este elemento", loc(&e.name)), None).clicked() && !els.remove(&e.id) {
                 els.insert(e.id);
@@ -506,26 +548,25 @@ fn resonator_row(ui: &mut egui::Ui, cx: &Ctx, st: &BuildsState, lib: &Library, i
     let right = sets.len() as f32 * 22.0 + 6.0;
     let tx = ar.right() + S3;
     let p = ui.painter();
-    let name_r = text_elided(p, pos2(tx, rect.top() + 9.0), loc(&r.name), FontId::new(FS_CONTROL, theme::strong()), with_alpha(mix(TEXT, STAR, k), dim), rect.right() - tx - right - 14.0);
-    if edited {
-        // Editada: um ponto ao lado do nome (sem cor de "concluído").
-        p.circle_filled(pos2(name_r.right() + 7.0, name_r.center().y), 2.5, with_alpha(STAR, 0.8));
-    }
+    text_elided(p, pos2(tx, rect.top() + 9.0), loc(&r.name), FontId::new(FS_CONTROL, theme::strong()), with_alpha(mix(TEXT, STAR, k), dim), rect.right() - tx - right - 6.0);
+    // Elemento e de quem é a build.
     let el = lib.element(r.element_id).map(|e| loc(&e.name).to_string()).unwrap_or_default();
     p.circle_filled(pos2(tx + 3.0, rect.top() + 36.0), 3.0, with_alpha(tint, dim));
     let g = p.layout_no_wrap(format!("{el} · "), FontId::proportional(FS_LABEL - 1.0), with_alpha(MUTED, dim));
     let gw = g.size().x;
     p.galley(pos2(tx + 10.0, rect.top() + 29.0), g, MUTED);
-    p.text(pos2(tx + 10.0 + gw, rect.top() + 36.0), Align2::LEFT_CENTER, stars(r.rarity), FontId::proportional(FS_LABEL - 2.0), with_alpha(theme::rarity_color(r.rarity), dim));
+    let (whose, wc) = match (edited, has_build) {
+        (true, _) => ("sua", STAR),
+        (false, true) => ("do guia", MUTED),
+        (false, false) => ("sem guia", FAINT),
+    };
+    text_elided(p, pos2(tx + 10.0 + gw, rect.top() + 29.0), whose, FontId::proportional(FS_LABEL - 1.0), with_alpha(wc, dim), rect.right() - tx - 10.0 - gw - right);
     for (i, sid) in sets.iter().enumerate() {
         if let Some(icon) = lib.sonata(*sid).and_then(|s| s.icon.as_deref()) {
             let c = pos2(rect.right() - 14.0 - i as f32 * 22.0, rect.center().y);
             ui.painter().circle_filled(c, 10.0, CONTROL);
             paint_icon(ui, &cx.store.asset_uri(icon), Rect::from_center_size(c, Vec2::splat(18.0)), with_alpha(Color32::WHITE, dim));
         }
-    }
-    if resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     let sub = match (has_build, edited) {
         (_, true) => "Sua build editada",
