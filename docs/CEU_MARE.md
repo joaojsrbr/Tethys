@@ -1,187 +1,154 @@
 # Maré: o mar embaixo do Céu
 
-> **Proposta, esperando aprovação** (2026-12-23). Nada daqui foi implementado.
+> **Proposta v2, esperando aprovação** (2026-12-23). Nada daqui foi implementado.
 > Referência enviada: [log de convocações de @coffee_echo_ww](https://x.com/coffee_echo_ww/status/2135395838184894524).
+> O que mudou da v1 está no fim.
 
 ## A ideia
 
-Na mitologia, Tethys é uma deusa do mar, e o app só tem o céu. A proposta é dar a ele o mar.
+Tethys é uma deusa do mar, *Tethys' Deep* é um lugar do jogo, e o app só tem o céu.
 
-**O céu mostra quem existe. O mar mostra o que você viveu.** Você rola para baixo, a câmera desce
-do céu até a linha d'água, e ali estão as suas convocações. Cada tiro empurra a água, a onda
-cresce com o pity e, na 5★, ela quebra e a estrela daquele Resonator sai do mar com o retrato.
+**O céu mostra quem existe. O mar mostra o que cada um te custou.** Convocar é mergulhar: cada
+tiro desce um metro, o fundo do mar é o pity máximo, e a 5★ te traz de volta à tona. Quem você
+encontrou sai da água com o retrato.
 
-A pergunta que ela responde: **como foi a minha sorte, e quem cada onda me trouxe?**
+A pergunta que ela responde: **quanto me custou cada Resonator, de verdade?**
 
 ```
-      ·        ✧                 ·      ✧               quem você não tem
-  ·        ·          ·      ·        ·         ·       continua no céu, apagado
-
-                                               ★ Anna
-      ★ Hsin                                  ╱ ╲
-     ╱ ╲                                     ╱   ╲
-    ╱   ╲                                   ╱ re- ╲
-   ╱ re- ╲        ★ Suoming   ★ Lily  ★ Jx ╱ trato ╲
-  ╱ trato ╲      ╱▒╲         ╱▒╲     ╱▒╲  ╱         ╲
- ~~~~~6~~~~~~~~~~~68~~~~~~~~~~70~~~~~73~~~~~~2~~~~~~~~  linha d'água
-      ░                                      ░          reflexo
-  12 out          22 out     11 nov        21 dez
+                    ╭──── 135 ────╮                    ╭─ 75 ─╮
+                 ★                 ★         ★         ★      ★
+                ╱ ╲               ╱ ╲       ╱ ╲       ╱ ╲    ╱ ╲
+               ╱Lin╲             ╱Suo╲     ╱Lil╲     ╱Jia╲  ╱Anna
+ ─────────────╱ gy. ╲───────────╱ming ╲───╱  y  ╲───╱ nxin╲╱     ╲──  superfície
+ ╲            ╱╲               ╱╲         ╱╲         ╱ ╲ 2 ╱
+   ╲        ╱    ╲           ╱    ╲     ╱    ╲     ╱
+     ╲    ╱        ╲       ╱        ╲ ╱        ╲ ╱
+       67             68             70         73
+ · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · ·  80, o fundo
 ```
 
-São os seus números reais. Em 21 de dezembro a Jianxin veio em 73 tiros e a Anna em 2, no mesmo
-dia. Hoje, na espiral, isso são dois pontinhos quase juntos. No mar, seria a onda mais pesada do
-mês seguida do salto mais alto da sua conta.
+São números seus. A Anna veio em 2 tiros, mas **garantida** pelo 50/50 que você perdeu com a
+Jianxin, em 73. O arco liga as duas e soma: ela custou **75**. O vídeo de referência não mostra
+isso, e é a informação que mais importa para quem planeja o próximo banner.
 
-## O que aprendi com o exemplo, e o que faço diferente
+## Como se lê
 
-O vídeo funciona por três motivos:
-
-1. **A altura é a sorte.** Poucos tiros dão uma figura enorme; 75 tiros dão uma pequena. Dá para
-   ler sem legenda.
-2. **O retrato é o gráfico.** A arte do jogo é a própria barra.
-3. **Cada 5★ tem um acontecimento.** O contador corre, uma lâmina de luz corta a tela e só
-   depois o retrato abre. O fundo muda de cor junto.
-
-Os três princípios entram. O desenho é outro, para o TETHYS ter a cara dele e não a do vídeo:
-
-| No vídeo | Na Maré |
-|---|---|
-| Barbatana com o retrato | **Cauda de cometa**: a estrela do mapa na ponta, o retrato na cauda, que alarga até a água |
-| Onda decorativa embaixo | **A onda é o pity**: sobe a cada tiro e quebra na 5★ |
-| Tela separada | **O mesmo mapa**: são as mesmas estrelas, com seleção, busca, zoom e a ficha |
-| Perdeu ou ganhou em texto | **O reflexo conta**: inteiro no 50/50 ganho, partido no perdido |
-
-## Parte 1 · A Maré (substitui a espiral de Convocações, tecla 4)
-
-**Cada coisa na tela é um dado:**
+Cada medida aparece num lugar só:
 
 | O que se vê | O que mede |
 |---|---|
-| Altura do cometa | Sorte: quanto faltava para o pity máximo do banner |
-| Crista da onda | Quantos tiros custou |
-| Largura da onda | Os mesmos tiros, com uma largura mínima para dois 5★ seguidos não se cobrirem |
-| Cor da luz e da água | Elemento do Resonator |
-| Reflexo inteiro ou partido | 50/50 ganho ou perdido |
-| Cometa apagado, sem número | Primeira 5★ do histórico: o custo real é desconhecido |
-| Água lisa com a data | Dias sem convocar, encurtados e marcados como tal |
-| Onda aberta na ponta direita | O pity de agora, sem estrela |
+| **Profundidade** do mergulho | Tiros desde a última 5★. Uma régua só, com o fundo no pity máximo do banner |
+| **Bolhas** na descida | Cada 4★, na profundidade em que veio |
+| **Retrato** fora d'água | A 5★ que terminou o mergulho |
+| **Altura do salto** | Mergulho raso salta mais alto. É ênfase, não régua: o menor salto já mostra o rosto inteiro |
+| **Rachadura** no retrato | 50/50 perdido, o mesmo sinal que as crateras do Céu já usam |
+| **Arco** entre dois retratos | A perda que garantiu a próxima, com a soma dos tiros |
+| **Descida pontilhada** | Começo do histórico: pode ter havido tiros antes dele |
+| **Mergulho aberto** à direita | O seu pity de agora |
 
-- **Vários banners.** Cada banner tem o próprio pity, então cada um tem a própria onda. O de
-  personagem fica na frente e os outros em planos atrás. Clicar no nome de um deles traz a onda
-  para a frente. Armas usam o ícone da arma num cometa mais estreito.
-- **Cópias.** A estrela de verdade fica na primeira vez. As cópias são cometas com S1, S2…, e
-  clicar em qualquer um seleciona a mesma estrela.
-- **Quem você não tem** fica no céu, acima do mar, apagado. Quando vier, desce.
-- **Mexer:** arrastar anda no tempo, a roda aproxima, ← → pulam de 5★ em 5★, Enter abre a ficha
-  e Esc sobe para o céu.
-- **Mouse num cometa:** data, custo, banner, 50/50 e os 4★ que vieram naquela onda.
-- **Embaixo:** a história inteira numa faixa fina com a silhueta das ondas. Arrastar nela navega.
+- **O retrato é um cometa:** a estrela do mapa na ponta e a arte na cauda, que alarga até a água.
+- **Tamanho mínimo garantido.** Das suas 14 5★ de personagem, 10 custaram entre 67 e 74 tiros.
+  Com a altura proporcional à sorte, quase todos os retratos ficariam minúsculos.
+- **Um banner por vez.** Cada banner tem o próprio pity, e misturar as linhas embaralha a leitura.
+  Abre no de personagem; trocar de banner troca o mar, com transição.
+- **Mergulhos curtos ganham largura mínima**, para dois retratos seguidos não se cobrirem. O
+  comprimento horizontal não é medida; as datas ficam escritas na superfície.
+- **Cópias** aparecem de novo, com S1, S2… A estrela que você clica é a mesma do mapa.
+- **Quem você não tem** continua no céu, acima, apagado.
 
-## Parte 2 · O mergulho
+## Os três momentos
 
-A passagem entre céu e mar é um movimento só, sem troca de tela:
+### 1. Descer do céu ao mar
 
-1. A câmera inclina (o Céu já faz isso) e o horizonte sobe por baixo das constelações.
-2. As estrelas que você tem se soltam e caem, cada uma no ponto da sua onda. Quem você não tem fica.
-3. Cada queda faz um anel na água, e o cometa sobe dali.
+Ao escolher Convocações (tecla 4), o horizonte sobe, as estrelas que você tem caem cada uma no seu
+ponto e fazem um anel na água. As outras ficam no céu. Esc faz o caminho inverso.
 
-Subir faz o caminho inverso. Rolar para baixo com o céu todo enquadrado também leva ao mar.
+### 2. A 5★ vem à tona
 
-## Parte 3 · A onda quebra
+- **Importou e veio 5★?** O app oferece "Ver o que veio" e mostra **só o mergulho novo**. É a parte
+  mais forte do recurso, porque acontece com você no dia.
+- **Reviver** toca a história toda: o contador corre, a luz some conforme desce e a 5★ rompe a
+  superfície com o retrato. Cada mergulho dura de 1 a 3 s, conforme a profundidade. Seus 12
+  mergulhos dão uns 35 s. Dá para pausar, pular e acelerar.
+- **Clicar num retrato** toca só o mergulho dele.
+- **Reduzir movimento:** tudo aparece pronto, sem queda nem luz.
 
-O momento da 5★, em três situações:
+### 3. Onde você está agora
 
-- **Reviver** (▶): toca a sua história. O contador de tiros corre, a onda incha e a água escurece
-  perto do pity máximo. Na 5★, um corte de silêncio, a coluna de luz e o cometa abre com o
-  retrato. O ritmo segue o custo: 73 tiros demoram e apertam; 2 tiros assustam.
-- **Importação nova:** quando você importa e veio 5★, o app abre na onda certa e mostra
-  **só o que é novo**. É o melhor momento do recurso, porque acontece com você na hora.
-- **Clicar num cometa** repete só a onda dele.
+O mergulho aberto mostra a profundidade atual e se a próxima é garantida ou 50/50. Uma marca
+mostra **até onde a sua Astrite leva**, com o saldo do planejador. Se ela passa do fundo, a próxima
+5★ está coberta. Sem chance estimada e sem previsão de sorte.
 
-Clique ou Esc pula. Com "Reduzir movimento", o cometa aparece direto, sem coluna de luz.
+## Mexer
 
-**Para mostrar aos outros:** "Salvar imagem" gera um PNG do trecho visível, sem controles e sem o
-número da conta. É o tipo de imagem que rendeu 38 mil visualizações naquele post.
+- Arrastar ou rolar anda no tempo; Ctrl + roda aproxima; ← → pulam de 5★ em 5★.
+- Mouse num retrato: data, custo, soma com a perda anterior, 50/50 e os 4★ do mergulho.
+- Clique seleciona, Enter abre a ficha, Esc sobe para o céu.
+- Embaixo, o perfil do mar inteiro numa faixa fina. Arrastar nela navega.
+- **Salvar imagem:** o trecho visível em PNG, sem controles e sem o número da conta.
 
-## Parte 4 · A próxima onda
+## Sem histórico
 
-À direita de hoje, o mar continua em pontilhado:
+Muita gente que abre a web nunca importou nada, então o recurso não pode ser uma tela vazia:
 
-- **Onda em formação:** o pity atual e se a próxima 5★ é garantida ou 50/50.
-- **Até onde a sua Astrite leva:** uma marca com os tiros que você tem no planejador, contra o
-  pior caso.
-- **Banners que vêm:** nascem no horizonte com data, só se a agenda trouxer. **Hoje ela não traz
-  nenhum:** termina na 3.8, encerrada em 20/12. Nesse caso o horizonte fica vazio e diz por quê.
-
-Não há previsão de sorte nem chance inventada, só pior caso e saldo.
-
-## Parte 5 · O Céu respira
-
-Numa janela de 1024 px, a barra de cima, o Observatório, "O céu agora", o trilho e o zoom cobrem
-perto de metade do mapa, e as camadas aparecem em dois lugares.
-
-- **Um lugar só para as camadas.** São 17, em três grupos: *o céu* (constelações, órbitas…),
-  *a minha conta* (névoa, banners, meus times…) e *da estrela em foco* (equipe, armas, farm…).
-- **Painel só com assunto.** "O céu agora" recolhe sem estrela em foco e volta ao clicar numa.
-- **Os controles recuam** depois de alguns segundos sem mexer e voltam no primeiro movimento.
+- **Sem importação:** o mar mostra as estreias da agenda de banners, cada 5★ saindo da água na sua
+  data, sem mergulho. A frase diz o que falta: "Importe o histórico para ver quanto custou."
+- **Com tiros e sem 5★:** só o mergulho aberto.
+- **Arte que faltou no sync:** cauda na cor do elemento, com o nome.
+- **Celular:** o mesmo mar, com o dedo.
 
 ## O que sai
 
-- **A espiral** (`galaxy.rs`): a Maré responde às mesmas perguntas e mais uma, a do custo.
-- **"Reviver convocações" com meteoros:** vira o Reviver da Maré. As crateras no Céu continuam.
-- **O painel duplicado de camadas** no Observatório.
-
-O saldo é menos botões do que hoje.
-
-## Estados difíceis
-
-| Situação | O que acontece |
-|---|---|
-| Sem histórico importado | Mar parado, só com a linha d'água, e o botão de importar. Nenhuma onda de exemplo |
-| Histórico sem 5★ | Só a onda em formação, com o pity |
-| Arte que faltou no sync | Cometa na cor do elemento, com o nome |
-| Várias contas | Usa a conta escolhida no Convene |
-| Celular | Mesmo mar, arrasto com o dedo, um banner por vez |
-| Sem GPU | Água em linhas simples, com os mesmos dados |
+- **A espiral** (`galaxy.rs`, 640 linhas). Ela mostra quando você convocou; a data continua na
+  Maré, e o volume por período continua em Convene → Linha do tempo.
+- **"Reviver convocações" com meteoros.** As crateras no Céu ficam.
 
 ## Como fica no código
 
-- Novo `views/sky/tide.rs`, no lugar de `galaxy.rs`. As ondas são uma função pura do histórico,
-  testável sem tela.
-- Já existem e são reaproveitados: `convene::pool_stats` (custo, 50/50 e pity), `depth.rs`
-  (inclinação), as posições por arranjo do `canvas.rs`, `new_in_last_import` e o planejador.
-- A água é um shader novo no `gpu.rs`. O retrato no cometa é uma malha com textura.
-- Links antigos com o modo Convocações passam a abrir a Maré.
+- Novo `views/sky/tide.rs` no lugar de `galaxy.rs`. O cálculo dos mergulhos fica separado do
+  desenho e é testado com um histórico de exemplo: custo, soma com a perda, começo desconhecido e
+  banner sem 5★.
+- `convene::pool_stats` já dá custo, 50/50, garantia e pity. O planejador já dá o saldo. O aviso de
+  importação parte de `new_in_last_import`, que hoje conta os tiros e não diz quais são.
+- Links antigos do modo Convocações passam a abrir a Maré.
+- A água é um shader no `gpu.rs`. Sem GPU, vira linhas simples com os mesmos dados.
 
-**Maior risco:** a água parecer enfeite. A regra é que só há onda onde houve tiro, e o movimento
-de fundo é mínimo. O segundo risco é o corte do retrato: a cauda precisa mostrar o rosto em todos
-os Resonators, então confiro um por um antes de fechar o formato.
+## Riscos
+
+| Risco | Como evito |
+|---|---|
+| A água virar enfeite | A linha do mergulho é o gráfico. A água em volta quase não se mexe e fica parada fora de foco |
+| O corte esconder o rosto | Testo o formato com todos os Resonators antes de fechar |
+| Ficar ilegível com muitas 5★ | Testo com 100 mergulhos, e de longe os retratos viram só estrelas |
+| Pesar | O F3 antes e depois. O Céu usa cerca de 1 ms por quadro; o limite é 2 ms |
 
 ## Ordem
 
-1. **Maré parada**, com os seus dados: ondas, cometas, reflexo, mouse e navegação.
-   **Paro aqui para você ver**, porque é onde o desenho acerta ou erra.
-2. **Mergulho** e **a onda quebra**, com Reviver, importação nova e imagem.
-3. **A próxima onda.**
-4. **O Céu respira.** É independente e pode vir antes, se preferir.
+1. **O mar parado, com os seus dados.** Mergulhos, retratos, arcos, mouse e navegação.
+   **Paro aqui para você ver no app.** Só sigo se você ler a sua história sem precisar de legenda.
+2. **A 5★ vem à tona:** Reviver, importação nova e imagem.
+3. **Descer do céu ao mar** e a marca da Astrite.
 
-Cada etapa fecha com:
+A espiral só é apagada no fim da etapa 1, com a sua aprovação.
 
-- os testes das ondas;
-- o F3 comparado com hoje (o Céu usa cerca de 1 ms por quadro);
-- a conferência na web com dados reais e com "Reduzir movimento".
+A etapa 1 mexe em arquivos do Céu que têm mudanças abertas de outra sessão (`sky.rs`, `canvas.rs`,
+`feats.rs`, `hud.rs`, `astrolabe.rs`). Começa depois que elas forem commitadas.
 
-Há mudanças abertas de outra sessão em `sky.rs`, `canvas.rs`, `feats.rs`, `hud.rs` e
-`astrolabe.rs`. A etapa 1 começa depois que elas forem commitadas.
+## Fora deste plano
 
-## Fora desta proposta
+- **O Céu respira** (menos painéis cobrindo o mapa e as 17 camadas num lugar só). Continua valendo,
+  mas não depende da Maré e merece um plano próprio.
+- **Som e exportar vídeo.** Pedem bibliotecas novas. Só depois da Maré pronta.
 
-- **Som.** Uma nota por tiro combinaria com o jogo, mas pede uma biblioteca de áudio e bom gosto
-  de mixagem. Fica para depois da Maré pronta.
-- **Exportar vídeo.** Na web o navegador grava; no Windows seria preciso embutir um codificador.
+## O que mudou da v1
 
-## O que preciso de você
-
-1. **A espiral sai?** Recomendo que sim: manter as duas deixaria dois recursos para a mesma coisa.
-2. **O cometa agrada**, ou prefere outra forma para o retrato?
-3. **Começo pela Maré ou por "O Céu respira"?** Recomendo a Maré.
+| v1 | Problema | v2 |
+|---|---|---|
+| Onda = custo, cometa = quanto faltava para 80 | Um em cima do outro somava sempre 80: o topo sairia reto | O custo é a profundidade; o retrato fica do outro lado da água |
+| Altura do retrato só pela sorte | 10 dos seus 14 retratos ficariam minúsculos | Tamanho mínimo com o rosto inteiro |
+| "Anna em 2 tiros" como sorte | Ela era garantida pela Jianxin perdida | O arco liga as duas e mostra 75 |
+| Reflexo partido no 50/50 perdido | Disputava o lugar da água com o resto | Rachadura, que o Céu já usa |
+| Vários banners em planos de fundo | Linhas se cruzando sem leitura | Um banner por vez |
+| Mar vazio sem importação | A maioria na web veria nada | Estreias da agenda |
+| Banners futuros no horizonte | A agenda atual não traz nenhum | Cortado |
+| Cinco partes, com a limpeza do Céu junto | Grande demais para aprovar de uma vez | Três etapas, com parada na primeira |
