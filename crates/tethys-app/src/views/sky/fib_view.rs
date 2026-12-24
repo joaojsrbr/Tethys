@@ -313,7 +313,7 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
     if settled && st.fib.zoom() < 1.6 && st.fib.grab.is_none() {
         let stars: Vec<Star> = bodies.iter().zip(&spots).map(|(b, s)| Star { r: b.r, tl: Pos2::ZERO, syn: Pos2::ZERO, el: Pos2::ZERO, size: s.r, color: b.color, here: 1.0, delay: 0.0 }).collect();
         let at: Vec<Pos2> = st.fib.orbs.iter().zip(&spots).map(|(o, s)| if o.live() { s.at } else { Pos2::new(-1e4, -1e4) }).collect();
-        meteor(ui, &p, st, area, t, reduced, alive * w_on, &stars, &at, |id| stars.iter().position(|s| s.r.id == id));
+        meteor(ui, &p, st, area, t, reduced, alive * w_on, &stars, &at, |i| stars[i].size, |id| stars.iter().position(|s| s.r.id == id));
     }
 
     // --- O sistema da estrela em foco ---
@@ -441,7 +441,7 @@ fn enter(ctx: &egui::Context, cx: &Ctx, lib: &Library, st: &mut SkyState, fd: &A
     st.tour = None;
     st.route = None;
     st.weapon = None;
-    st.meteor = None;
+    st.news.hush(t);
     st.hole_click = None;
     st.feats.picking = None;
     st.follow = None;

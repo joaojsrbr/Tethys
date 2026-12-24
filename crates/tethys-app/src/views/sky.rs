@@ -228,14 +228,15 @@ impl Mode {
 
 /// Aurora do Céu vivo: duas cortinas de luz no alto do céu, ondulando devagar. Cada cortina é uma
 /// faixa de malha com a borda de baixo acesa e a de cima sumindo; dobras de brilho correm ao
-/// longo dela. `t` parado (movimento reduzido) congela as ondas; `w` é o peso da camada.
-fn aurora(p: &egui::Painter, rect: Rect, pan: Vec2, t: f32, w: f32) {
+/// longo dela. `t` parado (movimento reduzido) congela as ondas; `w` é o peso da camada, e `tints` as
+/// cores de quem está em banner.
+fn aurora(p: &egui::Painter, rect: Rect, pan: Vec2, t: f32, w: f32, tints: [Color32; 3]) {
     if w <= 0.01 {
         return;
     }
     const N: u32 = 72;
     // (altura da base no céu, intensidade, cor A, cor B, fase)
-    let curtains = [(0.16_f32, 1.0_f32, ROUTE, SYN, 0.0_f32), (0.25, 0.65, SYN, WEP, 2.4)];
+    let curtains = [(0.16_f32, 1.0_f32, tints[0], tints[1], 0.0_f32), (0.25, 0.65, tints[1], tints[2], 2.4)];
     for (base, gain, ca, cb, ph) in curtains {
         let mut m = egui::Mesh::default();
         for k in 0..=N {
@@ -519,9 +520,8 @@ pub struct SkyState {
     sugg: usize,
     /// Preferências já lidas do disco nesta sessão.
     prefs_loaded: bool,
-    /// Estrela cadente do modo Céu: início, de onde vem e em qual estrela cai.
-    meteor: Option<(f64, Pos2, u32)>,
-    next_meteor: f64,
+    /// O que o Céu vivo tem para contar.
+    news: ambience::News,
     /// Buraco negro: estrelas jogadas nele, esquecidas resgatadas e as transições (id → início,
     /// entrando?).
     swallowed: Vec<u32>,
@@ -649,8 +649,7 @@ impl Default for SkyState {
             sugg_open: false,
             sugg: 0,
             prefs_loaded: false,
-            meteor: None,
-            next_meteor: 6.0,
+            news: ambience::News::default(),
             swallowed: vec![],
             rescued: vec![],
             fig_focus: None,
@@ -1091,6 +1090,7 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
     let insp_w = if compact { area.width() - 32.0 } else { 332.0 };
     let side = if compact { 0.0 } else { (insp_w + 16.0) * pk };
     cast::update(ui, cx, &lib, st, area);
+    ambience::update(ui, cx, &lib, st, now);
     let (edge, bm) = if compact { (20.0, 116.0) } else { (56.0, 64.0) };
     // Os botões de cima e a resposta da lente; o céu começa embaixo deles.
     let top = area.top() + if compact { 132.0 } else { 116.0 };
@@ -1105,6 +1105,7 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
     st.blocked.clear();
     st.blocked.extend(ui.ctx().data(|d| d.get_temp::<Rect>(egui::Id::unique(crate::sidebar::DOCK_RECT))).filter(|r| area.intersects(*r)));
     st.blocked.extend(plate);
+    ambience::answer(ui, &lib, st, now);
     // Cartão do céu: sem controles por cima, só o título.
     let fd = feats::data(ui.ctx(), cx, &lib);
     let hist = meta::history(ui.ctx(), cx, &lib);

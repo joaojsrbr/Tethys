@@ -82,8 +82,8 @@ pub(super) fn start(st: &mut SkyState, now: f64, auto: bool) {
     st.feats.picking = None;
     st.feats.compare = None;
     st.feats.well_open = false;
-    st.meteor = None;
-    st.rest =Some(Rest { line: None, k: 0, t0: now, began: now, moved: 0.0, auto, back });
+    st.news.hush(now);
+    st.rest = Some(Rest { line: None, k: 0, t0: now, began: now, moved: 0.0, auto, back });
 }
 
 /// A câmera parte para a pessoa `k`. Quem estava em cena volta para dentro da estrela.
@@ -101,8 +101,8 @@ fn go(st: &mut SkyState, k: usize, now: f64) {
     }
 }
 
-/// Nada aberto que alguém possa estar lendo: só então o céu descansa sozinho.
-fn calm(ctx: &egui::Context, st: &SkyState) -> bool {
+/// Nada aberto que alguém possa estar lendo: só então o céu descansa sozinho, ou conta uma notícia.
+pub(super) fn calm(ctx: &egui::Context, st: &SkyState) -> bool {
     let dock = ctx.data(|d| d.get_temp::<f32>(egui::Id::unique(crate::sidebar::MENU_K))).unwrap_or(0.0) > 0.0;
     let reading = dock || st.details || st.menu_open || st.layers_open || st.legend_open || st.sys.w > 0.0 || !st.query.is_empty() || ctx.text_edit_focused();
     let busy = st.game.is_some() || st.tour.is_some() || st.astro.is_some() || st.grav.hold.is_some() || st.cast.landing() || st.chrono.is_some_and(|c| c.playing);
@@ -173,7 +173,7 @@ fn still(ctx: &egui::Context, st: &mut SkyState) {
 fn wake(ui: &egui::Ui, st: &mut SkyState, now: f64) {
     let Some(r) = st.rest.take() else { return };
     st.idle_t = now;
-    st.next_meteor = st.next_meteor.max(now + 6.0);
+    st.news.hush(now);
     flag(ui.ctx(), false);
     // A tecla que acordou o céu não vira atalho (L não troca de lente etc.).
     ui.ctx().input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Key { .. } | egui::Event::Text(_))));

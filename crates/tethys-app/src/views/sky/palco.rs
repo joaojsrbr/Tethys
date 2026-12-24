@@ -384,6 +384,42 @@ fn palco_parado_em_elementos_e_convocacoes_ele_descansa() {
     descansa(&[(1440.0, 900.0), (390.0, 844.0)], &[Key::Num3, Key::Num4]);
 }
 
+/// Parado, o céu conta uma notícia de alguém à vista, e clicar nela abre o aro dessa pessoa. Mexendo o
+/// mouse, nada cai; e ninguém é contado duas vezes.
+#[test]
+#[ignore]
+fn palco_ceu_vivo_conta_cada_noticia_uma_vez() {
+    for (w, h) in [(1440.0, 900.0), (390.0, 844.0)] {
+        let mut p = Palco::new(w, h);
+        let view = Rect::from_min_size(Pos2::ZERO, p.size);
+        for k in 0..40 {
+            p.mouse(pos2(8.0 + (k % 2) as f32 * 3.0, h / 2.0));
+            p.run(0.3);
+            assert_eq!(p.st.news.told_now(), None, "{w}: com o mouse andando, o céu escuta");
+        }
+        let mut told = vec![];
+        for _ in 0..3 {
+            let mut left = 40;
+            while p.st.news.told_now().is_none() && left > 0 {
+                p.run(0.5);
+                left -= 1;
+            }
+            let (id, at) = p.st.news.told_now().unwrap_or_else(|| panic!("{w}: uma notícia depois de {told:?}"));
+            assert!(view.contains_rect(at), "{w}: a notícia de {id} cabe no quadro ({at:?})");
+            assert!(!told.contains(&id), "{w}: {id} outra vez");
+            assert_eq!(p.st.sel, None);
+            told.push(id);
+            p.tap(at.center());
+            p.run(0.3);
+            assert_eq!((p.st.sel, p.st.news.told_now()), (Some(id), None), "{w}: o clique abre o aro, e a notícia sai");
+            p.run(1.0);
+            p.key(Key::Escape);
+            p.run(1.5);
+            assert_eq!(p.st.sel, None);
+        }
+    }
+}
+
 fn descansa(sizes: &[(f32, f32)], keys: &[Key]) {
     for &(w, h) in sizes {
         for &key in keys {

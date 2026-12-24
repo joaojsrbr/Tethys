@@ -55,6 +55,10 @@ pub(super) enum Why {
     Wished(Option<i64>),
     Debut,
     Banner(Option<i64>),
+    /// Tem banner marcado: quando começa (unix, s).
+    Soon(i64),
+    /// Quantos guias com time ganhou desde o sync anterior.
+    Rising(i32),
     Recent,
     Newest,
     /// Só no descanso: a estrela-guia de uma constelação, e quem subiu em Convocações.
@@ -63,13 +67,20 @@ pub(super) enum Why {
 }
 
 impl Why {
-    fn text(self, graph: Option<&Synergy>) -> String {
+    /// É novidade (algo mudou), e não só uma apresentação.
+    pub fn urgent(self) -> bool {
+        matches!(self, Why::Arrived | Why::Wished(_) | Why::Debut | Why::Banner(_) | Why::Soon(_) | Why::Rising(_))
+    }
+
+    pub fn text(self, graph: Option<&Synergy>) -> String {
         let until = |e: Option<i64>| e.map(|e| format!(" até {}", feats::ddmm(e))).unwrap_or_default();
         match self {
             Why::Arrived => "Chegou na sua conta desde a última visita".into(),
             Why::Wished(e) => format!("Está nos seus desejos e em banner{}", until(e)),
             Why::Debut => "Estreia no jogo".into(),
             Why::Banner(e) => format!("Em banner agora{}", until(e)),
+            Why::Soon(t) => format!("Banner marcado para {}", feats::ddmm(t)),
+            Why::Rising(n) => format!("Ganhou {} desde o último sync", super::plural(n.max(0) as usize, "guia", "guias")),
             Why::Recent => "A última ficha que você abriu".into(),
             Why::Newest => "A chegada mais recente da biblioteca".into(),
             Why::Guide(g) => graph.and_then(|x| x.groups.get(g)).map_or_else(String::new, |x| format!("Estrela-guia de {} · {}", x.2, super::plural(x.1.len(), "estrela", "estrelas"))),
@@ -85,9 +96,14 @@ pub(super) struct Motives {
     pub wished: Vec<(u32, Option<i64>)>,
     pub debut: Vec<u32>,
     pub banner: Vec<(u32, Option<i64>)>,
+    pub soon: Vec<(u32, i64)>,
+    pub rising: Vec<(u32, i32)>,
     pub recent: Option<u32>,
     pub newest: Option<u32>,
 }
+
+/// Quantos dos que mais ganharam guias são notícia.
+const TOP_RISING: usize = 3;
 
 /// O protagonista: o primeiro motivo com alguém. Empate muda a cada visita.
 pub(super) fn choose(m: &Motives, visit: u32) -> Option<(u32, Why)> {
@@ -107,7 +123,14 @@ fn motives(cx: &Ctx, lib: &Library, st: &SkyState, d: &feats::Data, debut: &[u32
     use tethys_sync::convene::When;
     let known = |id: &u32| lib.resonator(*id).is_some();
     let banner: Vec<(u32, Option<i64>)> = lib.resonators.iter().filter_map(|r| if let Some(When::Open(b)) = d.when(r) { Some((r.id, b.end)) } else { None }).collect();
+    let mut soon: Vec<(u32, i64)> = lib.resonators.iter().filter_map(|r| if let Some(When::Next(b)) = d.when(r) { Some((r.id, b.start)) } else { None }).collect();
+    soon.sort_by_key(|x| (x.1, x.0));
+    let mut rising: Vec<(u32, i32)> = d.trend.iter().filter(|(id, n)| **n > 0 && known(id)).map(|(id, n)| (*id, *n)).collect();
+    rising.sort_by_key(|x| (std::cmp::Reverse(x.1), x.0));
+    rising.truncate(TOP_RISING);
     Motives {
+        soon,
+        rising,
         arrived: d.newcomers.iter().copied().filter(known).collect(),
         wished: banner.iter().copied().filter(|b| d.wishes.contains(&b.0) && !d.roster.has(b.0)).collect(),
         debut: fresh(cx, lib, debut).into_iter().filter(|id| !st.new_seen.contains(id)).collect(),
@@ -131,6 +154,8 @@ fn everyone(m: &Motives) -> Vec<(u32, Why)> {
     all.extend(m.wished.iter().map(|(id, e)| (*id, Why::Wished(*e))));
     all.extend(m.debut.iter().map(|id| (*id, Why::Debut)));
     all.extend(m.banner.iter().map(|(id, e)| (*id, Why::Banner(*e))));
+    all.extend(m.soon.iter().map(|(id, t)| (*id, Why::Soon(*t))));
+    all.extend(m.rising.iter().map(|(id, n)| (*id, Why::Rising(*n))));
     all.extend(m.recent.map(|id| (id, Why::Recent)));
     all.extend(m.newest.map(|id| (id, Why::Newest)));
     once(all)
@@ -162,6 +187,13 @@ pub(super) fn parade(ctx: &egui::Context, cx: &Ctx, lib: &Library, st: &SkyState
     if mode == Mode::Timeline {
         all.sort_by_key(|x| std::cmp::Reverse(lib.resonator(x.0).map(|r| r.source_order)));
     }
+    all
+}
+
+/// As notícias do Céu vivo (`ambience`): os mesmos motivos, menos a última ficha aberta, que você já sabe.
+pub(super) fn news(ctx: &egui::Context, cx: &Ctx, lib: &Library, st: &SkyState) -> Vec<(u32, Why)> {
+    let mut all = parade(ctx, cx, lib, st);
+    all.retain(|x| x.1 != Why::Recent);
     all
 }
 
@@ -824,7 +856,7 @@ mod tests {
     use super::*;
 
     fn all() -> Motives {
-        Motives { arrived: vec![1, 2], wished: vec![(3, Some(0))], debut: vec![4], banner: vec![(3, Some(0)), (5, None)], recent: Some(6), newest: Some(7) }
+        Motives { arrived: vec![1, 2], wished: vec![(3, Some(0))], debut: vec![4], banner: vec![(3, Some(0)), (5, None)], recent: Some(6), newest: Some(7), ..Default::default() }
     }
 
     #[test]
@@ -856,6 +888,9 @@ mod tests {
         let ids: Vec<u32> = everyone(&all()).iter().map(|x| x.0).collect();
         assert_eq!(ids, [1, 2, 3, 4, 5, 6, 7]);
         assert_eq!(everyone(&all())[2].1, Why::Wished(Some(0)), "quem está nos desejos e em banner entra pelo desejo");
+        let more = everyone(&Motives { soon: vec![(5, 0), (8, 0)], rising: vec![(8, 2), (9, 3)], ..all() });
+        assert_eq!(more.iter().map(|x| x.0).collect::<Vec<_>>(), [1, 2, 3, 4, 5, 8, 9, 6, 7], "o que vem e quem sobe, antes das apresentações");
+        assert_eq!(more[5].1, Why::Soon(0));
         assert!(everyone(&Motives::default()).is_empty());
     }
 
@@ -863,6 +898,8 @@ mod tests {
     fn o_motivo_diz_ate_quando() {
         assert_eq!(Why::Banner(Some(0)).text(None), "Em banner agora até 01/01");
         assert_eq!(Why::Banner(None).text(None), "Em banner agora");
+        assert_eq!(Why::Soon(0).text(None), "Banner marcado para 01/01");
+        assert_eq!(Why::Rising(1).text(None), "Ganhou 1 guia desde o último sync");
     }
 
     #[test]

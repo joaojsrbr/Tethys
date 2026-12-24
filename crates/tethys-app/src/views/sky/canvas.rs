@@ -1096,9 +1096,9 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
             crate::motion::ambient(ui.ctx(), 33);
         }
     }
-    milky_way(ui, &p, rect, pan, now, reduced, w_amb);
-    // Em Convocações ela cairia em cima dos números.
-    let fallen = if st.mode.dated() { None } else { meteor(ui, &p, st, rect, t_now, reduced, w_amb, &stars, &screen, idx_of) };
+    milky_way(ui, &p, &st.news, rect, pan, now, reduced, w_amb);
+    let seen_size = |i: usize| egui::lerp(stars[i].size * grow..=faces[i].1, faces[i].0);
+    let fallen = meteor(ui, &p, st, rect, t_now, reduced, w_amb, &stars, &screen, seen_size, idx_of);
     // --- O que cada arranjo desenha atrás das estrelas (no sistema de alguém, recua com o céu) ---
     let back = 1.0 - 0.94 * w_sys;
     // Linha do tempo: uma faixa por elemento e, embaixo, de quem a quem.

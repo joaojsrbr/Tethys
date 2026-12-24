@@ -454,7 +454,7 @@ fn body(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, s: &m
 }
 
 /// A cauda de luz de quem chega: larga e acesa junto do corpo, some para trás, com a borda macia.
-fn tail(p: &egui::Painter, path: &[Pos2], half: f32, col: Color32, a: f32) {
+pub(super) fn tail(p: &egui::Painter, path: &[Pos2], half: f32, col: Color32, a: f32) {
     if path.len() < 2 || a <= 0.0 {
         return;
     }
