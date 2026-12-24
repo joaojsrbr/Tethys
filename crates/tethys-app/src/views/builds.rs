@@ -8,7 +8,7 @@
 //! - **Biblioteca** (folha larga sobre a bancada): todos os ecos equipáveis, as armas do tipo ou
 //!   os Resonators, com busca e filtros. Abre ao clicar num encaixe vazio ou em "Escolher eco".
 //!
-//! Dados: build do guia mais curtido (guias da Kuro, `ResonatorDetail::build`) e o sistema de
+//! Dados: a build do guia escolhido ou do mais curtido (guias da Kuro, `views::guides`) e o sistema de
 //! ecos (tabelas do cliente, `Library::echo_system`). O que é seu fica no `conta.db` (`builds`).
 
 mod bench;
@@ -88,8 +88,13 @@ impl BuildsState {
         let es = lib.echo_system.as_ref();
         self.saved.retain(|id, d| {
             tidy(d);
-            let guide = store.detail(*id).and_then(|x| x.build.clone());
-            *d != draft_of(&Saved::default(), lib, es, guide.as_ref(), *id)
+            let list = store.detail(*id).map(|x| with_build(&x)).unwrap_or_default();
+            // Antes de a build lembrar o guia, ela só podia ter saído do mais curtido.
+            if d.guide.is_none() && d.base.is_some() {
+                d.guide = list.first().map(|g| g.guide_id);
+            }
+            let guide = list.iter().find(|g| Some(g.guide_id) == d.guide).or(list.first());
+            *d != draft_of(&Saved::default(), lib, es, guide, *id)
         });
         self.loaded = Some(dir.to_path_buf());
     }
@@ -136,6 +141,8 @@ pub struct Env<'a> {
     pub r: &'a tethys_sync::model::Resonator,
     pub detail: Option<Arc<ResonatorDetail>>,
     pub guide: Option<GuideBuild>,
+    /// Os guias entre os quais dá para trocar.
+    pub guides: Vec<GuideBuild>,
     pub base: Draft,
     pub pool: Vec<&'a Echo>,
     pub now: f64,
@@ -154,6 +161,19 @@ impl Env<'_> {
         let from_costs = self.detail.as_ref().and_then(|d| d.skill_costs.iter().map(|c| c.level).max());
         let from_guide = self.guide.as_ref().and_then(|g| g.skills.iter().filter_map(|s| s.level).max());
         from_costs.or(from_guide).unwrap_or(10).max(1)
+    }
+}
+
+/// Os guias que trazem a formação de ecos (o que Builds usa de base), do mais curtido ao menos.
+fn with_build(d: &ResonatorDetail) -> Vec<GuideBuild> {
+    guides::all(d).iter().filter(|g| !g.echoes.is_empty()).cloned().collect()
+}
+
+/// O guia da build de um Resonator: o de onde a sua saiu ou, sem build sua, o escolhido.
+fn guide_of<'a>(ctx: &egui::Context, saved: &Saved, list: &'a [GuideBuild], id: u32) -> Option<&'a GuideBuild> {
+    match saved.get(&id) {
+        Some(d) => list.iter().find(|g| Some(g.guide_id) == d.guide).or(list.first()),
+        None => guides::picked(ctx, id, list),
     }
 }
 
@@ -328,11 +348,12 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState) {
     let Some(r) = st.sel.and_then(|id| lib.resonator(id)) else { return };
     let detail = cx.store.detail(r.id);
     let es = lib.echo_system.as_ref();
-    let guide = detail.as_ref().and_then(|d| d.build.clone());
+    let list = detail.as_ref().map(|d| with_build(d)).unwrap_or_default();
+    let guide = guide_of(ui.ctx(), &st.saved, &list, r.id).cloned();
     let mut d = draft_of(&st.saved, &lib, es, guide.as_ref(), r.id);
     let fresh = draft_of(&Saved::default(), &lib, es, guide.as_ref(), r.id);
     let base = draft::base_of(&lib, es, guide.as_ref(), &d);
-    let env = Env { lib: &lib, es, r, detail, guide, base, pool: draft::pool(&lib), now, reduced: theme::reduced(ui.ctx()) };
+    let env = Env { lib: &lib, es, r, detail, guide, guides: list, base, pool: draft::pool(&lib), now, reduced: theme::reduced(ui.ctx()) };
     let before = d.clone();
 
     // Teclado: Esc limpa a busca da folha, depois a fecha (ou volta ao personagem); ↑/↓ trocam de
@@ -391,9 +412,24 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState) {
     }
 
     tidy(&mut d);
-    if d == fresh {
+    let swapped = env.guides.iter().find(|g| d.guide != env.guide.as_ref().map(|x| x.guide_id) && Some(g.guide_id) == d.guide);
+    if let Some(g) = swapped {
+        // Guia trocado no cabeçalho: é o escolhido também na ficha. Sem nada seu por cima, a build
+        // acompanha o guia em vez de ficar guardada.
+        guides::pick(ui.ctx(), r.id, &env.guides, g.guide_id);
+        if d == draft_of(&Saved::default(), &lib, es, Some(g), r.id) {
+            st.saved.remove(&r.id);
+        } else {
+            st.saved.insert(r.id, d);
+        }
+        st.sel_t0 = now;
+    } else if d == fresh {
         // Igual à do guia deixa de ser sua: volta a acompanhar o guia.
-        st.saved.remove(&r.id);
+        if st.saved.remove(&r.id).is_some() {
+            if let Some(g) = &env.guide {
+                guides::pick(ui.ctx(), r.id, &env.guides, g.guide_id);
+            }
+        }
     } else if d != before {
         st.saved.insert(r.id, d);
     }
@@ -411,7 +447,7 @@ fn list_order(lib: &Library) -> Vec<u32> {
 }
 
 /// Sonatas da build (a sua, se editou; senão a do guia), até duas.
-fn row_sets(st: &BuildsState, cx: &Ctx, id: u32) -> Vec<u32> {
+fn row_sets(ctx: &egui::Context, st: &BuildsState, cx: &Ctx, id: u32) -> Vec<u32> {
     let mut out: Vec<u32> = vec![];
     match st.saved.get(&id) {
         Some(d) => {
@@ -423,7 +459,7 @@ fn row_sets(st: &BuildsState, cx: &Ctx, id: u32) -> Vec<u32> {
         }
         None => {
             if let Some(d) = cx.store.detail(id) {
-                out = d.build.as_ref().and_then(|b| b.echoes.first()).map(|e| e.sets.iter().map(|s| s.0).collect()).unwrap_or_default();
+                out = guides::picked(ctx, id, &with_build(&d)).and_then(|b| b.echoes.first()).map(|e| e.sets.iter().map(|s| s.0).collect()).unwrap_or_default();
             }
         }
     }
@@ -543,7 +579,7 @@ fn resonator_row(ui: &mut egui::Ui, cx: &Ctx, st: &BuildsState, lib: &Library, i
     }
     let ar = Rect::from_center_size(pos2(rect.left() + 26.0, rect.center().y), Vec2::splat(36.0));
     avatar(ui, cx.store, ar, r.icon.as_deref(), mix(with_alpha(tint, 0.35), tint, k));
-    let sets = row_sets(st, cx, id);
+    let sets = row_sets(ui.ctx(), st, cx, id);
     let right = sets.len() as f32 * 22.0 + 6.0;
     let tx = ar.right() + S3;
     let p = ui.painter();

@@ -52,11 +52,14 @@ Observações do formato:
 
 ## Guias oficiais da Kuro — em uso (complementar)
 
-`https://guide-server.aki-game.net`, a plataforma oficial de guias (escritos pela comunidade). Liga/desliga em **Configurações → Fontes de dados** (padrão: ligada; na CLI, `--no-guides`). Usamos só ids de personagem, autor e curtidas: os títulos dos guias não têm português.
+`https://guide-server.aki-game.net`, a plataforma oficial de guias (escritos pela comunidade). Liga/desliga em **Configurações → Fontes de dados** (padrão: ligada; na CLI, `--no-guides`). De cada guia usamos os ids, o título, o idioma, o autor, as curtidas e a data. O texto livre não é usado. Em 2026-12-24: 537 guias de 62 Resonators (5 a 18 por pessoa), em inglês, japonês, coreano e chinês; nenhum em português.
 
 - `/role/avatar/list`: ids dos personagens (`roleGbId`, os mesmos ids do jogo).
 - `/introduction/list?roleGbId={id}` com o cabeçalho `x-language`: guias do personagem. Cada um traz `teammateRecommends`, duas vagas com `main` + `spares`.
-- `/introduction/info?id={guia}` (em inglês), só para o guia mais curtido → `GuideBuild` na ficha:
+- `/introduction/info?id={guia}`, um pedido por guia → `ResonatorDetail::guides` (`GuideBuild`, do mais curtido ao menos):
+  - **O servidor só responde no idioma em que o guia foi escrito.** Com outro `x-language`, `data` vem `null`. O idioma sai da lista (o texto com `introductionName` preenchido).
+  - Os nomes de atributo e de habilidade vêm nesse idioma, então usamos o `gbId`, igual em todos: a propriedade do jogo seguida do tipo (`81` = 8, Taxa crít.; `100022` = 10002 em %; nas metas, `7-1` = ATQ).
+  - A lista traz `modifiedAt`: o guia que não mudou desde o último sync vem da `raw/`, sem ir à rede.
   - formações de ecos (custos de cada encaixe, atributo principal, eco principal e sonatas com o número de peças);
   - armas na ordem do guia, metas de atributo e a ordem de evolução das habilidades;
   - autor, curtidas, quantos guias e a data da última edição.
@@ -67,9 +70,8 @@ Observações do formato:
   - autor e curtidas desse guia;
   - quantos guias existem;
   - `presence`, em quantos guias cada colega aparece.
-- A UI mostra "Equipe recomendada" no topo da seção **Equipe e armas**. Ids que a biblioteca não tem (algumas variantes do Rover) ficam de fora.
+- A ficha mostra "Guias da comunidade" no topo da seção **Equipe e armas**, com o mais curtido selecionado. O escolhido monta a equipe e a build, e é o ponto de partida em Builds. Equipes, Céu e Echoes seguem o mais curtido de cada um. Ids que a biblioteca não tem (algumas variantes do Rover) ficam de fora.
 - "O que a equipe cobre" soma as funções oficiais (`tags` da Encore) dos três membros. Não é dado desta fonte, só o cruzamento das duas.
-- Em 2026-12-08: 58 dos 61 Resonators têm equipe.
 
 ## Tabelas do jogo (sistema de ecos) — em uso
 

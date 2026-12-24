@@ -25,7 +25,7 @@ página (tethys.wasm)                         Web Worker (tethys-worker.wasm)
   2. O que faltou é baixado em paralelo (12 por vez).
   3. A coleta roda de novo, até não faltar nada (umas 4 rodadas).
 - **Guias da Kuro:** o servidor deles não aceita pedidos de outro site.
-  - O `web.yml` roda `scripts/web-guides.js` depois do build e publica uma cópia em `guides/`. A cópia tem só ids, curtidas, titulares, reservas e autor, sem o texto dos guias (~300 KB). Para o guia mais curtido de cada Resonator ela também guarda `info-{id}.json`, só com a build (ecos, sonatas, armas, metas e habilidades), que alimenta a tela Builds.
+  - O `web.yml` roda `scripts/web-guides.js` depois do build e publica uma cópia em `guides/`. A cópia tem título, autor, idioma, curtidas, titulares e reservas de cada guia (`intro-{resonator}.json`) e a build dele (`info-{guia}.json`: ecos, sonatas, armas, metas e habilidades), sem o texto livre. São uns 540 guias e perto de um minuto de script.
   - No Worker, os pedidos ao servidor dos guias vão para essa cópia (`mirror`).
   - Ela é refeita a cada push e toda segunda-feira (agendamento do workflow).
   - Sem a cópia (ex.: `trunk serve` sem rodar o script), o sync segue sem equipes, e o buraco negro do Céu só guarda as estrelas jogadas nele.

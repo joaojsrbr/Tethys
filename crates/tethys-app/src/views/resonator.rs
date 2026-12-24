@@ -6,6 +6,8 @@
 //! cima, com o mouse perto do topo ou ao pular de seção.
 //! Todo o conteúdo vem de `details/<id>.json`; o que a fonte não trouxe aparece como indisponível.
 
+mod guide;
+
 use super::*;
 use crate::app::{Action, Ctx, View};
 use egui::{pos2, vec2, Align, Align2, FontId, Layout, Pos2};
@@ -1039,6 +1041,17 @@ fn head(ui: &mut egui::Ui, title: &str) {
     ui.add_space(S5 + S2);
     ui.label(theme::title(title, FS_READOUT));
     ui.add_space(S3);
+}
+
+/// Título de seção com a ação dela na mesma linha, encostada na direita.
+fn head_link(ui: &mut egui::Ui, title: &str, action: &str) -> egui::Response {
+    ui.add_space(S5 + S2);
+    let r = ui.horizontal(|ui| {
+        ui.label(theme::title(title, FS_READOUT));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| link(ui, &format!("{action} {}", theme::icon::ARROW_RIGHT))).inner
+    });
+    ui.add_space(S3);
+    r.inner
 }
 
 /// Botão pequeno de uma fileira em que um fica ligado (níveis do gráfico, abas do leitor).
@@ -2343,10 +2356,7 @@ fn story_reader(ui: &mut egui::Ui, page_state: &mut PageState, d: &ResonatorDeta
 /// Armas do Resonator, em três níveis: a assinatura em destaque, as outras recomendadas pelo
 /// jogo numa lista curta ao lado, e as demais do mesmo tipo num carrossel na largura toda.
 fn weapons_sec(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, r: &Resonator, d: &ResonatorDetail) {
-    if let Some(t) = &d.team {
-        team_block(ui, cx, lib, r, t);
-        ui.add_space(S5 * 1.5);
-    }
+    guide::show(ui, cx, lib, r, d);
     if called_by_block(ui, cx, lib, r) {
         ui.add_space(S5 * 1.5);
     }
@@ -2465,54 +2475,21 @@ fn weapons_sec(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, r: &Resonator, d:
     }
 }
 
-/// Equipe recomendada (guias oficiais da Kuro). Três cards altos na largura toda — o Resonator e
-/// as duas vagas — com a arte de corpo, elemento, funções oficiais e alternativas; embaixo, o que a
-/// equipe cobre (funções somadas dos três). Segue `docs/DESIGN_QUALITY.md`.
+/// A equipe do guia escolhido. Três cards altos na largura toda (o Resonator e as duas vagas) com
+/// a arte de corpo, elemento, funções oficiais e alternativas; embaixo, o que a equipe cobre
+/// (funções somadas dos três). Segue `docs/DESIGN_QUALITY.md`.
 fn team_block(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, r: &Resonator, t: &tethys_sync::model::TeamRec) {
     let find = |id: u32| lib.resonators.iter().find(|x| x.id == id);
-    let known = |slots: &[tethys_sync::model::TeamSlot]| slots.iter().any(|s| find(s.main).is_some());
-    // Time principal (guia mais curtido) e, se houver, o segundo time (outro guia, outros titulares).
-    let has2 = known(&t.second);
-    let pick_id = ui.make_persistent_id(("team_pick", r.id));
-    let pick = if has2 { ui.ctx().data(|d| d.get_temp::<usize>(pick_id)).unwrap_or(0) } else { 0 };
-    let second;
-    let t = if pick == 1 {
-        second = tethys_sync::model::TeamRec { slots: t.second.clone(), likes: t.second_likes, author: None, ..t.clone() };
-        &second
-    } else {
-        t
-    };
     // Vagas com titular conhecido na biblioteca (ids que a biblioteca não tem ficam de fora).
     let slots: Vec<(&Resonator, Vec<&Resonator>)> = t.slots.iter().filter_map(|s| Some((find(s.main)?, s.alternatives.iter().filter_map(|a| find(*a)).collect()))).collect();
     if slots.is_empty() {
         return;
     }
-    head(ui, "Equipe recomendada");
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = Vec2::splat(S2);
-        if has2 {
-            for (k, label) in ["Time principal", "Segundo time"].into_iter().enumerate() {
-                if super::chip(ui, cx.store, pick == k, None, None, label, None).clicked() {
-                    ui.ctx().data_mut(|d| d.insert_temp(pick_id, k));
-                }
-            }
-            // No celular, os dois links descem juntos (senão um deles sobra sozinho na outra linha).
-            if theme::compact(ui.ctx()) {
-                ui.end_row();
-            } else {
-                ui.add_space(S3);
-            }
-        }
-        let b = link(ui, &format!("Montar time {}", theme::icon::ARROW_RIGHT));
-        if super::action_tip(b, &format!("Abre Equipes com {} de principal", loc(&r.name)), None).clicked() {
-            cx.actions.push(Action::BuildTeam(r.id));
-        }
-        let b = link(ui, &format!("Montar build {}", theme::icon::ARROW_RIGHT));
-        if super::action_tip(b,&format!("Abre Builds com {}: ecos, sonatas, arma e habilidades do guia", loc(&r.name)), None).clicked() {
-            cx.actions.push(Action::OpenBuild(r.id));
-        }
-    });
-    ui.add_space(S3);
+    let b = head_link(ui, "Equipe do guia", "Montar esta equipe");
+    let names: Vec<&str> = slots.iter().map(|(m, _)| loc(&m.name)).collect();
+    if super::action_tip(b, &format!("Abre Equipes com {}, {}", loc(&r.name), names.join(" e ")), None).clicked() {
+        cx.actions.push(Action::NewTeam(r.id, slots.iter().map(|(m, _)| m.id).collect()));
+    }
     let seen = |id: u32| t.presence.iter().find(|(x, _)| *x == id).map_or(0, |p| p.1);
     // Colegas frequentes fora da equipe principal (vão no card do próprio Resonator).
     let in_team: Vec<u32> = slots.iter().flat_map(|(m, a)| std::iter::once(m.id).chain(a.iter().map(|x| x.id))).collect();
@@ -2558,9 +2535,8 @@ fn team_block(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, r: &Resonator, t: 
     team_matrix(ui, cx.store, lib, &team_ids, &shared_cover);
     ui.add_space(S2);
     let by = t.author.as_deref().map(|a| format!(" de {a}")).unwrap_or_default();
-    let which = if pick == 1 { "guia mais curtido com outros titulares" } else { "guia mais curtido" };
     ui.label(
-        RichText::new(format!("Fonte: {which}{by} ({}) na plataforma oficial de guias da Kuro, entre {} deste Resonator. Funções: Encore.", plural(t.likes, "curtida", "curtidas"), plural(t.guides, "guia", "guias")))
+        RichText::new(format!("Fonte: guia{by} na plataforma oficial da Kuro. A contagem no card diz em quantos dos {} deste Resonator cada colega aparece. Funções: Encore.", plural(t.guides, "guia", "guias")))
             .color(FAINT)
             .size(FS_LABEL),
     );

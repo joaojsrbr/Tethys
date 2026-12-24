@@ -17,7 +17,9 @@ tethys-sync.workspace = true
 egui = "0.38"
 # Renderizador glow (OpenGL) no lugar do wgpu padrão: mesma imagem, ~170 MB a menos de memória
 # privada (medido: 376 → 201 MB na tela de Configurações, 409 → 205 MB no catálogo).
-eframe = { version = "0.38", default-features = false, features = ["persistence", "glow", "accesskit", "clipboard", "default_fonts", "links"] }
+# `system_fonts`: autor e título de guia em chinês, japonês ou coreano saem na fonte do Windows,
+# aberta só quando um desses caracteres aparece (na web quem desenha é o navegador).
+eframe = { version = "0.38", default-features = false, features = ["persistence", "glow", "accesskit", "clipboard", "default_fonts", "links", "system_fonts"] }
 # Imagens: carregador próprio (`src/assets.rs`) lendo do tethys.db; `image` decodifica e reduz.
 image.workspace = true
 rusqlite.workspace = true

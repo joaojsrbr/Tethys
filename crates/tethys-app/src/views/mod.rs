@@ -12,6 +12,7 @@ pub mod runs;
 pub mod target;
 pub mod echoes;
 pub mod farm;
+pub mod guides;
 pub mod weapons;
 pub mod resonator;
 pub mod settings;
@@ -962,10 +963,19 @@ pub fn filter_row(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui
 pub fn text_elided(p: &egui::Painter, pos: egui::Pos2, text: &str, font: egui::FontId, color: Color32, max_w: f32) -> Rect {
     let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, color);
     job.wrap = egui::text::TextWrapping { max_width: max_w.max(10.0), max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
+    if has_han(&job.text) {
+        job.sections.iter_mut().for_each(|s| s.format.extra_letter_spacing = 1.0);
+    }
     let g = p.layout_job(job);
     let r = Rect::from_min_size(pos, g.size());
     p.galley(pos, g, color);
     r
+}
+
+/// Tem ideograma? No tamanho pequeno a fonte do sistema desenha o traço até a borda da casa, e sem
+/// folga um encosta no outro. Quem pinta dá 1 ponto entre as letras.
+pub fn has_han(s: &str) -> bool {
+    s.chars().any(|c| matches!(c, '\u{3400}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}'))
 }
 
 /// Altura do nome de um card: duas linhas, para a grade toda ficar na mesma medida.

@@ -53,11 +53,18 @@ pub fn read(dir: &Path, rel: &str) -> Option<Vec<u8>> {
 pub struct Recorder<'a> {
     inner: &'a dyn Http,
     seen: Mutex<HashMap<String, Vec<String>>>,
+    before: Option<Replay<'a>>,
 }
 
 impl<'a> Recorder<'a> {
     pub fn new(inner: &'a dyn Http) -> Self {
-        Self { inner, seen: Mutex::new(HashMap::new()) }
+        Self { inner, seen: Mutex::new(HashMap::new()), before: None }
+    }
+
+    /// Deixa as fontes consultarem ([`Http::previous`]) o que o último sync guardou em `dir`.
+    pub fn with_previous(mut self, dir: &'a Path) -> Self {
+        self.before = Replay::load(dir).ok().flatten();
+        self
     }
 
     fn note(&self, key: String, body: &[u8]) {
@@ -86,6 +93,13 @@ impl Http for Recorder<'_> {
 
     fn post_json(&self, url: &str, body: &[u8]) -> Result<Vec<u8>> {
         self.inner.post_json(url, body)
+    }
+
+    fn previous(&self, url: &str, headers: &[(&str, &str)]) -> Option<Vec<u8>> {
+        let body = self.before.as_ref()?.get(url, headers).ok()?;
+        // Reaproveitada também entra no índice (se a fonte a gravar de novo).
+        self.note(key("GET", url, headers), &body);
+        Some(body)
     }
 }
 

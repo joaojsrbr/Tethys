@@ -242,6 +242,10 @@ pub struct ResonatorDetail {
     /// Build do guia mais curtido (mesma plataforma).
     #[serde(default)]
     pub build: Option<GuideBuild>,
+    /// Todos os guias da plataforma, do mais curtido ao menos curtido. Vazio em fichas de antes
+    /// deste campo: só `team` e `build`.
+    #[serde(default)]
+    pub guides: Vec<GuideBuild>,
 }
 
 /// Equipe de um Resonator segundo os guias da plataforma oficial da Kuro.
@@ -635,11 +639,21 @@ impl EchoSystem {
     }
 }
 
-/// Build do guia mais curtido de um Resonator na plataforma oficial da Kuro (`/introduction/info`).
+/// Um guia de um Resonator na plataforma oficial da Kuro: quem escreveu, o time e a build
+/// (`/introduction/info`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub struct GuideBuild {
     pub guide_id: u32,
     pub author: Option<String>,
+    /// Título, no idioma do guia.
+    #[serde(default)]
+    pub title: Option<String>,
+    /// Idioma em que o guia foi escrito (`en`, `ja`, `ko`, `zh-Hans`, `zh-Hant`).
+    #[serde(default)]
+    pub lang: Option<String>,
+    /// As duas vagas ao lado do Resonator, na ordem do guia.
+    #[serde(default)]
+    pub team: Vec<TeamSlot>,
     pub likes: u32,
     /// Quantos guias o Resonator tem.
     pub guides: u32,
@@ -654,6 +668,13 @@ pub struct GuideBuild {
     pub targets: Vec<StatTarget>,
     /// Ordem de subida das habilidades.
     pub skills: Vec<SkillStep>,
+}
+
+impl GuideBuild {
+    /// O guia traz build (ecos, armas ou habilidades), e não só o time.
+    pub fn has_build(&self) -> bool {
+        !self.echoes.is_empty() || !self.weapons.is_empty() || !self.skills.is_empty()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
@@ -675,8 +696,8 @@ pub struct GuideSlot {
     pub fixed: Option<StatRef>,
 }
 
-/// Atributo citado num guia: a chave do jogo (veja [`EchoStat::key`]) quando o nome em inglês é
-/// conhecido, e o nome como o guia escreve.
+/// Atributo citado num guia: a chave do jogo (veja [`EchoStat::key`]) quando é conhecida, e o nome
+/// como o guia escreve (no idioma dele; `en` é o nome do campo desde que só havia guia em inglês).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct StatRef {
     pub key: Option<String>,

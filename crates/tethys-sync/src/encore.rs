@@ -421,6 +421,7 @@ impl Encore {
             level_exp: vec![],
             team: None,
             build: None,
+            guides: vec![],
         }
     }
 }

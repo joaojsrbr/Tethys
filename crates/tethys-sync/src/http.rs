@@ -15,6 +15,11 @@ use std::sync::Mutex;
 pub trait Http: Sync {
     fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<Vec<u8>>;
     fn post_json(&self, url: &str, body: &[u8]) -> Result<Vec<u8>>;
+    /// A resposta que o último sync guardou para este mesmo pedido, se houver. Quem chama decide se
+    /// ela ainda vale (a fonte diz quando o conteúdo mudou). Sem cópia guardada (navegador), `None`.
+    fn previous(&self, _url: &str, _headers: &[(&str, &str)]) -> Option<Vec<u8>> {
+        None
+    }
 }
 
 /// Roda `f` em cada item, com até `workers` ao mesmo tempo (no navegador, um de cada vez).

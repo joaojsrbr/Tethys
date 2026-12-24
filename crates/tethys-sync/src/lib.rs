@@ -300,7 +300,7 @@ pub fn sync_with(opts: &SyncOptions, sources: &[Box<dyn Source>], on_event: &(dy
     }
     let net = http::native::Reqwest::new()?;
     // Respostas guardadas comprimidas, e o índice pedido → arquivo para reconstruir sem rede.
-    let http = raw::Recorder::new(&net);
+    let http = raw::Recorder::new(&net).with_previous(dir);
     let written = raw::Written::default();
     let raw_sink = |rel: &str, bytes: &[u8]| {
         written.note(rel, bytes);
@@ -480,6 +480,9 @@ pub fn collect(
         if let Some(t) = x.team.as_mut() {
             kuro_guides::canon_team(t, x.id, &canon);
         }
+        for g in x.guides.iter_mut().chain(x.build.as_mut()) {
+            kuro_guides::canon_slots(&mut g.team, x.id, &canon);
+        }
     }
     // Complementos por id (só preenchem campos vazios; nunca trocam o que a base trouxe).
     for x in extras {
@@ -495,6 +498,9 @@ pub fn collect(
             }
             if d.build.is_none() {
                 d.build = x.build;
+            }
+            if d.guides.is_empty() {
+                d.guides = x.guides;
             }
         }
     }

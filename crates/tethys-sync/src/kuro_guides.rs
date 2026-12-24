@@ -2,16 +2,23 @@
 //!
 //! Cada guia (escrito pela comunidade, publicado na plataforma da Kuro) traz `teammateRecommends`:
 //! duas vagas ao lado do Resonator, cada uma com um titular e alternativas, por id de personagem
-//! (os mesmos ids do jogo). Só usamos esses ids, o autor e as curtidas: os títulos não têm
-//! português.
+//! (os mesmos ids do jogo). Usamos esses ids, o título, o idioma, o autor e as curtidas.
 //!
-//! A equipe mostrada é a do guia mais curtido; `presence` conta em quantos guias cada colega
-//! aparece, para a UI dizer o quanto os guias concordam.
+//! Todos os guias vão para a ficha (`ResonatorDetail::guides`), do mais curtido ao menos curtido.
+//! O resto do app usa o mais curtido (`team` e `build`); `presence` conta em quantos guias cada
+//! colega aparece, para a UI dizer o quanto os guias concordam.
 //!
-//! Do guia mais curtido também vem a build (`/introduction/info`): sonatas e peças, eco
-//! principal, custo e atributos de cada encaixe, armas, metas de atributo e a ordem das
-//! habilidades. Tudo por id do jogo ou pelo nome do atributo em inglês (vira a chave do jogo em
-//! [`stat_key_from_en`]); o texto livre do guia não é usado.
+//! A build de cada guia vem de `/introduction/info`: sonatas e peças, eco principal, custo e
+//! atributos de cada encaixe, armas, metas de atributo e a ordem das habilidades. O texto livre do
+//! guia não é usado.
+//!
+//! O servidor só entrega esse detalhe no idioma em que o guia foi escrito (`data: null` nos
+//! outros), e os nomes de atributo e de habilidade vêm nesse idioma. Por isso valem os ids
+//! (`gbId`), que são os do jogo e iguais em todos ([`stat_key_from_gb`], [`skill_kind_from_gb`]);
+//! o nome em inglês ([`stat_key_from_en`]) fica para as cópias antigas, sem o id.
+//!
+//! São mais de 500 guias e cada detalhe é um pedido. A lista diz quando cada guia mudou
+//! (`modifiedAt`): o que não mudou desde o último sync vem da `raw/`, sem ir à rede.
 
 use crate::http::Http;
 use crate::model::*;
@@ -22,6 +29,8 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 pub const BASE_URL: &str = "https://guide-server.aki-game.net";
+/// Pedidos ao mesmo tempo.
+const LANES: usize = 6;
 
 pub struct KuroGuides {
     pub base_url: String,
@@ -38,31 +47,99 @@ fn id_of(v: &Value) -> Option<u32> {
     v.as_u64().map(|x| x as u32).or_else(|| v.as_str()?.trim().parse().ok())
 }
 
+const EN: &str = "en";
+
+/// O texto da lista no idioma em que o guia foi escrito (a lista traz os outros em branco).
+fn written(listed: &Value) -> Option<&Value> {
+    listed["texts"].as_array().into_iter().flatten().find(|t| t["introductionName"].as_str().is_some_and(|s| !s.trim().is_empty()))
+}
+
+fn lang_of(listed: &Value) -> Option<&str> {
+    written(listed)?["language"].as_str()
+}
+
+/// O `data` de uma resposta da plataforma (que traz o próprio `code`, além do status HTTP).
+fn data_of(url: &str, body: &[u8]) -> Result<Value> {
+    let mut v: Value = serde_json::from_slice(body).with_context(|| format!("formato inesperado em {url}"))?;
+    anyhow::ensure!(v["code"].as_i64() == Some(200), "{url}: code {}", v["code"]);
+    Ok(v["data"].take())
+}
+
+/// Quando cada guia da lista foi editado pela última vez.
+fn versions(list: &Value) -> BTreeMap<u32, i64> {
+    list.as_array().into_iter().flatten().filter_map(|g| Some((id_of(&g["id"])?, g["modifiedAt"].as_i64()?))).collect()
+}
+
+/// A lista de guias de um Resonator, como veio, e o que o sync anterior sabia dela.
+struct Listed {
+    id: u32,
+    body: Vec<u8>,
+    guides: Vec<Value>,
+    before: BTreeMap<u32, i64>,
+}
+
+/// O detalhe de um guia a buscar.
+struct Job {
+    resonator: u32,
+    guide: u32,
+    lang: String,
+    /// Não mudou desde o último sync.
+    unchanged: bool,
+}
+
 impl KuroGuides {
-    fn get(&self, http: &dyn Http, path: &str, raw: &str, raw_sink: RawSink) -> Result<Value> {
+    fn get(&self, http: &dyn Http, path: &str, lang: &str) -> Result<(Vec<u8>, Value)> {
         let url = format!("{}{path}", self.base_url);
-        let body = http.get(&url, &[("x-language", "en")]).with_context(|| format!("GET {url}"))?;
-        raw_sink(raw, &body)?;
-        let v: Value = serde_json::from_slice(&body).with_context(|| format!("formato inesperado em {url}"))?;
-        anyhow::ensure!(v["code"].as_i64() == Some(200), "{url}: code {}", v["code"]);
-        Ok(v["data"].clone())
+        let body = http.get(&url, &[("x-language", lang)]).with_context(|| format!("GET {url}"))?;
+        let v = data_of(&url, &body)?;
+        Ok((body, v))
     }
+
+    fn previous(&self, http: &dyn Http, path: &str, lang: &str) -> Option<(Vec<u8>, Value)> {
+        let url = format!("{}{path}", self.base_url);
+        let body = http.previous(&url, &[("x-language", lang)])?;
+        let v = data_of(&url, &body).ok()?;
+        Some((body, v))
+    }
+
+    fn list(&self, http: &dyn Http, id: u32) -> Result<Listed> {
+        let path = format!("/introduction/list?roleGbId={id}");
+        let before = self.previous(http, &path, EN).map(|(_, v)| versions(&v)).unwrap_or_default();
+        let (body, v) = self.get(http, &path, EN)?;
+        Ok(Listed { id, body, guides: v.as_array().cloned().unwrap_or_default(), before })
+    }
+
+    /// Detalhe de um guia, no idioma dele: a cópia do último sync se ele não mudou, senão a rede.
+    fn info(&self, http: &dyn Http, job: &Job, raw_sink: RawSink) -> Result<Value> {
+        let gid = job.guide;
+        let path = format!("/introduction/info?id={gid}");
+        let kept = if job.unchanged { self.previous(http, &path, &job.lang).filter(|(_, v)| !v.is_null()) } else { None };
+        let (body, v) = match kept {
+            Some(x) => x,
+            None => self.get(http, &path, &job.lang)?,
+        };
+        raw_sink(&format!("raw/kuro_guides/info-{gid}.json"), &body)?;
+        Ok(v)
+    }
+}
+
+/// As vagas do time de um guia: titular e alternativas, sem o próprio Resonator.
+fn slots_of(rid: u32, g: &Value) -> Vec<TeamSlot> {
+    g["teammateRecommends"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| {
+            let main = id_of(&s["main"]["roleGbId"]).filter(|m| *m != rid)?;
+            let alternatives = s["spares"].as_array().into_iter().flatten().filter_map(|x| id_of(&x["roleGbId"])).filter(|x| *x != rid && *x != main).collect();
+            Some(TeamSlot { main, alternatives })
+        })
+        .collect()
 }
 
 /// Equipe a partir da lista de guias de um Resonator. `None` se nenhum guia trouxer equipe.
 pub fn team_from_guides(rid: u32, guides: &[Value]) -> Option<TeamRec> {
-    let slots_of = |g: &Value| -> Vec<TeamSlot> {
-        g["teammateRecommends"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|s| {
-                let main = id_of(&s["main"]["roleGbId"]).filter(|m| *m != rid)?;
-                let alternatives = s["spares"].as_array().into_iter().flatten().filter_map(|x| id_of(&x["roleGbId"])).filter(|x| *x != rid && *x != main).collect();
-                Some(TeamSlot { main, alternatives })
-            })
-            .collect()
-    };
+    let slots_of = |g: &Value| slots_of(rid, g);
     let with_team: Vec<&Value> = guides.iter().filter(|g| !slots_of(g).is_empty()).collect();
     let best = with_team.iter().max_by_key(|g| g["likeCount"].as_u64().unwrap_or(0))?;
     let mut presence: BTreeMap<u32, u32> = BTreeMap::new();
@@ -105,8 +182,44 @@ fn en_text<'a>(texts: &'a Value, key: &str) -> Option<&'a str> {
 }
 
 fn stat_ref(attr: &Value) -> Option<StatRef> {
-    let en = en_text(&attr["texts"], "name")?;
-    Some(StatRef { key: stat_key_from_en(en).map(String::from), en: en.to_string() })
+    let name = en_text(&attr["texts"], "name")?;
+    let key = attr["gbId"].as_str().and_then(stat_key_from_gb).or_else(|| stat_key_from_en(name).map(String::from));
+    Some(StatRef { key, en: name.to_string() })
+}
+
+/// Chave do atributo (veja [`EchoStat::key`]) pelo `gbId` da plataforma: o número da propriedade
+/// no jogo seguido do tipo. Nos ecos vem junto (`"81"` = propriedade 8, `"100022"` = 10002 em %);
+/// nas metas, separado e com HP, ATQ e DEF abreviados (`"8-2"`, `"7-1"` = 10007).
+fn stat_key_from_gb(gb: &str) -> Option<String> {
+    let (prop, kind) = match gb.split_once('-') {
+        Some((p, k)) => {
+            let p: u32 = p.parse().ok()?;
+            (if matches!(p, 2 | 7 | 10) { 10_000 + p } else { p }, k)
+        }
+        None if gb.len() > 1 && gb.is_ascii() => {
+            let (p, k) = gb.split_at(gb.len() - 1);
+            (p.parse().ok()?, k)
+        }
+        None => return None,
+    };
+    match prop {
+        10_002 | 10_007 | 10_010 => Some(if kind == "2" { format!("{prop}%") } else { prop.to_string() }),
+        8 | 9 | 11 | 14 | 17 | 18 | 19 | 22..=27 | 35 => Some(format!("{prop}%")),
+        _ => None,
+    }
+}
+
+/// Tipo de habilidade, em inglês, pelo `gbId` da plataforma.
+fn skill_kind_from_gb(gb: &str) -> Option<&'static str> {
+    Some(match gb {
+        "1" => "Normal Attack",
+        "2" => "Resonance Skill",
+        "3" => "Resonance Liberation",
+        "5" => "Intro Skill",
+        "6" => "Forte Circuit",
+        "11" => "Outro Skill",
+        _ => return None,
+    })
 }
 
 /// Um bloco de ecos do guia (`echo.main` ou `echo.spare`).
@@ -132,9 +245,10 @@ fn echoes_from_block(b: &Value) -> Option<GuideEchoes> {
     (!sets.is_empty() || main_echo.is_some() || !slots.is_empty()).then_some(GuideEchoes { sets, main_echo, main_cost, slots })
 }
 
-/// Build de um guia (`/introduction/info`). `listed` é o mesmo guia na lista (curtidas, data);
-/// `guides` = quantos guias o Resonator tem.
-pub fn build_from_info(info: &Value, listed: &Value, guides: u32) -> Option<GuideBuild> {
+/// Um guia completo. `listed` é o guia na lista (time, título, curtidas, data) e `info`, o detalhe
+/// dele (`/introduction/info`; `Null` se não veio: fica o time, sem a build). `guides` = quantos
+/// guias o Resonator `rid` tem.
+pub fn guide_from(rid: u32, info: &Value, listed: &Value, guides: u32) -> GuideBuild {
     let mut echoes: Vec<GuideEchoes> = ["main", "spare"].iter().filter_map(|k| echoes_from_block(&info["echo"][*k])).collect();
     if echoes.len() == 2 && echoes[0] == echoes[1] {
         echoes.truncate(1);
@@ -152,14 +266,17 @@ pub fn build_from_info(info: &Value, listed: &Value, guides: u32) -> Option<Guid
         .flatten()
         .filter_map(|s| {
             Some(SkillStep {
-                kind: en_text(&s["skillType"]["texts"], "name")?.to_string(),
+                kind: s["skillType"]["gbId"].as_str().and_then(skill_kind_from_gb).or_else(|| en_text(&s["skillType"]["texts"], "name"))?.to_string(),
                 level: s["recommendLevel"].as_u64().map(|l| l as u32).filter(|l| *l > 0),
                 link: s["linkNextType"].as_u64().unwrap_or(0) as u8,
             })
         })
         .collect();
-    let b = GuideBuild {
+    GuideBuild {
         guide_id: id_of(&info["id"]).or_else(|| id_of(&listed["id"])).unwrap_or(0),
+        title: written(listed).and_then(|t| t["introductionName"].as_str()).map(|s| s.trim().to_string()),
+        lang: lang_of(listed).map(String::from),
+        team: slots_of(rid, listed),
         author: en_text(&info["baseTexts"], "introductionSource")
             .or_else(|| listed["texts"].as_array().into_iter().flatten().filter_map(|t| t["introductionSource"].as_str()).map(str::trim).find(|s| !s.is_empty()))
             .map(String::from),
@@ -170,8 +287,7 @@ pub fn build_from_info(info: &Value, listed: &Value, guides: u32) -> Option<Guid
         weapons,
         targets,
         skills,
-    };
-    (!b.echoes.is_empty() || !b.weapons.is_empty() || !b.skills.is_empty()).then_some(b)
+    }
 }
 
 /// Pares de ids equivalentes da plataforma: cada personagem pode trazer `mayRoleGbId`, o id da
@@ -180,25 +296,27 @@ pub fn aliases_from_roles(roles: &Value) -> Vec<(u32, u32)> {
     roles.as_array().into_iter().flatten().filter_map(|r| Some((id_of(&r["roleGbId"])?, id_of(&r["mayRoleGbId"])?))).filter(|(a, b)| a != b).collect()
 }
 
-/// Troca, num time, os ids que a biblioteca não conhece pelo equivalente (`canon`), sem repetir
+/// Troca, nas vagas, os ids que a biblioteca não conhece pelo equivalente (`canon`), sem repetir
 /// ninguém e sem o próprio dono do time.
+pub fn canon_slots(slots: &mut Vec<TeamSlot>, owner: u32, canon: &dyn Fn(u32) -> u32) {
+    for s in slots.iter_mut() {
+        s.main = canon(s.main);
+        let main = s.main;
+        let mut seen = vec![];
+        s.alternatives.retain_mut(|a| {
+            *a = canon(*a);
+            let ok = *a != owner && *a != main && !seen.contains(a);
+            seen.push(*a);
+            ok
+        });
+    }
+    slots.retain(|s| s.main != owner);
+}
+
+/// [`canon_slots`] no time inteiro, inclusive em `presence`.
 pub fn canon_team(t: &mut TeamRec, owner: u32, canon: &dyn Fn(u32) -> u32) {
-    let fix = |slots: &mut Vec<TeamSlot>| {
-        for s in slots.iter_mut() {
-            s.main = canon(s.main);
-            let main = s.main;
-            let mut seen = vec![];
-            s.alternatives.retain_mut(|a| {
-                *a = canon(*a);
-                let ok = *a != owner && *a != main && !seen.contains(a);
-                seen.push(*a);
-                ok
-            });
-        }
-        slots.retain(|s| s.main != owner);
-    };
-    fix(&mut t.slots);
-    fix(&mut t.second);
+    canon_slots(&mut t.slots, owner, canon);
+    canon_slots(&mut t.second, owner, canon);
     let mut pres: BTreeMap<u32, u32> = BTreeMap::new();
     for (id, n) in t.presence.drain(..) {
         let id = canon(id);
@@ -223,36 +341,54 @@ impl Source for KuroGuides {
 
     fn fetch(&self, http: &dyn Http, _langs: &[String], raw_sink: RawSink) -> Result<Batch> {
         let mut batch = Batch::default();
-        let roles = self.get(http, "/role/avatar/list", "raw/kuro_guides/roles.json", raw_sink)?;
+        let (body, roles) = self.get(http, "/role/avatar/list", EN)?;
+        raw_sink("raw/kuro_guides/roles.json", &body)?;
         batch.id_aliases = aliases_from_roles(&roles);
         let ids: Vec<u32> = roles.as_array().into_iter().flatten().filter_map(|r| id_of(&r["roleGbId"])).collect();
-        let extras = Mutex::new(vec![]);
         let failed = Mutex::new(vec![]);
-        crate::http::par_for_each(ids, 6, |id| {
-            match self.get(http, &format!("/introduction/list?roleGbId={id}"), &format!("raw/kuro_guides/{id}.json"), raw_sink) {
-                Ok(v) => {
-                    let guides = v.as_array().cloned().unwrap_or_default();
-                    let team = team_from_guides(id, &guides);
-                    // Build: a do guia mais curtido (o detalhe só existe guia a guia).
-                    let best = guides.iter().max_by_key(|g| g["likeCount"].as_u64().unwrap_or(0));
-                    let build = best.and_then(|g| {
-                        let gid = id_of(&g["id"])?;
-                        match self.get(http, &format!("/introduction/info?id={gid}"), &format!("raw/kuro_guides/info-{gid}.json"), raw_sink) {
-                            Ok(info) => build_from_info(&info, g, guides.len() as u32),
-                            Err(e) => {
-                                failed.lock().unwrap().push(format!("build do guia {gid} ({id}): {e:#}"));
-                                None
-                            }
-                        }
-                    });
-                    if team.is_some() || build.is_some() {
-                        extras.lock().unwrap().push(ResonatorExtra { id, team, build, ..Default::default() });
-                    }
-                }
-                Err(e) => failed.lock().unwrap().push(format!("guias {id}: {e:#}")),
-            }
+        // 1. A lista de guias de cada Resonator.
+        let lists = Mutex::new(vec![]);
+        crate::http::par_for_each(ids, LANES, |id| match self.list(http, id) {
+            Ok(l) => lists.lock().unwrap().push(l),
+            Err(e) => failed.lock().unwrap().push(format!("guias {id}: {e:#}")),
         });
-        batch.resonator_extras = extras.into_inner().unwrap();
+        let lists = lists.into_inner().unwrap();
+        // 2. O detalhe de cada guia (só existe guia a guia).
+        let jobs: Vec<Job> = lists
+            .iter()
+            .flat_map(|l| {
+                l.guides.iter().filter_map(|g| {
+                    let guide = id_of(&g["id"])?;
+                    let unchanged = g["modifiedAt"].as_i64().is_some_and(|at| l.before.get(&guide) == Some(&at));
+                    Some(Job { resonator: l.id, guide, lang: lang_of(g).unwrap_or(EN).to_string(), unchanged })
+                })
+            })
+            .collect();
+        let infos: Mutex<BTreeMap<u32, Value>> = Mutex::default();
+        crate::http::par_for_each(jobs, LANES, |job| match self.info(http, &job, raw_sink) {
+            Ok(v) => {
+                infos.lock().unwrap().insert(job.guide, v);
+            }
+            Err(e) => failed.lock().unwrap().push(format!("build do guia {} ({}): {e:#}", job.guide, job.resonator)),
+        });
+        let infos = infos.into_inner().unwrap();
+        for l in &lists {
+            // A lista é gravada depois dos detalhes dela: se o app fechar no meio, o próximo sync
+            // ainda vê a data antiga e baixa de novo o que mudou.
+            raw_sink(&format!("raw/kuro_guides/{}.json", l.id), &l.body)?;
+            let n = l.guides.len() as u32;
+            let mut guides: Vec<GuideBuild> = l
+                .guides
+                .iter()
+                .map(|g| guide_from(l.id, id_of(&g["id"]).and_then(|gid| infos.get(&gid)).unwrap_or(&Value::Null), g, n))
+                .filter(|g| !g.team.is_empty() || g.has_build())
+                .collect();
+            guides.sort_by_key(|g| std::cmp::Reverse((g.likes, g.guide_id)));
+            if !guides.is_empty() {
+                let build = guides.first().filter(|g| g.has_build()).cloned();
+                batch.resonator_extras.push(ResonatorExtra { id: l.id, team: team_from_guides(l.id, &l.guides), build, guides, ..Default::default() });
+            }
+        }
         batch.resonator_extras.sort_by_key(|e| e.id);
         batch.details_failed = failed.into_inner().unwrap();
         Ok(batch)
@@ -302,7 +438,18 @@ mod tests {
             "roleAttribute": {"items": [{"texts": [{"language": "en", "name": "Crit. Rate"}], "recommendAmount": "65.0%"}]},
             "roleSkill": {"addPointSequence": [{"skillType": en("Resonance Skill"), "recommendLevel": 10, "linkNextType": 4}, {"skillType": en("Intro Skill"), "recommendLevel": 0, "linkNextType": 0}]}
         });
-        let b = build_from_info(&info, &json!({"id": 386, "likeCount": 12, "modifiedAt": 1700000000}), 3).unwrap();
+        let listed = json!({
+            "id": 386, "likeCount": 12, "modifiedAt": 1700000000,
+            "texts": [{"language": "de", "introductionName": ""}, {"language": "ja", "introductionName": " 育成 "}],
+            "teammateRecommends": [{"main": {"roleGbId": "1603"}, "spares": []}]
+        });
+        // Sem o detalhe: fica o time, sem build.
+        let only_team = guide_from(1102, &Value::Null, &listed, 3);
+        assert!(!only_team.has_build());
+        assert_eq!((only_team.guide_id, only_team.team[0].main), (386, 1603));
+        let b = guide_from(1102, &info, &listed, 3);
+        assert!(b.has_build());
+        assert_eq!((b.title.as_deref(), b.lang.as_deref()), (Some("育成"), Some("ja")));
         assert_eq!((b.guide_id, b.likes, b.guides, b.modified), (386, 12, 3, Some(1700000000)));
         assert_eq!(b.author.as_deref(), Some("Autor"));
         // Alternativa igual à principal: fica uma só. Peças do mesmo set: vale o maior.
@@ -319,6 +466,80 @@ mod tests {
         assert_eq!(b.targets[0].amount, "65.0%");
         assert_eq!(b.skills[0].kind, "Resonance Skill");
         assert_eq!((b.skills[0].level, b.skills[1].level), (Some(10), None));
+    }
+
+    /// Guia em coreano: os nomes não dizem nada, os ids do jogo sim.
+    #[test]
+    fn atributos_e_habilidades_pelo_id_em_qualquer_idioma() {
+        for (gb, key) in [("81", "8%"), ("91", "9%"), ("111", "11%"), ("351", "35%"), ("221", "22%"), ("271", "27%"), ("100021", "10002"), ("100022", "10002%"), ("100071", "10007"), ("100102", "10010%")] {
+            assert_eq!(stat_key_from_gb(gb).as_deref(), Some(key), "eco {gb}");
+        }
+        for (gb, key) in [("8-2", "8%"), ("2-1", "10002"), ("7-1", "10007"), ("10-1", "10010"), ("19-2", "19%"), ("26-2", "26%")] {
+            assert_eq!(stat_key_from_gb(gb).as_deref(), Some(key), "meta {gb}");
+        }
+        // Resistência a Glacio (29) não é atributo de eco: fica o nome do guia, sem chave.
+        for gb in ["29-2", "", "8", "x", "x-1"] {
+            assert_eq!(stat_key_from_gb(gb), None, "{gb}");
+        }
+        let ko = json!({"gbId": "81", "texts": [{"language": "ko", "name": "크리티컬"}]});
+        assert_eq!(stat_ref(&ko), Some(StatRef { key: Some("8%".into()), en: "크리티컬".into() }));
+        let info = json!({"roleSkill": {"addPointSequence": [{"skillType": {"gbId": "3", "texts": [{"language": "ko", "name": "공명 해방"}]}, "recommendLevel": 10}]}});
+        assert_eq!(guide_from(1102, &info, &Value::Null, 1).skills[0].kind, "Resonance Liberation");
+    }
+
+    /// Plataforma de mentira: um Resonator com dois guias, e a cópia do sync anterior.
+    #[derive(Default)]
+    struct Platform {
+        /// `modifiedAt` do guia 2 agora.
+        now: i64,
+        kept: BTreeMap<String, String>,
+        asked: Mutex<Vec<String>>,
+    }
+    impl Platform {
+        fn body(&self, url: &str) -> String {
+            let g = |id: u32, likes: u32, at: i64| json!({"id": id, "likeCount": likes, "modifiedAt": at, "texts": [{"language": "en", "introductionName": ""}, {"language": "ja", "introductionName": "育成"}], "teammateRecommends": [{"main": {"roleGbId": "1603"}, "spares": []}]});
+            let data = if url.ends_with("/role/avatar/list") {
+                json!([{"roleGbId": "1102"}])
+            } else if url.contains("/list?") {
+                json!([g(1, 5, 100), g(2, 50, self.now)])
+            } else {
+                json!({"id": url.rsplit('=').next(), "weapon": {"items": [{"gbId": 21010016}]}})
+            };
+            json!({"code": 200, "data": data}).to_string()
+        }
+    }
+    impl Http for Platform {
+        fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<Vec<u8>> {
+            self.asked.lock().unwrap().push(url.trim_start_matches(BASE_URL).to_string());
+            // Como a de verdade: o detalhe só vem no idioma do guia (aqui, japonês).
+            if url.contains("/info?") && !headers.contains(&("x-language", "ja")) {
+                return Ok(br#"{"code": 200, "data": null}"#.to_vec());
+            }
+            Ok(self.body(url).into_bytes())
+        }
+        fn post_json(&self, _: &str, _: &[u8]) -> Result<Vec<u8>> {
+            unreachable!()
+        }
+        fn previous(&self, url: &str, _: &[(&str, &str)]) -> Option<Vec<u8>> {
+            self.kept.get(url).map(|b| b.clone().into_bytes())
+        }
+    }
+
+    #[test]
+    fn todos_os_guias_do_mais_curtido_e_so_baixa_o_que_mudou() {
+        let first = Platform { now: 200, ..Default::default() };
+        let b = KuroGuides::default().fetch(&first, &[], &|_, _| Ok(())).unwrap();
+        let x = &b.resonator_extras[0];
+        assert_eq!(x.guides.iter().map(|g| (g.guide_id, g.likes)).collect::<Vec<_>>(), vec![(2, 50), (1, 5)]);
+        assert_eq!(x.build.as_ref().unwrap().guide_id, 2);
+        assert_eq!(first.asked.lock().unwrap().iter().filter(|u| u.contains("/info?")).count(), 2);
+        // Segundo sync: o guia 2 foi editado, o 1 não.
+        let kept = first.asked.lock().unwrap().iter().map(|u| (format!("{BASE_URL}{u}"), first.body(u))).collect();
+        let second = Platform { now: 300, kept, ..Default::default() };
+        let b = KuroGuides::default().fetch(&second, &[], &|_, _| Ok(())).unwrap();
+        assert!(b.resonator_extras[0].guides.iter().all(|g| g.has_build()));
+        let asked: Vec<String> = second.asked.lock().unwrap().iter().filter(|u| u.contains("/info?")).cloned().collect();
+        assert_eq!(asked, vec!["/introduction/info?id=2"]);
     }
 
     /// A outra variante do Rover (id que só os guias usam) vira a da biblioteca.

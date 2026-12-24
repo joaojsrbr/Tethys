@@ -7,6 +7,11 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Adicionado
+- **Todos os guias da comunidade na ficha do Resonator:** antes o app usava só o mais curtido e escondia os outros. Agora são mais de 500, de 5 a 18 por pessoa, com autor, título, idioma e curtidas.
+  - O mais curtido vem selecionado. Escolher outro troca a equipe, os ecos, as armas, as metas de atributo e a ordem das habilidades na hora, e a escolha fica guardada.
+  - **Builds** parte do guia escolhido e ganhou "Trocar de guia". O nível e os sub-atributos que você preencheu ficam.
+  - Funciona com guias em inglês, japonês, coreano e chinês: atributos e habilidades aparecem em português em todos.
+  - Para ver os guias numa biblioteca que você já tem, sincronize uma vez. Depois, só o que mudou é baixado.
 - **Galáxia refeita do zero:** agora é uma espiral de verdade, com um braço de gás para cada elemento e o nome dele escrito na curva.
   - **O lugar diz algo:** quem pesa mais na lente escolhida fica maior e mais perto do buraco negro, dentro do braço do próprio elemento.
   - **Escolher alguém não tira ninguém do lugar:** fios de luz ligam a pessoa a quem joga com ela nos guias. Mais grosso, mais guias em comum.

@@ -18,21 +18,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState, env: &Env, d:
     }
 }
 
-/// Data (UTC) no formato dd/mm/aaaa.
-fn date(unix: i64) -> String {
-    let z = unix.div_euclid(86_400) + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = yoe + era * 400 + i64::from(m <= 2);
-    format!("{day:02}/{m:02}/{y}")
-}
-
-fn header(ui: &mut egui::Ui, _cx: &mut Ctx, st: &mut BuildsState, env: &Env, d: &mut Draft, narrow: bool) {
+fn header(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState, env: &Env, d: &mut Draft, narrow: bool) {
     let changes = draft::diff_count(d, &env.base);
     ui.horizontal(|ui| {
         ui.label(RichText::new(loc(&env.r.name)).size(FS_PAGE).family(theme::display()).color(STAR));
@@ -46,15 +32,13 @@ fn header(ui: &mut egui::Ui, _cx: &mut Ctx, st: &mut BuildsState, env: &Env, d: 
     });
     let src = match &env.guide {
         Some(g) if env.has_guide() => {
-            let mut s = format!("Ponto de partida: guia mais curtido entre {} na plataforma oficial da Kuro", plural(g.guides as u64, "guia", "guias"));
-            if let Some(a) = &g.author {
-                s += &format!(" · por **{a}**");
-            }
-            s += &format!(" · {}", plural(g.likes as u64, "curtida", "curtidas"));
-            if let Some(m) = g.modified {
-                s += &format!(" · {}", date(m));
-            }
-            s
+            let first = env.guides.first().is_some_and(|f| f.guide_id == g.guide_id);
+            let which = match (first, env.guides.len()) {
+                (_, 0 | 1) => "guia da plataforma oficial da Kuro".to_string(),
+                (true, n) => format!("guia mais curtido entre {n} da plataforma oficial da Kuro"),
+                (false, n) => format!("guia escolhido entre {n} da plataforma oficial da Kuro"),
+            };
+            format!("Ponto de partida: {which} · {}", guides::byline(g))
         }
         _ => "Nenhum guia deste Resonator veio da plataforma oficial da Kuro: build montada do zero.".into(),
     };
@@ -62,6 +46,24 @@ fn header(ui: &mut egui::Ui, _cx: &mut Ctx, st: &mut BuildsState, env: &Env, d: 
     ui.add_space(S2);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(S2, S2);
+        if let Some(g) = env.guide.as_ref().filter(|_| env.guides.len() > 1) {
+            let b = pill(ui, &with_icon(theme::icon::BOOK_OPEN, "Trocar de guia"), Btn::Ghost, true);
+            let mut to = guides::menu(&b, cx.store, env.lib, &env.guides, g.guide_id);
+            action_tip(b, "Escolher outro guia da comunidade como ponto de partida", None);
+            // A sua build saiu de um guia e a ficha agora usa outro: a troca fica a um clique.
+            if let Some(p) = guides::picked(ui.ctx(), env.r.id, &env.guides).filter(|p| p.guide_id != g.guide_id) {
+                let b = pill(ui, "Usar o guia escolhido na ficha", Btn::Ghost, true);
+                if action_tip(b, &format!("Guia de {}, {}", guides::author(p), guides::likes(p.likes)), None).clicked() {
+                    to = Some(p.guide_id);
+                }
+            }
+            if let Some(to) = to.and_then(|id| env.guides.iter().find(|x| x.guide_id == id)) {
+                if changes > 0 {
+                    offer_undo(ui.ctx(), env.r.id, &format!("Guia trocado, {} de fora", plural(changes, "mudança sua ficou", "mudanças suas ficaram")), d);
+                }
+                *d = draft::carry(d, draft::guide_draft(env.lib, env.es, to, 0));
+            }
+        }
         if let Some(g) = env.guide.as_ref().filter(|g| g.echoes.len() > 1) {
             let cur = d.base.unwrap_or(0).min(g.echoes.len() - 1);
             if let Some(i) = segmented(ui, "builds_base", &["Principal", "Alternativa"], cur) {
@@ -476,7 +478,7 @@ fn sums_block(ui: &mut egui::Ui, env: &Env, d: &Draft) {
             p.rect(rect, R_CONTROL, with_alpha(PANEL, 0.7), Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
             let label = draft::stat_label(env.lib, &row.key);
             let lc = row.element_id.and_then(|id| env.lib.element(id)).map_or(MUTED, |el| element_color(&el.key));
-            text_elided(p, pos2(rect.left() + 10.0, rect.top() + 9.0), &label, FontId::proportional(FS_LABEL), lc, rect.width() - 20.0);
+            text_elided(p, pos2(rect.left() + 10.0, rect.top() + 9.0), &draft::stat_short(env.lib, &row.key), FontId::proportional(FS_LABEL), lc, rect.width() - 20.0);
             p.text(pos2(rect.left() + 10.0, rect.top() + 26.0), Align2::LEFT_TOP, draft::fmt(row.total, row.pct), FontId::new(FS_READOUT, theme::display()), STAR);
             let parts: Vec<String> = [("principal", row.main), ("fixo", row.fixed), ("sub", row.sub)].iter().filter(|(_, v)| *v > 0.0).map(|(k, v)| format!("{k} {}", draft::fmt(*v, row.pct))).collect();
             text_elided(p, pos2(rect.left() + 10.0, rect.top() + 56.0), &parts.join(" · "), FontId::monospace(FS_LABEL - 1.0), FAINT, rect.width() - 20.0);

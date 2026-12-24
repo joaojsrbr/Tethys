@@ -1,6 +1,7 @@
 //! A build editável e as contas dela, sem interface.
 //!
-//! - **Ponto de partida:** a build do guia mais curtido (`GuideBuild`, guias da Kuro). O guia diz
+//! - **Ponto de partida:** a build do guia escolhido, ou do mais curtido (`GuideBuild`, guias da
+//!   Kuro; ver `views::guides`). A sua lembra de qual guia saiu ([`Draft::guide`]). O guia diz
 //!   as sonatas e quantas peças, o eco principal, o custo e os atributos de cada encaixe, mas não
 //!   qual eco vai em cada encaixe: [`guide_draft`] põe o principal no encaixe do custo dele e
 //!   distribui as sonatas que faltam pelos outros. É um arranjo válido, não o do autor.
@@ -20,6 +21,8 @@ pub const SHAPE: [u8; 5] = [4, 3, 3, 1, 1];
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 #[serde(default)]
 pub struct Draft {
+    /// Guia de onde a build saiu. `None` = do zero.
+    pub guide: Option<u32>,
     /// Formação do guia usada de base (0 = principal, 1 = alternativa). `None` = do zero.
     pub base: Option<usize>,
     pub weapon: Option<u32>,
@@ -187,13 +190,13 @@ pub fn guide_draft(lib: &Library, es: Option<&EchoSystem>, g: &GuideBuild, base:
         }
     }
     let weapon = g.weapons.iter().copied().find(|w| lib.weapon(*w).is_some());
-    Draft { base: Some(base.min(g.echoes.len().saturating_sub(1))), weapon, slots, skills: g.skills.iter().map(|s| s.level.unwrap_or(0)).collect() }
+    Draft { guide: Some(g.guide_id), base: Some(base.min(g.echoes.len().saturating_sub(1))), weapon, slots, skills: g.skills.iter().map(|s| s.level.unwrap_or(0)).collect() }
 }
 
 /// Build do zero: 4-3-3-1-1, nível máximo, nada escolhido.
 pub fn blank(es: Option<&EchoSystem>) -> Draft {
     let max = es.map_or(25, |e| e.max_level);
-    Draft { base: None, weapon: None, slots: SHAPE.iter().map(|c| Slot { cost: *c, level: max, ..Default::default() }).collect(), skills: vec![] }
+    Draft { guide: None, base: None, weapon: None, slots: SHAPE.iter().map(|c| Slot { cost: *c, level: max, ..Default::default() }).collect(), skills: vec![] }
 }
 
 /// A base (guia ou zero) de um rascunho, para comparar.
@@ -454,6 +457,13 @@ pub fn stat_label(lib: &Library, key: &str) -> String {
     s.to_string()
 }
 
+/// O mesmo nome para caixa estreita: "Dano Pneumático". Sem isso o corte levava o elemento, que é
+/// o que diferencia.
+pub fn stat_short(lib: &Library, key: &str) -> String {
+    let s = stat_label(lib, key);
+    s.strip_prefix("Bônus de Dano").map_or(s.clone(), |rest| format!("Dano{rest}"))
+}
+
 /// `"22%"` … `"27%"` → elemento 1 … 6 (`DamageChangeElementN`).
 pub fn element_of_key(key: &str) -> Option<u32> {
     let p: u32 = key.strip_suffix('%')?.parse().ok()?;
@@ -578,6 +588,24 @@ mod tests {
         assert_eq!(d.skills, vec![10]);
         assert_eq!(total_cost(&l, &d), 12);
         assert_eq!(diff_count(&d, &guide_draft(&l, Some(&e), &guide(), 0)), 0);
+    }
+
+    /// Trocar de guia: valem as escolhas do novo, com o nível e os sub-atributos que são seus.
+    #[test]
+    fn trocar_de_guia_guarda_nivel_e_sub_atributos() {
+        let (l, e) = (lib(), es());
+        let mut d = guide_draft(&l, Some(&e), &guide(), 0);
+        d.slots[0].level = 10;
+        d.slots[0].subs = vec![Sub { key: "9%".into(), value: Some(16.2) }];
+        let mut other = guide();
+        other.guide_id = 9;
+        other.echoes[0].slots[0].main = Some(StatRef { key: Some("9%".into()), en: String::new() });
+        let to = carry(&d, guide_draft(&l, Some(&e), &other, 0));
+        assert_eq!((to.guide, to.slots[0].main.as_deref()), (Some(9), Some("9%")));
+        assert_eq!((to.slots[0].level, to.slots[0].subs.len()), (10, 1));
+        // Build guardada por uma versão anterior, sem o campo do guia.
+        let old: Draft = serde_json::from_str(r#"{"base":0,"slots":[],"skills":[]}"#).unwrap();
+        assert_eq!((old.guide, old.base), (None, Some(0)));
     }
 
     #[test]
