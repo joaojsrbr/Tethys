@@ -14,11 +14,15 @@ const FACE_MAX: f32 = 26.0;
 /// Pontos do contorno de um rosto e trechos de um rastro.
 const RIM: usize = 36;
 const TAIL: usize = 16;
+/// Quantas estrelas, das que mais pesam, levam poeira do elemento.
+const HEAVY: usize = 16;
 
 /// Quem é a estrela, na mesma ordem de `Fib::orbs`.
 pub(super) struct Body<'a> {
     pub r: &'a Resonator,
     pub color: Color32,
+    /// O jeito da poeira do elemento.
+    pub kind: crate::gpu::dust::Kind,
     /// Opacidade das camadas e da passagem entre telas (a de foco e filtro fica em `Orb::lit`).
     pub alpha: f32,
 }
@@ -203,6 +207,29 @@ impl Shot<'_> {
             }
         }
         self.p.add(m);
+    }
+
+    /// A poeira do elemento em volta de quem mais pesa: gira com a estrela e fica para trás na trilha
+    /// do anel.
+    pub fn dust(&self) {
+        let f = self.f;
+        if !crate::gpu::dust::ready() {
+            return;
+        }
+        let near = self.v.s.sqrt().clamp(0.7, 2.2);
+        let one = |i: usize| {
+            let w = f.settled(i) * self.light(i) * (1.0 - self.sys);
+            let (a, ring) = (f.angle(i)?, f.ring(i)?);
+            if w < 0.05 {
+                return None;
+            }
+            let back = Vec2::angled(a - (f.spin(ring) * 5.0 * (1.0 + 2.0 * f.pull)).min(0.7)) * f.radius(ring);
+            let at = self.spots[i].at;
+            let b = &self.bodies[i];
+            Some(crate::gpu::dust::Host { at, radius: self.spots[i].r + 9.0 * near, tail: (self.v.at(back, f.lift(back)).0 - at) * 0.9, color: with_alpha(b.color, 0.55 * w), kind: b.kind })
+        };
+        let hosts: Vec<_> = (0..f.orbs.len()).filter(|i| f.orbs[*i].live()).take(if f.small { 8 } else { HEAVY }).filter_map(one).collect();
+        self.p.add(crate::gpu::dust::swarm(self.rect, hosts, 150, f.wall));
     }
 
     /// A crista de cada onda gravitacional.

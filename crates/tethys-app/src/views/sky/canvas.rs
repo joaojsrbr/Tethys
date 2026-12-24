@@ -17,7 +17,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     let graph = st.graph.clone().expect("grafo montado em show");
     // Minijogo aberto: o céu segue vivo embaixo, mas não reage ao mouse.
     let ptr_raw = ui.input(|i| i.pointer.hover_pos()).filter(|q| rect.contains(*q) && st.game.is_none() && !asleep);
-    let ptr = ptr_raw.filter(|q| !st.blocked.iter().any(|b| b.contains(*q)));
+    let ptr = ptr_raw.filter(|q| !st.cast.covers(*q) && !st.blocked.iter().any(|b| b.contains(*q)));
 
     let mut laps = crate::perf::Laps::start();
     // --- Fundo: noite profunda, vinheta e poeira em paralaxe ---
@@ -120,7 +120,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     }
     let n_skills = st.sys.id.and_then(|id| cx.store.detail(id)).map_or(0, |d| d.skills.len());
     if let Some(id) = system::keys(ui, &mut st.sys, n_skills) {
-        open_sheet(st, cx, id, t_now, reduced);
+        open_sheet(st, cx, id, t_now);
     }
     laps.lap("céu · câmera");
     // --- Arranjos: posições 0–1 em cada um ---
@@ -242,28 +242,14 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     dust(ui, &p, st, rect, c0, zoom, pan, now, reduced);
 
     laps.lap("céu · arranjos");
-    // --- Entrada: pulso de calibração que sai da estrela em foco (selecionada ou vista por
-    // último), na cor dela, e acende as outras conforme passa ---
+    // --- Entrada: as estrelas acendem em sequência, a partir de quem está em cena ---
     let since = (t_now - st.enter_t) as f32;
-    let (sw_o, sw_c) = st.sel.and_then(idx_of).map(|i| (screen[i], stars[i].color)).unwrap_or((c0, SYN));
+    let (sw_o, sw_c) = st.sel.or(st.cast.lead()).and_then(idx_of).map_or((c0, SYN), |i| (screen[i], stars[i].color));
     let reach = [rect.left_top(), rect.right_top(), rect.left_bottom(), rect.right_bottom()].iter().map(|q| q.distance(sw_o)).fold(0.0, f32::max) + 90.0;
     // Vindo da grade de Resonators, quem acende as estrelas são os cards voltando (`handoff`).
     let handing = handoff::to_sky(ui.ctx());
     let sweep_r = if reduced || handing { f32::MAX } else { ease_out(since / 1.4) * reach };
     if !reduced && !handing && since < 1.7 {
-        let a = (1.0 - since / 1.7).clamp(0.0, 1.0);
-        // Estalo na origem.
-        let burst = (1.0 - since / 0.6).clamp(0.0, 1.0);
-        radial(&p, sw_o, Vec2::splat(30.0 + 90.0 * (1.0 - burst)), with_alpha(sw_c, 0.55 * burst));
-        p.circle_stroke(sw_o, sweep_r, Stroke::new(1.2, with_alpha(mix(sw_c, STAR, 0.3), 0.6 * a)));
-        p.circle_stroke(sw_o, (sweep_r - 12.0).max(0.0), Stroke::new(10.0, with_alpha(sw_c, 0.07 * a)));
-        p.circle_stroke(sw_o, (sweep_r * 0.62).max(0.0), Stroke::new(1.0, with_alpha(sw_c, 0.18 * a)));
-        for k in 0..72 {
-            let ang = k as f32 / 72.0 * TAU;
-            let l = if k % 6 == 0 { 9.0 } else { 4.0 };
-            let d = vec2(ang.cos(), ang.sin());
-            p.line_segment([sw_o + d * sweep_r, sw_o + d * (sweep_r - l)], Stroke::new(1.0, with_alpha(sw_c, 0.45 * a)));
-        }
         ui.ctx().request_repaint();
     }
 
@@ -357,13 +343,10 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     // Centro de cada grupo na tela (já na posição final), cor e raio do grupo.
     let mut tracks: Vec<(Pos2, Color32, f32)> = vec![];
     if w_orb > 0.001 {
-        // Convocação e volta da ficha congelam o céu: a estrela fica parada sob a câmera.
-        if st.warp.is_none() && st.ret.is_none() {
-            // Velocidade escolhida no menu Camadas; a troca acelera suave (sem tranco).
-            let target = ORBIT_SPEEDS[(st.orbit_speed as usize).min(ORBIT_SPEEDS.len() - 1)].0;
-            let speed = ui.ctx().animate_value_with_time(egui::Id::unique("sky_orbit_speed"), target, 0.8);
-            st.orbit_t += dt as f64 * w_orb as f64 * speed as f64;
-        }
+        // Velocidade escolhida no menu Camadas; a troca acelera suave (sem tranco).
+        let target = ORBIT_SPEEDS[(st.orbit_speed as usize).min(ORBIT_SPEEDS.len() - 1)].0;
+        let speed = ui.ctx().animate_value_with_time(egui::Id::unique("sky_orbit_speed"), target, 0.8);
+        st.orbit_t += dt as f64 * w_orb as f64 * speed as f64;
         let phase = st.orbit_t as f32;
         let held = |i: usize| in_hole.contains(&i) || st.drag_star == Some(stars[i].r.id);
         let mut done = vec![false; stars.len()];
@@ -1324,8 +1307,8 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     laps.lap("céu · lente");
     // --- Pegar uma constelação: qualquer estrela dela serve; ela inteira vem junto (com Ctrl, só a
     // estrela) ---
-    if sky && st.grav.hold.is_none() && resp.drag_started_by(egui::PointerButton::Primary) && st.warp.is_none() && !lassoing {
-        let o = ui.input(|i| i.pointer.press_origin());
+    if sky && st.grav.hold.is_none() && resp.drag_started_by(egui::PointerButton::Primary) && !lassoing {
+        let o = ui.input(|i| i.pointer.press_origin()).filter(|q| !st.cast.covers(*q));
         let hit = o.and_then(|o| shown.iter().enumerate().filter(|(i, _)| visible(&stars[*i]) && !in_hole.contains(i) && pres[*i] >= 1.0).map(|(i, (q, _))| (i, q.distance(o))).filter(|(_, d)| *d < 22.0).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i));
         if let (Some(i), Some(o)) = (hit, o) {
             let id = stars[i].r.id;
@@ -1473,8 +1456,8 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
         st.drag_star = None;
     }
     // Nas constelações, quem vem é o conjunto (acima); aqui, uma estrela de cada vez.
-    if !sky && w_bh > 0.5 && resp.drag_started() && st.warp.is_none() && !lassoing {
-        let o = ui.input(|i| i.pointer.press_origin());
+    if !sky && w_bh > 0.5 && resp.drag_started() && !lassoing {
+        let o = ui.input(|i| i.pointer.press_origin()).filter(|q| !st.cast.covers(*q));
         let hit = o.and_then(|o| shown.iter().enumerate().filter(|(i, _)| visible(&stars[*i]) && !in_hole.contains(i)).map(|(i, (q, _))| (i, q.distance(o))).filter(|(_, d)| *d < 22.0).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i));
         if let Some(i) = hit {
             st.drag_star = Some(stars[i].r.id);
@@ -2226,16 +2209,6 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     let card_links: Vec<(Pos2, Pos2, Color32)> = fi.map(|fi| lk.iter().filter_map(|l| idx_of(l.id).filter(|i| visible(&stars[*i])).map(|i| (units[fi], units[i], l.color()))).collect()).unwrap_or_default();
 
     laps.lap("céu · hover");
-    if !asleep {
-        summon(ui, cx, lib, st, &p, rect, t_now, idx_of, &shown, &stars, &screen, c0, pan, zoom, rad_of);
-    }
-
-    laps.lap("céu · convocação");
-    if !asleep {
-        homecoming(ui, cx, st, &p, rect, t_now, idx_of, &shown, &stars, &screen, c0, pan, zoom);
-    }
-
-    laps.lap("céu · volta");
     // --- Zoom infinito: o sistema da estrela, por cima de tudo ---
     let sys_hit = match st.sys.id.and_then(idx_of) {
         Some(i) => system::draw(ui, cx, lib, st, shown[i].0, rect, plot, zoom, ptr, dt, reduced),
@@ -2247,10 +2220,8 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     laps.lap("céu · sistema");
     // --- Cliques ---
     let shift = ui.input(|i| i.modifiers.shift);
-    if st.warp.is_some() {
-        // Durante a abertura, o céu não reage a cliques.
-    } else if let Some(h) = sys_hit.filter(|_| resp.clicked()) {
-        sys_click(st, cx, h, t_now, reduced);
+    if let Some(h) = sys_hit.filter(|_| resp.clicked()) {
+        sys_click(st, cx, h, t_now);
     } else if let Some((hr, wid)) = planet_hit.filter(|_| resp.clicked() || resp.double_clicked()) {
         if resp.double_clicked() {
             crate::motion::launch(ui.ctx(), hr.shrink(hr.width() * 0.15), hr.width() * 0.35);
@@ -2264,8 +2235,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
         }
     } else if resp.double_clicked() {
         match hovered {
-            Some(i) if reduced => cx.actions.push(Action::Go(View::Resonator(stars[i].r.id))),
-            Some(i) => open_sheet(st, cx, stars[i].r.id, t_now, false),
+            Some(i) => open_sheet(st, cx, stars[i].r.id, t_now),
             None => st.fit(),
         }
     } else if let (Some(from), true) = (st.feats.picking, resp.clicked() && ptr.is_some()) {

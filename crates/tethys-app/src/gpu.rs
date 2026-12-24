@@ -14,6 +14,8 @@ use egui::{Color32, Pos2, Rect};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
+pub mod dust;
+
 const UNKNOWN: u8 = 0;
 const OK: u8 = 1;
 const FAILED: u8 = 2;

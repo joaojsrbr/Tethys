@@ -30,6 +30,7 @@ use std::sync::Arc;
 mod ambience;
 mod astrolabe;
 mod canvas;
+mod cast;
 mod chrono;
 pub mod cinema;
 mod depth;
@@ -52,7 +53,6 @@ mod palco;
 mod pieces;
 mod relations;
 mod split;
-mod summon;
 mod synergy;
 mod system;
 
@@ -64,7 +64,6 @@ use hud::*;
 use inspector::*;
 use pieces::*;
 use relations::*;
-use summon::*;
 pub use synergy::{constellations, emblem_texture, Constellation, Synergy};
 use synergy::*;
 
@@ -314,8 +313,6 @@ pub enum SkyCmd {
     Focus(u32),
 }
 
-const PULSE_KEY: &str = "sky_pulse_on";
-
 /// Aurora do Céu vivo: duas cortinas de luz no alto do céu, ondulando devagar. Cada cortina é uma
 /// faixa de malha com a borda de baixo acesa e a de cima sumindo; dobras de brilho correm ao
 /// longo dela. `t` parado (movimento reduzido) congela as ondas; `w` é o peso da camada.
@@ -355,11 +352,6 @@ fn aurora(p: &egui::Painter, rect: Rect, pan: Vec2, t: f32, w: f32) {
     }
 }
 
-/// Pulso de entrada ligado? (conta.db; padrão ligado)
-fn pulse_enabled(ctx: &egui::Context) -> bool {
-    crate::user::get_or_migrate::<bool>(ctx, PULSE_KEY, egui::Id::unique(PULSE_KEY)).unwrap_or(true)
-}
-
 pub fn card(ctx: &egui::Context) -> Option<SkyCard> {
     ctx.data(|d| d.get_temp::<SkyCard>(egui::Id::unique(CARD_ID)))
 }
@@ -374,8 +366,6 @@ pub fn send(ctx: &egui::Context, cmd: SkyCmd) {
 struct SkyPrefs {
     mode: u8,
     hud_min: bool,
-    insp_min: bool,
-    inspector: bool,
     /// Vec (e não array) para ler as preferências antigas, de 5 camadas e 4 arranjos.
     layers: Vec<bool>,
     hidden: Vec<u32>,
@@ -406,6 +396,11 @@ struct SkyPrefs {
     galaxy: bool,
     #[serde(default)]
     galaxy_day: u32,
+    /// Visitas ao Céu (o protagonista muda entre empates) e o dia da última abertura por extenso.
+    #[serde(default)]
+    visit: u32,
+    #[serde(default)]
+    cast_day: u32,
 }
 
 const PREFS_KEY: &str = "sky_prefs";
@@ -415,8 +410,6 @@ impl SkyState {
         SkyPrefs {
             mode: Mode::ALL.iter().position(|m| *m == self.mode).unwrap_or(0) as u8,
             hud_min: self.hud_min,
-            insp_min: self.insp_min,
-            inspector: self.inspector,
             layers: self.layers.to_vec(),
             hidden: self.hidden.clone(),
             rarity: self.rarity,
@@ -429,6 +422,8 @@ impl SkyState {
             eaten_sets: self.eaten.clone(),
             galaxy: self.galaxy,
             galaxy_day: self.galaxy_day,
+            visit: self.cast.visit,
+            cast_day: self.cast.day,
         }
     }
     fn apply(&mut self, p: SkyPrefs) {
@@ -438,9 +433,8 @@ impl SkyState {
         self.mode = Mode::ALL.get(mode).copied().unwrap_or(Mode::Synergy);
         self.mode_from = self.mode;
         self.hud_min = p.hud_min;
-        // Painel recolhido virou o padrão junto com o formato novo: quem vem do antigo começa assim.
-        self.insp_min = p.insp_min || old;
-        self.inspector = p.inspector;
+        self.cast.visit = p.visit;
+        self.cast.day = p.cast_day;
         let mut layers = p.layers;
         if old {
             layers.splice(0..0, [p.mode == 1, true, true]);
@@ -517,7 +511,10 @@ pub struct SkyState {
     mode_snap: HashMap<u32, Pos2>,
     /// Posição mostrada no quadro anterior (fonte do `mode_snap`).
     last_u: HashMap<u32, Pos2>,
-    inspector: bool,
+    /// Quem está em cena: a figura do protagonista ou de quem está em foco (ver `cast`).
+    cast: cast::Cast,
+    /// Painel de detalhes da estrela aberto, no lugar da figura.
+    details: bool,
     graph: Option<Arc<Synergy>>,
     enter_t: f64,
     last_t: f64,
@@ -578,25 +575,15 @@ pub struct SkyState {
     follow: Option<(u32, Vec2)>,
     /// Áreas dos controles flutuantes no quadro anterior (o céu não reage embaixo delas).
     blocked: Vec<Rect>,
-    /// Abertura da ficha (duplo clique): estrela e início. Um cometa cai nela, a câmera mergulha
-    /// e o retrato voa até o hero.
-    warp: Option<(u32, f64)>,
     /// Arma em foco (clique num planeta): acende quem a tem como recomendada.
     weapon: Option<u32>,
     /// O pulso de entrada já tocou nesta sessão.
     pulsed: bool,
     /// Barra de cima recolhida: só marca e arranjos (camadas e filtros ficam no Observatório).
     hud_min: bool,
-    /// Painel da direita recolhido num mini-card (retrato, nome e "Abrir ficha").
-    insp_min: bool,
     /// Sugestões da busca: aberta e item marcado pelas setas.
     sugg_open: bool,
     sugg: usize,
-    /// Câmera antes da convocação (a volta restaura) e a ficha aberta por ela.
-    pre_cam: Option<(f32, Vec2)>,
-    opened: Option<u32>,
-    /// Volta ao céu depois da ficha: estrela, início e se a câmera já foi posta no mergulho.
-    ret: Option<(u32, f64, bool)>,
     /// Preferências já lidas do disco nesta sessão.
     prefs_loaded: bool,
     /// Estrela cadente do modo Céu: início, de onde vem e em qual estrela cai.
@@ -676,7 +663,8 @@ impl Default for SkyState {
             mode_t0: -10.0,
             mode_snap: HashMap::new(),
             last_u: HashMap::new(),
-            inspector: true,
+            cast: cast::Cast::default(),
+            details: false,
             graph: None,
             enter_t: 0.0,
             last_t: -10.0,
@@ -709,16 +697,11 @@ impl Default for SkyState {
             pan_to: None,
             follow: None,
             blocked: vec![],
-            warp: None,
             weapon: None,
             pulsed: false,
             hud_min: false,
-            insp_min: true,
             sugg_open: false,
             sugg: 0,
-            pre_cam: None,
-            opened: None,
-            ret: None,
             prefs_loaded: false,
             meteor: None,
             next_meteor: 6.0,
@@ -949,34 +932,26 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState) {
 }
 
 fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
-    // Pulso de entrada inteligente: toca na primeira entrada da sessão e ao voltar depois de 45 s
-    // fora; voltas rápidas (abrir uma ficha e voltar) entram direto. Pode ser desligado.
-    let pulse_on = pulse_enabled(ui.ctx());
+    // As estrelas acendem em sequência na primeira entrada da sessão e ao voltar depois de 45 s
+    // fora; voltas rápidas (abrir uma ficha e voltar) entram direto.
     // Entrada = a navegação abriu o céu (minimizar/restaurar a janela não conta).
     if st.entered != cx.entered {
         st.entered = cx.entered;
         let away = now - st.last_t;
-        st.enter_t = if pulse_on && (!st.pulsed || away > 45.0) { now } else { -100.0 };
+        st.enter_t = if !st.pulsed || away > 45.0 { now } else { -100.0 };
         st.pulsed = true;
-        // Voltando de uma ficha (aberta pela convocação, pela lista, por voltar ou pelo menu): o
-        // caminho inverso, no lugar do pulso. Vale toda vez, não só depois de uma convocação.
-        let from = st.opened.take().or(cx.came_from);
-        if from.is_none() {
-            st.pre_cam = None;
-        }
-        if let Some(id) = from {
-            // A ficha de onde se volta fica selecionada (em foco no céu).
+        // Voltando de uma ficha, aberta por onde for: ela fica em foco, e a figura volta de lá.
+        if let Some(id) = cx.came_from {
             st.sel = Some(id);
-            if !theme::reduced(ui.ctx()) {
-                st.ret = Some((id, now, false));
-                st.enter_t = -100.0;
-            }
+            st.details = false;
+            st.enter_t = -100.0;
         }
+        st.cast.enter(cx.came_from.map(|id| (id, crate::figure::seated(ui.ctx(), id))));
     }
     st.last_t = now;
     // Carimbo dos caches: o da entrada, menos durante a volta de uma ficha (aí fica o anterior,
     // e o céu se refaz uma vez no fim da animação). Sem carimbo anterior, nada a reaproveitar.
-    if st.ret.is_none() || st.data_stamp < 0.0 {
+    if !st.cast.landing() || st.data_stamp < 0.0 {
         st.data_stamp = st.entered;
     }
     cx.entered = st.data_stamp;
@@ -1043,8 +1018,8 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
                 if i.key_pressed(egui::Key::Num0) || i.key_pressed(egui::Key::F) {
                     st.fit();
                 }
-                if i.key_pressed(egui::Key::I) {
-                    st.inspector = !st.inspector;
+                if i.key_pressed(egui::Key::I) || i.key_pressed(egui::Key::M) {
+                    st.details = !st.details;
                 }
                 if i.key_pressed(egui::Key::C) && st.cinema.is_none() {
                     cinema::start(st, i.time, false);
@@ -1068,14 +1043,11 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
                     st.layers_open = !st.layers_open;
                     st.hud_min = false;
                 }
-                if i.key_pressed(egui::Key::M) {
-                    st.insp_min = !st.insp_min;
-                }
                 if i.key_pressed(egui::Key::P) {
                     st.toggle_chrono();
                 }
                 // Constelações ↔ Galáxia; de outro arranjo, vai para o Céu já na Galáxia.
-                if i.key_pressed(egui::Key::O) && st.warp.is_none() {
+                if i.key_pressed(egui::Key::O) {
                     st.galaxy = !st.in_galaxy();
                     st.switch_mode(Mode::Synergy, i.time);
                 }
@@ -1086,6 +1058,10 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
                 }
             }
         });
+        // Enter abre a ficha de quem está em cena (dentro do sistema, a tecla é dele).
+        if let Some(id) = st.cast.id().filter(|_| st.sys.w < 0.5 && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
+            open_sheet(st, cx, id, now);
+        }
     }
     if st.game.is_none() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         if st.astro.as_ref().is_some_and(astrolabe::active) {
@@ -1117,6 +1093,8 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
             st.feats.well_open = false;
         } else if st.layers_open {
             st.layers_open = false;
+        } else if st.details {
+            st.details = false;
         } else if !st.query.is_empty() {
             st.query.clear();
         } else if st.weapon.is_some() {
@@ -1140,37 +1118,39 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
     };
     st.feats.answer = asked.map(|a| a.1);
 
-    // Inspetor: flutua por cima do céu, à direita; o quadro das estrelas abre espaço para ele.
-    // Recolhido, vira um mini-card no alto e devolve a largura ao céu.
-    let wide = area.width() >= 900.0;
+    // Detalhes: um painel por cima do céu, à direita, no lugar da figura. O quadro das estrelas abre
+    // espaço para o que estiver ali (no celular o painel cobre a largura toda).
+    let compact = theme::compact(ui.ctx());
     let dur = if reduced { 0.0 } else { 0.32 };
-    let pk_raw = ui.ctx().animate_bool_with_time(ui.make_persistent_id("sky_insp"), st.inspector && wide, dur);
+    let pk_raw = ui.ctx().animate_bool_with_time(ui.make_persistent_id("sky_insp"), st.details, dur);
     let pk = ease_out(pk_raw);
-    let mn_raw = ui.ctx().animate_bool_with_time(ui.make_persistent_id("sky_insp_min"), st.insp_min, dur);
-    let mn = crate::motion::ease_in_out(mn_raw);
     let hk_raw = ui.ctx().animate_bool_with_time(ui.make_persistent_id("sky_hud_min"), !st.hud_min, if reduced { 0.0 } else { 0.28 });
-    if (pk_raw > 0.0 && pk_raw < 1.0) || (mn_raw > 0.0 && mn_raw < 1.0) || (hk_raw > 0.0 && hk_raw < 1.0) {
+    if (pk_raw > 0.0 && pk_raw < 1.0) || (hk_raw > 0.0 && hk_raw < 1.0) {
         ui.ctx().request_repaint();
     }
-    let insp_w = 332.0;
-    let reserve = (insp_w + 16.0) * pk * (1.0 - mn);
+    let insp_w = if compact { area.width() - 32.0 } else { 332.0 };
+    let side = if compact { 0.0 } else { (insp_w + 16.0) * pk };
+    let room = cast::update(ui, cx, &lib, st, area, st.details);
+    let reserve = if compact { 0.0 } else { side.max(room) };
     // Observatório flutuante (canto de baixo à esquerda): as estrelas abrem espaço para ele.
     let obs = ui.ctx().data(|d| d.get_temp::<Rect>(egui::Id::unique(crate::sidebar::OBS_RECT))).filter(|r| area.intersects(*r));
     // Celular: não há largura para abrir espaço ao Observatório; o céu usa a tela toda e as
     // estrelas passam por baixo dele.
-    let compact = theme::compact(ui.ctx());
     let left = if compact { area.left() + 20.0 } else { obs.map(|r| r.right() + 32.0).unwrap_or(area.left() + 56.0).max(area.left() + 56.0) };
     let top = area.top() + egui::lerp(76.0..=128.0, ease_out(hk_raw));
-    let (rm, bm) = if compact { (20.0, 140.0) } else { (64.0 + reserve, 64.0) };
+    let (rm, bm) = if compact { (20.0, 140.0_f32.max(room)) } else { (64.0_f32.max(reserve), 64.0) };
     let mut plot = Rect::from_min_max(pos2(left, top), pos2(area.right() - rm, area.bottom() - bm));
     if plot.width() < 120.0 || plot.height() < 120.0 {
         plot = area.shrink(16.0);
     }
 
     let (focus, why) = crate::perf::span("céu · canvas (total)", || fib_view::frame(ui, cx, &lib, st, area, plot, &matches));
+    let bare = st.feats.poster.is_some() || st.cinema.is_some();
+    let plate = crate::perf::span("céu · figura", || cast::draw(ui, cx, &lib, st, area, now, bare));
 
     st.blocked.clear();
     st.blocked.extend(obs);
+    st.blocked.extend(plate);
     // Cartão do céu: sem controles por cima, só o título; a captura deixa o Observatório de fora.
     let fd = feats::data(ui.ctx(), cx, &lib);
     let hist = meta::history(ui.ctx(), cx, &lib);
@@ -1190,31 +1170,25 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
         return;
     }
     let mut laps = crate::perf::Laps::start();
-    let feat_rects = feats::panels(ui, cx, &lib, st, &fd, area, if pk * (1.0 - mn) > 0.0 { reserve } else { 0.0 });
+    let feat_rects = feats::panels(ui, cx, &lib, st, &fd, area, side);
     st.blocked.extend(feat_rects);
     let chrono_rect = chrono::panel(ui, st, &lib, &tl, area);
     st.blocked.extend(chrono_rect);
     laps.lap("painéis (feats, tempo)");
     hud(ui, cx, &lib, st, area, &matches, ease_out(hk_raw));
     laps.lap("hud");
-    zoom_controls(ui, st, area, if pk * (1.0 - mn) > 0.0 { reserve } else { 0.0 });
+    zoom_controls(ui, st, area, side);
     if st.astro.is_some() {
         let r = astrolabe::controls(ui, cx, &lib, st, now);
         st.blocked.extend(r);
     }
     if pk > 0.001 {
-        let full_h = area.height() - 70.0 - 16.0;
-        let h = egui::lerp(full_h..=MINI_H, mn);
-        let r = Rect::from_min_size(pos2(area.right() - 16.0 - insp_w + (1.0 - pk) * (insp_w + 24.0), area.top() + 70.0), vec2(insp_w, h));
+        let r = Rect::from_min_size(pos2(area.right() - 16.0 - insp_w + (1.0 - pk) * (insp_w + 24.0), area.top() + 70.0), vec2(insp_w, area.height() - 70.0 - 16.0));
         st.blocked.push(r);
         ui.scope_builder(egui::UiBuilder::new().max_rect(r), |ui| {
             ui.multiply_opacity(pk);
             ui.set_clip_rect(ui.clip_rect().intersect(r.expand(2.0)));
-            if mn > 0.5 {
-                mini_inspector(ui, cx, &lib, st, focus, why, r);
-            } else {
-                inspector(ui, cx, &lib, st, focus, why);
-            }
+            inspector(ui, cx, &lib, st, focus, why);
         });
     }
     tour_panel(ui, &lib, st, plot, now);
@@ -1336,9 +1310,6 @@ fn tour_panel(ui: &mut egui::Ui, lib: &Library, st: &mut SkyState, plot: Rect, n
     }
 }
 
-/// Altura do painel da direita recolhido.
-const MINI_H: f32 = 76.0;
-
 /// Busca do céu. Aceita nome (começo do nome, começo de uma palavra, depois qualquer trecho),
 /// elemento ("fusão", "aero") e raridade ("5★", "4"). Ordem: nome antes de elemento/raridade.
 /// Constelação cujo nome começa com a busca (3+ letras, sem acento): "rinas" → Rinascita.
@@ -1395,78 +1366,9 @@ fn search(lib: &Library, query: &str, graph: Option<&Synergy>) -> Vec<u32> {
     scored.into_iter().map(|x| x.2).collect()
 }
 
-/// Painel da direita recolhido: retrato, nome, elemento e "Abrir ficha"; a seta expande.
-fn mini_inspector(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, focus: Option<u32>, why: &'static str, r: Rect) {
-    let now = ui.input(|i| i.time);
-    let p = ui.painter().clone();
-    p.rect(r, 12.0, with_alpha(theme::hex_color("#0B0D14").unwrap_or(BASE), 0.9), Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
-    // Expandir (à direita).
-    let er = Rect::from_center_size(pos2(r.right() - 22.0, r.center().y), Vec2::splat(28.0));
-    let eresp = ui.interact(er, egui::Id::unique("sky_insp_expand"), Sense::click());
-    let eh = ui.ctx().animate_bool_with_time(eresp.id, eresp.hovered(), crate::motion::QUICK);
-    p.rect_filled(er, 8.0, with_alpha(STAR, 0.04 + 0.08 * eh));
-    theme::icon_rotated(&p, er.center(), theme::icon::CHEVRON_DOWN, 15.0, mix(MUTED, STAR, eh), 0.0);
-    if super::action_tip(eresp, "Expandir o painel", Some("M")).clicked() {
-        st.insp_min = false;
-    }
-    let Some(res) = focus.and_then(|id| lib.resonator(id)) else {
-        // Sem foco: um ponto de partida em vez de um aviso vazio — a temporada (a região do
-        // Resonator mais novo). Clique voa até ele.
-        let season = st.graph.as_ref().and_then(|g| g.season.map(|(sg, sid)| (g.groups.get(sg).map(|x| x.2.clone()).unwrap_or_default(), sid)));
-        let Some((reg, sr)) = season.and_then(|(reg, sid)| lib.resonator(sid).map(|x| (reg, x))) else {
-            p.text(pos2(r.left() + 16.0, r.center().y - 8.0), Align2::LEFT_CENTER, "Nenhuma estrela em foco", FontId::proportional(FS_LABEL + 1.0), MUTED);
-            p.text(pos2(r.left() + 16.0, r.center().y + 9.0), Align2::LEFT_CENTER, "Passe o mouse ou clique numa estrela", FontId::proportional(FS_LABEL - 1.0), FAINT);
-            return;
-        };
-        let col = element_color(&element_key(lib, sr));
-        let hit = Rect::from_min_max(r.min, pos2(er.left() - 6.0, r.bottom()));
-        let resp = ui.interact(hit, egui::Id::unique("sky_mini_season"), Sense::click());
-        let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
-        let ar = Rect::from_center_size(pos2(r.left() + 34.0, r.center().y), Vec2::splat(38.0));
-        radial(&p, ar.center(), Vec2::splat(60.0), with_alpha(col, 0.12 + 0.08 * hov));
-        avatar(ui, cx.store, ar, sr.icon.as_deref(), col);
-        let tx = ar.right() + 12.0;
-        let maxw = hit.right() - 8.0 - tx;
-        super::text_elided(&p, pos2(tx, r.center().y - 17.0), &format!("TEMPORADA · {}", reg.to_uppercase()), FontId::proportional(FS_LABEL - 1.0), mix(FAINT, col, 0.4), maxw);
-        super::text_elided(&p, pos2(tx, r.center().y - 1.0), &format!("{} · o mais novo", loc(&sr.name)), FontId::new(FS_LABEL + 1.0, theme::strong()), mix(TEXT, STAR, hov), maxw);
-        if resp.hovered() {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
-        if super::action_tip(resp, "Nenhuma estrela em foco. Clique para ir até a temporada", None).clicked() {
-            send(ui.ctx(), SkyCmd::Focus(sr.id));
-        }
-        return;
-    };
-    let col = element_color(&element_key(lib, res));
-    let ar = Rect::from_center_size(pos2(r.left() + 38.0, r.center().y), Vec2::splat(46.0));
-    radial(&p, ar.center(), Vec2::splat(70.0), with_alpha(col, 0.18));
-    avatar(ui, cx.store, ar, res.icon.as_deref(), col);
-    // Botão "Abrir ficha" compacto (mesma animação do duplo clique).
-    let br = Rect::from_min_size(pos2(er.left() - 8.0 - 86.0, r.center().y - 15.0), vec2(86.0, 30.0));
-    let bresp = ui.interact(br, egui::Id::unique("sky_mini_open"), Sense::click());
-    let bh = ui.ctx().animate_bool_with_time(bresp.id, bresp.hovered(), crate::motion::QUICK);
-    p.rect_filled(br, 8.0, mix(with_alpha(STAR, 0.92), STAR, bh));
-    p.text(br.center(), Align2::CENTER_CENTER, "Abrir ficha", FontId::new(FS_LABEL, theme::strong()), ON_SKY);
-    let tx = ar.right() + 12.0;
-    let maxw = br.left() - 8.0 - tx;
-    super::text_elided(&p, pos2(tx, r.center().y - 17.0), loc(&res.name), FontId::new(FS_CONTROL, theme::strong()), STAR, maxw);
-    let el = element(lib, res.element_id).map(|e| loc(&e.name)).unwrap_or("—");
-    super::text_elided(&p, pos2(tx, r.center().y + 2.0), &format!("{el} · {}", why), FontId::proportional(FS_LABEL - 1.0), mix(MUTED, col, 0.5), maxw);
-    if bresp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    if super::action_tip(bresp, &format!("Abrir a ficha de {}", loc(&res.name)), Some("duplo clique na estrela")).clicked() {
-        open_sheet(st, cx, res.id, now, theme::reduced(ui.ctx()));
-    }
-}
-
-/// Abre a ficha com a animação de convocação (ou direto, com movimento reduzido).
-fn open_sheet(st: &mut SkyState, cx: &mut Ctx, id: u32, now: f64, reduced: bool) {
-    if reduced {
-        cx.actions.push(Action::Go(View::Resonator(id)));
-    } else if st.warp.is_none() {
-        st.select(Some(id), now);
-        st.pre_cam = Some((st.zoom_t, st.pan_t));
-        st.warp = Some((id, now));
-    }
+/// Abre a ficha. A figura já montada voa até a capa (`app.rs`, `figure::depart`); a estrela fica
+/// escolhida para a volta cair no mesmo lugar.
+fn open_sheet(st: &mut SkyState, cx: &mut Ctx, id: u32, now: f64) {
+    st.select(Some(id), now);
+    cx.actions.push(Action::Go(View::Resonator(id)));
 }

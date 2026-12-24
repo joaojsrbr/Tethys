@@ -43,8 +43,8 @@ pub(super) fn footer(ui: &mut egui::Ui, p: &egui::Painter, st: &mut SkyState, re
                 ("T", "passeio"),
                 ("L", "camadas"),
                 ("H", "recolher barra"),
-                ("I", "painel"),
-                ("M", "recolher painel"),
+                ("Enter", "abre a ficha"),
+                ("M", "detalhes"),
                 ("C", "cinema"),
                 ("A", "astrolábio"),
                 ("F3", "desempenho"),
@@ -85,8 +85,8 @@ pub(super) fn galaxy_footer(ui: &mut egui::Ui, p: &egui::Painter, st: &mut SkySt
             ("/", "busca"),
             ("L", "camadas"),
             ("H", "recolher barra"),
-            ("I", "painel"),
-            ("M", "recolher painel"),
+            ("Enter", "abre a ficha"),
+            ("M", "detalhes"),
             ("?", "esconder"),
         ]
     } else if t_now - st.hints_t0 > 10.0 {

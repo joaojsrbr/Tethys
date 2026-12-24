@@ -37,21 +37,25 @@ pub(super) fn star_card(p: &egui::Painter, rect: Rect, at: Pos2, name: &str, col
     p.text(cr.min + vec2(12.0, 62.0), Align2::LEFT_TOP, &lines[2], FontId::proportional(FS_LABEL - 1.0), with_alpha(last, 0.9));
 }
 
-/// Quem ainda leva a etiqueta "novo": estreou na versão atual do jogo (`debut`, 1º banner pela
-/// agenda) ou veio no último sync, e ninguém focou nem abriu a ficha ainda. A lista de vistas é por
-/// sync. Antes só valia o sync: sincronizar de novo apagava a marca de quem acabou de chegar ao jogo.
+/// Quem é novo: estreou na versão atual do jogo (`debut`, 1º banner pela agenda) ou veio no último
+/// sync. Só o sync não basta: sincronizar de novo apagaria a marca de quem acabou de chegar ao jogo.
+pub(super) fn fresh(cx: &Ctx, lib: &Library, debut: &[u32]) -> Vec<u32> {
+    let Some(last) = cx.store.manifest.as_ref().and_then(|m| m.last_sync.as_ref()) else { return vec![] };
+    let new = |r: &&Resonator| debut.contains(&r.id) || r.name.values().any(|n| last.added.contains(n));
+    lib.resonators.iter().filter(new).map(|r| r.id).collect()
+}
+
+/// Quem ainda leva a etiqueta "novo": é novo ([`fresh`]) e ninguém focou ainda (abrir a ficha
+/// também foca). A lista de vistas é por sync.
 pub(super) fn unseen(cx: &Ctx, lib: &Library, st: &mut SkyState, debut: &[u32]) -> Vec<u32> {
     let Some(last) = cx.store.manifest.as_ref().and_then(|m| m.last_sync.as_ref()) else { return vec![] };
     if st.new_sync != last.synced_at_unix {
         st.new_sync = last.synced_at_unix;
         st.new_seen.clear();
     }
-    let new = |r: &&Resonator| debut.contains(&r.id) || r.name.values().any(|n| last.added.contains(n));
-    let ids: Vec<u32> = lib.resonators.iter().filter(new).map(|r| r.id).collect();
-    for id in &ids {
-        if (st.sel == Some(*id) || st.opened == Some(*id)) && !st.new_seen.contains(id) {
-            st.new_seen.push(*id);
-        }
+    let ids = fresh(cx, lib, debut);
+    if let Some(id) = st.sel.filter(|id| ids.contains(id) && !st.new_seen.contains(id)) {
+        st.new_seen.push(id);
     }
     ids.into_iter().filter(|id| !st.new_seen.contains(id)).collect()
 }
@@ -79,12 +83,12 @@ pub(super) fn new_tag(ui: &egui::Ui, p: &egui::Painter, q: Pos2, r: f32, col: Co
 }
 
 /// Clique no sistema da estrela (o zoom infinito).
-pub(super) fn sys_click(st: &mut SkyState, cx: &mut Ctx, h: system::Hit, t: f64, reduced: bool) {
+pub(super) fn sys_click(st: &mut SkyState, cx: &mut Ctx, h: system::Hit, t: f64) {
     let toggle = |st: &mut SkyState, to: system::Pick| st.sys.pick = if st.sys.pick == Some(to) { None } else { Some(to) };
     match h {
         system::Hit::Center => {
             if let Some(id) = st.sys.id {
-                open_sheet(st, cx, id, t, reduced);
+                open_sheet(st, cx, id, t);
             }
         }
         system::Hit::Skill(j) => toggle(st, system::Pick::Skill(j)),

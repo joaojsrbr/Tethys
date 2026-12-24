@@ -41,6 +41,11 @@ impl Palco {
         let mut p = Self { ctx, store, st: SkyState::default(), size: vec2(w, h), now: 1.0, mods: Modifiers::NONE, ptr: pos2(-1.0, -1.0), queue: vec![], favorites: Default::default(), farm: Default::default(), actions: vec![], entered: 1.0, came_from: None };
         p.st.layers = std::array::from_fn(|k| matches!(Layer::ALL[k], Layer::Constellations | Layer::BlackHole));
         p.run(3.0);
+        // O primeiro gesto dispensa o protagonista, e o mapa toma de volta o lugar dele.
+        assert!(p.st.cast.lead().is_some(), "o Céu abre com alguém em cena");
+        p.key(Key::Escape);
+        p.run(2.0);
+        assert!(p.st.cast.id().is_none());
         p
     }
 
@@ -410,7 +415,8 @@ fn palco_galaxia_com_reduzir_movimento_fica_parada() {
     assert_eq!(a, p.all(), "nada se mexe sozinho");
     let id = p.on_ring(3);
     p.click(p.at(id), 1);
-    p.run(0.2);
+    // A galáxia dá lugar à figura de quem foi escolhido.
+    p.run(1.0);
     assert_eq!(p.st.sel, Some(id));
     p.drag(p.at(id), p.core());
     p.run(0.2);
@@ -418,6 +424,47 @@ fn palco_galaxia_com_reduzir_movimento_fica_parada() {
     p.key(Key::O);
     p.run(0.2);
     assert!(!p.st.fib.showing());
+}
+
+/// Quem está em cena: o clique forma a figura e o mapa abre espaço sem atrapalhar o duplo clique; a
+/// ficha abre dela, e a volta a encontra no mesmo lugar.
+#[test]
+#[ignore]
+fn palco_a_figura_vai_a_ficha_e_volta() {
+    let mut p = Palco::new(1440.0, 900.0);
+    let id = p.member(0).0;
+    let wide = p.plot().width();
+    // Com o mouse em cima a estrela ainda assenta (nome e retrato crescem): vale onde ela parou.
+    p.mouse(p.at(id));
+    p.run(1.0);
+    let q = p.at(id);
+    p.click(q, 1);
+    p.run(0.2);
+    assert_eq!((p.st.sel, p.st.cast.id()), (Some(id), Some(id)));
+    assert!(p.at(id).distance(q) < 6.0, "o mapa espera o segundo clique: {:?}", p.at(id) - q);
+    p.run(2.0);
+    assert!(p.plot().width() < wide * 0.85, "o mapa abre espaço para a figura");
+    p.key(Key::Enter);
+    let opened = |p: &Palco| p.actions.iter().filter(|a| matches!(a, Action::Go(View::Resonator(x)) if *x == id)).count();
+    assert_eq!(opened(&p), 1, "Enter abre a ficha de quem está em cena");
+    // A volta: a figura já está em cena, sem se formar de novo.
+    p.run(0.1);
+    p.came_from = Some(id);
+    p.entered = p.now;
+    p.run(0.1);
+    assert_eq!((p.st.sel, p.st.cast.id()), (Some(id), Some(id)));
+    p.run(1.5);
+    // Detalhes tomam o lugar da figura, e Esc a devolve.
+    p.key(Key::M);
+    p.run(1.0);
+    assert!(p.st.details && p.st.cast.id().is_none());
+    p.key(Key::Escape);
+    p.run(1.0);
+    assert!(!p.st.details && p.st.cast.id() == Some(id));
+    p.key(Key::Escape);
+    p.run(2.0);
+    assert!(p.st.sel.is_none() && p.st.cast.id().is_none());
+    assert!((p.plot().width() - wide).abs() < 4.0, "sem ninguém, o mapa volta a ser inteiro");
 }
 
 /// Zoom até o sistema da estrela em foco, ir a outra de lá de dentro, abrir a ficha e voltar.

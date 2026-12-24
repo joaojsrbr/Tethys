@@ -306,8 +306,6 @@ pub(super) struct Fib {
     pub small: bool,
     /// Onde fica o buraco negro das constelações na tela (a entrada sai dele; a saída volta a ele).
     pub core: Pos2,
-    /// Aproximar-se de alguém até a ficha: estrela e zoom.
-    pub plunge: Option<(usize, f32)>,
     pub events: Vec<Event>,
 }
 
@@ -350,7 +348,6 @@ impl Fib {
         self.focus = None;
         self.hover = None;
         self.grab = None;
-        self.plunge = None;
         self.ride_with(None, Vec2::ZERO);
         self.reseat();
     }
@@ -738,15 +735,6 @@ impl Fib {
         self.cam.w = 2.8;
     }
 
-    /// Começa colada em alguém (a volta da ficha) e recua dali.
-    pub fn start_close(&mut self, i: usize, zoom: f32) {
-        self.cam.zoom.set(zoom.ln());
-        let v = self.view();
-        let d = (self.cam.center - v.at(self.orbs[i].p, 0.0).0) / zoom;
-        self.cam.x.set(self.cam.x.x + d.x);
-        self.cam.y.set(self.cam.y.x + d.y);
-    }
-
     /// O deslocamento (com zoom 1) que acompanha a estrela `i`, com a câmera como está. Longe, ela
     /// divide o quadro com o buraco negro; de perto, vai para o meio.
     fn ride(&self, i: usize) -> Vec2 {
@@ -798,12 +786,11 @@ impl Fib {
             _ => {}
         }
         let riding = matches!(self.stage, Stage::On | Stage::In(..)) && !matches!(self.stage, Stage::In(t, _) if t < BIRTH);
-        let ride = self.plunge.map(|x| x.0).or(self.focus).filter(|i| riding && self.orbs[*i].seat.is_some());
+        let ride = self.focus.filter(|i| riding && self.orbs[*i].seat.is_some());
         if let Some(i) = ride {
             // Contorna o buraco negro até a estrela ficar na frente, e depois pega carona nela.
             let to = FRONT + self.cam.swing - self.phase(self.orbs[i].seat.unwrap_or(0));
             self.cam.az_t = to + TAU * ((self.cam.az.x - to) / TAU).round();
-            zoom = self.plunge.map_or(zoom, |x| x.1.ln());
             pan = Vec2::ZERO;
         }
         if self.dive > 0.0 {
@@ -835,7 +822,6 @@ impl Fib {
         self.hold = false;
         self.dive = 0.0;
         self.grab = None;
-        self.plunge = None;
         self.still = 0.0;
         self.pace = if brisk { BRISK } else { 1.0 };
         self.rate = [1.0; 8];
@@ -878,7 +864,6 @@ impl Fib {
         self.pace = 1.0;
         self.hold = false;
         self.grab = None;
-        self.plunge = None;
         self.stage = Stage::Out(if through { OUT_FALL * 0.9 } else { 0.0 }, through);
         for o in &mut self.orbs {
             o.home = o.p;
@@ -898,7 +883,6 @@ impl Fib {
     pub fn fade(&mut self, calm: bool) {
         self.hold = false;
         self.grab = None;
-        self.plunge = None;
         self.dive = 0.0;
         self.stage = if calm || !self.showing() { Stage::Off } else { Stage::Fade(0.0) };
     }

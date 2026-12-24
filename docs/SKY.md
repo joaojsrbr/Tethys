@@ -181,6 +181,18 @@ A câmera vai até 64× (`MAX_ZOOM`). Não há tela nova: o sistema é desenhado
 - **Paralaxe:** segue a velocidade do pan, não a posição. Uma mola empurra pelo arrasto e o atrito traz de volta, então parado o deslocamento é zero.
 - **Reduzir movimento:** sem paralaxe; a inclinação troca direto.
 
+## Quem está em cena (`cast.rs`, `figure.rs`, `gpu/dust.rs`)
+
+Uma figura de corpo inteiro por vez, com a arte do jogo (`art.card`), feita de poeira na cor do elemento. Três partes: `gpu/dust.rs` tem os shaders; `figure.rs` pinta uma figura numa pose e cuida do voo até a ficha; `cast.rs` decide quem está em cena no Céu.
+
+- **Em foco:** quem você selecionou. A poeira sai da estrela e forma a figura à direita (no celular, embaixo), e o mapa cede o lugar dela.
+- **Protagonista:** sem ninguém em foco, o Céu escolhe alguém a cada visita (`choose`), pelo primeiro motivo com alguém: chegou na sua conta, está nos seus desejos e em banner, estreia, em banner, a última ficha aberta, a chegada mais recente. A legenda diz qual foi. Empate muda a cada visita. Qualquer gesto fora da figura a desfaz.
+- **O tempo é da figura:** cada uma guarda o quanto já se formou, e não a hora em que começou. Um quadro lento atrasa a poeira em vez de fazê-la pular, e trocar no meio continua de onde está.
+- **Até a ficha:** a figura sai do Céu na pose em que está (`depart`), voa e pousa no lugar da arte da página (`land`, `seat`). Ao voltar, faz o caminho contrário.
+- **Espera antes de ceder espaço** (`LINGER`): o segundo clique de um duplo clique ainda acha a estrela debaixo do mouse.
+- **Sem arte de corpo inteiro** (Youhu) ou sem GPU, vale o retrato, com aparecimento simples. Com "Reduzir movimento", idem, em 0,15 s.
+- **Na Galáxia,** as 16 mais pesadas (8 no celular) juntam poeira do elemento e deixam rastro no anel.
+
 ## Pintura na GPU e custo
 
 - **`gpu.rs`:** shaders próprios pelo `egui_glow::CallbackFn`, o mesmo código no OpenGL e no WebGL2.

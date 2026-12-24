@@ -63,7 +63,7 @@ pub(super) fn meteor(ui: &egui::Ui, p: &egui::Painter, st: &mut SkyState, rect: 
     // Estrela cadente (Céu vivo): de tempos em tempos um meteoro cruza o céu e cai numa estrela
     // de verdade; ela acende e mostra quem é. Uma forma de topar com alguém que você não abre há
     // tempos. Só com o céu em repouso (nada selecionado).
-    if w_amb > 0.9 && !reduced && st.warp.is_none() && st.ret.is_none() && (st.sel.is_none() || st.meteor.is_some()) {
+    if w_amb > 0.9 && !reduced && (st.sel.is_none() || st.meteor.is_some()) {
         if st.meteor.is_none() && t_now > st.next_meteor {
             let mut rg = Rng::new((t_now * 1000.0) as u64);
             let cand: Vec<usize> = stars.iter().enumerate().filter(|(i, s)| !st.hidden.contains(&s.r.element_id) && !st.absent.contains(&s.r.id) && rect.shrink(60.0).contains(screen[*i])).map(|(i, _)| i).collect();

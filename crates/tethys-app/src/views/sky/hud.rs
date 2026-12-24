@@ -292,7 +292,7 @@ pub(super) fn hud(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkySt
                         let list = suggestions(cx, lib, st, matches);
                         if let Some(id) = list.get(st.sugg.min(list.len().saturating_sub(1))).copied() {
                             if ui.input(|i| i.modifiers.shift) {
-                                open_sheet(st, cx, id, now, theme::reduced(ui.ctx()));
+                                open_sheet(st, cx, id, now);
                             } else {
                                 st.select(Some(id), now);
                                 st.fly = Some(id);
@@ -318,10 +318,10 @@ pub(super) fn hud(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkySt
                     }
                     let (br, resp) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
                     let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
-                    ui.painter().rect_filled(br, 8.0, with_alpha(STAR, if st.inspector { 0.12 } else { 0.04 * hov }));
-                    ui.painter().text(br.center(), Align2::CENTER_CENTER, theme::icon::PANEL_LEFT_OPEN, FontId::new(15.0, theme::icons()), if st.inspector { STAR } else { MUTED });
-                    if super::action_tip(resp, if st.inspector { "Esconder painel" } else { "Mostrar painel" }, Some("I")).clicked() {
-                        st.inspector = !st.inspector;
+                    ui.painter().rect_filled(br, 8.0, with_alpha(STAR, if st.details { 0.12 } else { 0.04 * hov }));
+                    theme::icon_rotated(ui.painter(), br.center(), theme::icon::PANEL_LEFT_OPEN, 15.0, if st.details { STAR } else { MUTED }, PI);
+                    if super::action_tip(resp, if st.details { "Fechar os detalhes" } else { "Detalhes de quem está em cena" }, Some("M")).clicked() {
+                        st.details = !st.details;
                     }
                 });
             })
@@ -442,7 +442,7 @@ pub(super) fn search_dropdown(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st
     st.blocked.push(r);
     if let Some((id, open)) = chosen {
         if open {
-            open_sheet(st, cx, id, now, theme::reduced(ui.ctx()));
+            open_sheet(st, cx, id, now);
         } else {
             st.select(Some(id), now);
             st.fly = Some(id);
@@ -471,7 +471,7 @@ pub(super) fn zoom_controls(ui: &mut egui::Ui, st: &mut SkyState, area: Rect, ri
     let whole = if st.in_galaxy() { "Enquadrar a galáxia" } else { "Enquadrar o céu todo" };
     let lv = ui.ctx().animate_bool_with_time(egui::Id::unique("sky_level"), tilted, if theme::reduced(ui.ctx()) { 0.0 } else { 0.22 });
     let lv_w = 58.0 * lv;
-    let w = 196.0 + lv_w;
+    let w = 157.0 + lv_w;
     let r = Rect::from_min_size(pos2(area.right() - 16.0 - right_pad - w, area.bottom() - 16.0 - 40.0), vec2(w, 40.0));
     let out = ui
         .scope_builder(egui::UiBuilder::new().max_rect(r), |ui| {
@@ -485,24 +485,6 @@ pub(super) fn zoom_controls(ui: &mut egui::Ui, st: &mut SkyState, area: Rect, ri
                         ui.painter().text(b.center(), Align2::CENTER_CENTER, glyph, FontId::proportional(if glyph.len() > 2 { FS_LABEL } else { 17.0 }), mix(MUTED, STAR, hov));
                         super::action_tip(resp, tip, Some(key)).clicked()
                     };
-                    // Pulso de entrada: liga/desliga (o "aceso" fica na cor da sinergia).
-                    let on = pulse_enabled(ui.ctx());
-                    let (b, resp) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::click());
-                    let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
-                    ui.painter().rect_filled(b, 8.0, with_alpha(STAR, 0.08 * hov));
-                    let pc = if on { SYN } else { mix(FAINT, STAR, hov * 0.5) };
-                    ui.painter().circle_filled(b.center(), 2.2, pc);
-                    ui.painter().circle_stroke(b.center(), 6.0, Stroke::new(1.0, with_alpha(pc, 0.8)));
-                    ui.painter().circle_stroke(b.center(), 10.0, Stroke::new(1.0, with_alpha(pc, if on { 0.4 } else { 0.2 })));
-                    if !on {
-                        ui.painter().line_segment([b.center() + vec2(-8.0, 8.0), b.center() + vec2(8.0, -8.0)], Stroke::new(1.2, with_alpha(FAINT, 0.9)));
-                    }
-                    let tip = if on { "Pulso de entrada ligado: toca na 1ª visita e ao voltar depois de 45 s; qualquer gesto o encerra. Clique para desligar." } else { "Pulso de entrada desligado. Clique para ligar." };
-                    if super::action_tip(resp, tip, None).clicked() {
-                        crate::user::set(ui.ctx(), PULSE_KEY, &!on);
-                    }
-                    let (sep, _) = ui.allocate_exact_size(vec2(5.0, 30.0), Sense::hover());
-                    ui.painter().vline(sep.center().x, sep.y_range().shrink(7.0), Stroke::new(1.0, LINE_STRONG));
                     if btn(ui, "−", 30.0, "Afastar", "−") {
                         st.zoom_by(1.0 / 1.4);
                     }

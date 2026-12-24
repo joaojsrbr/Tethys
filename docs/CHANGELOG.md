@@ -6,6 +6,15 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ## [Não lançado]
 
+### Adicionado
+- **Protagonista do Céu:** ao abrir o app, uma personagem se forma em poeira ao lado do céu, com o motivo de estar ali: quem chegou na sua conta, quem está nos seus desejos e em banner, uma estreia, quem está em banner agora, a última ficha que você abriu ou a chegada mais recente. Clicar abre a ficha, e qualquer gesto no céu a desfaz.
+- **A figura de quem está em foco:** clicar numa estrela reúne poeira na cor do elemento e forma a arte do jogo ao lado, sem cobrir o mapa, que abre espaço para ela.
+- **Uma arte só do Céu à ficha:** ao abrir a ficha, a mesma figura voa até o lugar dela na página, e volta para a estrela quando você sai.
+- **Galáxia:** quem pesa mais nos guias junta poeira do próprio elemento e deixa um rastro no anel.
+
+### Mudado
+- **Foco no Céu:** o cartão pequeno e o efeito de invocação saíram. A figura e a legenda dela ocupam esse lugar, e **M** abre os detalhes completos.
+
 ---
 
 ## [0.2.0 · 2026-12-23] — Galáxia e Rotação ao vivo

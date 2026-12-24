@@ -6,6 +6,7 @@ mod assets;
 #[cfg(not(target_arch = "wasm32"))]
 mod assoc;
 mod backdrop;
+mod figure;
 mod icon;
 mod gpu;
 mod motion;

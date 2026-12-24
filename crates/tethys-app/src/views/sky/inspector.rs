@@ -197,14 +197,14 @@ pub(super) fn inspector(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut
         if super::action_tip(fresp, if fav { "Tirar dos favoritos" } else { "Favoritar" }, None).clicked() {
             cx.actions.push(Action::ToggleFavorite(r.id));
         }
-        // Recolher num mini-card (ao lado do favoritar).
+        // Fechar os detalhes e devolver a figura (ao lado do favoritar).
         let mr = Rect::from_center_size(pos2(fr.center().x - 36.0, fr.center().y), Vec2::splat(30.0));
         let mresp = ui.interact(mr, egui::Id::unique("sky_insp_min_btn"), Sense::click());
         let mc = if mresp.hovered() { STAR } else { MUTED };
         p.circle(mr.center(), 15.0, with_alpha(BASE, 0.8), Stroke::new(1.0, with_alpha(mc, 0.6)));
-        theme::icon_rotated(&p, mr.center(), theme::icon::CHEVRON_DOWN, 15.0, mc, PI);
-        if super::action_tip(mresp, "Recolher o painel", Some("M")).clicked() {
-            st.insp_min = true;
+        theme::paint_icon(&p, mr.center(), theme::icon::X, 15.0, mc);
+        if super::action_tip(mresp, "Fechar os detalhes", Some("M")).clicked() {
+            st.details = false;
         }
 
         egui::Frame::new().inner_margin(egui::Margin { left: 14, right: 14, top: 4, bottom: 14 }).show(ui, |ui| {
@@ -225,7 +225,7 @@ pub(super) fn inspector(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = S2;
                 if super::pill(ui, "Abrir ficha", super::Btn::Primary, true).clicked() {
-                    open_sheet(st, cx, r.id, now, theme::reduced(ui.ctx()));
+                    open_sheet(st, cx, r.id, now);
                 }
                 if super::action_tip(super::pill(ui, "Centralizar", super::Btn::Ghost, true), "Levar a câmera até esta estrela", None).clicked() {
                     st.fly = Some(r.id);

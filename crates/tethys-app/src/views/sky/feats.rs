@@ -1020,10 +1020,8 @@ pub(super) fn panels(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
                     ui.ctx().copy_text(super::link::url(st));
                     st.feats.toast = Some(("Link do céu copiado".into(), t));
                 }
-                _ => {
-                    st.feats.poster = Some((t, false));
-                    st.select(None, t);
-                }
+                // Quem está em cena fica no cartão.
+                _ => st.feats.poster = Some((t, false)),
             }
         }
     }

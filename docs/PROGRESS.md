@@ -25,8 +25,9 @@ Distribuição: portátil (zip) e instalador (Inno Setup), gerados pelo CI na ta
 
 - **Seções "em breve"** na barra lateral: Calculadora de dano, Facções, Regiões, Linha do tempo
   e Glossário. A calculadora precisa de fórmula de fonte documentada; sem ela, não entra.
-- **O novo Céu:** a etapa 1 (a Galáxia e a gravidade em conjunto) saiu na 0.2.0. As etapas 2 a 6
-  estão em [CEU_NOVO.md](CEU_NOVO.md).
+- **O novo Céu:** a etapa 1 (a Galáxia e a gravidade em conjunto) saiu na 0.2.0, e a 2 (a poeira e
+  o protagonista) está pronta, ainda sem versão. As etapas 3 a 6 estão em
+  [CEU_NOVO.md](CEU_NOVO.md).
 - **Conferir na tela** o refinamento: Fontes, Configurações, Plano de farm, "Quem eu tenho" e o
   histórico do Convene, e o Tab em cada uma.
 - **Auto-update:** falta a etapa 6, assinatura ed25519 do manifesto

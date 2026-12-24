@@ -2186,15 +2186,11 @@ impl eframe::App for TethysApp {
             match &self.shown_view {
                 Some(old) if is_sky(old) && self.view == View::Catalog => start(&ctx, Dir::ToGrid, self.reduce_motion),
                 Some(View::Catalog) if is_sky(&self.view) => start(&ctx, Dir::ToSky, self.reduce_motion),
-                // Céu → ficha por qualquer caminho (painel da estrela, busca, Enter, recentes):
-                // sem convocação, o retrato sai da própria estrela e voa até o hero da ficha.
+                // Céu → ficha por qualquer caminho (figura, busca, Enter, recentes): a figura de
+                // quem está em cena voa até a arte da ficha; sem ela, se forma no caminho.
                 Some(old) if is_sky(old) => {
                     if let View::Resonator(id) = self.view {
-                        if !crate::motion::launched_now(&ctx) {
-                            if let Some(at) = views::sky::handoff::star_at(&ctx, id) {
-                                crate::motion::launch(&ctx, egui::Rect::from_center_size(at, Vec2::splat(28.0)), 14.0);
-                            }
-                        }
+                        crate::figure::depart(&ctx, id, views::sky::handoff::star_at(&ctx, id));
                     }
                 }
                 _ => {}

@@ -85,13 +85,13 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
 
     // --- Mão, teclas e física ---
     let resp = on.then(|| ui.interact(area, ui.make_persistent_id("sky_galaxy"), Sense::click_and_drag()));
-    let free = st.fib.stage == Stage::On && st.warp.is_none() && st.ret.is_none() && st.game.is_none();
-    let ptr = ui.input(|i| i.pointer.hover_pos()).filter(|q| free && area.contains(*q) && !st.blocked.iter().any(|b| b.contains(*q)));
+    let free = st.fib.stage == Stage::On && st.game.is_none();
+    let ptr = ui.input(|i| i.pointer.hover_pos()).filter(|q| free && area.contains(*q) && !st.cast.covers(*q) && !st.blocked.iter().any(|b| b.contains(*q)));
     let mut over = Over::Void;
     match &resp {
         Some(resp) if free => {
             over = hands(ui, st, resp, area, ptr, t, reduced);
-            keys(ui, cx, st, t, reduced);
+            keys(ui, cx, st, t);
         }
         Some(resp) if resp.hovered() && ui.input(|i| i.pointer.any_pressed() || i.smooth_scroll_delta.y != 0.0) => st.fib.cut(),
         _ => {}
@@ -104,13 +104,6 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
     if on {
         go(lib, st, plot, t);
         st.fib.set_focus(st.sel);
-        // Abrindo a ficha, a câmera vai até a estrela; na volta, sai de perto dela.
-        st.fib.plunge = st.warp.and_then(|(id, t0)| Some((st.fib.index(id)?, if t - t0 < 0.65 { st.fib.zoom_target().max(2.2) } else { 5.0 })));
-        if let Some((id, _, false)) = st.ret {
-            if let Some(i) = st.fib.index(id).filter(|i| st.fib.orbs[*i].live()) {
-                st.fib.start_close(i, 4.5);
-            }
-        }
     }
     if reduced { st.fib.still_frame() } else { st.fib.advance(dt) }
     for e in std::mem::take(&mut st.fib.events) {
@@ -238,6 +231,9 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
             }
         }
         sh.trails();
+        if !reduced {
+            sh.dust();
+        }
         sh.glows();
         let ring = |i: usize| {
             let id = sh.f.orbs[i].m.id;
@@ -292,14 +288,15 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
         galaxy_footer(ui, &p, st, area, matches!(over, Over::Star(_)), over == Over::Hole, t, graph.as_ref().is_some_and(|g| g.by_guides), focus.map(|f| (loc(&bodies[f].r.name), st.fib.partners(f).next().is_some())));
     }
 
-    // --- Passagens que são do Céu inteiro: a estrela cadente, a ficha e a volta dela ---
-    if on {
+    // --- A estrela cadente, a mesma das constelações; só cai em quem está nos anéis ---
+    if settled && st.fib.zoom() < 1.6 && st.fib.grab.is_none() {
         let stars: Vec<Star> = bodies.iter().zip(&spots).map(|(b, s)| Star { r: b.r, tl: Pos2::ZERO, syn: Pos2::ZERO, el: Pos2::ZERO, gx: Pos2::ZERO, size: s.r, color: b.color, delay: 0.0 }).collect();
-        passages(ui, cx, lib, st, &p, area, quad, t, reduced, &stars, &spots, alive * w_on);
+        let at: Vec<Pos2> = st.fib.orbs.iter().zip(&spots).map(|(o, s)| if o.live() { s.at } else { Pos2::new(-1e4, -1e4) }).collect();
+        meteor(ui, &p, st, area, t, reduced, alive * w_on, &stars, &at, |id| stars.iter().position(|s| s.r.id == id));
     }
 
     // --- O sistema da estrela em foco ---
-    let deep = focus.filter(|_| settled && zoom >= system::ENTER && st.warp.is_none());
+    let deep = focus.filter(|_| settled && zoom >= system::ENTER);
     let hit = match deep {
         Some(f) => {
             st.sys.id = Some(st.fib.orbs[f].m.id);
@@ -312,7 +309,7 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
     };
     paint::dark(&p, area, &st.fib);
     if let Some(resp) = resp.filter(|_| free) {
-        clicks(ui, cx, lib, st, &resp, hit, hole, t, reduced);
+        clicks(ui, cx, lib, st, &resp, hit, hole, t);
     }
 
     // --- O que o resto do app lê daqui ---
@@ -338,7 +335,8 @@ fn name(lib: &Library, id: u32) -> &str {
 fn bodies<'a>(lib: &'a Library, f: &Fib) -> Option<Vec<Body<'a>>> {
     let one = |o: &fib::Orb| {
         let r = lib.resonator(o.m.id)?;
-        Some(Body { r, color: element_color(&element(lib, r.element_id)?.key), alpha: 1.0 })
+        let key = &element(lib, r.element_id)?.key;
+        Some(Body { r, color: element_color(key), kind: crate::gpu::dust::Kind::of(key), alpha: 1.0 })
     };
     f.orbs.iter().map(one).collect()
 }
@@ -417,7 +415,7 @@ fn enter(ctx: &egui::Context, cx: &Ctx, lib: &Library, st: &mut SkyState, t: f64
     // passagem em curso: duas ao mesmo tempo só atrapalhariam.
     let today = (crate::views::convene::now_unix() / 86_400) as u32;
     let brisk = st.galaxy_day == today || t - st.mode_t0 < 0.5;
-    let calm = reduced || st.ret.is_some() || handoff::to_sky(ctx);
+    let calm = reduced || st.cast.landing() || handoff::to_sky(ctx);
     if !calm {
         st.galaxy_day = today;
     }
@@ -464,7 +462,8 @@ fn hands(ui: &egui::Ui, st: &mut SkyState, resp: &egui::Response, area: Rect, pt
     }
     if pressed {
         let q = origin.or(at).filter(|q| area.contains(*q));
-        st.fib_hand.press = q.map(|q| pick(&st.fib, &spots, hole, h, q, wide, deep));
+        // Atrás da figura em cena ninguém responde.
+        st.fib_hand.press = q.map(|q| pick(&st.fib, &spots, hole, h, q, wide, deep || st.cast.covers(q)));
         st.fib_hand.held = false;
     }
     let press = st.fib_hand.press;
@@ -532,10 +531,10 @@ fn hands(ui: &egui::Ui, st: &mut SkyState, resp: &egui::Response, area: Rect, pt
 }
 
 /// Setas: de estrela em estrela pelo peso (← →) ou de anel em anel (↑ ↓). No sistema, são dele.
-fn keys(ui: &egui::Ui, cx: &mut Ctx, st: &mut SkyState, t: f64, reduced: bool) {
+fn keys(ui: &egui::Ui, cx: &mut Ctx, st: &mut SkyState, t: f64) {
     let skills = st.sys.id.and_then(|id| cx.store.detail(id)).map_or(0, |d| d.skills.len());
     if let Some(id) = system::keys(ui, &mut st.sys, skills) {
-        open_sheet(st, cx, id, t, reduced);
+        open_sheet(st, cx, id, t);
     }
     let Some(id) = st.sel.filter(|_| st.sys.w < 0.5 && !ui.ctx().text_edit_focused()) else { return };
     let step = ui.input_mut(|i| {
@@ -564,7 +563,7 @@ fn go(lib: &Library, st: &mut SkyState, plot: Rect, t: f64) {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn clicks(ui: &egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, resp: &egui::Response, hit: Option<system::Hit>, hole: Pos2, t: f64, reduced: bool) {
+fn clicks(ui: &egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, resp: &egui::Response, hit: Option<system::Hit>, hole: Pos2, t: f64) {
     // Um clique no buraco negro espera um instante: pode ser o primeiro de dois.
     if let Some((t0, at)) = st.hole_click {
         if t - t0 > 0.32 {
@@ -576,17 +575,17 @@ fn clicks(ui: &egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, resp: &
     }
     let press = st.fib_hand.press.unwrap_or(Over::Void);
     let id = |i: usize| st.fib.orbs[i].m.id;
-    if st.fib_hand.held || st.warp.is_some() || ui.input(|i| i.modifiers.shift) {
+    if st.fib_hand.held || ui.input(|i| i.modifiers.shift) {
         return;
     }
     if resp.secondary_clicked() {
         st.select(None, t);
         st.fib.settle();
     } else if let Some(h) = hit.filter(|_| resp.clicked()) {
-        sys_click(st, cx, h, t, reduced);
+        sys_click(st, cx, h, t);
     } else if resp.double_clicked() {
         match press {
-            Over::Star(i) => open_sheet(st, cx, id(i), t, reduced),
+            Over::Star(i) => open_sheet(st, cx, id(i), t),
             Over::Hole => {
                 st.hole_click = None;
                 let all = eaten(st);
@@ -693,28 +692,7 @@ fn hole_tip(ui: &egui::Ui, lib: &Library, st: &SkyState, hole: Pos2, h: f32, red
     });
 }
 
-// --- Passagens e o que o resto do app lê ---
-
-/// A estrela cadente, a abertura da ficha e a volta dela são as mesmas das constelações: recebem as
-/// estrelas daqui, e a câmera que mexerem (a das constelações) volta como estava.
-#[allow(clippy::too_many_arguments)]
-fn passages(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, p: &egui::Painter, area: Rect, quad: Rect, t: f64, reduced: bool, stars: &[Star], spots: &[Spot], alive: f32) {
-    let index = |id: u32| stars.iter().position(|s| s.r.id == id);
-    if st.fib.stage == Stage::On && st.fib.zoom() < 1.6 && st.fib.grab.is_none() {
-        // Só cai em quem está nos anéis.
-        let at: Vec<Pos2> = st.fib.orbs.iter().zip(spots).map(|(o, s)| if o.live() { s.at } else { Pos2::new(-1e4, -1e4) }).collect();
-        meteor(ui, p, st, area, t, reduced, alive, stars, &at, index);
-    }
-    if st.warp.is_none() && st.ret.is_none() {
-        return;
-    }
-    let cam = (st.zoom, st.zoom_t, st.pan, st.pan_t, st.follow);
-    let shown: Vec<(Pos2, f32)> = spots.iter().map(|s| (s.at, 1.0)).collect();
-    let screen: Vec<Pos2> = spots.iter().map(|s| s.at).collect();
-    summon(ui, cx, lib, st, p, area, t, index, &shown, stars, &screen, quad.center(), Vec2::ZERO, 1.0, |i| spots[i].r);
-    homecoming(ui, cx, st, p, area, t, index, &shown, stars, &screen, quad.center(), Vec2::ZERO, 1.0);
-    (st.zoom, st.zoom_t, st.pan, st.pan_t, st.follow) = cam;
-}
+// --- O que o resto do app lê ---
 
 /// Onde um ponto do plano fica no mini-mapa (0–1): a galáxia vista de cima, inteira.
 fn on_map(v: &fib::View, q: Vec2, plot: Rect) -> Pos2 {

@@ -480,7 +480,8 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
     let shift = (HERO_MAX - h) * 0.45; // parallax
     // Entrada: o banner acende e assenta (zoom 106% → 100%); a arte do personagem entra pela direita.
     let banner_in = phase(0.0, 0.8);
-    let art_in = phase(0.12, 0.8);
+    // Vindo do Céu a arte chega voando, feita de poeira (`figure`): o lugar dela já está parado.
+    let art_in = if crate::figure::flying(ui.ctx(), id) { 1.0 } else { phase(0.12, 0.8) };
     if let Some(b) = d.and_then(|d| d.art.banner.as_deref()) {
         let br = Rect::from_min_size(pos2(hero.left(), hero.top() - shift), vec2(hero.width(), HERO_MAX));
         // Folga de 12 px para a profundidade pelo mouse nunca mostrar a borda.
@@ -488,11 +489,26 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
         paint_cover(ui, &cx.store.asset_uri(b), br, hero, vec2(0.5, 0.35), with_alpha(Color32::WHITE, (0.30 + 0.40 * t) * banner_in));
     }
     vgradient(&p, hero, with_alpha(tint, 0.10), with_alpha(tint, 0.0));
-    if let Some(c) = d.and_then(|d| d.art.card.as_deref()) {
+    {
         let cw = (hero.width() * 0.42).min(560.0);
         // O personagem fica "na frente": anda ao contrário do banner, um pouco mais.
         let cr = Rect::from_min_size(pos2(hero.right() - cw + 80.0 * (1.0 - art_in), hero.top() - shift * 0.6), vec2(cw, HERO_MAX + 40.0)).translate(par * 6.0);
-        paint_cover_faded(ui, &cx.store.asset_uri(c), cr, hero, vec2(0.5, 0.12), with_alpha(Color32::WHITE, t * art_in), 0.4);
+        let look = crate::figure::look(cx.store, &lib, r).filter(|l| l.body);
+        let own = match &look {
+            Some(l) => {
+                let to = crate::figure::Pose { rect: l.cover(cr, vec2(0.5, 0.12)), star: cr.center(), k: 1.0, alpha: t, floor: Some((hero.bottom(), h * 0.5)), left: crate::figure::LEFT_PAGE };
+                let own = crate::figure::land(ui.ctx(), id, look.as_ref(), to);
+                // A volta ao Céu sai daqui (com o hero recolhido, a figura se forma de novo lá).
+                if t > 0.3 {
+                    crate::figure::seat(ui.ctx(), id, to);
+                }
+                own
+            }
+            None => 1.0,
+        };
+        if let Some(c) = d.and_then(|d| d.art.card.as_deref()) {
+            paint_cover_faded(ui, &cx.store.asset_uri(c), cr, hero, vec2(0.5, 0.12), with_alpha(Color32::WHITE, t * art_in * own), 0.4);
+        }
     }
     // Entrada: uma faixa de luz na cor do elemento atravessa o hero uma vez.
     if ent < 1.0 {
