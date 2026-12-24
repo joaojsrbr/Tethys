@@ -1,13 +1,16 @@
 //! As camadas, uma a uma. A lente liga um conjunto delas de uma vez; aqui se liga e desliga cada uma,
 //! por cima da lente. O que foi trocado à mão fica em `SkyState::flips` (um bit por camada).
+//!
+//! Constelações não está aqui: ela é o próprio desenho do Céu, e quem escolhe é o seletor de cima
+//! (Constelações · Galáxia). Nesse desenho ela está sempre ligada.
 
 use super::*;
 
 /// As que são o próprio Céu, e não de uma lente: a escolha nelas atravessa a troca de lente.
-const SKY: [Layer; 4] = [Layer::Constellations, Layer::Ambience, Layer::BlackHole, Layer::Orbits];
+const SKY: [Layer; 3] = [Layer::Ambience, Layer::BlackHole, Layer::Orbits];
 /// As que valem para o céu todo.
-const ALL_SKY: [Layer; 11] =
-    [Layer::Constellations, Layer::Orbits, Layer::BlackHole, Layer::Ambience, Layer::Synergy, Layer::Horizon, Layer::Trend, Layer::Fog, Layer::Meteors, Layer::Favorites, Layer::Mine];
+const ALL_SKY: [Layer; 10] =
+    [Layer::Orbits, Layer::BlackHole, Layer::Ambience, Layer::Synergy, Layer::Horizon, Layer::Trend, Layer::Fog, Layer::Meteors, Layer::Favorites, Layer::Mine];
 /// As que ligam alguém em foco aos outros (o cinturão liga materiais a quem os gasta).
 const OF_STAR: [Layer; 6] = [Layer::Team, Layer::Calls, Layer::Weapons, Layer::Builds, Layer::Farm, Layer::Belt];
 
@@ -20,6 +23,11 @@ pub(super) fn kept(flips: u32) -> u32 {
     flips & SKY.iter().map(|l| bit(*l)).sum::<u32>()
 }
 
+/// As trocas guardadas por uma versão em que Constelações se desligava: ela volta a aparecer.
+pub(super) fn known(flips: u32) -> u32 {
+    flips & !bit(Layer::Constellations)
+}
+
 /// Um conjunto qualquer de camadas, como lente mais o que difere dela.
 pub(super) fn split(on: impl Fn(Layer) -> bool) -> (Lens, u32) {
     let lens = Lens::from_layers(&on);
@@ -28,7 +36,7 @@ pub(super) fn split(on: impl Fn(Layer) -> bool) -> (Lens, u32) {
 
 /// O que se troca numa lente para ela mostrar exatamente `on`.
 pub(super) fn flips_from(lens: Lens, on: impl Fn(Layer) -> bool) -> u32 {
-    Layer::ALL.into_iter().filter(|l| on(*l) != lens.shows(*l)).map(bit).sum()
+    known(Layer::ALL.into_iter().filter(|l| on(*l) != lens.shows(*l)).map(bit).sum())
 }
 
 impl Layer {
@@ -58,7 +66,7 @@ impl Layer {
         match self {
             Layer::Synergy => "A teia de quem aparece junto nos mesmos guias. O tamanho de cada estrela passa a ser o quanto ela liga as outras.",
             Layer::Constellations => "As regiões e casas do jogo como constelações, com o traço, a névoa e o nome. Clique no nome para ir até lá.",
-            Layer::Ambience => "Via Láctea ao fundo, estrelas cintilando e, de vez em quando, uma estrela cadente que cai em alguém de verdade.",
+            Layer::Ambience => "Quem tem novidade cintila. Com o céu parado, uma estrela cadente cai em alguém e diz por quê: primeiro as novidades, depois quem guia cada constelação. A aurora tem a cor de quem está em banner.",
             Layer::BlackHole => "O centro engole o que você arrasta até ele: a constelação inteira ou, com Ctrl, só a estrela. Clique num ponto do disco para devolver.",
             Layer::Orbits => "O céu gira devagar em volta do centro. Desligue para ele ficar parado.",
             Layer::Meteors => "As suas 5★ do histórico de convocações: um anel por cópia, com uma rachadura se alguma veio depois de um 50/50 perdido.",
@@ -109,7 +117,7 @@ const BUTTON: &str = "sky_layers_btn";
 
 /// O botão, no desenho das lentes. O número é quantas camadas estão à vista.
 pub(super) fn button(ui: &mut egui::Ui, st: &mut SkyState, h: f32) {
-    let on = Layer::ALL.iter().filter(|l| st.on(**l)).count();
+    let on = ALL_SKY.iter().chain(&OF_STAR).filter(|l| st.on(**l)).count();
     let p = ui.painter().clone();
     let name = p.layout_no_wrap("Camadas".to_owned(), FontId::proportional(FS_LABEL + 1.0), STAR);
     let num = p.layout_no_wrap(on.to_string(), FontId::monospace(FS_LABEL), STAR);
@@ -247,10 +255,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn toda_camada_tem_um_botao() {
+    fn toda_camada_tem_um_botao_menos_o_desenho_do_ceu() {
         let mut all: Vec<usize> = ALL_SKY.iter().chain(&OF_STAR).map(|l| *l as usize).collect();
         all.sort_unstable();
-        assert_eq!(all, (0..N_LAYERS).collect::<Vec<_>>());
+        assert_eq!(all, (0..N_LAYERS).filter(|l| *l != Layer::Constellations as usize).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn constelacoes_se_escolhe_so_no_seletor() {
+        // Um link ou uma preferência de antes, com ela desligada.
+        let (lens, flips) = split(|l| l == Layer::Synergy);
+        assert!(SkyState { lens, flips, ..Default::default() }.on(Layer::Constellations));
+        assert_eq!(known(bit(Layer::Constellations) | bit(Layer::Fog)), bit(Layer::Fog));
+        // Na Galáxia e nos outros arranjos ela não existe.
+        for mode in [Mode::Timeline, Mode::Elements, Mode::Summit] {
+            assert!(!SkyState { mode, ..Default::default() }.on(Layer::Constellations));
+        }
     }
 
     #[test]

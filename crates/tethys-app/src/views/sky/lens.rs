@@ -9,7 +9,8 @@
 //! | Preparo | O que preciso para montar? | Armas, Mesma build, Farm em comum, Cinturão |
 //!
 //! Constelações, Céu vivo, Buraco negro e Órbitas não são de lente nenhuma: são o próprio Céu. Cada
-//! camada também liga e desliga sozinha, por cima da lente (ver `layers`).
+//! camada também liga e desliga sozinha, por cima da lente (ver `layers`), menos Constelações, que se
+//! escolhe no seletor de cima.
 //! Sem o dado que a pergunta pede, a lente diz o que falta e a Galáxia fica com os pesos dos guias.
 
 use super::feats::Data;

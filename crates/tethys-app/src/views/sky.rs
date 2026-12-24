@@ -382,7 +382,7 @@ impl SkyState {
         self.galaxy = p.galaxy;
         self.galaxy_day = p.galaxy_day;
         (self.lens, self.flips) = match p.lens.as_deref().and_then(Lens::of_key) {
-            Some(l) => (l, p.flips),
+            Some(l) => (l, layers::known(p.flips)),
             None if layers.len() == N_LAYERS => layers::split(|l| layers[l as usize]),
             None => (Lens::default(), 0),
         };
