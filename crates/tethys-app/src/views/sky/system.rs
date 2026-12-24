@@ -25,9 +25,12 @@ use tethys_sync::model::ResonatorDetail;
 /// Zoom em que o sistema começa a se montar, em que está inteiro e o máximo da câmera.
 pub(super) const ENTER: f32 = 8.0;
 pub(super) const FULL: f32 = 12.0;
-pub(super) const MAX_ZOOM: f32 = 64.0;
+pub(super) const MAX_ZOOM: f32 = 32.0;
 /// Zoom em que o planeta mais perto abre o cartão sozinho.
 pub(super) const CARD_ZOOM: f32 = 28.0;
+/// Até onde os anéis crescem com o zoom: aqui o kit ainda cabe inteiro na tela. Mais perto que isso eles
+/// sairiam todos pelas bordas, e o que muda é o cartão.
+pub(super) const NEAR: f32 = 20.0;
 
 /// Onde uma rolada pousa: o sistema inteiro à vista, por mais forte que ela seja. O próximo gesto segue
 /// até os planetas.

@@ -9,7 +9,7 @@
 //! As regras (o que cada anel tem, zoom, teclas e cartão) estão em `system`; aqui fica o desenho e o que o
 //! mouse encontra.
 
-use super::system::{belt, card, glyph, initials, ring_k, short, sides, tag, weight, Arrival, Hit, Pick, Sys, CARD_ZOOM, ENTER, FULL, LAND};
+use super::system::{belt, card, glyph, initials, ring_k, short, sides, tag, weight, Arrival, Hit, Pick, Sys, CARD_ZOOM, ENTER, FULL, LAND, NEAR};
 use super::*;
 use tethys_sync::model::ResonatorDetail;
 
@@ -34,7 +34,7 @@ const SLIM_SPAN: [(f32, f32); 5] = [(0.35, 1.33), (-0.12, 1.36), (0.30, 1.20), (
 /// recua (de um zoom ao outro) até sobrar esta parte.
 const SWELL: f32 = 1.2;
 const THIN: (f32, f32) = (16.0, 28.0);
-const LEFT: f32 = 0.30;
+const LEFT: f32 = 0.55;
 /// Raio máximo de um planeta (pt): dali em diante o ícone não tem mais o que mostrar.
 const BIGGEST: f32 = 56.0;
 /// Quanto quem está bem na frente anda com o mouse (unidades do sistema).
@@ -131,9 +131,10 @@ fn body(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, s: &m
     let slate = theme::hex_color("#10131C").unwrap_or(CONTROL);
 
     let compact = theme::compact(ui.ctx());
-    // A unidade cresce com o zoom (é zoom de verdade); a da pessoa, só até um pouco depois do pouso.
+    // A unidade cresce com o zoom até o kit encostar nas bordas; a da pessoa, só até um pouco depois do
+    // pouso.
     let unit = unit(rect);
-    let u = unit * zoom;
+    let u = unit * zoom.min(NEAR);
     let body_u = unit * zoom.min(LAND * SWELL);
     // Numa tela em pé os anéis se fecham dos lados e se abrem para cima e para baixo.
     let wide = ((rect.width() * 0.5 - 26.0) / (ascent::TRACK * unit * FULL)).clamp(0.2, 1.0);

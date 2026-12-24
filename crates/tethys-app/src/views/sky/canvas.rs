@@ -896,7 +896,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
                 // No pouso a pessoa fica no meio, venha a rolada de onde vier; mais perto, a câmera anda
                 // só o que o zoom abriu para os lados.
                 if st.zoom_t >= system::ENTER {
-                    let room = plot.size() * 0.5 * (st.zoom_t / system::LAND - 1.0).max(0.0);
+                    let room = plot.size() * 0.5 * (st.zoom_t.min(system::NEAR) / system::LAND - 1.0).max(0.0);
                     let off = u * st.zoom_t + st.pan_t;
                     st.pan_t += off.clamp(-room, room) - off;
                 }
