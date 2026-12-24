@@ -17,8 +17,13 @@ use egui::epaint::{PathShape, PathStroke, Vertex};
 use egui::{Mesh, Shape};
 use std::f32::consts::TAU;
 
-/// Altura do trilho de sinergia sob as lâminas.
+/// Altura do trilho de sinergia sob as lâminas. No palco estreito os números descem uma linha,
+/// para não bater nos arcos.
 const RAIL_H: f32 = 112.0;
+const RAIL_SLIM_H: f32 = 136.0;
+/// Abaixo desta largura as lâminas ficam estreitas demais para o texto do palco largo: nome em
+/// até duas linhas, elemento só no ícone e a porcentagem só no arco.
+const SLIM_W: f32 = 620.0;
 /// Duração da entrada do palco (cada lâmina) e do desenho dos arcos (s).
 const STAGE_IN: f32 = 0.55;
 const ARC_IN: f32 = 0.7;
@@ -167,20 +172,22 @@ pub(super) fn stage(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &
     let tint_a = ui.ctx().animate_value_with_time(egui::Id::unique(("teams_tint", st.sel)), if members[0].is_some() { 1.0 } else { 0.0 }, crate::motion::TRAVEL);
 
     let w = ui.available_width();
+    let slim = w < SLIM_W;
+    let rail_h = if slim { RAIL_SLIM_H } else { RAIL_H };
     let art_h = (w * 0.34).clamp(340.0, 520.0);
     // O Tab para em cada lâmina, não no palco inteiro.
-    let (area, resp) = ui.allocate_exact_size(vec2(w, art_h + RAIL_H), Sense::CLICK);
+    let (area, resp) = ui.allocate_exact_size(vec2(w, art_h + rail_h), Sense::CLICK);
     let p = ui.painter_at(area);
 
     // --- Céu do palco ---
     p.rect_filled(area, R_PANEL + 4, theme::hex_color("#070912").unwrap_or(SHELL));
-    let pad = S4;
+    let pad = if slim { S3 } else { S4 };
     let top = area.top() + pad;
     let bot = area.top() + art_h;
-    let s = (art_h - pad) * 0.16;
-    let gap = S3;
+    let s = (art_h - pad) * if slim { 0.07 } else { 0.16 };
+    let gap = if slim { S2 } else { S3 };
     let avail = w - 2.0 * pad - s - 2.0 * gap;
-    let mw = (avail * 0.46).floor();
+    let mw = (avail * if slim { 0.38 } else { 0.46 }).floor();
     let ow = ((avail - mw) / 2.0).floor();
     let mut blades = [Blade { x0: 0.0, w: 0.0, top, bot, s }; SLOTS];
     let mut x = area.left() + pad;
@@ -291,14 +298,20 @@ pub(super) fn stage(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &
                     animating = true;
                 }
                 // Texto, de baixo para cima.
-                let tx = b.x0 + if i == 0 { S5 } else { S4 };
-                let maxw = b.w - if i == 0 { 2.0 * S5 } else { 2.0 * S4 };
-                let mut y = b.bot - if i == 0 { S5 } else { S4 };
+                let inset = match (slim, i) {
+                    (true, _) => S2,
+                    (false, 0) => S5,
+                    _ => S4,
+                };
+                let tx = b.x0 + inset;
+                let maxw = b.w - 2.0 * inset;
+                let mut y = b.bot - inset;
                 let ta = alpha;
                 if i > 0 && !has {
                     if let Some((alt, sn, g)) = t.main.and_then(|m| swap_for(cx.store, roster, m, &t, r.id)) {
                         if let Some(a) = lib.resonator(alt) {
-                            let label = format!("Trocar por {}", loc(&a.name));
+                            // Estreito: o rosto já diz por quem; o nome inteiro está na dica.
+                            let label = if slim { "Trocar".to_string() } else { format!("Trocar por {}", loc(&a.name)) };
                             let gl = p.layout_no_wrap(label.clone(), FontId::proportional(FS_LABEL), TEXT);
                             let br = Rect::from_min_size(pos2(tx, y - 30.0), vec2((gl.size().x + 44.0).min(maxw), 30.0));
                             let bresp = ui.interact(br, egui::Id::unique(("teams_swap", st.sel, i)), Sense::click());
@@ -314,6 +327,8 @@ pub(super) fn stage(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &
                     }
                 }
                 let status = match roster.source(r.id) {
+                    Some(_) if slim => ("você tem".to_string(), CALM),
+                    None if slim => ("não tenho".to_string(), MUTED),
                     Some(src) => (format!("você tem · {}", src.label()), CALM),
                     None => (format!("não tenho · {}", when_text(sch, r, now)), MUTED),
                 };
@@ -326,15 +341,25 @@ pub(super) fn stage(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &
                         paint_icon(ui, &cx.store.asset_uri(ic), Rect::from_center_size(pos2(ex + 9.0, y - 9.0), Vec2::splat(18.0)), with_alpha(Color32::WHITE, ta));
                         ex += 24.0;
                     }
-                    let g = p.text(pos2(ex, y - 9.0), Align2::LEFT_CENTER, loc(&e.name), FontId::proportional(FS_CONTROL), with_alpha(mix(TEXT, ec, 0.5), ta));
-                    ex = g.right() + S2;
+                    if !slim {
+                        let g = p.text(pos2(ex, y - 9.0), Align2::LEFT_CENTER, loc(&e.name), FontId::proportional(FS_CONTROL), with_alpha(mix(TEXT, ec, 0.5), ta));
+                        ex = g.right() + S2;
+                    }
                 }
-                p.text(pos2(ex, y - 9.0), Align2::LEFT_CENTER, "★".repeat(r.rarity as usize), FontId::proportional(FS_LABEL), with_alpha(rarity_color(r.rarity), ta));
+                let stars = if slim { format!("{}★", r.rarity) } else { "★".repeat(r.rarity as usize) };
+                p.text(pos2(ex, y - 9.0), Align2::LEFT_CENTER, stars, FontId::proportional(FS_LABEL), with_alpha(rarity_color(r.rarity), ta));
                 y -= 24.0;
-                let ns = if i == 0 { 44.0 } else { 28.0 };
-                text_elided(&p, pos2(tx, y - ns - 2.0), loc(&r.name), FontId::new(ns, theme::display()), with_alpha(STAR, ta), maxw);
+                if slim {
+                    let mut job = egui::text::LayoutJob::simple(loc(&r.name).to_string(), FontId::new(if i == 0 { 20.0 } else { 16.0 }, theme::display()), with_alpha(STAR, ta), maxw);
+                    job.wrap.max_rows = 2;
+                    let g = p.layout_job(job);
+                    p.galley(pos2(tx, y - 2.0 - g.size().y), g, STAR);
+                } else {
+                    let ns = if i == 0 { 44.0 } else { 28.0 };
+                    text_elided(&p, pos2(tx, y - ns - 2.0), loc(&r.name), FontId::new(ns, theme::display()), with_alpha(STAR, ta), maxw);
+                }
                 // % dos guias do colega, grande, no topo (o "encaixe" da referência).
-                if let (true, Some(m)) = (i > 0, t.main) {
+                if let (true, Some(m)) = (i > 0 && !slim, t.main) {
                     if let Some((sn, g)) = presence(cx.store, m, r.id) {
                         let shown = if reduced { pct(sn, g) as f32 } else { pct(sn, g) as f32 * ease_out((since - 0.3) / 0.9) };
                         let big = p.layout_no_wrap(format!("{:.0}%", shown), FontId::new(30.0, theme::display()), Color32::PLACEHOLDER);
@@ -356,16 +381,22 @@ pub(super) fn stage(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &
                 crate::backdrop::radial(&p, c, Vec2::splat(70.0 + 20.0 * breathe), with_alpha(STAR, (0.04 + 0.07 * breathe) * on));
                 p.circle_stroke(c, 24.0 + 3.0 * breathe, Stroke::new(1.0, with_alpha(mix(LINE_STRONG, STAR, on.max(hov)), alpha)));
                 p.text(c, Align2::CENTER_CENTER, "+", FontId::proportional(24.0), with_alpha(mix(FAINT, STAR, on.max(hov)), alpha));
-                let title = if i == 0 { "Escolha o principal" } else { "Escolha um colega" };
+                let title = match (slim, i) {
+                    (true, _) => "Escolher",
+                    (false, 0) => "Escolha o principal",
+                    _ => "Escolha um colega",
+                };
                 p.text(c + vec2(0.0, 42.0), Align2::CENTER_TOP, title, FontId::new(FS_BODY, theme::strong()), with_alpha(mix(MUTED, TEXT, on.max(hov)), alpha));
                 let hint = if i == 0 { "quem você tem aparece primeiro" } else { "os guias dizem quem combina" };
-                p.text(c + vec2(0.0, 64.0), Align2::CENTER_TOP, hint, FontId::proportional(FS_LABEL), with_alpha(FAINT, alpha));
+                if !slim {
+                    p.text(c + vec2(0.0, 64.0), Align2::CENTER_TOP, hint, FontId::proportional(FS_LABEL), with_alpha(FAINT, alpha));
+                }
             }
         }
         // Papel, no canto de cima (segue a inclinação).
-        let role = if i == 0 { "PRINCIPAL".to_string() } else { format!("COLEGA {i}") };
-        let g = p.layout_no_wrap(role, FontId::new(FS_LABEL - 1.0, theme::strong()), Color32::PLACEHOLDER);
-        let rx = b.x0 + b.s + S3;
+        let role = if i == 0 { "Principal".to_string() } else { format!("Colega {i}") };
+        let g = p.layout_no_wrap(role, FontId::new(FS_LABEL, theme::strong()), Color32::PLACEHOLDER);
+        let rx = b.x0 + b.s + if slim { S2 } else { S3 };
         let rr = Rect::from_min_size(pos2(rx, b.top + S3), g.size() + vec2(14.0, 8.0));
         p.rect(rr, 4.0, with_alpha(mix(BASE, colors[i], 0.25), 0.85 * alpha), Stroke::new(1.0, with_alpha(colors[i], 0.45 * alpha)), egui::StrokeKind::Inside);
         p.galley(rr.min + vec2(7.0, 4.0), g, with_alpha(STAR, alpha));
@@ -383,7 +414,10 @@ pub(super) fn stage(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &
         }
         // Tirar da vaga (aparece no hover, no canto de baixo à direita).
         if id.is_some() {
-            let xr = Rect::from_center_size(pos2(b.x0 + b.w - 22.0, b.bot - 22.0), Vec2::splat(28.0));
+            // Na lâmina estreita o texto ocupa a base toda: o botão sobe para baixo do papel.
+            let xy = if slim { b.top + S3 + 48.0 } else { b.bot - 22.0 };
+            let xx = if slim { b.left_at(xy) } else { b.x0 };
+            let xr = Rect::from_center_size(pos2(xx + b.w - 22.0, xy), Vec2::splat(28.0));
             let xresp = ui.interact(xr, egui::Id::unique(("teams_x", st.sel, i)), Sense::click());
             let xh = ui.ctx().animate_bool_with_time(xresp.id, xresp.hovered(), crate::motion::QUICK);
             let xa = hov.max(xh).max(if xresp.has_focus() { 1.0 } else { 0.0 }) * alpha;
@@ -472,7 +506,7 @@ pub(super) fn stage(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &
     // Esquerda: quantos você tem. Direita: a média dos guias (conta subindo).
     let have = t.members().filter(|m| roster.has(*m)).count();
     let lx = area.left() + pad;
-    let ly = bot + RAIL_H - 34.0;
+    let ly = bot + rail_h - 34.0;
     let (txt, col) = if t.full() && have == SLOTS {
         ("Fecha com quem você tem".to_string(), CALM)
     } else if t.full() {
@@ -499,8 +533,11 @@ pub(super) fn stage(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &
         let shown = if reduced { avg } else { avg * ease_out((since - 0.3) / 1.1) };
         let rx = area.right() - pad;
         let g = pr.text(pos2(rx, ly + 4.0), Align2::RIGHT_CENTER, format!("{shown:.0}%"), FontId::new(34.0, theme::display()), STAR);
-        pr.text(pos2(g.left() - S2, ly - 4.0), Align2::RIGHT_CENTER, "SINERGIA DOS GUIAS", FontId::new(FS_LABEL - 1.0, theme::strong()), FAINT);
-        pr.text(pos2(g.left() - S2, ly + 12.0), Align2::RIGHT_CENTER, "média de quantos guias levam os colegas", FontId::proportional(FS_LABEL - 1.0), FAINT);
+        let label_y = if slim { ly + 4.0 } else { ly - 4.0 };
+        pr.text(pos2(g.left() - S2, label_y), Align2::RIGHT_CENTER, "Sinergia dos guias", FontId::new(FS_LABEL, theme::strong()), FAINT);
+        if !slim {
+            pr.text(pos2(g.left() - S2, ly + 12.0), Align2::RIGHT_CENTER, "média de quantos guias levam os colegas", FontId::proportional(FS_LABEL - 1.0), FAINT);
+        }
     }
     // Borda do palco.
     ui.painter().rect_stroke(area, R_PANEL + 4, Stroke::new(1.0, mix(LINE, with_alpha(main_tint, 0.5), tint_a)), egui::StrokeKind::Inside);

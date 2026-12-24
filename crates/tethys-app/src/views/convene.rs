@@ -1875,7 +1875,10 @@ fn banners_now(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Acco
     let current: Vec<convene::ScheduledBanner> = sch.as_ref().map(|x| x.current(now).into_iter().cloned().collect()).unwrap_or_default();
     let ends = current.iter().filter_map(|b| b.end).min();
     let sub = match ends {
+        // Sem histórico não há pity: só quem está em destaque e até quando.
+        Some(e) if acc.stats.is_empty() => format!("Em destaque agora · terminam em {}. Com o histórico, cada um mostra o pior caso do seu pity.", days_hours(e - now)),
         Some(e) => format!("Em destaque agora · terminam em {} · com o seu pity, o pior caso para tirar cada um.", days_hours(e - now)),
+        None if acc.stats.is_empty() => "Quem está em destaque hoje e até quando.".into(),
         None => "Quem está em destaque hoje e o pior caso para tirar cada um com o seu pity.".into(),
     };
     section_title(ui, "Banners de agora", &sub);
@@ -1885,12 +1888,21 @@ fn banners_now(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Acco
             let (t, d) = match (&sch, running, &err) {
                 (None, true, _) => ("Buscando a agenda de banners…", String::new()),
                 (None, false, Some(e)) => ("Não foi possível baixar a agenda de banners", e.clone()),
-                _ => ("Nenhum banner confirmado aberto agora", "A agenda só mostra o que a wiki já confirmou.".into()),
+                _ => {
+                    // O último grupo que fechou diz de quando é a agenda.
+                    let last = sch.as_ref().and_then(|x| x.banners.iter().filter_map(|b| b.end).filter(|e| *e <= now).max());
+                    let mut d = "A agenda só mostra o que a wiki já confirmou.".to_owned();
+                    if let Some(e) = last {
+                        d += &format!(" Os últimos confirmados terminaram há {}.", days_hours(now - e));
+                    }
+                    ("Nenhum banner confirmado aberto agora", d)
+                }
             };
             ui.label(RichText::new(t).color(TEXT));
             if !d.is_empty() {
-                ui.label(RichText::new(d).size(FS_LABEL).color(FAINT));
+                ui.label(RichText::new(d).size(FS_LABEL).color(MUTED));
             }
+            ui.add_space(S2);
             if !running && pill_small(ui, &with_icon(theme::icon::REFRESH, "Tentar de novo"), Btn::Ghost, true).clicked() {
                 banners(ui.ctx()).ensure(&cx.store.data_dir.clone(), true, ui.ctx());
             }
@@ -1934,6 +1946,10 @@ fn banners_now(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Acco
             let age = (now as u64).saturating_sub(sch.fetched_at) as i64;
             let src = ui.label(RichText::new(format!("Agenda da Wuthering Waves Wiki (CC BY-SA), via tide-tracker-data · baixada há {}", days_hours(age))).size(FS_LABEL - 1.0).color(FAINT));
             rich_tip(src, None, "De onde vem a agenda", convene::SCHEDULE_SOURCE, None);
+            // Na tela estreita a fonte já quebra em duas linhas: o link fica na linha dele.
+            if theme::compact(ui.ctx()) {
+                ui.end_row();
+            }
             if running {
                 ui.label(RichText::new("Atualizando…").size(FS_LABEL).color(FAINT));
             } else if link(ui, "Atualizar agenda").clicked() {
@@ -2055,6 +2071,10 @@ fn banner_tile(ui: &mut egui::Ui, cx: &mut Ctx, s: &ConveneState, acc: &Account,
                 let mx = bar.left() + bar.width() * left as f32 / need as f32;
                 p.line_segment([pos2(mx, bar.top() - 3.0), pos2(mx, bar.bottom() + 3.0)], Stroke::new(1.0, MUTED));
             }
+        }
+        None if acc.stats.is_empty() => {
+            let end = b.end.map_or("em destaque agora".to_owned(), |e| format!("termina em {}", days_hours(e - now_unix())));
+            text(&p, pos2(x, info_y), Align2::LEFT_BOTTOM, &end, FontId::proportional(FS_LABEL), MUTED);
         }
         None => {
             text(&p, pos2(x, info_y), Align2::LEFT_BOTTOM, "Sem tiros neste banner no histórico.", FontId::proportional(11.0), FAINT);
@@ -3737,7 +3757,9 @@ fn import_controls(ui: &mut egui::Ui, s: &mut ConveneState, st: &ImportStatus, d
         action_tip(main, "Lê a URL do histórico no log do jogo. Abra Convocar → Histórico no jogo antes.", None);
         ui.label(RichText::new("No jogo, abra Convocar → Histórico e espere a lista carregar.").size(11.0).color(FAINT));
     }
+    ui.add_space(S2);
     menu_rule(ui, Some(if WEB { "ou cole a URL do histórico" } else { "ou cole a URL ou o caminho do log" }));
+    ui.add_space(S1);
     // Campo e botão na mesma linha, sempre à mão (sem um clique a mais para abrir).
     ui.horizontal(|ui| {
         // O campo ocupa o que sobra do botão (medido no quadro anterior).
@@ -3781,41 +3803,70 @@ fn import_controls(ui: &mut egui::Ui, s: &mut ConveneState, st: &ImportStatus, d
 
 fn empty(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, st: &ImportStatus, area: Rect) {
     let dir = cx.store.data_dir.clone();
-    let w = 560.0_f32.min(area.width() - super::page_margin_x(theme::compact(ui.ctx())) * 2.0);
-    let card = Rect::from_min_size(pos2(area.center().x - w / 2.0, area.top() + (area.height() * 0.16).max(S5)), vec2(w, area.height()));
-    ui.scope_builder(egui::UiBuilder::new().max_rect(card), |ui| {
-        ui.label(theme::title("Convene e pity", FS_PAGE));
+    banners(ui.ctx()).ensure(&dir, false, ui.ctx());
+    let steps = |ui: &mut egui::Ui| {
+        ui.label(theme::title("Preserve seu histórico de Convene", FS_PANEL_TITLE));
         ui.add_space(S1);
-        ui.label(RichText::new(format!("Seu pity em cada banner e o histórico de convocações, guardado {WHERE}.")).color(MUTED));
-        ui.add_space(S4);
-        theme::panel_frame().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.label(theme::title("Preserve seu histórico de Convene", FS_PANEL_TITLE));
+        ui.label(RichText::new("O jogo mostra só os últimos meses. O TETHYS guarda cada importação e soma as próximas, então nada se perde.").color(MUTED));
+        ui.add_space(S3);
+        let last = if WEB { "Volte aqui, clique em Escolher o log do jogo e escolha o Client.log." } else { "Volte aqui e clique em Atualizar do jogo." };
+        for (n, step) in ["Abra o jogo.", "Vá em Convocar → Histórico e espere a lista carregar.", last].iter().enumerate() {
+            ui.horizontal(|ui| {
+                let (r, _) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::hover());
+                ui.painter().circle_stroke(r.center(), 10.0, Stroke::new(1.0, LINE_STRONG));
+                ui.painter().text(r.center(), Align2::CENTER_CENTER, (n + 1).to_string(), mono(11.0), TEXT);
+                ui.add(egui::Label::new(RichText::new(*step).color(TEXT)).wrap());
+            });
             ui.add_space(S1);
-            ui.label(
-                RichText::new("O jogo mostra só os últimos meses. O TETHYS guarda cada importação e soma as próximas, então nada se perde.")
-                    .size(FS_LABEL)
-                    .color(MUTED),
-            );
-            ui.add_space(S3);
-            let last = if WEB { "Volte aqui, clique em Escolher o log do jogo e escolha o Client.log." } else { "Volte aqui e clique em Atualizar do jogo." };
-            for (n, step) in ["Abra o jogo.", "Vá em Convocar → Histórico e espere a lista carregar.", last].iter().enumerate() {
-                ui.horizontal(|ui| {
-                    let (r, _) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::hover());
-                    ui.painter().circle_stroke(r.center(), 10.0, Stroke::new(1.0, LINE_STRONG));
-                    ui.painter().text(r.center(), Align2::CENTER_CENTER, (n + 1).to_string(), mono(11.0), TEXT);
-                    ui.add(egui::Label::new(RichText::new(*step).color(TEXT)).wrap());
+        }
+    };
+    ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
+        egui::ScrollArea::vertical().id_salt("convene_empty").auto_shrink([false, false]).show(ui, |ui| {
+            super::page_frame(ui).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                page_header(ui, "Convene e pity", &format!("Seu pity em cada banner e o histórico de convocações, guardado {WHERE}."), |_| {});
+                ui.add_space(S4);
+                theme::panel_frame().inner_margin(S5 as i8).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    let mut import = |ui: &mut egui::Ui| {
+                        import_controls(ui, s, st, &dir);
+                        if let Some(e) = &s.load_error {
+                            ui.add_space(S2);
+                            ui.label(RichText::new(e).size(FS_LABEL).color(LAMENT));
+                        }
+                        ui.add_space(S2);
+                        ui.label(RichText::new(format!("Fica só {WHERE}, no conta.db. O token da URL é usado na importação e descartado.")).size(11.0).color(FAINT));
+                    };
+                    // O que fazer no jogo à esquerda, o que fazer aqui à direita.
+                    let w = ui.available_width();
+                    if w >= 760.0 {
+                        let cw = ((w - 2.0 * S5) / 2.0).floor();
+                        ui.horizontal_top(|ui| {
+                            ui.spacing_mut().item_spacing.x = 2.0 * S5;
+                            for left in [true, false] {
+                                ui.allocate_ui_with_layout(vec2(cw, 0.0), Layout::top_down(Align::Min), |ui| {
+                                    ui.set_width(cw);
+                                    ui.spacing_mut().item_spacing.x = S2;
+                                    if left { steps(ui) } else { import(ui) }
+                                });
+                            }
+                        });
+                    } else {
+                        steps(ui);
+                        ui.add_space(S3);
+                        import(ui);
+                    }
                 });
-                ui.add_space(S1);
-            }
-            ui.add_space(S3);
-            import_controls(ui, s, st, &dir);
-            if let Some(e) = &s.load_error {
-                ui.add_space(S2);
-                ui.label(RichText::new(e).size(FS_LABEL).color(LAMENT));
-            }
-            ui.add_space(S3);
-            ui.label(RichText::new(format!("Fica só {WHERE}, no conta.db. O token da URL é usado na importação e descartado.")).size(11.0).color(FAINT));
+                ui.add_space(S5);
+                // A agenda é pública: serve a quem ainda não importou nada.
+                let nobody = Account::build(
+                    Profile { id: 0, player_id: String::new(), server_id: String::new(), region: String::new(), language_code: String::new(), first_imported_at: 0, last_imported_at: 0, pulls: 0 },
+                    vec![],
+                    vec![],
+                    None,
+                );
+                banners_now(ui, cx, s, &nobody);
+            });
         });
     });
 }

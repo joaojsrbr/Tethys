@@ -85,7 +85,7 @@ pub(super) fn sec_head(ui: &mut egui::Ui, c: Color32, title: &str, n: usize) {
         let (d, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
         radial(ui.painter(), d.center(), Vec2::splat(12.0), with_alpha(c, 0.4));
         ui.painter().circle_filled(d.center(), 3.5, c);
-        ui.label(RichText::new(title.to_uppercase()).size(FS_LABEL - 1.0).color(FAINT).extra_letter_spacing(1.0));
+        ui.label(theme::label(title));
         ui.label(RichText::new(n.to_string()).monospace().size(FS_LABEL).color(MUTED));
     });
     ui.add_space(2.0);
@@ -121,7 +121,7 @@ pub(super) fn sky_summary(ui: &mut egui::Ui, lib: &Library, st: &mut SkyState, n
     if let Some((sg, sid)) = g.season {
         if let (Some((_, _, name)), Some(r)) = (g.groups.get(sg), lib.resonator(sid)) {
             ui.add_space(S3);
-            ui.label(theme::label("TEMPORADA"));
+            ui.label(theme::label("Temporada"));
             if row(ui, CONSTELLATION[sg % CONSTELLATION.len()], &format!("{name} · {}", loc(&r.name)), "nova", "A região do Resonator mais novo; o fundo do céu ganha a cor dela. Clique para ir até lá.") {
                 to = Some(sid);
             }
@@ -130,7 +130,7 @@ pub(super) fn sky_summary(ui: &mut egui::Ui, lib: &Library, st: &mut SkyState, n
     let mut big: Vec<usize> = (0..g.groups.len()).collect();
     big.sort_by_key(|i| std::cmp::Reverse(g.groups[*i].1.len()));
     ui.add_space(S3);
-    ui.label(theme::label("MAIORES CONSTELAÇÕES"));
+    ui.label(theme::label("Maiores constelações"));
     for i in big.into_iter().take(5) {
         let (hub, members, name) = &g.groups[i];
         if row(ui, CONSTELLATION[i % CONSTELLATION.len()], name, &members.len().to_string(), "Clique para ir até lá") {
@@ -141,7 +141,7 @@ pub(super) fn sky_summary(ui: &mut egui::Ui, lib: &Library, st: &mut SkyState, n
     br.sort_by(|a, b| b.2.total_cmp(&a.2));
     if !br.is_empty() {
         ui.add_space(S3);
-        ui.label(theme::label("PONTES MAIS FORTES"));
+        ui.label(theme::label("Pontes mais fortes"));
         for &&(a, b, w) in br.iter().take(3) {
             let (Some(ga), Some(gb)) = (g.groups.get(a), g.groups.get(b)) else { continue };
             if row(ui, mix(CONSTELLATION[a % CONSTELLATION.len()], CONSTELLATION[b % CONSTELLATION.len()], 0.5), &format!("{} × {}", ga.2, gb.2), &format!("{:.0}%", w * 100.0), "Os Resonators das duas jogam juntos nos guias (força relativa à maior ponte). Clique para ir até a primeira.") {

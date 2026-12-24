@@ -1035,9 +1035,8 @@ fn keys_help(ui: &egui::Ui, page: &mut PageState) {
 // Peças
 // ---------------------------------------------------------------------------
 
-fn head(ui: &mut egui::Ui, kicker: &str, title: &str) {
+fn head(ui: &mut egui::Ui, title: &str) {
     ui.add_space(S5 + S2);
-    ui.label(RichText::new(kicker).size(FS_LABEL).color(MUTED));
     ui.label(theme::title(title, FS_READOUT));
     ui.add_space(S3);
 }
@@ -1062,8 +1061,9 @@ fn unavailable(ui: &mut egui::Ui, what: &str) {
     });
 }
 
+/// Rótulo de um painel: o mesmo das outras telas.
 fn kicker(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text.to_uppercase()).size(FS_LABEL).color(FAINT).extra_letter_spacing(1.0));
+    ui.label(theme::label(text));
 }
 
 /// Duas colunas que empilham em janelas estreitas.
@@ -1135,7 +1135,7 @@ pub(super) fn stat_text(p: &StatPoint) -> String {
 /// grande, aspas) e as funções em combate como blocos; à direita, a ficha com ícones e as vozes.
 /// O prato especial mora em "Perfil e história".
 fn overview(ui: &mut egui::Ui, store: &Store, lib: &Library, r: &Resonator, d: &ResonatorDetail) {
-    head(ui, "Registro", "Visão geral");
+    head(ui, "Visão geral");
     let tint = element_color(&element_key(lib, r));
     let wide = ui.available_width() >= 820.0;
     let hid = ui.make_persistent_id(("overview_h", d.id));
@@ -1152,7 +1152,7 @@ fn overview(ui: &mut egui::Ui, store: &Store, lib: &Library, r: &Resonator, d: &
 /// Introdução + funções em combate. Devolve a altura natural do conteúdo.
 fn overview_lead(ui: &mut egui::Ui, store: &Store, d: &ResonatorDetail, tint: Color32, min_h: f32) -> f32 {
     let mut h = 0.0;
-    theme::panel_frame().inner_margin(egui::Margin { left: side(ui), right: side(ui), top: S5 as i8, bottom: S5 as i8 }).show(ui, |ui| {
+    theme::panel_frame().show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.set_min_height(min_h);
         let top = ui.cursor().top();
@@ -1193,11 +1193,14 @@ fn role_tiles(ui: &mut egui::Ui, store: &Store, d: &ResonatorDetail) {
     let w = ui.available_width();
     let gap = S2;
     let cols = if w >= 620.0 { d.tags.len().clamp(1, 3) } else if w >= 380.0 { d.tags.len().clamp(1, 2) } else { 1 };
-    let tw = ((w - gap * (cols as f32 - 1.0)) / cols as f32).floor();
     let hid = ui.make_persistent_id(("role_tile_h", d.id, cols));
     let min_h = ui.ctx().data(|m| m.get_temp::<f32>(hid)).unwrap_or(0.0);
     let mut max_h = 0.0f32;
-    for row in d.tags.chunks(cols) {
+    let mut rest = &d.tags[..];
+    for n in super::balanced(d.tags.len(), cols) {
+        let (row, tail) = rest.split_at(n);
+        rest = tail;
+        let tw = ((w - gap * (n as f32 - 1.0)) / n as f32).floor();
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
             for tag in row {
@@ -1254,7 +1257,10 @@ fn overview_sheet(ui: &mut egui::Ui, store: &Store, lib: &Library, r: &Resonator
                     let (ir, _) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::hover());
                     super::paint_icon(ui, &store.asset_uri(i), ir.shrink(2.0), Color32::WHITE);
                 }
-                ui.add(egui::Label::new(RichText::new(v).color(color)).wrap());
+                // Uma linha de 22, como o rótulo e o ícone: os três ficam no mesmo centro.
+                let mut job = egui::text::LayoutJob::simple(v.to_owned(), FontId::proportional(FS_BODY), color, ui.available_width());
+                job.sections.iter_mut().for_each(|s| s.format.line_height = Some(22.0));
+                ui.label(job);
             });
             ui.add_space(4.0);
         };
@@ -1316,7 +1322,7 @@ fn overview_sheet(ui: &mut egui::Ui, store: &Store, lib: &Library, r: &Resonator
 }
 
 fn stats(ui: &mut egui::Ui, store: &Store, page: &mut PageState, d: &ResonatorDetail, tint: Color32) {
-    head(ui, "Crescimento", "Atributos por nível");
+    head(ui, "Atributos por nível");
     if d.stats.is_empty() {
         return unavailable(ui, "atributos");
     }
@@ -1325,27 +1331,50 @@ fn stats(ui: &mut egui::Ui, store: &Store, page: &mut PageState, d: &ResonatorDe
     page.stat_sel = page.stat_sel.min(d.stats.len() - 1);
     theme::panel_frame().show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("Nível").color(MUTED));
-            ui.label(theme::title(format!("{level}"), FS_READOUT));
-            ui.add_space(S2);
-            ui.spacing_mut().slider_width = (ui.available_width() - 360.0).clamp(120.0, 420.0);
-            ui.add(egui::Slider::new(level, 1..=max_level).show_value(false));
-            ui.add_space(S2);
+        // Os níveis de marco cabem ao lado do controle; no celular vão para a linha de baixo (numa
+        // linha só, eles alargavam a página inteira e tudo abaixo passava da tela).
+        let one_row = ui.available_width() >= 560.0;
+        let marks = |ui: &mut egui::Ui, level: &mut u32| {
             for q in [1, 20, 40, 50, 60, 70, 80, 90].into_iter().filter(|q| *q <= max_level) {
                 if tab_btn(ui, &q.to_string(), *level == q).clicked() {
                     *level = q;
                 }
             }
+        };
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Nível").color(MUTED));
+            ui.label(theme::title(format!("{level}"), FS_READOUT));
+            ui.add_space(S2);
+            let room = ui.available_width() - if one_row { 360.0 } else { S2 };
+            ui.spacing_mut().slider_width = room.clamp(120.0, 420.0);
+            ui.add(egui::Slider::new(level, 1..=max_level).show_value(false));
+            if one_row {
+                ui.add_space(S2);
+                marks(ui, level);
+            }
         });
+        if !one_row {
+            ui.add_space(S1);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::splat(S1);
+                marks(ui, level);
+            });
+        }
         ui.add_space(S3);
-        // Leituras: um cartão por atributo (clique escolhe o gráfico)
-        let n = d.stats.len() as f32;
+        // Leituras: um cartão por atributo (clique escolhe o gráfico). Linhas cheias em qualquer largura.
         let gap = S2;
-        let cw = ((ui.available_width() - gap * (n - 1.0)) / n - 1.0).floor().max(140.0);
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(gap, gap);
-            for (i, s) in d.stats.iter().enumerate() {
+        let w = ui.available_width();
+        let mut i0 = 0;
+        for n in super::balanced(d.stats.len(), super::fill_cols(w, 104.0, gap) as usize) {
+            let cw = super::fill_width(w, (w - gap * (n as f32 - 1.0)) / n as f32 - 1.0, gap);
+            let from = i0;
+            i0 += n;
+            if from > 0 {
+                ui.add_space(gap);
+            }
+            ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            for (i, s) in d.stats.iter().enumerate().skip(from).take(n) {
                 let (rect, resp) = ui.allocate_exact_size(vec2(cw, 68.0), Sense::click());
                 let sel = page.stat_sel == i;
                 let hov = ui.ctx().animate_bool(resp.id, resp.hovered());
@@ -1366,7 +1395,8 @@ fn stats(ui: &mut egui::Ui, store: &Store, page: &mut PageState, d: &ResonatorDe
                     ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                 }
             }
-        });
+            });
+        }
         ui.add_space(S3);
         growth_chart(ui, &d.stats[page.stat_sel], level, max_level, tint);
     });
@@ -1417,7 +1447,9 @@ pub(super) fn growth_chart(ui: &mut egui::Ui, stat: &Stat, level: &mut u32, max_
         p.circle_filled(pos2(x, y), 4.0, STAR);
         let label = format!("{} · Nv. {}  {}", stat.name, level, stat_text(sp));
         let right = x > plot.center().x;
-        p.text(pos2(if right { x - S2 } else { x + S2 }, plot.top()), if right { Align2::RIGHT_TOP } else { Align2::LEFT_TOP }, label, FontId::proportional(FS_LABEL), TEXT);
+        // Longe do ponto (raio 7) mesmo quando ele está no topo do gráfico.
+        let off = 7.0 + S2;
+        p.text(pos2(if right { x - off } else { x + off }, plot.top()), if right { Align2::RIGHT_TOP } else { Align2::LEFT_TOP }, label, FontId::proportional(FS_LABEL), TEXT);
     }
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
@@ -1426,7 +1458,7 @@ pub(super) fn growth_chart(ui: &mut egui::Ui, stat: &Stat, level: &mut u32, max_
 
 #[allow(clippy::too_many_arguments)]
 fn skills(ui: &mut egui::Ui, store: &Store, page: &mut PageState, d: &ResonatorDetail, tint: Color32, origin: f32, now: f64) {
-    head(ui, "Combate", "Habilidades");
+    head(ui, "Habilidades");
     if d.skills.is_empty() {
         return unavailable(ui, "habilidades");
     }
@@ -1437,7 +1469,8 @@ fn skills(ui: &mut egui::Ui, store: &Store, page: &mut PageState, d: &ResonatorD
         ui.horizontal(|ui| {
             ui.label(RichText::new("Nível da habilidade").color(MUTED));
             ui.label(theme::title(format!("{lv}"), FS_PANEL_TITLE));
-            ui.spacing_mut().slider_width = 240.0;
+            // Cabe no que sobra da linha (no celular, 240 fixos alargavam a página toda).
+            ui.spacing_mut().slider_width = (ui.available_width() - 64.0).clamp(80.0, 240.0);
             ui.add(egui::Slider::new(lv, 1..=max).show_value(false));
             ui.label(RichText::new(format!("de {max}")).color(FAINT).size(FS_LABEL));
         });
@@ -1476,19 +1509,25 @@ fn skills(ui: &mut egui::Ui, store: &Store, page: &mut PageState, d: &ResonatorD
                 ui.add_space(S1);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
-                    ui.label(RichText::new(s.kind.to_uppercase()).size(FS_LABEL - 1.0).color(SKY).extra_letter_spacing(1.0));
+                    ui.label(theme::label(s.kind.as_str()).color(SKY));
                     ui.label(theme::title(&s.name, FS_PANEL_TITLE));
                 });
                 if !s.attributes.is_empty() {
+                    // Sem lugar ao lado do nome, fica só o link (a contagem se vê ao abrir).
+                    let roomy = ui.available_width() >= 180.0;
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         // "Custo" leva à linha desta habilidade na Mesa de farm.
                         if let Some(k) = mesa_k {
                             if super::action_tip(link(ui, "custo"), "Ver quanto falta para subir esta habilidade na Mesa de farm", None).clicked() {
                                 cost_click = Some(k);
                             }
-                            ui.label(RichText::new("·").color(FAINT).size(FS_LABEL));
+                            if roomy {
+                                ui.label(RichText::new("·").color(FAINT).size(FS_LABEL));
+                            }
                         }
-                        ui.label(RichText::new(format!("{} multiplicadores", s.attributes.len())).color(FAINT).size(FS_LABEL));
+                        if roomy {
+                            ui.label(RichText::new(plural(s.attributes.len(), "multiplicador", "multiplicadores")).color(FAINT).size(FS_LABEL));
+                        }
                     });
                 }
             },
@@ -1551,7 +1590,7 @@ fn skills(ui: &mut egui::Ui, store: &Store, page: &mut PageState, d: &ResonatorD
                                 ui.painter().rect_filled(rect, R_CONTROL, with_alpha(SKY, 0.06));
                             }
                             ui.painter().text(rect.left_center() + vec2(S2, 0.0), Align2::LEFT_CENTER, &a.name, FontId::proportional(FS_CONTROL), MUTED);
-                            let v = a.values.get(lv.saturating_sub(1)).or(a.values.last()).map(String::as_str).unwrap_or("—");
+                            let v = a.values.get(lv.saturating_sub(1)).or(a.values.last()).map_or("—".into(), |v| super::multiplier(v));
                             ui.painter().text(rect.right_center() - vec2(S2, 0.0), Align2::RIGHT_CENTER, v, FontId::monospace(FS_CONTROL), STAR);
                         }
                     });
@@ -1618,15 +1657,18 @@ fn skills(ui: &mut egui::Ui, store: &Store, page: &mut PageState, d: &ResonatorD
         ui.add_space(S1);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(S2, S2);
+            // 268 cabe "Bônus de Dano Pneumático" inteiro; as colunas enchem a linha.
+            let w = ui.available_width();
+            let nw = if w < 2.0 * 230.0 { w } else { super::fill_width(w, 268.0, S2) };
             for n in &d.stat_nodes {
-                let (rect, resp) = ui.allocate_exact_size(vec2(200.0, 52.0), Sense::hover());
+                let (rect, resp) = ui.allocate_exact_size(vec2(nw, 52.0), Sense::hover());
                 let hov = ui.ctx().animate_bool(resp.id, resp.hovered());
                 ui.painter().rect_filled(rect, R_PANEL, mix(PANEL, CONTROL, hov));
                 ui.painter().rect_stroke(rect, R_PANEL, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
                 icon_disc(ui, store, Rect::from_center_size(pos2(rect.left() + 26.0, rect.center().y), Vec2::splat(32.0)), n.icon.as_deref(), LINE_STRONG);
                 ui.painter().text(pos2(rect.left() + 50.0, rect.center().y - 8.0), Align2::LEFT_CENTER, &n.title, FontId::new(FS_CONTROL, theme::strong()), STAR);
-                let desc = n.description.replace("**", "");
-                ui.painter_at(rect.shrink(S1)).text(pos2(rect.left() + 50.0, rect.center().y + 9.0), Align2::LEFT_CENTER, &desc, FontId::proportional(FS_LABEL), MUTED);
+                let desc = super::prose(&n.description.replace("**", ""));
+                text_elided(&ui.painter_at(rect), pos2(rect.left() + 50.0, rect.center().y + 1.0), &desc, FontId::proportional(FS_LABEL), MUTED, nw - 50.0 - S2);
                 super::rich_tip(resp, Some("Nó de atributo"), &n.title, &n.description, None);
             }
         });
@@ -1634,7 +1676,7 @@ fn skills(ui: &mut egui::Ui, store: &Store, page: &mut PageState, d: &ResonatorD
 }
 
 fn chain(ui: &mut egui::Ui, store: &Store, page: &mut PageState, d: &ResonatorDetail, tint: Color32) {
-    head(ui, "Sequência", "Cadeia de Ressonância");
+    head(ui, "Cadeia de Ressonância");
     if d.chain.is_empty() {
         return unavailable(ui, "cadeia de ressonância");
     }
@@ -1692,7 +1734,8 @@ fn chain(ui: &mut egui::Ui, store: &Store, page: &mut PageState, d: &ResonatorDe
         ui.add_space(S2);
         ui.horizontal(|ui| {
             ui.label(RichText::new(format!("S{}", c.index)).monospace().color(tint));
-            ui.label(theme::title(&c.name, FS_PANEL_TITLE));
+            // A fonte quebra alguns nomes em duas linhas; aqui há lugar para uma.
+            ui.label(theme::title(c.name.split_whitespace().collect::<Vec<_>>().join(" "), FS_PANEL_TITLE));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let sel = page.chain_sel;
                 if icon_btn(ui, theme::icon::CHEVRON_RIGHT, "Próximo nó", None, sel + 1 < d.chain.len()).clicked() {
@@ -1709,7 +1752,7 @@ fn chain(ui: &mut egui::Ui, store: &Store, page: &mut PageState, d: &ResonatorDe
 }
 
 fn profile(ui: &mut egui::Ui, store: &Store, page: &mut PageState, d: &ResonatorDetail, origin: f32, now: f64) {
-    head(ui, "Arquivo", "Perfil e história");
+    head(ui, "Perfil e história");
     let doc = d.profile.iter().find(|f| f.key == "talent_doc");
     if doc.is_none() && d.stories.is_empty() && d.voice_lines.is_empty() && d.keepsakes.is_empty() && d.special_dish.is_none() {
         return unavailable(ui, "perfil e histórias");
@@ -1750,20 +1793,19 @@ fn profile(ui: &mut egui::Ui, store: &Store, page: &mut PageState, d: &Resonator
             ui.set_width(ui.available_width());
             ui.set_min_height(min_h);
             let top = ui.cursor().top();
-            // O prato é o protagonista: ícone grande num disco com brilho, nome embaixo. Sem
+            // O prato é o protagonista: ícone grande num disco, nome embaixo. Sem
             // imagem no banco, nada de disco oco: o nome abre o painel.
             let art = dish.icon.as_ref().map(|i| store.asset_uri(i)).filter(|u| u != crate::assets::MISSING);
             if let Some(uri) = &art {
                 let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 112.0), Sense::hover());
                 let c = r.center();
-                theme::glow(ui.painter(), c, Vec2::splat(110.0), with_alpha(SIGNAL, 0.10));
                 ui.painter().circle_filled(c, 52.0, SHELL);
                 ui.painter().circle_stroke(c, 52.0, Stroke::new(1.0, LINE_STRONG));
                 super::paint_object(ui, uri, Rect::from_center_size(c, Vec2::splat(84.0)), Color32::WHITE);
                 ui.add_space(S2);
             }
             ui.vertical_centered(|ui| {
-                ui.label(RichText::new("PRATO ESPECIAL").size(FS_LABEL - 1.0).color(FAINT).extra_letter_spacing(1.0));
+                ui.label(RichText::new("Prato especial").size(FS_LABEL).color(MUTED));
                 ui.label(theme::title(&dish.name, FS_PANEL_TITLE));
             });
             ui.add_space(S2);
@@ -1809,13 +1851,13 @@ fn read_min(text: &str) -> usize {
 fn rich_compact(ui: &mut egui::Ui, text: &str, size: f32, color: Color32, family: egui::FontFamily, lh: f32) {
     use egui::text::{LayoutJob, TextFormat};
     let mut job = LayoutJob::default();
-    for (i, part) in text.split("**").enumerate() {
+    for (i, part) in super::prose(text).split("**").enumerate() {
         if part.is_empty() {
             continue;
         }
         let emph = i % 2 == 1;
         let fmt = TextFormat {
-            font_id: FontId::new(size, if emph { theme::strong() } else { family.clone() }),
+            font_id: FontId::new(size, if emph { super::emph_family(&family) } else { family.clone() }),
             color: if emph { STAR } else { color },
             line_height: Some(size * lh),
             ..Default::default()
@@ -1925,15 +1967,15 @@ fn story_reader(ui: &mut egui::Ui, page_state: &mut PageState, d: &ResonatorDeta
                             let (heading, extra) = match kind {
                                 "História" => {
                                     let total: usize = d.stories.iter().map(|e| read_min(&e.content)).sum();
-                                    ("HISTÓRIAS", format!("{} · ~{total} min", d.stories.len()))
+                                    ("Histórias", format!("{} · ~{total} min", d.stories.len()))
                                 }
-                                "Lembrança" => ("LEMBRANÇAS", d.keepsakes.len().to_string()),
-                                _ => ("FALAS", d.voice_lines.len().to_string()),
+                                "Lembrança" => ("Lembranças", d.keepsakes.len().to_string()),
+                                _ => ("Falas", d.voice_lines.len().to_string()),
                             };
                             ui.horizontal(|ui| {
                                 ui.add_space(6.0);
-                                ui.label(RichText::new(heading).size(FS_LABEL - 1.0).color(FAINT).extra_letter_spacing(1.0));
-                                ui.label(RichText::new(extra).size(FS_LABEL - 1.0).color(FAINT));
+                                ui.label(theme::label(heading));
+                                ui.label(RichText::new(extra).size(FS_LABEL).color(FAINT));
                             });
                             ui.add_space(3.0);
                             last = kind;
@@ -2010,8 +2052,8 @@ fn story_reader(ui: &mut egui::Ui, page_state: &mut PageState, d: &ResonatorDeta
             match &all[sel] {
                 ReaderEntry::Single { section, index, total, entry } => {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(format!("{} {} DE {}", section.to_uppercase(), index + 1, total)).size(FS_LABEL - 1.0).color(FAINT).extra_letter_spacing(1.0));
-                        ui.label(RichText::new(format!("· ~{} min", read_min(&entry.content))).size(FS_LABEL - 1.0).color(FAINT));
+                        ui.label(theme::label(format!("{section} {} de {total}", index + 1)));
+                        ui.label(RichText::new(format!("· ~{} min", read_min(&entry.content))).size(FS_LABEL).color(FAINT));
                     });
                     ui.add_space(2.0);
                     ui.label(RichText::new(&entry.title).size(22.0).family(theme::serif()).color(STAR));
@@ -2034,8 +2076,8 @@ fn story_reader(ui: &mut egui::Ui, page_state: &mut PageState, d: &ResonatorDeta
                         ui.horizontal(|ui| {
                             ui.vertical(|ui| {
                                 ui.horizontal(|ui| {
-                                    ui.label(RichText::new(format!("FALAS {} DE {}", index + 1, total)).size(FS_LABEL - 1.0).color(FAINT).extra_letter_spacing(1.0));
-                                    ui.label(RichText::new(&count_meta).size(FS_LABEL - 1.0).color(FAINT));
+                                    ui.label(theme::label(format!("Falas {} de {total}", index + 1)));
+                                    ui.label(RichText::new(&count_meta).size(FS_LABEL).color(FAINT));
                                 });
                                 ui.add_space(2.0);
                                 ui.label(RichText::new(*title).size(22.0).family(theme::serif()).color(STAR));
@@ -2048,8 +2090,8 @@ fn story_reader(ui: &mut egui::Ui, page_state: &mut PageState, d: &ResonatorDeta
                         });
                     } else {
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new(format!("FALAS {} DE {}", index + 1, total)).size(FS_LABEL - 1.0).color(FAINT).extra_letter_spacing(1.0));
-                            ui.label(RichText::new(&count_meta).size(FS_LABEL - 1.0).color(FAINT));
+                            ui.label(theme::label(format!("Falas {} de {total}", index + 1)));
+                            ui.label(RichText::new(&count_meta).size(FS_LABEL).color(FAINT));
                         });
                         ui.add_space(2.0);
                         ui.label(RichText::new(*title).size(20.0).family(theme::serif()).color(STAR));
@@ -2067,7 +2109,10 @@ fn story_reader(ui: &mut egui::Ui, page_state: &mut PageState, d: &ResonatorDeta
 
             // --- 2. Miolo rolável (altura exata restante acima do rodapé fixo) ---
             let used_top = ui.cursor().top() - top_y;
-            let footer_h = 38.0; // divisor + respiro + linha de botões Anterior / Próxima
+            // Rodapé: intervalo depois do miolo, dois respiros em volta do fio e a linha de links.
+            // Altura exata: o painel precisa fechar na mesma linha do índice ao lado.
+            const NAV_H: f32 = 28.0;
+            let footer_h = ui.spacing().item_spacing.y + 2.0 * S2 + NAV_H;
             let body_h = (inner_h - used_top - footer_h).max(100.0);
             ui.allocate_ui_with_layout(vec2(ui.available_width(), body_h), Layout::top_down(Align::Min), |ui| {
                 ui.set_height(body_h);
@@ -2236,7 +2281,8 @@ fn story_reader(ui: &mut egui::Ui, page_state: &mut PageState, d: &ResonatorDeta
             let fl = ui.available_rect_before_wrap();
             ui.painter().hline(fl.x_range(), fl.top(), Stroke::new(1.0, LINE));
             ui.add_space(S2);
-            ui.horizontal(|ui| {
+            ui.allocate_ui_with_layout(vec2(ui.available_width(), NAV_H), Layout::left_to_right(Align::Center), |ui| {
+                ui.set_height(NAV_H);
                 let nav = |ui: &mut egui::Ui, k: usize, back: bool| -> bool {
                     let t = all[k].nav_title();
                     let text = if back { with_icon(theme::icon::ARROW_LEFT, t) } else { format!("{t} {}", theme::icon::ARROW_RIGHT) };
@@ -2305,7 +2351,7 @@ fn weapons_sec(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, r: &Resonator, d:
         ui.add_space(S5 * 1.5);
     }
     // Título diz o que a seção responde (quais armas servem), não repete só o nome da aba.
-    head(ui, "Arsenal", "Armas compatíveis");
+    head(ui, "Armas compatíveis");
     let wt = weapon(lib, r.weapon_type_id);
     let wt_name = wt.map(|w| loc(&w.name).to_string()).unwrap_or_else(|| "Arma".into());
     let find = |id: u32| lib.weapons.iter().find(|w| w.id == id);
@@ -2319,7 +2365,9 @@ fn weapons_sec(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, r: &Resonator, d:
         .filter(|w| w.weapon_type_id == r.weapon_type_id && w.rarity >= 4 && sig.is_none_or(|s| s.id != w.id) && !recs.iter().any(|p| p.id == w.id))
         .collect();
     list.sort_by(|a, b| b.rarity.cmp(&a.rarity).then(a.source_order.cmp(&b.source_order)));
-    let card = vec2(112.0, 164.0);
+    // Os cards do carrossel enchem a linha: ele termina na mesma borda do painel de cima.
+    let cw = super::fill_width(ui.available_width(), 112.0, S2);
+    let card = vec2(cw, cw + super::CARD_TEXT_H);
 
     // --- topo: assinatura em destaque + recomendadas ---
     if sig.is_some() || !recs.is_empty() {
@@ -2343,9 +2391,10 @@ fn weapons_sec(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, r: &Resonator, d:
             let mut goto: Option<f32> = None;
             ui.horizontal(|ui| {
                 small_icon(ui, cx.store, wt.and_then(|w| w.icon.as_deref()), 18.0);
-                let more = if sig.is_none() && recs.is_empty() { "" } else { "Outras " };
-                ui.label(RichText::new(format!("{more}{wt_name} 5★ e 4★ · {}", list.len())).color(TEXT).size(FS_CONTROL));
-                if link(ui, &format!("Ver todas as armas {}", theme::icon::ARROW_RIGHT)).clicked() {
+                let more = if sig.is_none() && recs.is_empty() { "" } else { "outras " };
+                ui.label(RichText::new(format!("{wt_name}: {more}5★ e 4★ · {}", list.len())).color(TEXT).size(FS_CONTROL));
+                // Na tela estreita só as setas cabem ao lado (Armas está a um toque, no menu).
+                if rest >= 440.0 && link(ui, &format!("Ver todas as armas {}", theme::icon::ARROW_RIGHT)).clicked() {
                     cx.actions.push(Action::Go(View::Weapons));
                 }
                 if max_x > 1.0 {
@@ -2438,16 +2487,21 @@ fn team_block(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, r: &Resonator, t: 
     if slots.is_empty() {
         return;
     }
-    head(ui, "Equipe", "Equipe recomendada");
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = S2;
+    head(ui, "Equipe recomendada");
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::splat(S2);
         if has2 {
             for (k, label) in ["Time principal", "Segundo time"].into_iter().enumerate() {
                 if super::chip(ui, cx.store, pick == k, None, None, label, None).clicked() {
                     ui.ctx().data_mut(|d| d.insert_temp(pick_id, k));
                 }
             }
-            ui.add_space(S3);
+            // No celular, os dois links descem juntos (senão um deles sobra sozinho na outra linha).
+            if theme::compact(ui.ctx()) {
+                ui.end_row();
+            } else {
+                ui.add_space(S3);
+            }
         }
         let b = link(ui, &format!("Montar time {}", theme::icon::ARROW_RIGHT));
         if super::action_tip(b, &format!("Abre Equipes com {} de principal", loc(&r.name)), None).clicked() {
@@ -2536,7 +2590,7 @@ fn called_by_block(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, r: &Resonator
         return false;
     }
     let name = loc(&r.name);
-    head(ui, "Outros times", &format!("Times com {name}"));
+    head(ui, &format!("Times com {name}"));
     let store = cx.store;
     let mut go = None;
     let n_main = rows.iter().filter(|(_, c)| c.slot.is_some()).count();
@@ -2714,8 +2768,10 @@ fn team_card(
         let zoom = art.expand2(art.size() * 0.025 * hov);
         let drawn = d.as_ref().and_then(|d| d.art.card.as_deref()).is_some_and(|a| crate::assets::paint(&p, &store.asset_uri(a), zoom, crate::assets::Fit::Cover, vec2(0.5, 0.12), R_PANEL as f32, Color32::WHITE));
         if !drawn {
-            if let Some(i) = &m.icon {
-                super::paint_icon(ui, &store.asset_uri(i), Rect::from_center_size(art.center(), Vec2::splat(art.height() * 0.6)), Color32::WHITE);
+            // Sem a arte do card, o retrato preenche o quadro (solto no meio, o corte da imagem aparece).
+            let face = d.as_ref().and_then(|d| d.art.portrait.as_deref()).or(m.icon.as_deref());
+            if let Some(i) = face {
+                crate::assets::paint(&p, &store.asset_uri(i), zoom, crate::assets::Fit::Cover, vec2(0.5, 0.2), R_PANEL as f32, Color32::WHITE);
             }
         }
         // Véu termina na cor do card: a arte se funde ao corpo, sem emenda nem cantos.
@@ -2770,12 +2826,12 @@ fn team_card(
             let tags = d.as_ref().map(|d| d.tags.clone()).unwrap_or_default();
             let n_shared = tags.iter().filter(|g| share(&g.name) > 1).count();
             ui.horizontal(|ui| {
-                ui.label(RichText::new("FUNÇÕES").size(FS_LABEL - 1.0).color(FAINT).extra_letter_spacing(1.0));
+                ui.label(RichText::new("Funções").size(FS_LABEL).color(MUTED));
                 let mut extra = format!("{}", tags.len());
                 if n_shared > 0 {
                     extra += &format!(" · {n_shared} em comum");
                 }
-                ui.label(RichText::new(extra).size(FS_LABEL - 1.0).color(if n_shared > 0 { STAR } else { FAINT }));
+                ui.label(RichText::new(extra).size(FS_LABEL).color(if n_shared > 0 { STAR } else { FAINT }));
             });
             ui.add_space(6.0);
             if tags.is_empty() {
@@ -2797,8 +2853,8 @@ fn team_card(
                 let l = ui.available_rect_before_wrap();
                 ui.painter().hline(l.x_range(), l.top(), Stroke::new(1.0, LINE));
                 ui.add_space(S3);
-                let label = if me { "TAMBÉM APARECEM NOS GUIAS" } else { "ALTERNATIVAS PARA A VAGA" };
-                ui.label(RichText::new(label).size(FS_LABEL - 1.0).color(FAINT).extra_letter_spacing(1.0));
+                let label = if me { "Também aparecem nos guias" } else { "Alternativas para a vaga" };
+                ui.label(RichText::new(label).size(FS_LABEL).color(MUTED));
                 ui.add_space(6.0);
                 if alts.is_empty() {
                     ui.label(RichText::new(if me { "Os guias usam sempre a mesma equipe." } else { "Nenhuma: os guias usam sempre este titular." }).color(MUTED).size(FS_LABEL));
@@ -2894,7 +2950,7 @@ fn team_matrix(ui: &mut egui::Ui, store: &Store, lib: &Library, team: &[&Resonat
         ui.set_width(ui.available_width());
         ui.horizontal_wrapped(|ui| {
             kicker(ui, "Funções da equipe");
-            ui.label(RichText::new(format!("{} compartilhadas · {} exclusivas · funções oficiais de cada Resonator", shared.len(), solo.len())).color(FAINT).size(FS_LABEL));
+            ui.label(RichText::new(format!("{} · {} · funções oficiais de cada Resonator", plural(shared.len(), "compartilhada", "compartilhadas"), plural(solo.len(), "exclusiva", "exclusivas"))).color(FAINT).size(FS_LABEL));
         });
         ui.add_space(S3);
         if cover.is_empty() {
@@ -2902,9 +2958,10 @@ fn team_matrix(ui: &mut egui::Ui, store: &Store, lib: &Library, team: &[&Resonat
             return;
         }
         let w = ui.available_width();
-        let name_w = (w * 0.26).clamp(170.0, 260.0);
-        let col = 68.0;
-        let count_w = 52.0;
+        // No celular, as colunas encolhem até o retrato e a contagem sai (as marcas já a mostram).
+        let slim = w < 170.0 + 68.0 * team.len() as f32 + 52.0;
+        let (col, count_w) = if slim { (44.0, 0.0) } else { (68.0, 52.0) };
+        let name_w = if slim { w - col * team.len() as f32 } else { (w * 0.26).clamp(170.0, 260.0) };
         let desc_x = name_w + col * team.len() as f32 + count_w + S3;
         let show_desc = w - desc_x >= 160.0;
         let colx = |i: usize| name_w + col * (i as f32 + 0.5);
@@ -2912,16 +2969,20 @@ fn team_matrix(ui: &mut egui::Ui, store: &Store, lib: &Library, team: &[&Resonat
         // Cabeçalho: avatar + nome curto de cada membro, centrados na coluna.
         let (hr, _) = ui.allocate_exact_size(vec2(w, 58.0), Sense::hover());
         let p = ui.painter_at(hr);
-        p.text(pos2(hr.left() + 8.0, hr.bottom() - 10.0), Align2::LEFT_CENTER, "FUNÇÃO", FontId::proportional(FS_LABEL - 1.0), FAINT);
-        p.text(pos2(hr.left() + name_w + col * team.len() as f32 + count_w / 2.0, hr.bottom() - 10.0), Align2::CENTER_CENTER, "QUEM", FontId::proportional(FS_LABEL - 1.0), FAINT);
+        p.text(pos2(hr.left() + 8.0, hr.bottom() - 10.0), Align2::LEFT_CENTER, "Função", FontId::proportional(FS_LABEL), FAINT);
+        if !slim {
+            p.text(pos2(hr.left() + name_w + col * team.len() as f32 + count_w / 2.0, hr.bottom() - 10.0), Align2::CENTER_CENTER, "Quem", FontId::proportional(FS_LABEL), FAINT);
+        }
         if show_desc {
-            p.text(pos2(hr.left() + desc_x, hr.bottom() - 10.0), Align2::LEFT_CENTER, "O QUE FAZ", FontId::proportional(FS_LABEL - 1.0), FAINT);
+            p.text(pos2(hr.left() + desc_x, hr.bottom() - 10.0), Align2::LEFT_CENTER, "O que faz", FontId::proportional(FS_LABEL), FAINT);
         }
         for (i, m) in team.iter().enumerate() {
             let c = element_color(&element_key(lib, m));
             let cx = hr.left() + colx(i);
             avatar(ui, store, Rect::from_center_size(pos2(cx, hr.top() + 17.0), Vec2::splat(32.0)), m.icon.as_deref(), with_alpha(c, 0.85));
-            text_elided(&p, pos2(cx - col / 2.0 + 4.0, hr.bottom() - 18.0), loc(&m.name), FontId::proportional(FS_LABEL - 1.0), MUTED, col - 8.0);
+            if !slim {
+                text_elided(&p, pos2(cx - col / 2.0 + 4.0, hr.bottom() - 18.0), loc(&m.name), FontId::proportional(FS_LABEL - 1.0), MUTED, col - 8.0);
+            }
         }
         ui.painter().hline(hr.x_range(), hr.bottom(), Stroke::new(1.0, LINE));
         ui.add_space(S1);
@@ -2931,7 +2992,7 @@ fn team_matrix(ui: &mut egui::Ui, store: &Store, lib: &Library, team: &[&Resonat
                 return;
             }
             ui.add_space(S2);
-            ui.label(RichText::new(label).size(FS_LABEL - 1.0).color(if hi { SIGNAL } else { FAINT }).extra_letter_spacing(1.0));
+            ui.label(theme::label(label).color(if hi { SIGNAL } else { MUTED }));
             ui.add_space(4.0);
             for (tag, who) in rows {
                 let c = tag.color.as_deref().and_then(hex_color).unwrap_or(MUTED);
@@ -2946,7 +3007,8 @@ fn team_matrix(ui: &mut egui::Ui, store: &Store, lib: &Library, team: &[&Resonat
                 if let Some(i) = &tag.icon {
                     super::paint_icon(ui, &store.asset_uri(i), ic.shrink(5.0), c);
                 }
-                text_elided(&p, pos2(ic.right() + 8.0, rr.center().y - 9.0), &tag.name, FontId::new(FS_CONTROL, theme::strong()), c, name_w - 50.0);
+                // Até duas linhas: cortar no fim esconde justo o que separa uma função da outra.
+                super::card_name(&p, pos2(ic.right() + 8.0, rr.center().y - super::CARD_NAME_H / 2.0), &tag.name, c, name_w - 50.0);
                 // Linha que liga os membros que compartilham a função.
                 let idx: Vec<usize> = team.iter().enumerate().filter(|(_, m)| who.iter().any(|x| x.id == m.id)).map(|(i, _)| i).collect();
                 if let (Some(a), Some(b)) = (idx.first(), idx.last()) {
@@ -2964,7 +3026,9 @@ fn team_matrix(ui: &mut egui::Ui, store: &Store, lib: &Library, team: &[&Resonat
                     }
                 }
                 let n = who.len();
-                p.text(pos2(rr.left() + name_w + col * team.len() as f32 + count_w / 2.0, rr.center().y), Align2::CENTER_CENTER, format!("{n}/{}", team.len()), FontId::monospace(FS_LABEL), if n == team.len() { SIGNAL } else if n > 1 { STAR } else { MUTED });
+                if !slim {
+                    p.text(pos2(rr.left() + name_w + col * team.len() as f32 + count_w / 2.0, rr.center().y), Align2::CENTER_CENTER, format!("{n}/{}", team.len()), FontId::monospace(FS_LABEL), if n == team.len() { SIGNAL } else if n > 1 { STAR } else { MUTED });
+                }
                 if show_desc {
                     let one = tag.description.lines().next().unwrap_or("");
                     text_elided(&p, pos2(rr.left() + desc_x, rr.center().y - 8.0), one, FontId::proportional(FS_LABEL + 1.0), MUTED, w - desc_x - 8.0);
@@ -2974,8 +3038,8 @@ fn team_matrix(ui: &mut egui::Ui, store: &Store, lib: &Library, team: &[&Resonat
                 super::rich_tip(resp, Some(kick), &tag.name, &tag.description, Some(&format!("Quem tem: {}", names.join(" · "))));
             }
         };
-        group(ui, "COMPARTILHADAS", &shared, true);
-        group(ui, "EXCLUSIVAS", &solo, false);
+        group(ui, "Compartilhadas", &shared, true);
+        group(ui, "Exclusivas", &solo, false);
     });
 }
 
@@ -3218,7 +3282,7 @@ fn carousel_arrow(ui: &mut egui::Ui, glyph: &str, enabled: bool) -> egui::Respon
 }
 
 fn materials(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, page: &mut PageState, d: &ResonatorDetail, tint: Color32, now: f64) {
-    head(ui, "Recursos", "Materiais");
+    head(ui, "Materiais");
     if d.ascension.is_empty() && d.skill_costs.is_empty() {
         unavailable(ui, "a fonte não trouxe os custos deste Resonator");
         return;
@@ -3257,7 +3321,10 @@ fn materials(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, page: &mut PageStat
                 if d.ascension.is_empty() {
                     ui.label(RichText::new("Dado indisponível nesta versão.").color(MUTED));
                 }
-                for a in &d.ascension {
+                // A fonte às vezes lista fora de ordem: vale a do nível.
+                let mut steps: Vec<_> = d.ascension.iter().collect();
+                steps.sort_by_key(|a| a.level_limit);
+                for a in steps {
                     ui.horizontal(|ui| {
                         row_label(ui, format!("→ Nv.{}", a.level_limit));
                         for it in &a.items {
@@ -3273,10 +3340,7 @@ fn materials(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, page: &mut PageStat
                 ui.set_width(ui.available_width());
                 ui.set_min_height(min_h);
                 let top = ui.cursor().top();
-                ui.horizontal(|ui| {
-                    ui.label(theme::label("Habilidades"));
-                    ui.label(RichText::new("custo por habilidade").color(FAINT).size(FS_LABEL));
-                });
+                ui.label(theme::label("Cada habilidade"));
                 ui.add_space(S2);
                 if d.skill_costs.is_empty() {
                     ui.label(RichText::new("Dado indisponível nesta versão.").color(MUTED));

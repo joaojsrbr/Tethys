@@ -270,8 +270,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState) {
     let roster = roster::get(ui.ctx(), cx.store, cx.entered);
     let reduced = theme::reduced(ui.ctx());
     egui::ScrollArea::vertical().id_salt("teams_scroll").auto_shrink([false, false]).show(ui, |ui| {
-        let m = super::side(ui);
-        egui::Frame::new().inner_margin(egui::Margin { left: m, right: m, top: S5 as i8, bottom: S5 as i8 }).show(ui, |ui| {
+        page_frame(ui).show(ui, |ui| {
             header(ui, cx, st, &lib, &roster);
             ui.add_space(S4);
             // Troca de aba: o conteúdo sobe 10 px e acende.
@@ -293,12 +292,6 @@ fn header(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Library, r
     let total = lib.resonators.len();
     let have = roster.owned.len();
     let compact = theme::compact(ui.ctx());
-    let title = |ui: &mut egui::Ui| {
-        ui.vertical(|ui| {
-            ui.label(theme::title("Equipes", FS_PAGE));
-            ui.label(RichText::new("Monte times com quem você já tem. Colegas e porcentagens vêm dos guias da comunidade (Kuro).").color(MUTED));
-        });
-    };
     let roster_chip = |ui: &mut egui::Ui, st: &mut TeamsState| {
         let label = format!("Quem eu tenho · {have} de {total}");
         let resp = chip(ui, cx.store, st.roster_open, None, Some(if have > 0 { CALM } else { FAINT }), &label, None);
@@ -316,25 +309,16 @@ fn header(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Library, r
             st.shown_sel = None;
         }
     };
-    if compact {
-        // Tela estreita: os controles descem para baixo do título e quebram linha se precisar.
-        title(ui);
-        ui.add_space(S3);
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(S2, S2);
+    page_header(ui, "Equipes", "Monte times com quem você já tem. Colegas e porcentagens vêm dos guias da comunidade (Kuro).", |ui| {
+        // No desktop as ações entram da direita para a esquerda.
+        if compact {
             tabs(ui, st);
             roster_chip(ui, st);
-        });
-    } else {
-        ui.horizontal(|ui| {
-            title(ui);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = S2;
-                roster_chip(ui, st);
-                tabs(ui, st);
-            });
-        });
-    }
+        } else {
+            roster_chip(ui, st);
+            tabs(ui, st);
+        }
+    });
     // "Quem você tem" abre e fecha com fade (a altura acompanha o conteúdo).
     let k = ui.ctx().animate_bool_with_time(egui::Id::unique("teams_roster_open"), st.roster_open, crate::motion::SETTLE);
     if k > 0.0 {
@@ -467,6 +451,165 @@ fn roster_panel(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Libr
 }
 
 // ---------------------------------------------------------------------------
+// Primeiro time
+// ---------------------------------------------------------------------------
+
+/// Um time de guia pronto para abrir: o Resonator e os titulares do guia mais curtido dele.
+#[derive(Clone, Debug, PartialEq)]
+struct Starter {
+    ids: [u32; SLOTS],
+    likes: u32,
+}
+
+/// Do mais perto de fechar ao mais longe: quantos dos três você tem, depois se o principal é seu,
+/// depois as curtidas do guia. O mesmo trio aparece uma vez só, com o principal mais bem colocado.
+fn rank_starters(mut all: Vec<Starter>, has: impl Fn(u32) -> bool) -> Vec<Starter> {
+    let owned = |s: &Starter| s.ids.iter().filter(|id| has(**id)).count();
+    all.sort_by_key(|s| (std::cmp::Reverse(owned(s)), !has(s.ids[0]), std::cmp::Reverse(s.likes), s.ids[0]));
+    let mut seen = std::collections::BTreeSet::new();
+    all.retain(|s| {
+        let mut trio = s.ids;
+        trio.sort_unstable();
+        seen.insert(trio)
+    });
+    all
+}
+
+fn starters(store: &Store, lib: &Library, roster: &Roster) -> Vec<Starter> {
+    let all = lib.resonators.iter().filter_map(|r| {
+        let d = store.detail(r.id)?;
+        let t = d.team.as_ref()?;
+        let [a, b] = [t.slots.first()?.main, t.slots.get(1)?.main];
+        let known = a != b && ![a, b].contains(&r.id) && lib.resonator(a).is_some() && lib.resonator(b).is_some();
+        known.then_some(Starter { ids: [r.id, a, b], likes: t.likes })
+    });
+    rank_starters(all.collect(), |id| roster.has(id))
+}
+
+/// Sem time guardado: times dos guias prontos para abrir e ajustar, e a saída para montar do zero.
+fn first_team(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Library, roster: &Roster) {
+    let list = starters(cx.store, lib, roster);
+    let mut blank = false;
+    if list.is_empty() {
+        theme::panel_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            empty_state(ui, "Nenhum time ainda", "Escolha o principal e depois os dois colegas. Esta biblioteca não trouxe os times dos guias da Kuro.");
+            ui.add_space(S3);
+            blank = pill(ui, &with_icon(theme::icon::PLUS, "Montar um time"), Btn::Primary, true).clicked();
+        });
+    } else {
+        // O Rover vem com a conta: só ele não diz quem a pessoa tem.
+        let knows = roster.owned.len() > roster.rover.len();
+        let sub = if knows { "Os mais perto de fechar com quem você tem vêm primeiro. Abra um e troque quem quiser." } else { "Do guia mais curtido de cada Resonator. Marque em “Quem eu tenho” quem é seu e a ordem se ajusta." };
+        ui.horizontal(|ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                blank = pill(ui, &with_icon(theme::icon::PLUS, "Montar do zero"), Btn::Ghost, true).clicked();
+                ui.add_space(S3);
+                ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.label(theme::title("Comece por um time dos guias", FS_PANEL_TITLE));
+                    ui.add(egui::Label::new(RichText::new(sub).color(MUTED).size(FS_LABEL)).wrap());
+                });
+            });
+        });
+        ui.add_space(S3);
+        let avail = ui.available_width();
+        let cols = fill_cols(avail, 320.0, S3) as usize;
+        // Sem fileira pela metade: 12 cards arredondados para baixo na conta das colunas.
+        let shown = list.len().min(12);
+        let shown = if shown >= cols { shown / cols * cols } else { shown };
+        let w = fill_width(avail, 320.0, S3);
+        let mut grid = crate::motion::Grid::begin(ui, "teams_first", crate::motion::key_of(list[..shown].iter().map(|s| s.ids[0] as u64)));
+        let mut pick = None;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::splat(S3);
+            for s in &list[..shown] {
+                let (rect, resp) = ui.allocate_exact_size(vec2(w, 250.0), Sense::click());
+                let (r, a) = grid.item(s.ids[0] as u64, rect);
+                if ui.is_rect_visible(rect) {
+                    let (hov, _, r) = crate::motion::card(ui, &resp, r);
+                    crate::motion::with_opacity(ui, a, |ui| starter_card(ui, cx.store, lib, roster, s, knows, r, hov));
+                    crate::motion::focus_ring(ui, &resp, r, R_PANEL);
+                }
+                let name = lib.resonator(s.ids[0]).map_or("—", |r| loc(&r.name));
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Abrir o time de {name}")));
+                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    pick = Some(s.ids);
+                }
+            }
+        });
+        grid.end(ui.ctx());
+        if let Some([main, a, b]) = pick {
+            st.start_with_team(ui.ctx(), &cx.store.data_dir, main, &[a, b]);
+        }
+    }
+    if blank {
+        st.teams.push(SavedTeam::default());
+        st.sel = 0;
+        st.slot = 0;
+    }
+}
+
+/// O trio em três lâminas (o principal mais larga) e, embaixo, de quem é o time e quem falta.
+/// Quem a pessoa não tem fica apagado.
+#[allow(clippy::too_many_arguments)]
+fn starter_card(ui: &egui::Ui, store: &Store, lib: &Library, roster: &Roster, s: &Starter, knows: bool, rect: Rect, hov: f32) {
+    let p = ui.painter();
+    let who: Vec<&Resonator> = s.ids.iter().filter_map(|id| lib.resonator(*id)).collect();
+    let Some(main) = who.first() else { return };
+    let tint = element_color(&element_key(lib, main));
+    p.rect(rect, R_PANEL, mix(PANEL, CONTROL, hov), Stroke::new(1.0, mix(LINE, with_alpha(tint, 0.8), hov)), egui::StrokeKind::Inside);
+    let foot = 62.0;
+    let art = Rect::from_min_max(rect.min + Vec2::splat(5.0), pos2(rect.right() - 5.0, rect.bottom() - foot));
+    let gap = 3.0;
+    let main_w = ((art.width() - 2.0 * gap) * 0.44).floor();
+    let mate_w = (art.width() - 2.0 * gap - main_w) / 2.0;
+    let mut x = art.left();
+    for (k, r) in who.iter().enumerate() {
+        let w = if k == 0 { main_w } else { mate_w };
+        let blade = Rect::from_min_size(pos2(x, art.top()), vec2(w, art.height()));
+        x += w + gap;
+        let dim = if knows && !roster.has(r.id) { 0.42 + 0.3 * hov } else { 1.0 };
+        p.rect_filled(blade, R_CONTROL, SHELL);
+        let pic = store.detail(r.id).and_then(|d| d.art.card.clone());
+        match pic {
+            // O rosto fica no terço de cima da arte de corpo.
+            Some(a) => {
+                crate::assets::paint(p, &store.asset_uri(&a), blade, crate::assets::Fit::Cover, vec2(0.5, 0.10), R_CONTROL as f32, with_alpha(Color32::WHITE, dim));
+            }
+            // Sem arte de corpo na fonte: o retrato preenche a lâmina toda, em vez de um quadrado solto.
+            None => {
+                if let Some(i) = &r.icon {
+                    crate::assets::paint(p, &store.asset_uri(i), blade, crate::assets::Fit::Cover, vec2(0.5, 0.5), R_CONTROL as f32, with_alpha(Color32::WHITE, dim));
+                }
+            }
+        }
+    }
+    let (tx, tw) = (rect.left() + S3, rect.width() - 2.0 * S3);
+    let missing: Vec<&str> = who.iter().filter(|r| !roster.has(r.id)).map(|r| loc(&r.name)).collect();
+    let (status, sc) = if !knows {
+        (plural(s.likes, "curtida", "curtidas"), FAINT)
+    } else if missing.is_empty() {
+        ("você tem os três".to_owned(), CALM)
+    } else {
+        (format!("falta {}", if missing.len() < 3 { missing.join(" e ") } else { "o trio".to_owned() }), MUTED)
+    };
+    let sg = p.layout_no_wrap(status, FontId::proportional(FS_LABEL), sc);
+    let y1 = rect.bottom() - foot + S3;
+    // O estado ao lado do nome quando cabe; senão ele cede e aparece embaixo, no lugar dos colegas.
+    let name_w = p.layout_no_wrap(loc(&main.name).to_owned(), FontId::new(FS_BODY, theme::strong()), STAR).size().x;
+    let beside = name_w + S3 + sg.size().x <= tw;
+    text_elided(p, pos2(tx, y1), loc(&main.name), FontId::new(FS_BODY, theme::strong()), mix(TEXT, STAR, hov), tw);
+    let mates = format!("com {}", who[1..].iter().map(|r| loc(&r.name)).collect::<Vec<_>>().join(" e "));
+    if beside {
+        p.galley(pos2(rect.right() - S3 - sg.size().x, y1 + 2.0), sg, sc);
+        text_elided(p, pos2(tx, y1 + 21.0), &mates, FontId::proportional(FS_LABEL), MUTED, tw);
+    } else {
+        p.galley(pos2(tx, y1 + 21.0), sg, sc);
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Montar
 // ---------------------------------------------------------------------------
 
@@ -477,16 +620,7 @@ fn build(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Library, ro
         ui.add_space(S4);
     }
     if st.teams.is_empty() {
-        theme::panel_frame().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            empty_state(ui, "Nenhum time ainda", "Crie um time e escolha o principal. A lista de baixo mostra quem os guias põem ao lado dele, com quem você tem primeiro.");
-            ui.add_space(S3);
-            if pill(ui, "+  Novo time", Btn::Primary, true).clicked() {
-                st.teams.push(SavedTeam::default());
-                st.sel = 0;
-                st.slot = 0;
-            }
-        });
+        first_team(ui, cx, st, lib, roster);
         return;
     }
     st.sel = st.sel.min(st.teams.len() - 1);
@@ -943,4 +1077,20 @@ fn when_tab(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Library,
         None => "Sem agenda de banners: tudo que falta fica em Sem data.".into(),
     };
     ui.label(RichText::new(src).color(FAINT).size(FS_LABEL));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{rank_starters, Starter};
+
+    #[test]
+    fn times_prontos_do_mais_perto_de_fechar() {
+        let t = |a, b, c, likes| Starter { ids: [a, b, c], likes };
+        let all = vec![t(1, 2, 3, 900), t(4, 5, 6, 10), t(5, 4, 6, 50), t(7, 4, 8, 999), t(4, 8, 9, 5)];
+        let ids = |v: Vec<Starter>| v.into_iter().map(|s| s.ids).collect::<Vec<_>>();
+        // Tem 4, 5 e 6: o trio fechado abre a lista, uma vez só; entre os que têm um, o principal da pessoa.
+        assert_eq!(ids(rank_starters(all.clone(), |id| (4..=6).contains(&id))), [[5, 4, 6], [4, 8, 9], [7, 4, 8], [1, 2, 3]]);
+        // Sem dizer quem tem, valem as curtidas do guia.
+        assert_eq!(ids(rank_starters(all, |_| false))[..2], [[7, 4, 8], [1, 2, 3]]);
+    }
 }

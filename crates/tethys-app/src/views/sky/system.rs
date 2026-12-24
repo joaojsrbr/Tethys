@@ -363,7 +363,7 @@ pub(super) fn card(ui: &mut egui::Ui, cx: &Ctx, d: &ResonatorDetail, s: &mut Sys
                                 ui.spacing_mut().item_spacing.y = 7.0;
                                 for at in attrs {
                                     let v = at.values.get(s.level - 1).or(at.values.last()).cloned().unwrap_or_default();
-                                    row(ui, &at.name, v);
+                                    row(ui, &at.name, crate::views::multiplier(&v));
                                 }
                             });
                             soft_edges(ui.painter(), &table, fill);

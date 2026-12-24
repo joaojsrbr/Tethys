@@ -222,19 +222,19 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut NewsState) {
 
     let avail = ui.available_rect_before_wrap();
     let narrow = avail.width() < 760.0;
-    egui::Panel::top("news-head").frame(egui::Frame::new().inner_margin(egui::Margin { left: side(ui), right: side(ui), top: S5 as i8, bottom: S3 as i8 })).show(ui, |ui| {
-        ui.label(theme::title("Novidades", FS_PAGE));
+    egui::Panel::top("news-head").frame(egui::Frame::new().inner_margin(egui::Margin { left: side(ui), right: side(ui), top: S5 as i8, bottom: S4 as i8 })).show(ui, |ui| {
         let newer = all.iter().filter(|r| is_new(r, st.since.as_deref())).count();
         let sub = match (&st.since, newer) {
             (Some(s), n) if n > 0 => format!("Você está na {current}. {n} {} desde a {s}, a última que você abriu.", if n == 1 { "versão nova" } else { "versões novas" }),
             _ => format!("Você está na {current}. O que mudou em cada versão do TETHYS."),
         };
-        ui.label(RichText::new(sub).color(MUTED));
+        page_header(ui, "Novidades", &sub, |_| {});
     });
 
     if !narrow {
         egui::Panel::left("news-rail").resizable(false).exact_size(RAIL_W + S5).frame(egui::Frame::new().inner_margin(egui::Margin { left: S5 as i8, right: 0, top: 0, bottom: 0 })).show(ui, |ui| {
             egui::ScrollArea::vertical().id_salt("news-rail").auto_shrink([false, false]).show(ui, |ui| {
+                ui.add_space(S4);
                 if let Some(pick) = rail(ui, all, sel, current, st.since.as_deref()) {
                     st.selected = Some(all[pick].label().to_string());
                     st.t0 = now;
@@ -250,6 +250,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut NewsState) {
         egui::ScrollArea::vertical().id_salt(("news-read", sel)).auto_shrink([false, false]).show(ui, |ui| {
             // Na janela estreita a linha do tempo vira uma fileira de versões no topo.
             if narrow {
+                ui.add_space(S4);
                 ui.horizontal_wrapped(|ui| {
                     for (i, x) in all.iter().enumerate() {
                         let resp = chip(ui, cx.store, i == sel, None, is_new(x, st.since.as_deref()).then_some(CALM), x.label(), Some(x.count()));
@@ -265,7 +266,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut NewsState) {
             ui.set_max_width(w);
             // Troca de versão: o texto entra subindo 10 px e acendendo (220 ms).
             let k = if theme::reduced(ui.ctx()) { 1.0 } else { crate::motion::ease_out(crate::motion::progress(ui.ctx(), st.t0, 0.22)) };
-            ui.add_space(S2 + 10.0 * (1.0 - k));
+            ui.add_space(if narrow { S2 } else { S5 } + 10.0 * (1.0 - k));
             crate::motion::with_opacity(ui, k, |ui| reading(ui, r, current, st.since.as_deref(), &mut st.jump, jump));
         });
     });
@@ -332,13 +333,13 @@ fn rail(ui: &mut egui::Ui, all: &[Release], sel: usize, current: &str, since: Op
 fn reading(ui: &mut egui::Ui, r: &Release, current: &str, since: Option<&str>, jump_req: &mut Option<usize>, jump: Option<usize>) {
     // Rótulo: número e data por extenso.
     let mut kicker = match &r.version {
-        Some(v) => format!("VERSÃO {v}"),
-        None => "EM DESENVOLVIMENTO".into(),
+        Some(v) => format!("Versão {v}"),
+        None => "Em desenvolvimento".into(),
     };
     if let Some((long, _)) = r.date.as_deref().and_then(dates) {
-        kicker += &format!("  ·  {}", long.to_uppercase());
+        kicker += &format!(" · {long}");
     }
-    ui.label(RichText::new(kicker).size(FS_LABEL).color(MUTED).extra_letter_spacing(1.2));
+    ui.label(theme::label(kicker));
     ui.add_space(S1);
     let title = if r.title.is_empty() { format!("TETHYS {}", r.label()) } else { r.title.clone() };
     ui.label(RichText::new(title).font(FontId::new(30.0, theme::display())).color(STAR));

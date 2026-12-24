@@ -252,12 +252,14 @@ pub fn section_header(ui: &mut egui::Ui, mark: impl FnOnce(&egui::Ui, Rect) -> b
 
 #[allow(clippy::too_many_arguments)]
 fn grid(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, items: &[&Resonator], st: &mut CatalogState, mut hdr: ListHeader, card_w: f32, own: &Own, cons: Option<&[super::sky::Constellation]>) {
-    let w = fill_width(ui.available_width() - 14.0, card_w, GAP);
-    let h = (w * 1.36).round();
     // Seções: por região, cada constelação vira uma (já vem ordenada assim); senão, uma só.
     let group_of = |id: u32| cons.and_then(|c| c.iter().position(|g| g.members.contains(&id)));
     let sections: Vec<&[&Resonator]> = if cons.is_some() { items.chunk_by(|a, b| group_of(a.id) == group_of(b.id)).collect() } else { vec![items] };
     let out = hdr.scroll_area(ui.ctx(), "resonators-grid").show(ui, |ui| {
+        // Medida dentro da rolagem: por fora a largura pode vir uma fração maior, e a linha perde o
+        // último card.
+        let w = fill_width(ui.available_width(), card_w, GAP);
+        let h = (w * 1.36).round();
         ui.add_space(6.0);
         ui.spacing_mut().item_spacing = Vec2::splat(GAP);
         let mut grid = crate::motion::Grid::begin(ui, "resonators", crate::motion::key_of(items.iter().map(|r| r.id as u64)));

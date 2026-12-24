@@ -41,7 +41,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, bg: &mut BgSettings, reduce_motion:
     let m = side(ui);
     let mut pick = None;
 
-    egui::Panel::top("settings-head").show_separator_line(false).frame(egui::Frame::new().inner_margin(egui::Margin { left: m, right: m, top: S5 as i8, bottom: S4 as i8 })).show(ui, |ui| {
+    egui::Panel::top("settings-head").show_separator_line(false).frame(egui::Frame::new().inner_margin(egui::Margin { left: m, right: m, top: S5 as i8, bottom: S5 as i8 })).show(ui, |ui| {
         page_header(ui, "Configurações", "Tudo vale na hora e fica guardado neste computador.", |_| {});
         if !wide {
             ui.add_space(S3);
@@ -185,7 +185,7 @@ fn appearance(ui: &mut egui::Ui, bg: &mut BgSettings) {
         }
         g.row(ui, "Intensidade", "Quanto o fundo aparece atrás das telas.", |ui| {
             let mut pct = (bg.intensity * 100.0).round();
-            if ui.add(egui::Slider::new(&mut pct, 30.0..=100.0).suffix("%").step_by(5.0)).changed() {
+            if ui.add(egui::Slider::new(&mut pct, 30.0..=100.0).suffix("%").step_by(5.0).fixed_decimals(0)).changed() {
                 bg.intensity = pct / 100.0;
             }
         });

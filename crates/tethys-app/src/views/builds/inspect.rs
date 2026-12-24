@@ -26,7 +26,7 @@ fn sec(ui: &mut egui::Ui, label: &str, aside: Option<&str>, add: impl FnOnce(&mu
     let w = ui.available_width();
     let (r, _) = ui.allocate_exact_size(vec2(w, 16.0), Sense::hover());
     let p = ui.painter();
-    p.text(r.left_center(), Align2::LEFT_CENTER, label.to_uppercase(), FontId::proportional(FS_LABEL - 1.0), FAINT);
+    p.text(r.left_center(), Align2::LEFT_CENTER, label, FontId::proportional(FS_LABEL), MUTED);
     if let Some(a) = aside {
         p.text(r.right_center(), Align2::RIGHT_CENTER, a, FontId::proportional(FS_LABEL - 1.0), MUTED);
     }
@@ -90,9 +90,8 @@ fn char_panel(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState, env: &Env, 
     }
     vgradient(ui.painter(), Rect::from_min_max(pos2(art.left(), art.bottom() - 120.0), art.max), with_alpha(SHELL, 0.0), SHELL);
     body(ui, |ui| {
-        ui.add_space(-56.0);
-        kicker(ui, "Personagem");
-        ui.label(RichText::new(loc(&r.name)).size(FS_PAGE - 4.0).family(theme::display()).color(STAR));
+        // O nome já abre a build ao lado: aqui bastam elemento e raridade, sobre o pé da arte.
+        ui.add_space(-28.0);
         ui.horizontal(|ui| {
             let el = env.lib.element(r.element_id).map(|e| loc(&e.name).to_string()).unwrap_or_default();
             ui.label(RichText::new(el).color(tint).size(FS_CONTROL));

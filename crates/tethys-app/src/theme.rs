@@ -381,6 +381,10 @@ pub fn apply(ctx: &egui::Context) {
         s.window_margin = Margin::same(S4 as i8);
         // Menus e tooltips usam a mesma moldura de popup: respiro de leitura.
         s.menu_margin = Margin::symmetric(12, 10);
+        // Sem risco de rolagem na borda de cada tela: a barra só aparece com o ponteiro em cima
+        // dela, para quem quiser arrastar.
+        s.scroll.active_handle_opacity = 0.0;
+        s.scroll.active_background_opacity = 0.0;
         s.tooltip_width = 340.0;
         style.interaction.tooltip_delay = 0.25;
         style.interaction.tooltip_grace_time = 0.3;

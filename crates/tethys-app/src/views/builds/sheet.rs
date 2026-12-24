@@ -210,8 +210,8 @@ fn echo_grid(ui: &mut egui::Ui, cx: &Ctx, env: &Env, d: &Draft, i: usize, list: 
 fn group_label(ui: &mut egui::Ui, title: &str, aside: &str) {
     ui.add_space(S3);
     ui.horizontal(|ui| {
-        ui.label(RichText::new(title.to_uppercase()).size(FS_LABEL - 1.0).color(TEXT).extra_letter_spacing(1.0));
-        ui.label(RichText::new(aside).size(FS_LABEL - 1.0).color(FAINT));
+        ui.label(theme::label(title).color(TEXT));
+        ui.label(RichText::new(aside).size(FS_LABEL).color(FAINT));
     });
     ui.add_space(S2);
 }

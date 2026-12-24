@@ -35,11 +35,7 @@ fn date(unix: i64) -> String {
 fn header(ui: &mut egui::Ui, _cx: &mut Ctx, st: &mut BuildsState, env: &Env, d: &mut Draft, narrow: bool) {
     let changes = draft::diff_count(d, &env.base);
     ui.horizontal(|ui| {
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 2.0;
-            kicker(ui, "Minha build");
-            ui.label(RichText::new(loc(&env.r.name)).size(FS_PAGE).family(theme::display()).color(STAR));
-        });
+        ui.label(RichText::new(loc(&env.r.name)).size(FS_PAGE).family(theme::display()).color(STAR));
         if narrow {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if action_tip(pill(ui, "Trocar Resonator", Btn::Ghost, true), "Abrir a lista de Resonators", None).clicked() {
@@ -127,7 +123,7 @@ fn core_cards(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState, env: &Env, 
             avatar(ui, cx.store, ar, r.icon.as_deref(), tint);
             let tx = ar.right() + S3;
             let p = ui.painter();
-            p.text(pos2(tx, rect.top() + 16.0), Align2::LEFT_TOP, "PERSONAGEM", FontId::proportional(FS_LABEL - 1.0), FAINT);
+            p.text(pos2(tx, rect.top() + 16.0), Align2::LEFT_TOP, "Personagem", FontId::proportional(FS_LABEL), MUTED);
             text_elided(p, pos2(tx, rect.top() + 30.0), loc(&r.name), FontId::new(FS_BODY, theme::strong()), STAR, rect.right() - tx - 30.0);
             let g = p.layout_no_wrap(format!("{el}  "), FontId::proportional(FS_LABEL), tint);
             let gw = g.size().x;
@@ -148,10 +144,10 @@ fn core_cards(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState, env: &Env, 
                     let stats = weapon_stats(cx.store, wp.id);
                     let p = ui.painter();
                     let kick = match rank {
-                        Some(i) => format!("ARMA · {}ª DO GUIA", i + 1),
-                        None => "ARMA".into(),
+                        Some(i) => format!("Arma · {}ª do guia", i + 1),
+                        None => "Arma".into(),
                     };
-                    p.text(pos2(tx, rect.top() + 16.0), Align2::LEFT_TOP, kick, FontId::proportional(FS_LABEL - 1.0), FAINT);
+                    p.text(pos2(tx, rect.top() + 16.0), Align2::LEFT_TOP, kick, FontId::proportional(FS_LABEL), MUTED);
                     text_elided(p, pos2(tx, rect.top() + 30.0), loc(&wp.name), FontId::new(FS_BODY, theme::strong()), STAR, rect.right() - tx - 30.0);
                     let line = stats.iter().take(2).map(|(n, v)| format!("{n} {v}")).collect::<Vec<_>>().join(" · ");
                     let g = p.layout_no_wrap(format!("{}  ", stars(wp.rarity)), FontId::proportional(FS_LABEL), theme::rarity_color(wp.rarity));
@@ -162,7 +158,7 @@ fn core_cards(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState, env: &Env, 
                 None => {
                     dashed_rect(ui.painter(), ar.shrink(2.0), Stroke::new(1.0, LINE_STRONG));
                     let p = ui.painter();
-                    p.text(pos2(tx, rect.top() + 16.0), Align2::LEFT_TOP, "ARMA", FontId::proportional(FS_LABEL - 1.0), FAINT);
+                    p.text(pos2(tx, rect.top() + 16.0), Align2::LEFT_TOP, "Arma", FontId::proportional(FS_LABEL), MUTED);
                     p.text(pos2(tx, rect.top() + 30.0), Align2::LEFT_TOP, "Escolher arma", FontId::new(FS_BODY, theme::strong()), TEXT);
                     p.text(pos2(tx, rect.top() + 50.0), Align2::LEFT_TOP, "nenhuma escolhida", FontId::proportional(FS_LABEL), MUTED);
                 }
@@ -202,7 +198,7 @@ fn slots_block(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState, env: &Env,
     let total = draft::total_cost(env.lib, d);
     let limit = env.es.map(|e| e.total_cost);
     let over = limit.is_some_and(|l| total > l);
-    block_head(ui, "Formação de ecos", "Encaixes", Some("Clique num encaixe para escolher o eco, o nível, os atributos e a sonata"), |ui| {
+    block_head(ui, "Formação de ecos", Some("Clique num encaixe para escolher o eco, o nível, os atributos e a sonata"), |ui| {
         // Custo: total grande, o limite do jogo e o custo de cada encaixe.
         let costs = d.slots.iter().map(|s| draft::slot_cost(env.lib, s).to_string()).collect::<Vec<_>>().join(" · ");
         let sub = match limit {
@@ -459,16 +455,22 @@ fn sums_block(ui: &mut egui::Ui, env: &Env, d: &Draft) {
     let rows = draft::sums(env.lib, es, d);
     let n = draft::subs_filled(es, d);
     let note_s = format!("Principal e fixo no nível de cada eco, mais {}", plural(n, "sub-atributo preenchido", "sub-atributos preenchidos"));
-    block_head(ui, "Atributos dos ecos", "Soma da formação", Some(&note_s), |_| {});
+    block_head(ui, "Soma da formação", Some(&note_s), |_| {});
     ui.add_space(S3);
     if rows.is_empty() {
         note(ui, "Escolha os atributos dos ecos para ver a soma.", MUTED);
         return;
     }
-    let w = fill_width(ui.available_width(), 188.0, S2);
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(S2, S2);
-        for row in &rows {
+    // Linhas equilibradas e cheias: cinco atributos são 3 + 2, não 4 e um sozinho.
+    let avail = ui.available_width();
+    let mut rest = &rows[..];
+    for n in balanced(rows.len(), fill_cols(avail, 160.0, S2) as usize) {
+        let (line, tail) = rest.split_at(n);
+        rest = tail;
+        let w = ((avail - S2 * (n - 1) as f32) / n as f32).floor();
+        ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = S2;
+        for row in line {
             let (rect, resp) = ui.allocate_exact_size(vec2(w, 78.0), Sense::hover());
             let p = ui.painter();
             p.rect(rect, R_CONTROL, with_alpha(PANEL, 0.7), Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
@@ -480,15 +482,16 @@ fn sums_block(ui: &mut egui::Ui, env: &Env, d: &Draft) {
             text_elided(p, pos2(rect.left() + 10.0, rect.top() + 56.0), &parts.join(" · "), FontId::monospace(FS_LABEL - 1.0), FAINT, rect.width() - 20.0);
             rich_tip(resp, Some("Soma dos ecos"), &label, &parts.join(" · "), None);
         }
-    });
-    ui.add_space(S2);
+        });
+        ui.add_space(S2);
+    }
     note(ui, "Só os ecos: sem o atributo base do personagem, da arma nem os efeitos de sonata.", FAINT);
 }
 
 fn skills_block(ui: &mut egui::Ui, cx: &Ctx, env: &Env, d: &mut Draft) {
     let Some(g) = &env.guide else { return };
     let max = env.max_skill();
-    block_head(ui, "Níveis de habilidade", "Ordem de subida", Some("Clique, arraste ou use ← → nos segmentos · o ponto embaixo marca o nível do guia"), |_| {});
+    block_head(ui, "Ordem de subida das habilidades", Some("Clique, arraste ou use ← → nos segmentos · o ponto embaixo marca o nível do guia"), |_| {});
     ui.add_space(S3);
     d.skills.resize(g.skills.len(), 0);
     for (i, s) in g.skills.iter().enumerate() {

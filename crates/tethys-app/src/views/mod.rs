@@ -175,9 +175,9 @@ pub fn empty_state(ui: &mut egui::Ui, title: &str, body: &str) {
 
 /// Seções ainda sem fonte sincronizada.
 pub fn section(ui: &mut egui::Ui, s: Section) {
-    egui::Frame::new().inner_margin(S5 as i8).show(ui, |ui| {
-        ui.label(theme::title(s.title(), FS_PAGE));
-        ui.add_space(S3);
+    page_frame(ui).show(ui, |ui| {
+        page_header(ui, s.title(), "", |_| {});
+        ui.add_space(S4);
         theme::panel_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             empty_state(
@@ -190,17 +190,74 @@ pub fn section(ui: &mut egui::Ui, s: Section) {
     });
 }
 
+/// O texto da fonte como se lê em português, sem mexer no que ele diz: vírgula decimal ("54.08%" →
+/// "54,08%"), "×" na conta ("46,8%*2" → "46,8% × 2"), o título em destaque junto do parágrafo dele
+/// (a fonte põe uma linha em branco entre os dois) e a linha que começa em ":" de volta à de cima.
+pub fn prose(text: &str) -> String {
+    let c: Vec<char> = text.chars().collect();
+    let digit = |i: usize| c.get(i).is_some_and(char::is_ascii_digit);
+    let mut out = String::with_capacity(text.len() + 16);
+    // Começo da linha atual, para saber se ela inteira é um título em destaque.
+    let mut line = 0;
+    let mut i = 0;
+    while i < c.len() {
+        match c[i] {
+            '.' if i > 0 && digit(i - 1) && digit(i + 1) => {
+                let left = c[..i].iter().rev().take_while(|x| x.is_ascii_digit()).count();
+                let right = c[i + 1..].iter().take_while(|x| x.is_ascii_digit()).count();
+                // Três casas podem ser milhar ("1.000") e dois pontos são versão ("0.1.4"): ficam.
+                let chained = (i > left && c[i - left - 1] == '.') || (c.get(i + 1 + right) == Some(&'.') && digit(i + 2 + right));
+                out.push(if right < 3 && !chained { ',' } else { '.' });
+            }
+            '*' if i > 0 && matches!(c[i - 1], '%' | '0'..='9') && digit(i + 1) => out.push_str(" × "),
+            '\n' => {
+                let breaks = c[i..].iter().take_while(|x| **x == '\n').count();
+                let next = c.get(i + breaks);
+                let title = {
+                    let l = out[line..].trim();
+                    l.len() > 4 && l.starts_with("**") && l.ends_with("**") && l.matches("**").count() == 2
+                };
+                if next == Some(&':') {
+                    // "Rover\n: Aniquilante": a quebra é do nome trocado, não do texto.
+                } else {
+                    out.push('\n');
+                    if breaks > 1 && !title {
+                        out.push('\n');
+                    }
+                    line = out.len();
+                }
+                i += breaks;
+                continue;
+            }
+            x => out.push(x),
+        }
+        i += 1;
+    }
+    out
+}
+
+/// A conta de um multiplicador ("46.81%*2+9%") com vírgula, "×" e espaço em volta do "+".
+pub fn multiplier(v: &str) -> String {
+    prose(v).replace('+', " + ")
+}
+
+/// A família do destaque: na serifa ele continua na serifa (só a cor muda; a semibold sem serifa no
+/// meio da frase parecia outro texto colado).
+fn emph_family(base: &egui::FontFamily) -> egui::FontFamily {
+    if *base == theme::serif() { theme::serif() } else { theme::strong() }
+}
+
 /// Renderiza texto rico normalizado pelo motor (`**destaque**`).
 pub fn rich_text(ui: &mut egui::Ui, text: &str, size: f32, color: Color32, family: egui::FontFamily) {
     use egui::text::{LayoutJob, TextFormat};
     let mut job = LayoutJob::default();
-    for (i, part) in text.split("**").enumerate() {
+    for (i, part) in prose(text).split("**").enumerate() {
         if part.is_empty() {
             continue;
         }
         let emph = i % 2 == 1;
         let fmt = TextFormat {
-            font_id: egui::FontId::new(size, if emph { theme::strong() } else { family.clone() }),
+            font_id: egui::FontId::new(size, if emph { emph_family(&family) } else { family.clone() }),
             color: if emph { STAR } else { color },
             line_height: Some(size * 1.6),
             ..Default::default()
@@ -223,7 +280,7 @@ pub fn tip_title(ui: &mut egui::Ui, title: &str, kicker: Option<&str>) {
     ui.set_max_width(TIP_W);
     ui.spacing_mut().item_spacing.y = 4.0;
     if let Some(k) = kicker.filter(|k| !k.is_empty()) {
-        ui.label(RichText::new(k.to_uppercase()).size(FS_LABEL - 1.0).color(SKY).extra_letter_spacing(1.0));
+        ui.label(theme::label(k).color(SKY));
     }
     ui.label(RichText::new(title).size(FS_CONTROL + 1.0).color(STAR).family(theme::strong()));
 }
@@ -238,7 +295,7 @@ pub fn tip_body(ui: &mut egui::Ui, text: &str) {
 /// Subtítulo de seção dentro do tooltip.
 pub fn tip_section(ui: &mut egui::Ui, text: &str) {
     ui.add_space(S2);
-    ui.label(RichText::new(text.to_uppercase()).size(FS_LABEL - 1.0).color(FAINT).extra_letter_spacing(1.0));
+    ui.label(theme::label(text));
 }
 
 /// Linha clicável no tooltip (destino de um link): rótulo do tipo, nome e seta. `primary` marca
@@ -249,7 +306,7 @@ pub fn tip_link(ui: &mut egui::Ui, kind: &str, name: &str, primary: bool) -> boo
     let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
     let p = ui.painter();
     p.rect_filled(r, R_CONTROL, with_alpha(STAR, 0.03 + 0.06 * hov));
-    p.text(egui::pos2(r.left() + 10.0, r.top() + 12.0), egui::Align2::LEFT_CENTER, kind.to_uppercase(), egui::FontId::proportional(FS_LABEL - 1.0), SKY);
+    p.text(egui::pos2(r.left() + 10.0, r.top() + 12.0), egui::Align2::LEFT_CENTER, kind, egui::FontId::proportional(FS_LABEL), SKY);
     text_elided(p, egui::pos2(r.left() + 10.0, r.top() + 19.0), name, egui::FontId::proportional(FS_CONTROL), mix(TEXT, STAR, hov), r.width() - 90.0);
     let tc = if primary { mix(MUTED, STAR, hov) } else { mix(FAINT, STAR, hov) };
     let tag = p.layout_job(theme::ic_after(if primary { "próxima" } else { "" }, theme::icon::ARROW_RIGHT, FS_LABEL, Some(tc)));
@@ -330,7 +387,7 @@ pub fn rich_text_terms(
     let mut job = LayoutJob::default();
     let mut ranges: Vec<(String, usize, usize)> = vec![];
     let mut chars = 0usize;
-    for (i, part) in text.split("**").enumerate() {
+    for (i, part) in prose(text).split("**").enumerate() {
         if part.is_empty() {
             continue;
         }
@@ -615,11 +672,6 @@ pub fn page_margin_x(compact: bool) -> f32 {
     if compact { S3 } else { S5 }
 }
 
-/// Margem lateral das páginas de detalhe (arma, Echo): 32 no desktop, 12 no celular.
-pub fn side_wide(ui: &egui::Ui) -> i8 {
-    if theme::compact(ui.ctx()) { S3 as i8 } else { S5 as i8 + 8 }
-}
-
 /// Hero de página de detalhe: arte ao lado da ficha no desktop; no celular, a arte em cima e a
 /// ficha embaixo, com a largura toda (o nome quebra linha em vez de sair da tela).
 pub fn hero_layout(ui: &egui::Ui) -> egui::Layout {
@@ -629,6 +681,12 @@ pub fn hero_layout(ui: &egui::Ui) -> egui::Layout {
 /// Lado da arte do hero de detalhe.
 pub fn hero_art(ui: &egui::Ui) -> f32 {
     if theme::compact(ui.ctx()) { 132.0 } else { 184.0 }
+}
+
+/// Moldura do corpo de uma página: o título começa no mesmo ponto em todas.
+pub fn page_frame(ui: &egui::Ui) -> egui::Frame {
+    let m = side(ui);
+    egui::Frame::new().inner_margin(egui::Margin { left: m, right: m, top: S5 as i8, bottom: S5 as i8 })
 }
 
 /// Margem lateral da página atual (para `egui::Margin`).
@@ -819,13 +877,31 @@ pub fn item_tile(ui: &mut egui::Ui, store: &Store, it: &tethys_sync::model::Item
         paint_rounded_image(ui, &store.asset_uri(i), ir.shrink(1.0), R_CONTROL - 1);
     }
     p.rect_stroke(ir, R_CONTROL, egui::Stroke::new(1.0, with_alpha(t, 0.25 + 0.5 * hov)), egui::StrokeKind::Inside);
-    let label = if it.count >= 10_000 { format!("{}k", it.count / 1000) } else { it.count.to_string() };
+    let label = short_count(it.count as u64);
     let g = p.layout_no_wrap(label, egui::FontId::monospace(FS_LABEL - 1.0), STAR);
     let br = Rect::from_min_size(ir.right_bottom() - g.size() - egui::vec2(5.0, 3.0), g.size() + egui::vec2(4.0, 2.0));
     p.rect_filled(br, 3.0, with_alpha(SHELL, 0.75));
     p.galley(br.min + egui::vec2(2.0, 1.0), g, STAR);
-    let name = store.item(it.id).map(|i| loc(&i.name).to_string()).unwrap_or_else(|| format!("Item {}", it.id));
-    action_tip(resp, &format!("{name} × {}", fmt_thousands(it.count as u64)), None)
+    action_tip(resp, &format!("{} × {}", item_name(store, it.id), fmt_thousands(it.count as u64)), None)
+}
+
+/// Nome de um material. O crédito tem reserva: algumas bibliotecas não trazem o item 2, e o nome
+/// é o mesmo que a Encore dá a ele.
+pub fn item_name(store: &Store, id: u32) -> String {
+    match store.item(id) {
+        Some(i) => loc(&i.name).to_string(),
+        None if id == farm::GOLD => "Crédito de Conchas".to_owned(),
+        None => format!("Item {id}"),
+    }
+}
+
+/// Quantidade no canto de um ícone: "46", "1,5k", "15k" (o número inteiro fica na dica).
+fn short_count(n: u64) -> String {
+    match n {
+        0..=999 => n.to_string(),
+        1000..=9999 if n % 1000 >= 100 => format!("{},{}k", n / 1000, n % 1000 / 100),
+        _ => format!("{}k", fmt_thousands(n / 1000)),
+    }
 }
 
 /// Soma custos por item, mantendo a ordem da primeira aparição.
@@ -843,7 +919,12 @@ pub fn sum_costs<'a>(lists: impl IntoIterator<Item = &'a tethys_sync::model::Ite
 /// Largura de card que preenche a linha toda: quantas colunas de ~`base` cabem, e divide o espaço.
 pub fn fill_width(avail: f32, base: f32, gap: f32) -> f32 {
     let cols = fill_cols(avail, base, gap);
-    ((avail - gap * (cols - 1.0)) / cols).floor() - 0.5
+    // Sem arredondar para o ponto inteiro: com onze colunas o resto virava uma margem a mais na
+    // direita, e a grade não terminava na mesma linha do cabeçalho. O passo é o da própria egui
+    // (1/32 de ponto), com um passo de folga: ela arredonda cada retângulo e, sem a folga, o
+    // último card da linha às vezes não cabia e a grade perdia uma coluna.
+    const STEP: f32 = 32.0;
+    (((avail - gap * (cols - 1.0)) / cols * STEP).floor() - 1.0) / STEP
 }
 
 /// Colunas da grade: quantas cabem na largura base. Numa tela estreita (celular) em que só uma
@@ -856,6 +937,13 @@ pub fn fill_cols(avail: f32, base: f32, gap: f32) -> f32 {
     } else {
         cols
     }
+}
+
+/// Quantos blocos em cada linha para `n` blocos com até `max` por linha: linhas equilibradas e
+/// todas cheias (5 em até 4 = 3 + 2, nunca 4 + um sozinho).
+pub fn balanced(n: usize, max: usize) -> Vec<usize> {
+    let rows = n.div_ceil(max.max(1));
+    (0..rows).map(|i| n / rows + usize::from(i < n % rows)).collect()
 }
 
 /// Linha de filtros com rótulo fixo à esquerda ("Elemento", "Arma"…), chips à direita.
@@ -878,6 +966,32 @@ pub fn text_elided(p: &egui::Painter, pos: egui::Pos2, text: &str, font: egui::F
     let r = Rect::from_min_size(pos, g.size());
     p.galley(pos, g, color);
     r
+}
+
+/// Altura do nome de um card: duas linhas, para a grade toda ficar na mesma medida.
+pub const CARD_NAME_H: f32 = 32.0;
+
+/// Quanto um card de catálogo passa da largura: a arte é quadrada, e embaixo dela vêm o nome (duas
+/// linhas) e a linha de classe ou raridade.
+pub const CARD_TEXT_H: f32 = 58.0;
+
+/// Nome embaixo da arte `img` de um card de catálogo. Devolve o centro vertical da linha seguinte
+/// (classe, estrelas), igual em todas as grades.
+pub fn card_caption(p: &egui::Painter, img: Rect, text: &str, color: Color32) -> f32 {
+    card_name(p, egui::pos2(img.left() + 3.0, img.bottom() + 6.0), text, color, img.width() - 6.0);
+    img.bottom() + 6.0 + CARD_NAME_H + 11.0
+}
+
+/// Nome de um card em até duas linhas. "Prisma Criogênico" e "Prisma Fotônico" cortados em uma
+/// linha viravam o mesmo "Prisma…": o que diferencia fica no fim. Quebra entre palavras; só corta
+/// quando nem duas linhas bastam. Um nome de uma linha fica centrado nas duas.
+fn card_name(p: &egui::Painter, at: egui::Pos2, text: &str, color: Color32, w: f32) {
+    let mut job = egui::text::LayoutJob::simple(text.to_owned(), egui::FontId::new(FS_CONTROL, theme::strong()), color, w.max(10.0));
+    job.sections.iter_mut().for_each(|s| s.format.line_height = Some(CARD_NAME_H / 2.0));
+    job.wrap.max_rows = 2;
+    job.wrap.overflow_character = Some('…');
+    let g = p.layout_job(job);
+    p.galley(at + egui::vec2(0.0, ((CARD_NAME_H - g.size().y) / 2.0).max(0.0).round()), g, color);
 }
 
 /// Marcadores `{0}`, `{1}`… que a fonte não preencheu viram "?" (o dado não veio; não inventamos).
@@ -973,6 +1087,48 @@ mod tests {
         assert_eq!(plural(1usize, "time", "times"), "1 time");
         assert_eq!(plural(1204u64, "tiro", "tiros"), "1.204 tiros");
         assert_eq!(plural(-3i64, "dia", "dias"), "0 dias");
+    }
+
+    #[test]
+    fn linhas_sem_bloco_sozinho() {
+        assert_eq!(balanced(5, 4), [3, 2]);
+        assert_eq!(balanced(4, 3), [2, 2]);
+        assert_eq!(balanced(3, 4), [3]);
+        assert_eq!(balanced(9, 4), [3, 3, 3]);
+        assert!(balanced(0, 4).is_empty());
+    }
+
+    /// A linha enche o espaço (sobra menos de 3 pontos) e nunca passa dele, mesmo com a egui
+    /// arredondando cada card para cima em 1/32 de ponto.
+    #[test]
+    fn grade_enche_a_linha_e_sempre_cabe() {
+        for k in 0..4000 {
+            let avail = 300.0 + k as f32 * 0.37;
+            for (base, gap) in [(132.0, 12.0), (104.0, 8.0), (320.0, 12.0)] {
+                let (w, cols) = (fill_width(avail, base, gap), fill_cols(avail, base, gap));
+                let drawn = (w * 32.0).ceil() / 32.0;
+                let used = drawn * cols + gap * (cols - 1.0);
+                assert!(used < avail && avail - used < 3.0, "{avail} com base {base}: usou {used}");
+            }
+        }
+    }
+
+    #[test]
+    fn texto_da_fonte_em_portugues() {
+        assert_eq!(prose("causa 54.08% de dano"), "causa 54,08% de dano");
+        assert_eq!(multiplier("46.81%*2+9%"), "46,81% × 2 + 9%");
+        // Milhar, versão e destaque não são decimais nem conta.
+        assert_eq!(prose("1.000 na 0.1.4, 9%**x**"), "1.000 na 0.1.4, 9%**x**");
+        assert_eq!(prose("dano de 9**a**"), "dano de 9**a**");
+        assert_eq!(prose("Rover\n: Aniquilante"), "Rover: Aniquilante");
+        // Título em destaque junto do parágrafo dele; entre parágrafos, uma linha em branco.
+        assert_eq!(prose("**ATQ Básico**\n\nCausa dano.\n\n\n**Outro**\nfim"), "**ATQ Básico**\nCausa dano.\n\n**Outro**\nfim");
+        assert_eq!(prose("**A** e **B**\n\nfim"), "**A** e **B**\n\nfim");
+    }
+
+    #[test]
+    fn contagem_curta() {
+        assert_eq!([46, 1000, 1500, 5000, 15_000, 330_000].map(short_count), ["46", "1k", "1,5k", "5k", "15k", "330k"]);
     }
 
     #[test]

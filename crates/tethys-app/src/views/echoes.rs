@@ -183,7 +183,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut EchoesState) {
             list_order(ui.ctx(), "echoes", items.iter().map(|e| e.id));
             ui.horizontal_wrapped(|ui| {
                 for e in &items {
-                    let (rect, resp) = ui.allocate_exact_size(vec2(w, w + 48.0), Sense::click());
+                    let (rect, resp) = ui.allocate_exact_size(vec2(w, w + super::CARD_TEXT_H), Sense::click());
                     keys.item(ui, e.id, &resp);
                     if !ui.is_rect_visible(rect) {
                         continue;
@@ -234,8 +234,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut EchoesState) {
                         }
                     }
                     let tp = ui.painter_at(rect.shrink(4.0));
-                    text_elided(&tp, pos2(rect.left() + 8.0, img.bottom() + 7.0), loc(&e.name), FontId::new(FS_CONTROL, theme::strong()), mix(TEXT, STAR, hov), w - 16.0);
-                    let my = img.bottom() + 33.0;
+                    let my = super::card_caption(&tp, img, loc(&e.name), mix(TEXT, STAR, hov));
                     tp.circle_filled(pos2(rect.left() + 11.0, my), 3.0, cc);
                     tp.text(pos2(rect.left() + 18.0, my), Align2::LEFT_CENTER, class_name(e.class), FontId::proportional(FS_LABEL), MUTED);
                     if resp.hovered() {
@@ -278,7 +277,7 @@ fn sonata_picker(ui: &mut egui::Ui, store: &Store, lib: &tethys_sync::model::Lib
         ui.set_width(ui.available_width());
         let (hr, hresp) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::click());
         let open = ui.ctx().animate_bool_with_time(hresp.id, st.sonatas_open, 0.2);
-        ui.painter().text(hr.left_center(), Align2::LEFT_CENTER, format!("SONATAS · {}", sonatas.len()), FontId::proportional(FS_LABEL - 1.0), FAINT);
+        ui.painter().text(hr.left_center(), Align2::LEFT_CENTER, format!("Sonatas · {}", sonatas.len()), FontId::proportional(FS_LABEL), MUTED);
         let current = st.sonata.and_then(|id| sonatas.iter().find(|s| s.id == id));
         if current.is_none() && !st.sonatas_open {
             ui.painter().text(hr.left_center() + vec2(110.0, 0.0), Align2::LEFT_CENTER, "Todas · clique para filtrar por Sonata", FontId::proportional(FS_CONTROL), MUTED);
@@ -390,20 +389,20 @@ pub fn echo_page(ui: &mut egui::Ui, cx: &mut Ctx, id: u32) {
         // Hero: arte num quadro com a cor do elemento à esquerda, ficha ao lado.
         let el = e.element_id.and_then(|x| element(&lib, x));
         let cooldown = d.as_ref().and_then(|d| d.cooldown);
-        egui::Frame::new().inner_margin(egui::Margin { left: side_wide(ui), right: side_wide(ui), top: S5 as i8 + 8, bottom: S5 as i8 }).show(ui, |ui| {
+        egui::Frame::new().inner_margin(egui::Margin { left: side(ui), right: side(ui), top: S5 as i8, bottom: S5 as i8 }).show(ui, |ui| {
             ui.with_layout(hero_layout(ui), |ui| {
                 let (art, _) = ui.allocate_exact_size(Vec2::splat(hero_art(ui)), Sense::hover());
                 let p = ui.painter();
                 p.rect_filled(art, R_PANEL, PANEL);
                 theme::gradient_rounded(p, art, R_PANEL, with_alpha(tint, 0.0), with_alpha(tint, 0.22), false);
-                if let Some(a) = d.as_ref().and_then(|d| d.art.as_deref()).or(e.icon.as_deref()) {
+                // O retrato quadrado do catálogo enche o quadro; a arte larga da fonte (732 × 392) já
+                // vem cortada nas bordas e ficava pequena, com o corte à mostra no meio.
+                if let Some(a) = e.icon.as_deref().or(d.as_ref().and_then(|d| d.art.as_deref())) {
                     // A arte chega voando do card clicado e, ao rolar, pousa no "Aberto agora".
                     let uri = cx.store.asset_uri(a);
-                    // Como na arma: o Echo é um objeto recortado; centraliza o conteúdo visível
-                    // (ignora a margem transparente da arte) e deixa respiro no quadro.
-                    let ar = art.shrink(14.0);
-                    let alpha = crate::motion::land(ui.ctx(), &uri, ar, 0.0) * crate::motion::dock_icon(ui.ctx(), &uri, ar, 0.0);
-                    paint_object(ui, &uri, ar, with_alpha(Color32::WHITE, alpha));
+                    let radius = R_PANEL as f32;
+                    let alpha = crate::motion::land(ui.ctx(), &uri, art, radius) * crate::motion::dock_icon(ui.ctx(), &uri, art, radius);
+                    crate::assets::paint(ui.painter(), &uri, art, crate::assets::Fit::Cover, Vec2::splat(0.5), radius, with_alpha(Color32::WHITE, alpha));
                 }
                 // Só o contorno arredondado: sem filete na base (não acompanhava a curva da borda).
                 ui.painter().rect_stroke(art, R_PANEL, Stroke::new(1.0, with_alpha(tint, 0.55)), egui::StrokeKind::Inside);
@@ -414,8 +413,7 @@ pub fn echo_page(ui: &mut egui::Ui, cx: &mut Ctx, id: u32) {
                         if let Some(i) = el.and_then(|x| x.icon.as_deref()) {
                             small_icon(ui, cx.store, Some(i), 16.0);
                         }
-                        let kicker = format!("ECHO · {}", el.map(|x| loc(&x.name).to_uppercase()).unwrap_or_else(|| "—".into()));
-                        ui.label(RichText::new(kicker).size(FS_LABEL).color(tint).extra_letter_spacing(1.5));
+                        ui.label(RichText::new(el.map_or("—", |x| loc(&x.name))).size(FS_CONTROL).color(tint));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             // ← → andam pela lista como ela estava (filtros e ordem).
                             let around = list_around(ui.ctx(), "echoes", id, lib.echoes.iter().map(|e| e.id));
@@ -433,6 +431,9 @@ pub fn echo_page(ui: &mut egui::Ui, cx: &mut Ctx, id: u32) {
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = vec2(S2, S2);
                         class_tip(fact(ui, &class_name(e.class), Some(cc)), e.class);
+                        if let Some(c) = e.cost {
+                            fact(ui, &format!("Custo {c}"), None);
+                        }
                         if let Some(cd) = cooldown {
                             fact(ui, &format!("Recarga {cd} s"), None);
                         }
@@ -440,11 +441,11 @@ pub fn echo_page(ui: &mut egui::Ui, cx: &mut Ctx, id: u32) {
                 });
             });
         });
-        egui::Frame::new().inner_margin(egui::Margin { left: side_wide(ui), right: side_wide(ui), top: 0, bottom: 48 }).show(ui, |ui| {
+        egui::Frame::new().inner_margin(egui::Margin { left: side(ui), right: side(ui), top: 0, bottom: 48 }).show(ui, |ui| {
             ui.set_width(ui.available_width());
             let store = cx.store;
             let skill = |ui: &mut egui::Ui, extra: f32| {
-                theme::panel_frame().inner_margin(S5 as i8).show(ui, |ui| {
+                theme::panel_frame().show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
                         if let Some(i) = d.as_ref().and_then(|d| d.skill_icon.as_deref()) {
@@ -452,11 +453,11 @@ pub fn echo_page(ui: &mut egui::Ui, cx: &mut Ctx, id: u32) {
                             ui.painter().circle_filled(r.center(), 20.0, CONTROL);
                             super::paint_icon(ui, &store.asset_uri(i), r.shrink(4.0), Color32::WHITE);
                         }
-                        ui.label(RichText::new("HABILIDADE DO ECHO").size(FS_LABEL).color(tint).extra_letter_spacing(1.5));
+                        ui.label(theme::title("Habilidade", FS_PANEL_TITLE));
                     });
                     ui.add_space(S2);
                     match d.as_ref().and_then(|d| d.skill.clone()) {
-                        Some(t) => rich_text(ui, &t, 15.0, TEXT, egui::FontFamily::Proportional),
+                        Some(t) => rich_text(ui, without_cooldown(&t, cooldown), 15.0, TEXT, egui::FontFamily::Proportional),
                         None => {
                             ui.label(RichText::new("Dado indisponível nesta versão.").color(MUTED));
                         }
@@ -476,13 +477,33 @@ pub fn echo_page(ui: &mut egui::Ui, cx: &mut Ctx, id: u32) {
                     Some((r, k == 0, b.likes))
                 })
                 .collect();
-            if users.is_empty() {
+            // O que este Echo pode dar na build: o principal sorteável do custo dele, no nível máximo.
+            let rolls = lib.echo_system.as_ref().and_then(|es| Some((es, es.cost(e.cost?)?)));
+            if users.is_empty() && rolls.is_none() {
                 skill(ui, 0.0);
             } else {
-                // Habilidade e quem usa lado a lado, com a mesma altura.
+                // Habilidade à esquerda; o que ele dá e quem usa à direita, com a mesma altura.
                 let mut go = None;
-                two_cols(ui, "echo", 0.62, skill, |ui, extra| {
-                theme::panel_frame().inner_margin(S5 as i8).show(ui, |ui| {
+                two_cols(ui, "echo", 0.56, skill, |ui, extra| {
+                if let Some((es, cs)) = rolls {
+                    theme::panel_frame().show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        let l = ui.label(theme::label(format!("Atributo principal no custo {} · nível {}", cs.cost, es.max_level)));
+                        rich_tip(l, Some("Fonte: tabelas do jogo"), "Atributo principal", "Cada Echo dourado sai com **um** destes. O fixo vem sempre junto.", None);
+                        ui.add_space(S3);
+                        main_stats(ui, &lib, es, cs);
+                        if users.is_empty() {
+                            ui.add_space(extra);
+                        }
+                    });
+                }
+                if users.is_empty() {
+                    return;
+                }
+                if rolls.is_some() {
+                    ui.add_space(S3);
+                }
+                theme::panel_frame().show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     let l = ui.label(theme::label(format!("Eco principal nas builds dos guias · {}", users.len())));
                     rich_tip(l, Some("Fonte: guias da Kuro"), "Eco principal nas builds dos guias", "Resonators que levam este Echo no encaixe principal da build do **guia mais curtido**.", None);
@@ -672,7 +693,7 @@ pub fn monsters(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut MonstersState) {
             ui.horizontal_wrapped(|ui| {
                 for (m, count) in &groups {
                     let count = *count;
-                    let (rect, resp) = ui.allocate_exact_size(vec2(w, w + 46.0), Sense::click());
+                    let (rect, resp) = ui.allocate_exact_size(vec2(w, w + super::CARD_TEXT_H), Sense::click());
                     keys.item(ui, m.id, &resp);
                     if !ui.is_rect_visible(rect) {
                         continue;
@@ -706,8 +727,7 @@ pub fn monsters(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut MonstersState) {
                         super::paint_icon(ui, &cx.store.asset_uri(i), er.shrink(2.0), Color32::WHITE);
                     }
                     let tp = ui.painter_at(rect.shrink(4.0));
-                    text_elided(&tp, pos2(rect.left() + 8.0, img.bottom() + 7.0), loc(&m.name), FontId::new(FS_CONTROL, theme::strong()), mix(TEXT, STAR, hov), w - 16.0);
-                    let my = img.bottom() + 32.0;
+                    let my = super::card_caption(&tp, img, loc(&m.name), mix(TEXT, STAR, hov));
                     tp.circle_filled(pos2(rect.left() + 11.0, my), 3.0, cc);
                     tp.text(pos2(rect.left() + 18.0, my), Align2::LEFT_CENTER, class_name(rank), FontId::proportional(FS_LABEL), MUTED);
                     if count > 1 {
@@ -736,6 +756,50 @@ pub fn monsters(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut MonstersState) {
     });
 }
 
+/// Atributos principais que o custo pode sortear, em linhas cheias, com o fixo no fim.
+fn main_stats(ui: &mut egui::Ui, lib: &tethys_sync::model::Library, es: &tethys_sync::model::EchoSystem, cs: &tethys_sync::model::CostStats) {
+    use super::builds::draft::{fmt, stat_label};
+    let w = ui.available_width();
+    let cols = if w >= 360.0 { 2 } else { 1 };
+    let cw = ((w - S4 * (cols - 1) as f32) / cols as f32).floor();
+    let line = |ui: &mut egui::Ui, s: &tethys_sync::model::EchoStat, w: f32, name: String| {
+        let (r, resp) = ui.allocate_exact_size(vec2(w, 26.0), Sense::hover());
+        let p = ui.painter();
+        let c = s.element_id.and_then(|id| lib.element(id)).map_or(MUTED, |x| element_color(&x.key));
+        let v = p.text(r.right_center(), Align2::RIGHT_CENTER, fmt(es.value(s, es.max_level), s.pct), FontId::monospace(FS_CONTROL), STAR);
+        let nr = text_elided(p, pos2(r.left(), r.center().y - 8.0), &name, FontId::proportional(FS_CONTROL), c, v.left() - r.left() - S2);
+        // O nome cortado aparece inteiro na dica.
+        if nr.right() + S2 >= v.left() - 1.0 {
+            resp.on_hover_text(name);
+        }
+    };
+    egui::Grid::new("echo_main_stats").num_columns(cols).spacing(vec2(S4, 2.0)).show(ui, |ui| {
+        for (i, s) in cs.stats.iter().enumerate() {
+            line(ui, s, cw, stat_label(lib, &s.key));
+            if (i + 1) % cols == 0 {
+                ui.end_row();
+            }
+        }
+    });
+    ui.add_space(S2);
+    let y = ui.cursor().top();
+    ui.painter().hline(ui.max_rect().x_range(), y, Stroke::new(1.0, LINE));
+    ui.add_space(S2);
+    line(ui, &cs.fixed, w, format!("Sempre junto: {}", stat_label(lib, &cs.fixed.key)));
+}
+
+/// Texto da habilidade sem a última linha "Recarga: 20s" quando a ficha já mostra a recarga.
+fn without_cooldown(text: &str, cooldown: Option<f64>) -> &str {
+    let Some(cd) = cooldown else { return text };
+    let Some((head, last)) = text.trim_end().rsplit_once('\n') else { return text };
+    let l = last.replace("**", "").to_lowercase();
+    let same = l.trim().strip_prefix("recarga").is_some_and(|r| {
+        let n: String = r.chars().filter(|c| c.is_ascii_digit() || *c == '.').collect();
+        n.trim_end_matches('.').parse::<f64>().is_ok_and(|v| (v - cd).abs() < 1e-6)
+    });
+    if same { head.trim_end() } else { text }
+}
+
 /// Plaquinha de dado na ficha do hero (classe, recarga…).
 fn fact(ui: &mut egui::Ui, text: &str, dot: Option<Color32>) -> Response {
     let g = ui.painter().layout_no_wrap(text.to_owned(), FontId::proportional(FS_LABEL), TEXT);
@@ -748,4 +812,18 @@ fn fact(ui: &mut egui::Ui, text: &str, dot: Option<Color32>) -> Response {
     }
     p.galley(pos2(r.left() + pad, r.center().y - g.size().y / 2.0), g, TEXT);
     resp
+}
+
+#[cfg(test)]
+mod tests {
+    use super::without_cooldown;
+
+    #[test]
+    fn recarga_repetida_sai_do_texto() {
+        assert_eq!(without_cooldown("Causa dano.\n\nRecarga: 20s", Some(20.0)), "Causa dano.");
+        assert_eq!(without_cooldown("Causa dano.\nRecarga da habilidade: 20 s.", Some(20.0)), "Causa dano.");
+        // Outra recarga, ou sem a plaquinha no topo: o texto fica como veio.
+        assert_eq!(without_cooldown("Causa dano.\nRecarga: 8s", Some(20.0)), "Causa dano.\nRecarga: 8s");
+        assert_eq!(without_cooldown("Causa dano.\nRecarga: 20s", None), "Causa dano.\nRecarga: 20s");
+    }
 }

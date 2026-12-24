@@ -156,9 +156,11 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut WeaponsState) {
             hdr.end::<()>(ui, None);
             return;
         }
-        let w = fill_width(ui.available_width() - 14.0, 132.0 * grid_scale(st.grid), S3);
-        let h = w + 52.0;
         let out = crate::perf::span("armas · grade", || hdr.scroll_area(ui.ctx(), "weapons-grid").show(ui, |ui| {
+            // Medida dentro da rolagem: por fora a largura pode vir uma fração maior, e a linha perde
+            // o último card.
+            let w = fill_width(ui.available_width(), 132.0 * grid_scale(st.grid), S3);
+            let h = w + super::CARD_TEXT_H;
             ui.spacing_mut().item_spacing = Vec2::splat(S3);
             // Folga no topo: o anel de foco de teclado não pode ser cortado pela borda da rolagem.
             ui.add_space(6.0);
@@ -261,11 +263,10 @@ pub fn weapon_card(ui: &mut egui::Ui, store: &Store, lib: &Library, wp: &Weapon,
     }
     // Raridade: o degradê do fundo e as estrelas já dizem; sem filete na base da arte.
     let tp = ui.painter_at(rect.shrink(4.0));
-    let ty = img.bottom() + 7.0;
-    text_elided(&tp, pos2(rect.left() + 8.0, ty), loc(&wp.name), FontId::new(FS_CONTROL, theme::strong()), mix(TEXT, STAR, hov), rect.width() - 16.0);
-    tp.text(pos2(rect.left() + 8.0, ty + 19.0), Align2::LEFT_TOP, "★".repeat(wp.rarity as usize), FontId::proportional(FS_LABEL - 1.0), top);
+    let my = super::card_caption(&tp, img, loc(&wp.name), mix(TEXT, STAR, hov));
+    tp.text(pos2(rect.left() + 8.0, my), Align2::LEFT_CENTER, "★".repeat(wp.rarity as usize), FontId::proportional(FS_LABEL - 1.0), top);
     if let Some(icon) = weapon(lib, wp.weapon_type_id).and_then(|t| t.icon.as_deref()) {
-        super::paint_icon(ui, &store.asset_uri(icon), Rect::from_min_size(pos2(rect.right() - 24.0, ty + 16.0), Vec2::splat(16.0)), MUTED);
+        super::paint_icon(ui, &store.asset_uri(icon), Rect::from_center_size(pos2(rect.right() - 16.0, my), Vec2::splat(16.0)), MUTED);
     }
 }
 
@@ -335,7 +336,7 @@ pub fn page(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut WeaponPage, id: u32) {
     tracked_scroll(ui, ("weapon", id), 200.0, |ui| {
         // --- hero: igual ao do Echo (arte num quadro com a cor da raridade, ficha ao lado) ---
         let wt = weapon(&lib, wp.weapon_type_id);
-        egui::Frame::new().inner_margin(egui::Margin { left: side_wide(ui), right: side_wide(ui), top: S5 as i8 + 8, bottom: S5 as i8 }).show(ui, |ui| {
+        egui::Frame::new().inner_margin(egui::Margin { left: side(ui), right: side(ui), top: S5 as i8, bottom: S5 as i8 }).show(ui, |ui| {
             ui.with_layout(hero_layout(ui), |ui| {
                 let (art, _) = ui.allocate_exact_size(Vec2::splat(hero_art(ui)), Sense::hover());
                 let p = ui.painter();
@@ -359,8 +360,7 @@ pub fn page(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut WeaponPage, id: u32) {
                         if let Some(i) = wt.and_then(|t| t.icon.as_deref()) {
                             small_icon(ui, cx.store, Some(i), 16.0);
                         }
-                        let kicker = format!("ARMA · {}", wt.map(|t| loc(&t.name).to_uppercase()).unwrap_or_else(|| "—".into()));
-                        ui.label(RichText::new(kicker).size(FS_LABEL).color(top).extra_letter_spacing(1.5));
+                        ui.label(RichText::new(wt.map_or("—", |t| loc(&t.name))).size(FS_CONTROL).color(MUTED));
                         ui.label(RichText::new("★".repeat(wp.rarity as usize)).size(FS_LABEL).color(rarity_color(wp.rarity)));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             // ← → andam pela lista como ela estava (filtros e ordem).
@@ -387,20 +387,12 @@ pub fn page(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut WeaponPage, id: u32) {
                             // Sem quebra no meio ("Nv. 90" numa linha, "· R1" na outra): desce inteiro.
                             ui.add(egui::Label::new(RichText::new(format!("Nv. {level} · R{}", page.rank + 1)).monospace().size(FS_LABEL).color(FAINT)).extend());
                         });
-                        if !d.ascension.is_empty() {
-                            ui.add_space(S3);
-                            let tracked = cx.farm.get(&wp.id).is_some_and(|p| p.tracked);
-                            let tip = if tracked { "Tirar do Plano de farm" } else { "Somar os materiais desta arma ao Plano de farm" };
-                            if action_tip(super::farm::plan_btn(ui, tracked), tip, None).clicked() {
-                                cx.farm.entry(wp.id).or_default().tracked = !tracked;
-                            }
-                        }
                     }
                 });
             });
         });
 
-        egui::Frame::new().inner_margin(egui::Margin { left: side_wide(ui), right: side_wide(ui), top: 0, bottom: 64 }).show(ui, |ui| {
+        egui::Frame::new().inner_margin(egui::Margin { left: side(ui), right: side(ui), top: 0, bottom: 48 }).show(ui, |ui| {
             ui.set_width(ui.available_width());
             let Some(d) = d else {
                 theme::panel_frame().show(ui, |ui| {
@@ -444,8 +436,9 @@ pub fn page(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut WeaponPage, id: u32) {
                 ui.horizontal(|ui| {
                     ui.label(theme::label("Nível"));
                     ui.label(theme::title(format!("{}", page.level.unwrap_or(max_level)), FS_PANEL_TITLE));
-                    let rank_w = if compact { 0.0 } else { 5.0 * 34.0 + 130.0 };
-                    ui.spacing_mut().slider_width = (ui.available_width() - rank_w - if compact { 8.0 } else { 60.0 }).max(120.0);
+                    // O deslizante vai até o rótulo do refinamento, com o respiro de um S5.
+                    let rank_w = if compact { S2 } else { 5.0 * 34.0 + S2 + ui.painter().layout_no_wrap("Refinamento".into(), FontId::proportional(FS_LABEL), MUTED).size().x + S5 + S4 };
+                    ui.spacing_mut().slider_width = (ui.available_width() - rank_w).max(120.0);
                     if let Some(lv) = page.level.as_mut() {
                         ui.add(egui::Slider::new(lv, 1..=max_level).show_value(false));
                     }
@@ -467,17 +460,12 @@ pub fn page(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut WeaponPage, id: u32) {
                 0.56,
                 |ui, extra| {
                     // Efeito passivo no refinamento escolhido
-                    egui::Frame::new().fill(PANEL).stroke(Stroke::new(1.0, with_alpha(top, 0.35))).corner_radius(R_PANEL).inner_margin(S5 as i8).show(ui, |ui| {
+                    theme::panel_frame().show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        let r = ui.max_rect();
-                        theme::glow(ui.painter(), r.left_top() + vec2(40.0, 10.0), vec2(220.0, 120.0), with_alpha(top, 0.10));
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new("EFEITO PASSIVO").size(FS_LABEL).color(top).extra_letter_spacing(1.5));
-                            ui.label(RichText::new(format!("R{}", page.rank + 1)).monospace().size(FS_LABEL).color(MUTED));
+                            ui.label(theme::title(d.passive_name.as_deref().unwrap_or("Efeito passivo"), FS_PANEL_TITLE));
+                            ui.label(RichText::new(format!("R{}", page.rank + 1)).monospace().size(FS_LABEL).color(top));
                         });
-                        if let Some(n) = &d.passive_name {
-                            ui.label(theme::title(n, FS_READOUT));
-                        }
                         ui.add_space(S2);
                         match &d.passive {
                             Some(t) => rich_text(ui, &at_rank(t, page.rank), 15.0, TEXT, egui::FontFamily::Proportional),
@@ -700,7 +688,7 @@ fn ascension(ui: &mut egui::Ui, store: &Store, d: &WeaponDetail, max_level: u32)
             let r = row(ui, y, k);
             let ir = Rect::from_min_size(pos2(r.left() + S2, r.center().y - 17.0), Vec2::splat(34.0));
             item_icon(ui, store, m, ir);
-            let name = store.item(m.id).map(|x| loc(&x.name).to_string()).unwrap_or_else(|| format!("Item {}", m.id));
+            let name = super::item_name(store, m.id);
             text_elided(ui.painter(), pos2(ir.right() + S3, r.center().y - 9.0), &name, FontId::proportional(FS_CONTROL), TEXT, name_w - 34.0 - S3 * 2.0 - S2);
             let mut total = 0u64;
             for (i, a) in steps.iter().enumerate() {
@@ -721,7 +709,7 @@ fn ascension(ui: &mut egui::Ui, store: &Store, d: &WeaponDetail, max_level: u32)
             if let Some(i) = store.item(CREDIT).and_then(|i| i.icon.as_deref()) {
                 paint_rounded_image(ui, &store.asset_uri(i), Rect::from_min_size(pos2(r.left() + S2 + 5.0, r.center().y - 12.0), Vec2::splat(24.0)), 4);
             }
-            ui.painter().text(pos2(r.left() + S2 + 34.0 + S3, r.center().y), Align2::LEFT_CENTER, "Créditos", FontId::proportional(FS_CONTROL), MUTED);
+            ui.painter().text(pos2(r.left() + S2 + 34.0 + S3, r.center().y), Align2::LEFT_CENTER, super::item_name(store, CREDIT), FontId::proportional(FS_CONTROL), MUTED);
             for (i, g) in credits.iter().enumerate() {
                 let pos = pos2(col_x(i) + step_w / 2.0, r.center().y);
                 ui.painter().text(pos, Align2::CENTER_CENTER, if *g > 0 { fmt_thousands(*g) } else { "·".into() }, FontId::monospace(FS_LABEL), if *g > 0 { with_alpha(SIGNAL, 0.85) } else { FAINT });

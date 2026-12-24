@@ -201,17 +201,17 @@ pub fn ruler_step(ui: &egui::Ui, resp: &Response) -> i32 {
 // Peças visuais comuns
 // ---------------------------------------------------------------------------
 
-/// Rótulo pequeno em caixa alta (o "kicker" de cada bloco).
+/// Rótulo que diz a qual coisa o valor ao lado pertence (o encaixe, o custo). Não serve de
+/// enfeite acima de título.
 pub fn kicker(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text.to_uppercase()).size(FS_LABEL - 1.0).color(FAINT).extra_letter_spacing(1.2));
+    ui.label(RichText::new(text).size(FS_LABEL).color(MUTED));
 }
 
-/// Cabeçalho de bloco: rótulo + título à esquerda, `right` à direita.
-pub fn block_head(ui: &mut egui::Ui, label: &str, title: &str, note: Option<&str>, right: impl FnOnce(&mut egui::Ui)) {
+/// Cabeçalho de bloco: título à esquerda, `right` à direita.
+pub fn block_head(ui: &mut egui::Ui, title: &str, note: Option<&str>, right: impl FnOnce(&mut egui::Ui)) {
     let head = |ui: &mut egui::Ui| {
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
-            kicker(ui, label);
             ui.label(theme::title(title, FS_PANEL_TITLE));
             if let Some(n) = note {
                 ui.label(RichText::new(n).size(FS_LABEL).color(MUTED));
@@ -447,8 +447,7 @@ fn list_column(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut BuildsState, lib: &Libr
     let with_build = order.iter().filter(|id| cx.store.detail(**id).is_some_and(|d| d.build.is_some())).count();
     egui::Frame::new().inner_margin(egui::Margin { left: S4 as i8, right: S4 as i8, top: S5 as i8, bottom: S3 as i8 }).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        kicker(ui, "Arquivo de builds");
-        ui.label(theme::title("Builds", FS_PAGE - 4.0));
+        ui.label(theme::title("Builds", FS_PAGE));
         note(ui, &format!("{with_build} de {} com build nos guias oficiais da Kuro", plural(order.len(), "Resonator", "Resonators")), MUTED);
         ui.add_space(S3);
         search_field(ui, &mut st.query, "Buscar Resonator", f32::INFINITY);

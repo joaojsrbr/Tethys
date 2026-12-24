@@ -384,7 +384,7 @@ pub fn two_cols(ui: &mut egui::Ui, key: &str, ratio: f32, left: impl FnOnce(&mut
 /// Cabeçalho de página: título, uma linha de apoio e as ações à direita (embaixo, no celular).
 pub fn page_header(ui: &mut egui::Ui, title: &str, sub: &str, actions: impl FnOnce(&mut egui::Ui)) {
     let head = |ui: &mut egui::Ui| {
-        ui.spacing_mut().item_spacing.y = 2.0;
+        ui.spacing_mut().item_spacing.y = S1;
         ui.label(theme::title(title, FS_PAGE));
         if !sub.is_empty() {
             ui.add(egui::Label::new(RichText::new(sub).color(MUTED)).wrap());
@@ -393,7 +393,10 @@ pub fn page_header(ui: &mut egui::Ui, title: &str, sub: &str, actions: impl FnOn
     if theme::compact(ui.ctx()) {
         ui.vertical(head);
         ui.add_space(S2);
-        ui.horizontal_wrapped(actions);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::splat(S2);
+            actions(ui);
+        });
     } else {
         ui.horizontal(|ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -436,9 +439,9 @@ pub fn empty_sync(ui: &mut egui::Ui, cx: &mut Ctx, title: &str, body: &str) {
 
 /// A página inteira sem biblioteca (título + painel com [`empty_sync`]).
 pub fn empty_page(ui: &mut egui::Ui, cx: &mut Ctx, page: &str, title: &str, body: &str) {
-    egui::Frame::new().inner_margin(S5 as i8).show(ui, |ui| {
-        ui.label(theme::title(page, FS_PAGE));
-        ui.add_space(S3);
+    page_frame(ui).show(ui, |ui| {
+        page_header(ui, page, "", |_| {});
+        ui.add_space(S4);
         theme::panel_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             empty_sync(ui, cx, title, body);

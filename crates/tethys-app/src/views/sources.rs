@@ -72,12 +72,13 @@ fn panel(ui: &mut egui::Ui, title: &str, min_h: f32, add: impl FnOnce(&mut egui:
     let mut used = 0.0;
     theme::panel_frame().show(ui, |ui| {
         ui.set_width(ui.available_width());
+        // Antes do conteúdo: `set_min_height` conta do cursor para baixo.
+        ui.set_min_height(min_h);
         let top = ui.cursor().top();
         ui.label(theme::title(title, FS_PANEL_TITLE));
         ui.add_space(S2);
         add(ui);
-        used = ui.min_rect().bottom() - top;
-        ui.set_min_height(min_h);
+        used = ui.cursor().top() - ui.spacing().item_spacing.y - top;
     });
     used
 }
@@ -130,7 +131,8 @@ fn archive_panel(ui: &mut egui::Ui, cx: &mut Ctx) {
         let cols = if theme::compact(ui.ctx()) { 3 } else { items.len() };
         let cw = (ui.available_width() / cols as f32).floor();
         for row in items.chunks(cols) {
-            ui.horizontal(|ui| {
+            // Pelo topo: centralizado, cada leitura de duas linhas descia um pouco mais que a anterior.
+            ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
                 for (label, value) in row {
                     readout(ui, label, value, cw);
@@ -267,7 +269,11 @@ fn asset_name(ui: &mut egui::Ui, path: &str) {
 }
 
 fn fold_panel(ui: &mut egui::Ui, id: &str, head: &str, color: Color32, add: impl FnOnce(&mut egui::Ui)) {
-    egui::CollapsingHeader::new(RichText::new(head).color(color).size(FS_LABEL)).id_salt(id).show(ui, add);
+    // A seta é a mesma dos cartões recolhíveis (o triângulo cheio do egui destoava).
+    egui::CollapsingHeader::new(RichText::new(head).color(color).size(FS_LABEL))
+        .id_salt(id)
+        .icon(move |ui, openness, resp| chevron(ui.painter(), resp.rect.center(), openness, if resp.hovered() { STAR } else { color }))
+        .show(ui, add);
 }
 
 fn seconds(ms: u64) -> String {
