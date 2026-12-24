@@ -131,9 +131,14 @@ pub(super) fn url(st: &SkyState) -> String {
     format!("{WEB_URL}{}", encode(st))
 }
 
+/// De quanto em quanto tempo o endereço pode mudar (s). O navegador recusa trocas demais (o Chrome para
+/// em 200 a cada 10 s), e tocando a régua a data muda a cada quadro.
+#[cfg(target_arch = "wasm32")]
+const PACE: f64 = 0.25;
+
 /// A cada quadro do céu: na web, aplica um link novo da barra de endereço e mantém a URL em dia.
 #[cfg(target_arch = "wasm32")]
-pub(super) fn sync(st: &mut SkyState, t: f64) {
+pub(super) fn sync(ctx: &egui::Context, st: &mut SkyState, t: f64) {
     let Some(loc) = web_sys::window().map(|w| w.location()) else { return };
     let hash = loc.hash().unwrap_or_default();
     // Endereço de outra tela colado na barra (`#novidades`, `#resonator/…`): é do `route`, que
@@ -146,18 +151,28 @@ pub(super) fn sync(st: &mut SkyState, t: f64) {
             apply(st, w, t);
         }
     }
+    st.link_last = hash;
     let now = encode(st);
-    if now != hash {
-        if let Some(h) = web_sys::window().and_then(|w| w.history().ok()) {
-            let _ = h.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&now));
-        }
+    if now == st.link_last {
+        return;
     }
-    st.link_last = now;
+    let wrote = egui::Id::unique("sky_link_t");
+    let left = ctx.data(|d| d.get_temp::<f64>(wrote)).map_or(0.0, |at| PACE - (t - at));
+    if left > 0.0 {
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
+        return;
+    }
+    ctx.data_mut(|d| d.insert_temp(wrote, t));
+    if let Some(h) = web_sys::window().and_then(|w| w.history().ok()) {
+        let _ = h.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&now));
+    }
+    // O que ficou na barra, e não o que se pediu: uma troca recusada não pode parecer um link novo.
+    st.link_last = loc.hash().unwrap_or_default();
 }
 
 /// Desktop: `tethys --link "<endereço com #ceu?...>"` abre o céu assim (uma vez por sessão).
 #[cfg(not(target_arch = "wasm32"))]
-pub(super) fn sync(st: &mut SkyState, t: f64) {
+pub(super) fn sync(_: &egui::Context, st: &mut SkyState, t: f64) {
     if !st.link_last.is_empty() {
         return;
     }

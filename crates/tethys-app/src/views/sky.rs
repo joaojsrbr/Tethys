@@ -956,7 +956,7 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
     }
     // Descansando, o céu passeia sozinho: o endereço fica no que você estava vendo.
     if st.rest.is_none() {
-        link::sync(st, now);
+        link::sync(ui.ctx(), st, now);
     }
     if st.mode.dated() && st.chrono.is_none() {
         st.chrono = Some(chrono::Chrono::today());

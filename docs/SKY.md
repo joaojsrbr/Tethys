@@ -154,7 +154,7 @@ Cada um fica num arquivo em `views/sky/`. Tudo sai de dados reais: guias, roster
 | Máquina do tempo | `chrono.rs` · P | Uma régua embaixo do céu leva tudo para uma data (seção abaixo). O `meta.rs` virou fonte dela: um retrato por sync (`sky_meta_hist`), sem régua própria |
 | Descanso | `rest.rs` · C | O céu sem controles, indo de pessoa em pessoa (seção abaixo) |
 | Mini-mapa | `map.rs` | O céu inteiro no canto, com o quadro da câmera. Desce quando a barra lateral abre |
-| Link do céu | `link.rs` | `#ceu?modo=…&foco=…&lente=…&camadas=…&data=AAAA-MM-DD` (`camadas` só se você trocou alguma; `data` só fora de hoje; `modo=galaxia` abre a Galáxia). A URL da web acompanha o céu, e "Copiar link" (só na web) copia o endereço. No desktop, `--link` abre |
+| Link do céu | `link.rs` | `#ceu?modo=…&foco=…&lente=…&camadas=…&data=AAAA-MM-DD` (`camadas` só se você trocou alguma; `data` só fora de hoje; `modo=galaxia` abre a Galáxia). A URL da web acompanha o céu, no máximo 4 vezes por segundo (o navegador recusa trocas demais), e "Copiar link" (só na web) copia o endereço. No desktop, `--link` abre |
 
 Rótulos que não podem sumir (o ranking ◆ #1–#5 da sinergia e a estrela em foco) procuram outro lugar livre: embaixo, ao lado, um degrau mais longe e nas diagonais, com um fio até a estrela.
 

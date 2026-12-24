@@ -38,6 +38,7 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ### Corrigido
 - O céu não entra mais em descanso com a barra lateral aberta.
+- **Na web,** o ▶ da régua parava sozinho depois de uns segundos: o navegador recusava tantas trocas de endereço. Agora ele toca até hoje.
 - A etiqueta da estrela cadente não cobre mais os outros nomes do Céu.
 
 ---

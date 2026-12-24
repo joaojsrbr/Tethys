@@ -244,11 +244,11 @@ pub(super) struct Mouth {
 impl Mouth {
     pub fn new(plot: Rect, w: &Walk) -> Self {
         let room = Rect::from_min_max(plot.min, pos2(plot.right(), (plot.bottom() - stage::ruler(plot)).max(plot.top() + 60.0)));
-        // Rosto e nome cabem fora da borda.
-        let ry = ((room.height() - 86.0) * 0.5).min(room.width() * 0.52).max(40.0);
+        // Rosto e nome cabem fora da borda, também embaixo, onde está a régua.
+        let ry = ((room.height() - 124.0) * 0.5).min(room.width() * 0.52).max(40.0);
         let rx = ((room.width() - 96.0) * 0.5).min(ry * 1.8).max(40.0);
         let face = (ry * 0.17).min(rx * 0.24).clamp(18.0, 52.0);
-        Self { c: room.center() + vec2(0.0, 4.0), rim: vec2(rx, ry), face, lean: w.lean }
+        Self { c: room.center(), rim: vec2(rx, ry), face, lean: w.lean }
     }
 
     fn scale(d: f32) -> f32 {
@@ -257,8 +257,36 @@ impl Mouth {
 
     /// Um ponto na borda do anel a `d` versões da câmera.
     fn at(&self, d: f32, ang: f32) -> Pos2 {
-        let k = Self::scale(d);
-        self.c + self.lean * (1.0 - k).max(-0.6) + vec2(ang.cos() * self.rim.x, ang.sin() * self.rim.y) * k
+        self.mid(d) + vec2(ang.cos() * self.rim.x, ang.sin() * self.rim.y) * Self::scale(d)
+    }
+
+    /// O meio do anel.
+    fn mid(&self, d: f32) -> Pos2 {
+        self.c + self.lean * (1.0 - Self::scale(d)).max(-0.6)
+    }
+
+    /// O ângulo em que a pessoa `j` de `n` está, com o anel girado em `spin`. A distância entre vizinhas é
+    /// a mesma pela borda toda: por ângulo, elas se apertariam nas pontas da elipse.
+    fn turn(&self, j: usize, n: usize, spin: f32) -> f32 {
+        const STEPS: usize = 24;
+        let a = seat(j, n) + spin;
+        let quarter = (a / FRAC_PI_2).floor();
+        // Do lado (ângulo 0 ou π) até o alto ou o pé: cada quarto é o espelho do anterior.
+        let (part, back) = (a / FRAC_PI_2 - quarter, quarter.rem_euclid(2.0) > 0.5);
+        let want = if back { 1.0 - part } else { part };
+        let h = FRAC_PI_2 / STEPS as f32;
+        let len = |i: usize| {
+            let t = (i as f32 + 0.5) * h;
+            (t.sin() * self.rim.x).hypot(t.cos() * self.rim.y)
+        };
+        let mut left = want * (0..STEPS).map(len).sum::<f32>();
+        let mut t = 0.0;
+        for i in 0..STEPS {
+            let l = len(i);
+            t += h * (left / l).clamp(0.0, 1.0);
+            left -= l;
+        }
+        quarter * FRAC_PI_2 + if back { FRAC_PI_2 - t } else { t }
     }
 
     /// Raio do rosto num anel de `n` pessoas: elas não se tocam na borda.
@@ -291,7 +319,7 @@ pub(super) fn spots(r: &Rings, w: &Walk, m: &Mouth, plot: Rect, l: &chrono::Line
         let gap = PI * (m.rim.x + m.rim.y) * k / n.max(1) as f32;
         let named = smooth(1.4 - d.abs() * 2.6) * smooth((gap - 62.0) / 16.0);
         for (j, id) in ring.ids.iter().enumerate() {
-            let q = m.at(d, seat(j, n) + TWIST * d + w.spin);
+            let q = m.at(d, m.turn(j, n, TWIST * d + w.spin));
             let early = when.is_some_and(|t| l.arrival.get(id).is_some_and(|a| *a > t));
             let a = seen(d) * if early { 0.35 } else { 1.0 };
             out.insert(*id, stage::Spot { u: ((q - plot.min) / plot.size()).to_pos2(), r: m.face(n) * k, face: smooth((m.face(n) * k - 3.0) / 3.0), a, name: named });
@@ -349,19 +377,21 @@ pub(super) fn under(ui: &egui::Ui, p: &egui::Painter, r: &Rings, w: &Walk, m: &M
         }
         let s = Mouth::scale(d);
         let n = ring.ids.len();
-        let people: Vec<(f32, Color32)> = ring.ids.iter().enumerate().map(|(j, id)| (seat(j, n) + TWIST * d + w.spin, color(*id))).collect();
+        let people: Vec<(f32, Color32)> = ring.ids.iter().enumerate().map(|(j, id)| (m.turn(j, n, TWIST * d + w.spin), color(*id))).collect();
         // Título: o número da versão no alto, dentro de um vão da borda.
         let word = ring.kind != Kind::Dated && !ring.title.starts_with(|c: char| c.is_ascii_digit());
         let size = (m.rim.y * if word { 0.085 } else { 0.15 } * s * cam.zoom).min(64.0).round();
         let near = smooth(1.5 - d.abs() * 2.4);
-        let top = (cam.to)(m.at(d, -FRAC_PI_2));
+        // O último anel é cheio e não tem nada atrás: o título dele fica no meio.
+        let inside = ring.kind == Kind::Undated;
+        let top = (cam.to)(if inside { m.mid(d) } else { m.at(d, -FRAC_PI_2) });
         let title = (size >= 9.0).then(|| p.layout_no_wrap(ring.title.clone(), FontId::new(size, theme::display()), Color32::PLACEHOLDER));
         // Os anéis do fundo estão girados: com alguém passando pelo alto, o número dá a vez.
         let wide = (m.rim.x * s * cam.zoom).max(1.0);
         let turned = |a: f32, b: f32| ((a - b + PI).rem_euclid(TAU) - PI).abs();
         let side = people.iter().map(|x| turned(x.0, -FRAC_PI_2)).fold(PI, f32::min) * wide;
-        let clear = title.as_ref().map_or(0.0, |g| smooth((side - g.size().x * 0.5 - m.face(n) * s * cam.zoom) / 14.0));
-        let gap = title.as_ref().map_or(0.0, |g| (g.size().x * 0.5 + size * 0.35) / wide) * clear;
+        let clear = title.as_ref().map_or(0.0, |g| if inside { near } else { smooth((side - g.size().x * 0.5 - m.face(n) * s * cam.zoom) / 14.0) });
+        let gap = title.as_ref().filter(|_| !inside).map_or(0.0, |g| (g.size().x * 0.5 + size * 0.35) / wide) * clear;
         let steps = (72.0 * s.sqrt()).clamp(28.0, 110.0) as usize * 2;
         let pts: Vec<(Pos2, Color32)> = (0..steps)
             .map(|j| {
@@ -489,6 +519,22 @@ mod tests {
         w.push(99.0);
         run(&mut w, &mut t);
         assert_eq!(w.at, 4.0);
+    }
+
+    #[test]
+    fn num_anel_cheio_as_vizinhas_ficam_a_mesma_distancia() {
+        for (w, h) in [(1328.0, 720.0), (350.0, 560.0)] {
+            let m = Mouth::new(Rect::from_min_size(pos2(50.0, 110.0), vec2(w, h)), &Walk::default());
+            for n in [3, 8, 28] {
+                for spin in [0.0, 0.7, -2.3] {
+                    let at: Vec<Pos2> = (0..n).map(|j| m.at(0.0, m.turn(j, n, spin))).collect();
+                    let gaps: Vec<f32> = (0..n).map(|j| at[j].distance(at[(j + 1) % n])).collect();
+                    let (lo, hi) = gaps.iter().fold((f32::MAX, 0.0f32), |a, g| (a.0.min(*g), a.1.max(*g)));
+                    assert!(lo > m.face(n) * 2.0, "{w} {n} {spin}: se tocam ({lo})");
+                    assert!(n < 28 || hi / lo < 1.08, "{w} {n} {spin}: {lo} a {hi}");
+                }
+            }
+        }
     }
 
     #[test]
