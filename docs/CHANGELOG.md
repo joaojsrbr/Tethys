@@ -23,8 +23,18 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 - **Convocações:** cada 5★ que você tirou sobe do chão, na ordem em que veio. Quanto menos tiros custou, mais alto fica. O 50/50 perdido se liga ao garantido que veio depois, e o ▶ refaz tudo tiro a tiro. Sem histórico importado, a tela diz como importar.
 - **Ir e voltar de Convocações:** cada pessoa vira luz, atravessa o céu e volta a ter rosto quando chega.
 - **Descanso:** depois de 2 minutos parado, os controles somem e o Céu vai de pessoa em pessoa, dizendo por que cada uma está ali. Vale em todos os arranjos e no celular. Um gesto devolve a câmera, a data e quem estava em foco. Também abre pelo menu do Céu ou com a tecla **C**.
+- **Equipes sem nenhum time:** a tela começa com times prontos dos guias. Um clique monta o time.
+- **Convene sem histórico:** os passos para importar e os banners de agora, em vez de uma tela quase vazia.
 
 ### Mudado
+- **Todas as telas** passaram por uma revisão de acabamento:
+  - Cabeçalho igual em todas, painéis lado a lado com a mesma altura e grades que enchem a linha.
+  - Títulos e rótulos em letra normal, sem um rótulo repetindo o título logo abaixo.
+  - A barra de rolagem só aparece com o mouse em cima dela.
+- **Nomes de armas, Echoes e inimigos** ocupam até duas linhas nos cards. Antes, "Prisma Criogênico" e "Prisma Fotônico" viravam o mesmo "Prisma…".
+- **Números das habilidades** com vírgula e sinal de vezes: "46,81% × 2" no lugar de "46.81%*2".
+- **Echoes:** a página do Echo mostra o atributo principal por custo, no nível 25.
+- **Plano de farm:** o rodapé diz o que falta de verdade. Antes dizia "Sem EXP de nível" com a EXP somada logo acima.
 - **Controles do Céu:** o trilho da direita e o Observatório da barra lateral saíram. Lentes e camadas ficam no alto, e o resto (passeio, máquina do tempo, minijogos, imagem, descanso) num menu só, ao lado da busca. Com o mouse parado, os controles se recolhem.
 - **Camadas:** continuam todas lá, agora reunidas num painel. A lente escolhe um conjunto, e você troca o que quiser. "Constelações" saiu do painel, porque já se escolhe no seletor de cima.
 - **Mini-mapa:** fica no canto e desce quando a barra lateral abre. O botão de fechar a barra fica dentro dela.
@@ -43,6 +53,10 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 - O céu não entra mais em descanso com a barra lateral aberta.
 - **Na web,** o ▶ da régua parava sozinho depois de uns segundos: o navegador recusava tantas trocas de endereço. Agora ele toca até hoje.
 - A etiqueta da estrela cadente não cobre mais os outros nomes do Céu.
+- **No celular:**
+  - A ficha do Resonator não passa mais da largura da tela: níveis, habilidades, times e nós cabem na coluna.
+  - O palco de Equipes não sobrepõe mais nomes, porcentagens e números.
+  - O resumo do Plano de farm mostra os números inteiros, dois por linha.
 
 ---
 

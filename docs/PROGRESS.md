@@ -27,8 +27,9 @@ Distribuição: portátil (zip) e instalador (Inno Setup), gerados pelo CI na ta
   e Glossário. A calculadora precisa de fórmula de fonte documentada; sem ela, não entra.
 - **O novo Céu:** as seis etapas do [CEU_NOVO.md](CEU_NOVO.md) estão prontas. A 1 (a Galáxia) saiu
   na 0.2.0; da 2 à 6, falta gerar a versão.
-- **Conferir na tela** o refinamento: Fontes, Configurações, Plano de farm, "Quem eu tenho" e o
-  histórico do Convene, e o Tab em cada uma.
+- **Conferir na tela** a revisão de todas as telas. Na web, já foram vistas em 1440 px e em 390 px.
+  Faltam: a janela do Windows, o Convene com histórico importado e com banners abertos, "Quem eu
+  tenho", o cartão de habilidade do Céu e o Tab em cada tela.
 - **Auto-update:** falta a etapa 6, assinatura ed25519 do manifesto
   ([AUTO_UPDATE_PLAN.md](AUTO_UPDATE_PLAN.md)).
 - **`LICENSE` na raiz.** O `Cargo.toml` declara MIT, mas o arquivo não existe, e o release o

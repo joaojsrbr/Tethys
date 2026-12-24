@@ -41,6 +41,17 @@ Se um item não puder ser cumprido, o motivo vai num comentário no código.
 - **Grade e alinhamento:** topos alinhados entre colunas, cabeçalhos de mesma altura, mesma
   margem interna em todos os cards do bloco.
 - **Espaçamento só pelos tokens** (`S1`–`S5`), nunca valores mágicos.
+- **Rótulo em letra normal, sem kicker.** Use `theme::label("Atributo principal")`, não CAIXA
+  ALTA, e nada de um rótulo pequeno em cima do título dizendo a mesma coisa. Ficam em caixa alta
+  só o HUD e os minijogos do Céu, os grupos da barra lateral e as faixas do Convene.
+- **Cabeçalho de página é `page_frame` + `page_header`**, para o título não pular de lugar ao
+  trocar de tela.
+- **Fileira cheia ou equilibrada.** Card de grade usa `fill_width` (enche a linha), com a largura
+  medida **dentro** do `ScrollArea`. Poucos blocos usam `balanced`: 6 viram 3 + 3, nunca 5 + 1.
+  *Caso:* medida fora da rolagem, a grade de Armas virou uma coluna só no celular.
+- **Nome de card em até duas linhas** (`card_caption`, `card_name`): o que diferencia fica no fim.
+  *Caso:* "Prisma Criogênico" e "Prisma Fotônico" cortados viravam o mesmo "Prisma…".
+- **Texto e multiplicador da fonte passam por `prose` e `multiplier`**, nunca crus.
 
 ## 5. Regras fixas do TETHYS
 
@@ -50,6 +61,11 @@ Se um item não puder ser cumprido, o motivo vai num comentário no código.
 - **Nunca inventar dado.** Se a fonte não traz, a UI diz isso.
 - **Nada alarga a coluna.** Linha com texto de tamanho variável usa `horizontal_wrapped` ou
   `text_elided`. Um único widget largo alarga tudo o que vem depois na página.
+  - Larguras fixas somadas num `ui.horizontal` (marcas de nível, slider de 240 px) não cabem no
+    celular: quebre a linha ou calcule a largura pelo espaço que sobra.
+  - Colunas com várias linhas de texto usam `horizontal_top`; o `horizontal` centraliza e cresce.
+  - `set_min_height` conta a partir do cursor: chame no topo do painel, antes do conteúdo.
+- **Barra de rolagem só com o mouse em cima dela** (ajuste em `theme::apply`).
 - **Nunca cortar conteúdo por overflow.** Regra dura, sem exceção:
   - Contêiner de altura fixa é proibido quando o conteúdo é uma lista que pode crescer
     (camadas, chips, filtros, membros). A altura é **derivada** do que vai dentro
@@ -158,6 +174,6 @@ ignora o que já existe. O projeto não aceita. Os casos abaixo foram recusados.
 
 1. Descreva a tela numa frase. Se a frase for "uma lista de nomes", refaça.
 2. Compare com o hero da página: o bloco novo tem o mesmo nível de acabamento?
-3. Olhe em 1280 px e em tela cheia: nada corta, nada sobra.
+3. Olhe em 390 px (celular), em 1280 px e em tela cheia: nada corta, nada sobra.
 4. Olhe em dois zooms (afastado e de perto) e com e sem dados importados.
 5. Passe nos itens 1–6 acima, um por um. O 6 (slop) é eliminatório.
