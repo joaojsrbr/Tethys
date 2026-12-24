@@ -1,15 +1,15 @@
-//! A Galáxia: a órbita de Fibonacci, com o buraco negro no centro.
+//! A Galáxia: uma espiral áurea, com um braço por elemento e o buraco negro no centro.
 //!
-//! Aqui fica só a conta (quem está em que anel, a gravidade, as ondas e a câmera); o desenho e os
-//! gestos estão em `fib_view`.
+//! Aqui fica só a conta (o lugar de cada um, a gravidade, as ondas e a câmera); o gás está em `gas`, o
+//! desenho em `fib_paint` e os gestos em `fib_view`.
 //!
-//! - **Anéis:** 2, 3, 5, 8, 13, 21 e 34 lugares, de dentro para fora, com quem mais pesa dentro. As
-//!   voltas por ciclo são a mesma sequência ao contrário, então a cada [`TOUR`] segundos tudo volta
-//!   ao ponto de partida. Dentro do anel, o espaço entre lugares é o ângulo áureo.
-//! - **O trilho manda:** cada estrela tem um lugar fixo e a gravidade só mexe no desvio em volta
-//!   dele. Quem continua no mesmo anel não muda de lugar; em foco, só andam a pessoa escolhida, os
-//!   parceiros e quem cede a vaga.
-//! - **Unidades:** as distâncias são do plano da galáxia, com o anel de fora sempre a [`R1`]. O
+//! - **Braços:** cada elemento tem o seu, e todos têm a mesma curva: a espiral áurea, que a cada volta
+//!   cresce φ⁴ (φ a cada quarto de volta). É a proporção para onde vai a sequência de Fibonacci.
+//! - **Distância:** quanto mais alguém pesa entre todos, mais perto do centro fica no braço, e maior.
+//! - **O trilho manda:** cada estrela tem um lugar no braço e a gravidade só mexe no desvio em volta
+//!   dele. Escolher alguém não tira ninguém do lugar: a galáxia é um mapa, e continua igual.
+//! - **Giro:** a galáxia gira inteira, uma volta a cada [`TOUR`] segundos.
+//! - **Unidades:** as distâncias são do plano da galáxia, com a ponta dos braços sempre a [`R1`]. O
 //!   tamanho da tela só entra na projeção ([`View`]), então a física é a mesma em qualquer janela.
 //!
 //! Nada daqui toca nas constelações: a Galáxia tem os corpos dela.
@@ -17,32 +17,37 @@
 use egui::{pos2, vec2, Pos2, Rect, Vec2};
 use std::f32::consts::{PI, TAU};
 
-/// Lugares e voltas por ciclo de cada anel. O oitavo só existe com mais de 86 estrelas.
-const COUNT: [usize; 8] = [2, 3, 5, 8, 13, 21, 34, 55];
-const LAPS: [f32; 8] = [21.0, 13.0, 8.0, 5.0, 3.0, 2.0, 1.0, 1.0];
-/// Duração do ciclo (s).
-const TOUR: f64 = 480.0;
-/// Ângulo áureo (rad).
+/// Uma volta da galáxia (s).
+const TOUR: f64 = 900.0;
+/// Ângulo áureo (rad): os lugares no disco do buraco negro.
 const GOLD: f32 = 2.399_963_2;
-/// Raio do anel de fora, do de dentro e do horizonte; distância focal da perspectiva.
+/// Quanto a espiral áurea cresce por radiano: 2·ln φ / π.
+const GROW: f32 = 0.306_349;
+/// Passo ao longo do braço para cada passo para fora (√(1 + 1/GROW²)).
+const ALONG: f32 = 3.414;
+/// Raio de quem fica na ponta dos braços, de quem fica mais perto e do horizonte; distância focal da
+/// perspectiva.
 pub(super) const R1: f32 = 646.0;
-const R0: f32 = 0.3 * R1;
+pub(super) const R0: f32 = 0.3 * R1;
 pub(super) const HOLE_R: f32 = 0.055 * R1;
 const FOCAL: f32 = 3.4 * R1;
-/// Raio do retrato em cada anel.
-const FACE: [f32; 8] = [20.0, 19.0, 17.5, 16.0, 14.5, 13.0, 10.0, 8.0];
-/// Raio de quem é só luz.
+/// Raio do retrato de quem mais pesa e de quem menos pesa.
+const FACE: (f32, f32) = (32.0, 13.0);
+/// Raio de quem é só luz, e o mínimo de quem joga com a pessoa em foco.
 const LIGHT: f32 = 4.5;
-/// Raio mínimo na tela dos rostos dos anéis de dentro no celular (lá os anéis ficam a 19 pt um do
-/// outro).
+const PARTNER: f32 = 17.0;
+/// Espaço entre dois retratos vizinhos no braço: a câmera inclinada encolhe um terço dele.
+const GAP: f32 = 24.0;
+/// Celular: quantos têm rosto de longe, e o raio mínimo deles na tela.
+const SMALL_FACES: usize = 14;
 const SMALL_FACE: f32 = 9.0;
 /// Inclinação de repouso e a máxima.
 const REST: f32 = 52.0 * PI / 180.0;
 const MAX_TILT: f32 = 76.0 * PI / 180.0;
-/// Entrada: queda, silêncio e o instante em que cada anel dispara (Fibonacci em centésimos).
+/// Entrada: queda, silêncio e o quanto os braços levam para se desenrolar do centro até a ponta.
 const FALL: f32 = 1.2;
 const HUSH: f32 = 0.2;
-const FIRE: [f32; 8] = [0.08, 0.13, 0.21, 0.34, 0.55, 0.89, 1.44, 1.44];
+const UNFURL: f32 = 1.9;
 const BIRTH: f32 = 4.0;
 /// Saída: a queda e o véu que abre para as constelações.
 const OUT_FALL: f32 = 0.6;
@@ -59,7 +64,7 @@ const FADE: f32 = 0.3;
 /// entrar em foco.
 const MAX_ZOOM: f32 = super::system::MAX_ZOOM;
 const MAX_ZOOM_VOID: f32 = 4.0;
-pub(super) const FOCUS_ZOOM: f32 = 1.45;
+pub(super) const FOCUS_ZOOM: f32 = 1.3;
 /// Onde a estrela em foco para, em volta do buraco negro (rad na tela; 90° = bem na frente).
 const FRONT: f32 = PI * 0.62;
 /// Passo máximo da integração (s).
@@ -80,14 +85,50 @@ fn rot(v: Vec2, a: f32) -> Vec2 {
     vec2(v.x * c - v.y * s, v.x * s + v.y * c)
 }
 
-/// O anel do lugar `k`.
-fn ring_of(k: usize) -> usize {
-    let mut end = 0;
-    COUNT.iter().position(|n| {
-        end += n;
-        k < end
-    })
-    .unwrap_or(COUNT.len() - 1)
+/// A curva do braço `arm` de `arms`: o ângulo dela a `r` do centro. A ponta fica para trás no giro.
+pub(super) fn spine(arm: usize, arms: usize, r: f32) -> f32 {
+    TAU * arm as f32 / arms.max(1) as f32 - (r / R0).ln() / GROW
+}
+
+/// O lugar de uma estrela no braço dela.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) struct Seat {
+    /// Qual braço (na ordem de `Fib::arms`).
+    pub arm: usize,
+    /// Posição por peso entre todos: 0 (quem mais pesa) a 1.
+    pub u: f32,
+    r: f32,
+    /// Ângulo com a galáxia parada.
+    a: f32,
+}
+
+/// Raio do retrato de quem está em `u`.
+fn face_of(u: f32) -> f32 {
+    egui::lerp(FACE.0..=FACE.1, u.clamp(0.0, 1.0).powf(0.55))
+}
+
+/// Afasta do centro quem encostaria no vizinho do braço, sem trocar a ordem de ninguém. `rs` vem de
+/// dentro para fora; `sizes` são os raios dos retratos.
+fn spread(rs: &mut [f32], sizes: &[f32]) {
+    let gap = |j: usize| (sizes[j - 1] + sizes[j] + GAP) / ALONG;
+    for j in 1..rs.len() {
+        rs[j] = rs[j].max(rs[j - 1] + gap(j));
+    }
+    // Passou da ponta: aperta de fora para dentro.
+    let mut top = R1;
+    for j in (0..rs.len()).rev() {
+        rs[j] = rs[j].min(top);
+        if j > 0 {
+            top = rs[j] - gap(j);
+        }
+    }
+    // Um braço cheio demais divide o espaço por igual.
+    if rs.first().is_some_and(|r| *r < R0) {
+        let n = rs.len();
+        for (j, r) in rs.iter_mut().enumerate() {
+            *r = R0 + (R1 - R0) * j as f32 / (n - 1).max(1) as f32;
+        }
+    }
 }
 
 /// O que pesa em cada Resonator. Empate no peso: guias; depois, raridade; por fim, o mais recente.
@@ -101,6 +142,8 @@ pub(super) struct Mass {
     pub rarity: u8,
     /// Ordem na fonte (aproxima o lançamento).
     pub order: u32,
+    /// O elemento (posição na biblioteca): é o braço dela.
+    pub arm: usize,
 }
 
 /// Uma estrela da galáxia.
@@ -111,8 +154,8 @@ pub(super) struct Orb {
     heavy: f32,
     pub p: Vec2,
     pub v: Vec2,
-    /// Lugar nos anéis; `None` dentro do buraco negro ou fora do filtro.
-    pub seat: Option<usize>,
+    /// Lugar no braço; `None` dentro do buraco negro ou fora do filtro.
+    pub seat: Option<Seat>,
     pub eaten: bool,
     /// Lugar no disco do buraco negro.
     disc: usize,
@@ -165,7 +208,7 @@ struct Cam {
     y: Spring,
     /// De carona numa estrela, a câmera anda presa a ela (`base`) e as molas de cima só gastam o
     /// que falta: de perto, qualquer atraso tiraria a estrela da tela.
-    /// (a estrela, e se ela está na mão: aí a câmera fica com o lugar dela no anel.)
+    /// (a estrela, e se ela está na mão: aí a câmera fica com o lugar dela no braço.)
     rider: Option<(usize, bool)>,
     base: Vec2,
     tilt_t: f32,
@@ -205,8 +248,8 @@ impl Wave {
 pub(super) enum Stage {
     #[default]
     Off,
-    /// Entrando: segundos desde o começo e quantos anéis já dispararam.
-    In(f32, usize),
+    /// Entrando: segundos desde o começo, e se o buraco negro já devolveu a primeira.
+    In(f32, bool),
     On,
     /// Saindo; `true` = atravessou o buraco negro (as estrelas ficaram para trás).
     Out(f32, bool),
@@ -275,25 +318,28 @@ impl View {
 #[derive(Clone, Default)]
 pub(super) struct Fib {
     pub orbs: Vec<Orb>,
+    /// Os elementos que têm alguém, na ordem dos braços.
+    pub arms: Vec<usize>,
     /// Quem divide guias com quem (índice em `orbs`, guias em comum), do mais forte ao mais fraco.
     ties: Vec<Vec<(usize, u32)>>,
     pub stage: Stage,
     /// Entrou sem nada antes na tela (o app abriu na Galáxia): não há céu de onde sair.
     cold: bool,
     pace: f32,
-    /// Relógio das órbitas (s, dentro do ciclo) e o de tudo o mais.
+    /// Relógio do giro (s, dentro da volta) e o de tudo o mais.
     clock: f64,
     pub wall: f32,
     /// Queda da poeira do disco (0–1, em ciclo). Acumula: puxar só acelera, sem dar salto.
     pub fall: f32,
-    /// Atraso de cada anel (s) e a velocidade dele agora (1 = normal).
-    lag: [f64; 8],
-    rate: [f32; 8],
+    /// Velocidade do giro agora (1 = normal; com o mouse em alguém, para).
+    rate: f32,
     pub waves: Vec<Wave>,
     cam: Cam,
     pub focus: Option<usize>,
     pub hover: Option<usize>,
     pub hover_k: f32,
+    /// O mouse está no nome de um braço: a galáxia também espera.
+    pub wait: bool,
     /// Estrela na mão e onde o mouse está no plano.
     pub grab: Option<(usize, Vec2)>,
     /// Botão segurado no buraco negro, e o quanto ele já puxou (0–1).
@@ -304,7 +350,7 @@ pub(super) struct Fib {
     dive_idle: f32,
     /// Tempo sem mexer no mouse: só parada a câmera respira.
     pub still: f32,
-    /// Celular: câmera de cima e só três anéis com rosto.
+    /// Celular: câmera de cima, e só quem mais pesa tem rosto de longe.
     pub small: bool,
     /// Onde fica o buraco negro das constelações na tela (a entrada sai dele; a saída volta a ele).
     pub core: Pos2,
@@ -316,13 +362,8 @@ impl Fib {
         self.stage != Stage::Off
     }
 
-    /// Quantos anéis há (o de 55 lugares só aparece quando os outros enchem).
-    pub fn rings(&self) -> usize {
-        if self.orbs.iter().filter(|o| o.live()).count() > COUNT[..7].iter().sum() { 8 } else { 7 }
-    }
-
     /// Troca os corpos ou os pesos (biblioteca ou lente nova). Quem já estava continua onde está, com
-    /// o foco e a carona, e viaja daí até o anel novo.
+    /// o foco e a carona, e viaja daí até o lugar novo.
     pub fn load(&mut self, masses: &[Mass], edges: &[(u32, u32, u32)]) {
         let id = |i: Option<usize>| i.and_then(|i| self.orbs.get(i)).map(|o| o.m.id);
         let (focus, hover, rider) = (id(self.focus), id(self.hover), id(self.cam.rider.map(|r| r.0)));
@@ -340,6 +381,7 @@ impl Fib {
             .collect();
         let rank = |m: &Mass| std::cmp::Reverse((m.w, m.guides, m.rarity, m.order, std::cmp::Reverse(m.id)));
         self.orbs.sort_by_key(|o| rank(&o.m));
+        self.arms = masses.iter().map(|m| m.arm).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
         let ix: std::collections::HashMap<u32, usize> = self.orbs.iter().enumerate().map(|(i, o)| (o.m.id, i)).collect();
         self.ties = vec![vec![]; self.orbs.len()];
         for (a, b, w) in edges {
@@ -375,64 +417,35 @@ impl Fib {
         self.ties.get(i).into_iter().flatten().copied().filter(|x| self.orbs[x.0].live())
     }
 
-    /// O anel da estrela (0 = o de dentro).
-    pub fn ring(&self, i: usize) -> Option<usize> {
-        self.orbs[i].seat.map(ring_of)
+    /// O braço da estrela.
+    pub fn arm(&self, i: usize) -> Option<usize> {
+        self.orbs[i].seat.map(|s| s.arm)
     }
 
-    /// Posição dela por peso entre quem está nos anéis (1 = a que mais pesa).
+    /// Quem está no braço, do centro para a ponta.
+    pub fn crew(&self, arm: usize) -> impl Iterator<Item = usize> + '_ {
+        (0..self.orbs.len()).filter(move |i| self.arm(*i) == Some(arm))
+    }
+
+    /// Posição dela por peso entre quem está nos braços (1 = a que mais pesa).
     pub fn place(&self, i: usize) -> usize {
         1 + self.orbs[..i].iter().filter(|o| o.live()).count()
     }
 
     // --- Lugares ---
 
-    /// Refaz os lugares. `orbs` já está por peso; só muda de lugar quem muda de anel.
+    /// Refaz os lugares. `orbs` já está por peso: a posição entre todos dá a distância do centro, e o
+    /// elemento, o braço. Quem sai (disco ou filtro) fecha a fila, e ninguém troca de ordem.
     fn reseat(&mut self) {
-        let n = self.orbs.len();
-        let live: Vec<usize> = (0..n).filter(|i| self.orbs[*i].live()).collect();
-        let mut want = vec![usize::MAX; n];
-        for (k, &i) in live.iter().enumerate() {
-            want[i] = ring_of(k);
-        }
-        // Foco: entram a pessoa escolhida e os parceiros, na ordem dos guias que dividem. Cada um
-        // troca de anel com quem cede a vaga: primeiro quem não é parceiro (o de menor peso), depois
-        // o parceiro que divide menos.
-        if let Some(f) = self.focus.filter(|f| self.orbs[*f].live()) {
-            let party: Vec<usize> = std::iter::once(f).chain(self.partners(f).map(|x| x.0)).collect();
-            let mut rank = vec![usize::MAX; n];
-            for (k, &i) in party.iter().enumerate() {
-                rank[i] = k;
+        let live: Vec<usize> = (0..self.orbs.len()).filter(|i| self.orbs[*i].live()).collect();
+        let n = live.len().max(1) as f32;
+        for (arm, el) in self.arms.iter().enumerate() {
+            let crew: Vec<(usize, f32)> = live.iter().enumerate().filter(|(_, i)| self.orbs[**i].m.arm == *el).map(|(k, i)| (*i, k as f32 / n)).collect();
+            let mut rs: Vec<f32> = crew.iter().map(|c| egui::lerp(R0..=R1, c.1)).collect();
+            spread(&mut rs, &crew.iter().map(|c| face_of(c.1)).collect::<Vec<_>>());
+            for ((i, u), r) in crew.into_iter().zip(rs) {
+                self.orbs[i].seat = Some(Seat { arm, u, r, a: spine(arm, self.arms.len(), r) });
             }
-            for (k, &i) in party.iter().enumerate() {
-                let m = ring_of(k);
-                if want[i] <= m {
-                    continue;
-                }
-                let gives = |o: &usize| want[*o] == m && (rank[*o] == usize::MAX || ring_of(rank[*o]) > m);
-                if let Some(out) = live.iter().copied().filter(gives).max_by_key(|o| (rank[*o], *o)) {
-                    want[out] = want[i];
-                    want[i] = m;
-                }
-            }
-        }
-        let mut first = 0;
-        for (m, count) in COUNT.iter().enumerate() {
-            let mine: Vec<usize> = live.iter().copied().filter(|i| want[*i] == m).collect();
-            let stays = |o: &Orb| o.seat.is_some_and(|s| ring_of(s) == m);
-            let mut used: Vec<bool> = vec![false; *count];
-            for &i in mine.iter().filter(|i| stays(&self.orbs[**i])) {
-                used[self.orbs[i].seat.unwrap_or(first) - first] = true;
-            }
-            for &i in &mine {
-                if stays(&self.orbs[i]) {
-                    continue;
-                }
-                let k = used.iter().position(|u| !u).unwrap_or(0);
-                used[k] = true;
-                self.orbs[i].seat = Some(first + k);
-            }
-            first += count;
         }
         let mut disc = 0;
         for o in &mut self.orbs {
@@ -446,7 +459,7 @@ impl Fib {
         }
     }
 
-    /// Quem está em foco (`None` = os anéis pelo peso de cada um).
+    /// Quem está em foco (`None` = a galáxia inteira).
     pub fn set_focus(&mut self, id: Option<u32>) {
         let f = id.and_then(|id| self.index(id)).filter(|i| self.orbs[*i].live());
         if f != self.focus {
@@ -455,24 +468,15 @@ impl Fib {
             self.cam.swing = 0.0;
             // Escolher aproxima um pouco; quem já estava mais perto (ou no sistema) fica como está.
             self.cam.zoom_t = if f.is_some() { self.cam.zoom_t.max(FOCUS_ZOOM.ln()) } else { self.cam.zoom_t.min(0.0) };
-            self.reseat();
         }
     }
 
-    /// Setas: quem vem antes ou depois por peso (`along`) ou no anel vizinho (`across`).
-    pub fn step(&self, id: u32, along: i32, across: i32) -> Option<u32> {
-        let live: Vec<usize> = (0..self.orbs.len()).filter(|i| self.orbs[*i].live()).collect();
-        let k = live.iter().position(|i| self.orbs[*i].m.id == id)?;
-        let n = live.len() as i32;
-        let to = if across != 0 {
-            // A primeira do anel vizinho; do último volta ao de dentro.
-            let rings = ring_of(live.len() - 1) as i32 + 1;
-            let m = (ring_of(k) as i32 + across).rem_euclid(rings) as usize;
-            COUNT[..m].iter().sum::<usize>()
-        } else {
-            (k as i32 + along).rem_euclid(n) as usize
-        };
-        live.get(to).map(|i| self.orbs[*i].m.id)
+    /// Setas: quem vem antes ou depois por peso entre todos (`rank`) ou no mesmo braço (`along`).
+    pub fn step(&self, id: u32, rank: i32, along: i32) -> Option<u32> {
+        let i = self.index(id).filter(|i| self.orbs[*i].live())?;
+        let line: Vec<usize> = if along != 0 { self.crew(self.arm(i)?).collect() } else { (0..self.orbs.len()).filter(|i| self.orbs[*i].live()).collect() };
+        let k = line.iter().position(|x| *x == i)? as i32;
+        Some(self.orbs[line[(k + rank + along).rem_euclid(line.len() as i32) as usize]].m.id)
     }
 
     /// Quem o filtro deixa de fora e quem está no buraco negro. Devolve se algo mudou.
@@ -515,36 +519,44 @@ impl Fib {
 
     // --- Onde cada uma deve estar ---
 
-    fn phase(&self, seat: usize) -> f32 {
-        let m = ring_of(seat);
-        let t = (self.clock - self.lag[m]).rem_euclid(TOUR) / TOUR;
-        // A volta é inteira a cada ciclo: a conta em f64 evita o tremor de um número grande.
-        (seat as f64 * GOLD as f64 + std::f64::consts::TAU * LAPS[m] as f64 * t).rem_euclid(std::f64::consts::TAU) as f32
+    /// Quanto a galáxia já girou nesta volta (rad).
+    pub fn turned(&self) -> f32 {
+        (std::f64::consts::TAU * self.clock / TOUR) as f32
     }
 
-    pub fn radius(&self, m: usize) -> f32 {
-        (R0 + (R1 - R0) * m as f32 / (self.rings() - 1) as f32) * (1.0 - 0.42 * self.pull)
+    /// Velocidade do giro agora (rad/s), sem o da câmera.
+    fn spin(&self) -> f32 {
+        TAU / TOUR as f32 * self.rate * (1.0 + 7.0 * self.pull)
     }
 
-    /// Quanto o anel já girou neste ciclo (rad): a poeira em volta dele anda junto.
-    pub fn turned(&self, m: usize) -> f32 {
-        (self.phase(COUNT[..m].iter().sum()) - self.phase_at_rest(m)).rem_euclid(TAU)
+    /// Quanto o puxão do buraco negro encolhe a galáxia (1 = inteira).
+    pub fn squeeze(&self) -> f32 {
+        1.0 - 0.42 * self.pull
     }
 
-    fn phase_at_rest(&self, m: usize) -> f32 {
-        (COUNT[..m].iter().sum::<usize>() as f64 * GOLD as f64).rem_euclid(std::f64::consts::TAU) as f32
+    /// O ponto do plano a `r` do centro no braço `arm`, afastado `off` da curva dele (para fora).
+    pub fn on_arm(&self, arm: usize, r: f32, off: f32) -> Vec2 {
+        polar(spine(arm, self.arms.len(), r) + self.turned(), (r + off) * self.squeeze())
     }
 
-    /// Velocidade angular do anel agora (rad/s), sem o giro da câmera.
-    pub fn spin(&self, m: usize) -> f32 {
-        TAU * LAPS[m] / TOUR as f32 * self.rate[m] * (1.0 + 3.0 * self.pull)
+    /// Até onde os braços já se desenrolaram (em raios de fora) e quanto ainda falta girar neles
+    /// (rad): na entrada eles saem do buraco negro enrolados e se abrem.
+    pub fn unfurl(&self) -> (f32, f32) {
+        match self.stage {
+            Stage::Off => (0.0, 0.0),
+            Stage::In(t, _) => {
+                let e = ease((t - FALL - HUSH) / UNFURL);
+                (1.4 * e, 2.2 * (1.0 - e))
+            }
+            _ => (1.4, 0.0),
+        }
     }
 
     /// O lugar da estrela no plano e a velocidade dele.
     fn target(&self, i: usize) -> (Vec2, Vec2) {
         let o = &self.orbs[i];
         let (a, r, w) = match o.seat {
-            Some(s) => (self.phase(s), self.radius(ring_of(s)), self.spin(ring_of(s))),
+            Some(s) => (s.a + self.turned(), s.r * self.squeeze(), self.spin()),
             None => (o.disc as f32 * GOLD + self.wall * 1.1, HOLE_R * (2.0 + 0.35 * (o.disc % 3) as f32), 1.1),
         };
         let mut q = polar(a, r);
@@ -567,17 +579,20 @@ impl Fib {
 
     /// Raio do retrato no lugar dela.
     fn face(&self, i: usize) -> f32 {
-        match self.ring(i) {
-            // Celular: de longe, só os três de dentro têm rosto (e um tamanho mínimo na tela); os
-            // outros ganham ao aproximar.
-            Some(m) if self.small && m <= 2 => FACE[m].max(SMALL_FACE / (self.fit(self.cam.tilt.x).0 * self.zoom() * self.tame())) * (1.0 - 0.38 * self.pull),
-            Some(m) if self.small => egui::lerp(LIGHT..=FACE[m], ease((self.zoom() - 1.3) / 1.2)),
-            Some(m) => FACE[m] * (1.0 - 0.38 * self.pull),
-            None => LIGHT * 0.9,
+        let Some(s) = self.orbs[i].seat else { return LIGHT * 0.9 };
+        let mates = self.focus.is_some_and(|f| f == i || self.tie(f, i) > 0);
+        let full = face_of(s.u).max(if mates { PARTNER } else { 0.0 });
+        let shrink = 1.0 - 0.38 * self.pull;
+        if !self.small {
+            return full * shrink;
         }
+        // Celular: de longe, só quem mais pesa tem rosto (com um tamanho mínimo na tela); os outros
+        // ganham ao aproximar.
+        let front = mates || (s.u * self.orbs.len() as f32) < SMALL_FACES as f32;
+        if front { full.max(SMALL_FACE / (self.fit(self.cam.tilt.x).0 * self.zoom() * self.tame())) * shrink } else { egui::lerp(LIGHT..=full, ease((self.zoom() - 1.3) / 1.2)) }
     }
 
-    /// Raio que ela deve ter agora: fora do anel, encolhe até virar luz.
+    /// Raio que ela deve ter agora: fora do lugar, encolhe até virar luz.
     fn aim(&self, i: usize) -> f32 {
         let o = &self.orbs[i];
         let full = self.face(i);
@@ -592,7 +607,7 @@ impl Fib {
         }
     }
 
-    /// Quanto a estrela está no lugar dela (1 = no anel): o rastro só aparece ali.
+    /// Quanto a estrela está no lugar dela (1 = no braço).
     pub fn settled(&self, i: usize) -> f32 {
         if self.orbs[i].wait || !self.orbs[i].live() {
             return 0.0;
@@ -601,8 +616,8 @@ impl Fib {
     }
 
     /// O ângulo dela no plano.
-    pub fn angle(&self, i: usize) -> Option<f32> {
-        self.orbs[i].seat.map(|s| self.phase(s))
+    fn angle(&self, i: usize) -> Option<f32> {
+        self.orbs[i].seat.map(|s| s.a + self.turned())
     }
 
     /// Esticada pela beira do buraco negro (0–1).
@@ -752,7 +767,7 @@ impl Fib {
         let (k, drop) = self.fit(self.cam.tilt.x);
         let (sin, cos) = self.cam.tilt.x.sin_cos();
         let bare = View { c: pos2(0.0, drop * (1.0f32).min(1.0 / z)), s: k * z, sin, cos, az: self.cam.az.x };
-        // De longe vale o lugar no anel (ela pode estar chegando nele); de perto, ela mesma.
+        // De longe vale o lugar no braço (ela pode estar chegando nele); de perto, ela mesma.
         let seat = self.target(i).0;
         let q = bare.at(if self.held(i) { seat } else { seat + (self.orbs[i].p - seat) * near }, 0.0).0;
         vec2(-q.x * egui::lerp(0.35..=1.0, near), -q.y * egui::lerp(0.55..=1.0, near)) / z
@@ -790,7 +805,7 @@ impl Fib {
                 // Respira: devagar, e só com o mouse parado.
                 let k = ease((self.still - 1.5) / 3.0);
                 tilt += 1.4 * PI / 180.0 * (self.wall * 0.23).sin() * k;
-                self.cam.az_t += 0.006 * k * dt;
+                self.cam.az_t += 0.003 * k * self.rate * dt;
             }
             _ => {}
         }
@@ -798,7 +813,7 @@ impl Fib {
         let ride = self.focus.filter(|i| riding && self.orbs[*i].seat.is_some());
         if let Some(i) = ride {
             // Contorna o buraco negro até a estrela ficar na frente, e depois pega carona nela.
-            let to = FRONT + self.cam.swing - self.phase(self.orbs[i].seat.unwrap_or(0));
+            let to = FRONT + self.cam.swing - self.angle(i).unwrap_or(0.0);
             self.cam.az_t = to + TAU * ((self.cam.az.x - to) / TAU).round();
             pan = Vec2::ZERO;
         }
@@ -833,14 +848,14 @@ impl Fib {
         self.grab = None;
         self.still = 0.0;
         self.pace = if brisk { BRISK } else { 1.0 };
-        self.rate = [1.0; 8];
+        self.rate = 1.0;
         self.reseat();
         if calm {
             self.stage = Stage::On;
             self.snap();
             return;
         }
-        self.stage = Stage::In(0.0, 0);
+        self.stage = Stage::In(0.0, false);
         let v = self.view();
         let from: Vec<Option<Pos2>> = self.orbs.iter().map(|o| from(o.m.id)).collect();
         self.cold = from.iter().all(Option::is_none);
@@ -953,7 +968,7 @@ impl Fib {
         self.events.push(Event::Eaten(self.orbs[i].m.id));
     }
 
-    /// Devolve quem está no buraco negro: sai em espiral e volta ao anel.
+    /// Devolve quem está no buraco negro: sai em espiral e volta ao braço.
     pub fn free(&mut self, ids: &[u32]) {
         let who: Vec<usize> = ids.iter().filter_map(|id| self.index(*id)).filter(|i| self.orbs[*i].eaten).collect();
         if who.is_empty() {
@@ -970,8 +985,7 @@ impl Fib {
     }
 
     fn eject(&mut self, i: usize, speed: f32) {
-        let Some(s) = self.orbs[i].seat else { return };
-        let a = self.phase(s) - 0.9;
+        let Some(a) = self.angle(i).map(|a| a - 0.9) else { return };
         let o = &mut self.orbs[i];
         o.wait = false;
         o.p = polar(a, HOLE_R * 1.3);
@@ -1026,20 +1040,16 @@ impl Fib {
         self.wall += dt;
         self.fall = (self.fall + dt * (0.035 + 0.05 * self.pull)).fract();
         self.still += dt;
-        self.clock = (self.clock + dt as f64 * (1.0 + 3.0 * self.pull as f64)).rem_euclid(TOUR);
+        self.clock = (self.clock + dt as f64 * self.rate as f64 * (1.0 + 7.0 * self.pull as f64)).rem_euclid(TOUR);
         self.pull += (f32::from(self.hold) - self.pull) * (1.0 - (-dt * 3.0).exp());
         for w in &mut self.waves {
             w.age += dt;
         }
         self.waves.retain(|w| w.age < 4.0);
-        // O mouse segura o anel: ele freia até parar; depois acelera um pouco até recuperar.
-        let hovered = self.hover.and_then(|i| self.ring(i)).filter(|_| self.grab.is_none());
+        // O mouse em alguém segura a galáxia: ela freia até parar, e quem você olha não foge.
         self.hover_k += (f32::from(self.hover.is_some()) - self.hover_k) * (1.0 - (-dt * 6.0).exp());
-        for m in 0..self.rate.len() {
-            let to = if hovered == Some(m) { 0.0 } else { 1.0 + (self.lag[m] as f32 * 0.6).min(1.2) };
-            self.rate[m] += (to - self.rate[m]) * (1.0 - (-dt * 3.5).exp());
-            self.lag[m] = (self.lag[m] + dt as f64 * (1.0 - self.rate[m] as f64)).max(0.0);
-        }
+        let to = f32::from(self.hover.is_none() && !self.wait || self.grab.is_some());
+        self.rate += (to - self.rate) * (1.0 - (-dt * 3.5).exp());
         // Mergulho: quem para de rolar é empurrado de volta.
         self.dive_idle += dt;
         if self.dive_idle > 0.35 && self.dive > 0.0 {
@@ -1060,19 +1070,18 @@ impl Fib {
                     if !self.orbs[i].wait {
                         continue;
                     }
-                    let seat = self.orbs[i].seat.unwrap_or(i);
-                    let e = ease((t - 0.12 * (seat % 7) as f32 / 7.0) / (FALL - 0.05)).powi(3);
+                    let e = ease((t - 0.12 * (i % 7) as f32 / 7.0) / (FALL - 0.05)).powi(3);
                     self.orbs[i].p = rot(self.orbs[i].home, e * 2.6) * (1.0 - e);
-                    if t > FALL + HUSH + FIRE[ring_of(seat)] {
+                    // Cada uma sai junto com o pedaço do braço em que ela mora.
+                    let u = self.orbs[i].seat.map_or(1.0, |s| s.u);
+                    if t > FALL + HUSH + 0.08 + 1.3 * u {
                         self.eject(i, 950.0);
                         self.orbs[i].wait = false;
                     }
                 }
-                while fired < FIRE.len() && t > FALL + HUSH + FIRE[fired] {
-                    if fired == 0 {
-                        self.wave(Vec2::ZERO, 40.0);
-                    }
-                    fired += 1;
+                if !fired && t > FALL + HUSH + 0.08 {
+                    self.wave(Vec2::ZERO, 40.0);
+                    fired = true;
                 }
                 // A curta já freou até o ritmo normal: não espera o segundo de sobra da longa.
                 let end = BIRTH + if self.pace > 1.0 { 0.2 } else { 1.0 };
@@ -1192,7 +1201,7 @@ impl Fib {
         }
         let ride = self.focus.filter(|i| self.orbs[*i].seat.is_some());
         if let Some(i) = ride {
-            self.cam.az_t = FRONT + self.cam.swing - self.phase(self.orbs[i].seat.unwrap_or(0));
+            self.cam.az_t = FRONT + self.cam.swing - self.angle(i).unwrap_or(0.0);
         }
         let held = self.grab;
         self.snap();
@@ -1213,7 +1222,7 @@ mod tests {
 
     fn masses(n: u32) -> Vec<Mass> {
         let guides = |k: u32| 18 - (k / 4).min(18);
-        (0..n).map(|k| Mass { id: 1000 + k, w: guides(k), guides: guides(k), rarity: if k % 3 == 0 { 4 } else { 5 }, order: k }).collect()
+        (0..n).map(|k| Mass { id: 1000 + k, w: guides(k), guides: guides(k), rarity: if k % 3 == 0 { 4 } else { 5 }, order: k, arm: (k as usize * 7 + k as usize / 5) % 6 }).collect()
     }
 
     fn edges(n: u32) -> Vec<(u32, u32, u32)> {
@@ -1221,7 +1230,7 @@ mod tests {
     }
 
     #[test]
-    fn trocar_a_lente_refaz_os_aneis_de_onde_cada_uma_esta() {
+    fn trocar_a_lente_refaz_os_lugares_de_onde_cada_uma_esta() {
         let mut g = galaxy(63);
         run(&mut g, 1.0);
         g.set_focus(Some(1005));
@@ -1233,9 +1242,9 @@ mod tests {
         assert!(g.orbs.iter().all(|o| o.p == at[&o.m.id]), "ninguém salta");
         assert_eq!(g.focus.map(|i| g.orbs[i].m.id), Some(1005), "o foco continua em quem estava");
         g.set_focus(None);
-        assert_eq!([0, 1].map(|i| (g.orbs[i].m.id, g.ring(i))), [(1062, Some(0)), (1061, Some(0))]);
+        assert_eq!([0, 1].map(|i| g.orbs[i].m.id), [1062, 1061]);
         run(&mut g, 5.0);
-        assert!(stray(&g) < 6.0, "todas chegam ao anel novo: {}", stray(&g));
+        assert!(stray(&g) < 6.0, "todas chegam ao lugar novo: {}", stray(&g));
     }
 
     /// Uma galáxia de `n` estrelas, com guias em comum entre vizinhas de peso.
@@ -1259,91 +1268,85 @@ mod tests {
         (0..g.orbs.len()).filter(|i| g.orbs[*i].live()).map(|i| (g.orbs[i].p - g.target(i).0).length()).fold(0.0, f32::max)
     }
 
-    fn seats(g: &Fib) -> Vec<Option<usize>> {
+    fn seats(g: &Fib) -> Vec<Option<Seat>> {
         g.orbs.iter().map(|o| o.seat).collect()
     }
 
     #[test]
-    fn aneis_de_fibonacci_com_quem_pesa_dentro() {
+    fn um_braco_por_elemento_com_quem_pesa_perto_do_centro() {
+        for n in [5, 63, 120, 200] {
+            let g = galaxy(n);
+            assert_eq!((0..g.arms.len()).map(|a| g.crew(a).count()).sum::<usize>(), n as usize, "todas têm lugar");
+            for arm in 0..g.arms.len() {
+                let crew: Vec<usize> = g.crew(arm).collect();
+                assert!(crew.iter().all(|i| g.orbs[*i].m.arm == g.arms[arm]));
+                let rs: Vec<f32> = crew.iter().filter_map(|i| g.orbs[*i].seat.map(|s| s.r)).collect();
+                assert!(rs.windows(2).all(|w| w[0] < w[1]) && rs.iter().all(|r| (R0 - 0.1..=R1 + 0.1).contains(r)), "{n}: {rs:?}");
+            }
+        }
         let g = galaxy(63);
-        let per: Vec<usize> = (0..7).map(|m| (0..63).filter(|i| g.ring(*i) == Some(m)).count()).collect();
-        assert_eq!(per, [2, 3, 5, 8, 13, 21, 11]);
-        for i in 1..63 {
-            assert!(g.ring(i - 1) <= g.ring(i) && g.orbs[i - 1].m.guides >= g.orbs[i].m.guides);
-        }
-        // Lugares, voltas por ciclo: cada número é a soma dos dois de antes.
-        assert!(COUNT.windows(3).all(|w| w[0] + w[1] == w[2]) && LAPS[..7].windows(3).all(|w| w[1] + w[2] == w[0]));
-        // Um lugar por estrela, mesmo com o anel de 55.
-        for n in [5, 63, 120] {
-            let mut s: Vec<usize> = galaxy(n).orbs.iter().filter_map(|o| o.seat).collect();
-            s.sort_unstable();
-            s.dedup();
-            assert_eq!(s.len(), n as usize);
-        }
-        assert_eq!(galaxy(120).rings(), 8);
+        // Entre todos, e não só no braço: a distância segue o peso, e o tamanho também.
+        let r = |i: usize| g.orbs[i].seat.unwrap().r;
+        assert!((0..10).map(r).fold(0.0, f32::max) < (40..63).map(r).fold(f32::MAX, f32::min));
+        assert!((1..63).all(|i| g.face(i) <= g.face(i - 1)) && g.face(0) > 2.0 * g.face(62));
     }
 
     #[test]
-    fn o_ciclo_fecha_e_ninguem_se_toca() {
+    fn a_curva_e_a_espiral_aurea() {
+        let phi = (1.0 + 5.0f32.sqrt()) / 2.0;
+        // Um quarto de volta: φ vezes mais longe.
+        assert!((spine(0, 6, 100.0) - spine(0, 6, 100.0 * phi) - PI / 2.0).abs() < 1e-3);
+        assert!((ALONG - (1.0 + 1.0 / (GROW * GROW)).sqrt()).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_volta_fecha_e_ninguem_se_toca() {
         let mut g = galaxy(63);
         let at = |g: &Fib| -> Vec<Vec2> { (0..63).map(|i| g.target(i).0).collect() };
-        let start = at(&g);
-        for t in 0..480 {
-            g.clock = t as f64;
-            let q = at(&g);
-            for i in 0..63 {
-                for j in 0..i {
-                    let gap = (q[i] - q[j]).length() - g.face(i) - g.face(j);
-                    assert!(gap > 3.0, "{i} e {j} se tocam em {t} s ({gap})");
-                }
+        // Gira inteira: a distância entre duas é sempre a mesma, e basta olhar uma vez.
+        let q = at(&g);
+        for i in 0..63 {
+            for j in 0..i {
+                let gap = (q[i] - q[j]).length() - g.face(i) - g.face(j);
+                assert!(gap > 3.0, "{i} e {j} se tocam ({gap})");
             }
         }
         g.clock = TOUR - 1e-9;
-        assert!(start.iter().zip(at(&g)).all(|(a, b)| (*a - b).length() < 0.5));
+        assert!(q.iter().zip(at(&g)).all(|(a, b)| (*a - b).length() < 0.5));
     }
 
     #[test]
-    fn em_foco_so_se_mexe_quem_precisa() {
+    fn escolher_alguem_nao_tira_ninguem_do_lugar() {
         let mut g = galaxy(63);
         let before = seats(&g);
         for f in 0..63 {
-            let party: Vec<usize> = std::iter::once(f).chain(g.partners(f).map(|x| x.0)).collect();
             g.set_focus(Some(g.orbs[f].m.id));
-            assert_eq!(g.ring(f), Some(0));
-            let after = seats(&g);
-            let moved = (0..63).filter(|i| before[*i] != after[*i]).count();
-            let guests = party.iter().filter(|i| before[**i] != after[**i]).count();
-            assert!(moved <= 2 * guests, "{f}: {moved} se mexeram para {guests} entrarem");
-            for (k, i) in party.iter().enumerate() {
-                assert_eq!(g.ring(*i), Some(ring_of(k)), "{i}, {k}º de {f}, fora da ordem dos guias");
-            }
-            for (i, m) in (0..63).filter_map(|i| Some((i, g.ring(i)?))) {
-                assert!(party.contains(&i) || m >= ring_of(before[i].unwrap()), "{i} entrou sem ser parceira de {f}");
-            }
-            // Tirar o foco devolve cada uma ao anel dela.
-            g.set_focus(None);
-            assert!((0..63).all(|i| g.ring(i) == before[i].map(ring_of)));
+            assert_eq!(seats(&g), before);
+            // Quem joga com ela cresce, se era pequena.
+            assert!(g.partners(f).all(|(j, _)| g.face(j) >= PARTNER));
         }
     }
 
     #[test]
-    fn engolir_sobe_uma_por_anel() {
+    fn engolir_fecha_a_fila_sem_trocar_a_ordem() {
         let mut g = galaxy(63);
         let before = seats(&g);
         g.swallow(0);
-        let moved = (1..63).filter(|i| g.orbs[*i].seat != before[*i]).count();
-        assert!(moved <= 6, "{moved} mudaram de lugar");
+        for i in 1..63 {
+            let (a, b) = (before[i].unwrap(), g.orbs[i].seat.unwrap());
+            assert!(a.arm == b.arm && (a.r - b.r).abs() < 40.0, "{i} andou demais");
+        }
         assert_eq!(g.events, [Event::Eaten(g.orbs[0].m.id)]);
         assert_eq!(g.orbs[0].seat, None);
-        // Devolvida, volta ao anel de dentro e para no lugar.
+        // Devolvida, volta ao lugar dela.
         g.free(&[g.orbs[0].m.id]);
-        assert_eq!(g.ring(0), Some(0));
+        assert_eq!(seats(&g), before);
         run(&mut g, 4.0);
         assert!(stray(&g) < 6.0, "{}", stray(&g));
     }
 
     #[test]
-    fn arremesso_volta_ao_anel_e_nada_cresce_sozinho() {
+    fn arremesso_volta_ao_lugar_e_nada_cresce_sozinho() {
         for (v, i) in [(vec2(900.0, 300.0), 30), (vec2(-1500.0, 900.0), 50), (vec2(0.0, -2400.0), 3)] {
             let mut g = galaxy(63);
             run(&mut g, 1.0);
@@ -1370,16 +1373,29 @@ mod tests {
     }
 
     #[test]
-    fn mouse_para_o_anel_e_ele_recupera_o_atraso() {
+    fn o_mouse_em_alguem_para_a_galaxia() {
         let mut g = galaxy(63);
         run(&mut g, 1.0);
         g.hover = Some(0);
         run(&mut g, 3.0);
-        assert!(g.rate[0] < 0.01 && g.rate[1] > 0.99, "só o anel dela para");
-        assert!(g.lag[0] > 1.5);
+        let still = g.turned();
+        run(&mut g, 1.0);
+        assert!(g.rate < 0.01 && (g.turned() - still).abs() < 1e-3);
         g.hover = None;
-        run(&mut g, 12.0);
-        assert!(g.lag[0] < 0.1 && (g.rate[0] - 1.0).abs() < 0.1, "atraso {} ritmo {}", g.lag[0], g.rate[0]);
+        run(&mut g, 3.0);
+        assert!((g.rate - 1.0).abs() < 0.01 && g.turned() > still);
+    }
+
+    #[test]
+    fn os_bracos_se_desenrolam_na_entrada() {
+        let mut g = galaxy(63);
+        g.enter(|_| None, false, false);
+        assert_eq!(g.unfurl().0, 0.0, "antes do silêncio, só o buraco negro");
+        run(&mut g, FALL + HUSH + UNFURL / 2.0);
+        let (front, turn) = g.unfurl();
+        assert!(front > 0.2 && front < 1.2 && turn > 0.2);
+        run(&mut g, UNFURL);
+        assert_eq!(g.unfurl(), (1.4, 0.0));
     }
 
     #[test]
@@ -1426,13 +1442,14 @@ mod tests {
     }
 
     #[test]
-    fn setas_andam_por_peso_e_por_anel() {
+    fn setas_andam_por_peso_e_pelo_braco() {
         let mut g = galaxy(63);
         let id = |g: &Fib, k: usize| g.orbs[k].m.id;
         assert_eq!(g.step(id(&g, 0), 1, 0), Some(id(&g, 1)));
         assert_eq!(g.step(id(&g, 0), -1, 0), Some(id(&g, 62)), "dá a volta");
-        assert_eq!(g.step(id(&g, 1), 0, 1), Some(id(&g, 2)), "a primeira do anel de fora");
-        assert_eq!(g.step(id(&g, 60), 0, 1), Some(id(&g, 0)), "do último anel volta ao de dentro");
+        let crew: Vec<usize> = g.crew(2).collect();
+        assert_eq!(g.step(id(&g, crew[0]), 0, 1), Some(id(&g, crew[1])), "a próxima do mesmo braço");
+        assert_eq!(g.step(id(&g, crew[0]), 0, -1), Some(id(&g, crew[crew.len() - 1])), "do centro à ponta");
         // Quem está no buraco negro não conta.
         g.swallow(1);
         assert_eq!(g.step(id(&g, 0), 1, 0), Some(id(&g, 2)));
@@ -1452,9 +1469,10 @@ mod tests {
         assert!((g.zoom_target() - MAX_ZOOM).abs() < 0.1, "com alguém, vai até a ficha");
         // A estrela fica no meio do quadro no zoom do sistema, com ou sem movimento.
         let at = |g: &Fib| g.view().at(g.orbs[5].p, 0.0).0.distance(g.cam.center);
-        // Mesmo num zoom de uma vez só, com ela ainda mudando de anel, não sai da tela.
+        // Mesmo num zoom de uma vez só, com a câmera ainda dando a volta, não sai da tela.
         run(&mut g, 0.5);
-        assert!(at(&g) < 380.0, "{}", at(&g));
+        let d = g.view().at(g.orbs[5].p, 0.0).0 - g.cam.center;
+        assert!(d.x.abs() < g.cam.half.x && d.y.abs() < g.cam.half.y, "{d:?}");
         run(&mut g, 1.0);
         assert!(at(&g) < 6.0, "{}", at(&g));
         run(&mut g, 3.0);

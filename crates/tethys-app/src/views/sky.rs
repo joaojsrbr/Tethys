@@ -43,6 +43,7 @@ pub mod handoff;
 mod feats;
 mod footer;
 mod games;
+mod gas;
 mod gravity;
 mod heights;
 mod hud;
@@ -485,9 +486,10 @@ pub struct SkyState {
     galaxy: bool,
     /// Dia (desde 1970) em que a entrada da Galáxia tocou por extenso.
     galaxy_day: u32,
-    /// A Galáxia: anéis, gravidade e câmera (ver `fib`), e a mão nela (ver `fib_view`).
+    /// A Galáxia: braços, gravidade e câmera (ver `fib`), a mão nela (ver `fib_view`) e o gás dos braços.
     fib: fib::Fib,
     fib_hand: fib_view::Hand,
+    gas: gas::Gas,
     under: Under,
     /// Voltando da Galáxia: as constelações saem do centro (desde quando, e se já foram chamadas).
     emerge: Option<(f64, bool)>,
@@ -632,6 +634,7 @@ impl Default for SkyState {
             galaxy_day: 0,
             fib: fib::Fib::default(),
             fib_hand: fib_view::Hand::default(),
+            gas: gas::Gas::default(),
             under: Under::Awake,
             emerge: None,
             chrono: None,
@@ -710,6 +713,7 @@ impl SkyState {
     fn select(&mut self, id: Option<u32>, now: f64) {
         if self.sel != id {
             self.sel = id;
+            self.fib_hand.pin = None;
             self.ripple = id.map(|x| (x, now));
             self.weapon = None;
         }
@@ -1059,7 +1063,10 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
         } else if st.route.is_some() {
             st.route = None;
         } else if st.sel.is_none() && st.in_galaxy() {
-            st.fib.settle();
+            // Primeiro apaga o braço escolhido; depois, volta ao quadro inteiro.
+            if st.fib_hand.pin.take().is_none() {
+                st.fib.settle();
+            }
         } else if st.sel.is_none() && (st.alt.w > 0.1 || (st.mode != Mode::Synergy && st.zoom_t > 1.05)) {
             // Da constelação, de volta ao céu inteiro.
             st.fit();

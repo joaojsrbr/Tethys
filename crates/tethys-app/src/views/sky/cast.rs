@@ -191,9 +191,10 @@ pub(super) fn parade(ctx: &egui::Context, cx: &Ctx, lib: &Library, st: &SkyState
 }
 
 /// As notícias do Céu vivo (`ambience`): os mesmos motivos, menos a última ficha aberta, que você já sabe.
+/// Na Galáxia não há constelações, e por isso ninguém é apresentado como a guia de uma.
 pub(super) fn news(ctx: &egui::Context, cx: &Ctx, lib: &Library, st: &SkyState) -> Vec<(u32, Why)> {
     let mut all = parade(ctx, cx, lib, st);
-    all.retain(|x| x.1 != Why::Recent);
+    all.retain(|x| x.1 != Why::Recent && !(st.in_galaxy() && matches!(x.1, Why::Guide(_))));
     all
 }
 

@@ -88,20 +88,32 @@ fn faded(ui: &egui::Ui, p: &egui::Painter) -> egui::Painter {
     p
 }
 
+/// O que está sob o mouse na Galáxia.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum GalaxyOver {
+    Star,
+    /// O nome de um braço.
+    Arm,
+    Hole,
+    Void,
+}
+
 /// O rodapé da Galáxia: o que a mão faz ali e, numa linha, o que a posição quer dizer: `mean`, ou, com
-/// alguém em foco, quem divide mais com essa pessoa (`focus` = o nome, se há com quem, e se a conta é
-/// de materiais no lugar de guias).
+/// alguém em foco, o que os fios de luz ligam (`focus` = o nome, se há com quem, e se a conta é de
+/// materiais no lugar de guias).
 #[allow(clippy::too_many_arguments)]
-pub(super) fn galaxy_footer(ui: &mut egui::Ui, p: &egui::Painter, st: &mut SkyState, rect: Rect, star: bool, hole: bool, t_now: f64, mean: &str, focus: Option<(&str, bool, bool)>) {
+pub(super) fn galaxy_footer(ui: &mut egui::Ui, p: &egui::Painter, st: &mut SkyState, rect: Rect, over: GalaxyOver, t_now: f64, mean: &str, focus: Option<(&str, bool, bool)>) {
     let p = &faded(ui, p);
     let calm = theme::reduced(ui.ctx());
     let hint: Vec<(&str, &str)> = if theme::compact(ui.ctx()) {
         vec![("pinça", "zoom"), ("arraste", "gira"), ("toque duplo", "abre a ficha")]
-    } else if star {
-        vec![("arraste", "arremessa"), ("clique", "traz os parceiros"), ("duplo clique", "abre a ficha")]
-    } else if hole && calm {
+    } else if over == GalaxyOver::Star {
+        vec![("clique", "quem joga junto"), ("arraste", "arremessa"), ("duplo clique", "abre a ficha")]
+    } else if over == GalaxyOver::Arm {
+        vec![("clique", "deixa o braço aceso")]
+    } else if over == GalaxyOver::Hole && calm {
         vec![("clique", "minijogos"), ("duplo clique", "devolve todas")]
-    } else if hole {
+    } else if over == GalaxyOver::Hole {
         vec![("segure", "puxa a galáxia"), ("role em cima", "atravessa"), ("clique", "minijogos")]
     } else if st.hints_pin {
         vec![
@@ -110,7 +122,7 @@ pub(super) fn galaxy_footer(ui: &mut egui::Ui, p: &egui::Painter, st: &mut SkySt
             ("0", "enquadrar"),
             ("O", "constelações"),
             ("← →", "por peso"),
-            ("↑ ↓", "por anel"),
+            ("↑ ↓", "pelo braço"),
             ("/", "busca"),
             ("L", "troca a lente"),
             ("V", "camadas"),
@@ -122,7 +134,7 @@ pub(super) fn galaxy_footer(ui: &mut egui::Ui, p: &egui::Painter, st: &mut SkySt
     } else if t_now - st.hints_t0 > 10.0 {
         vec![("?", "atalhos")]
     } else {
-        vec![("arraste", "gira a galáxia"), ("roda", "zoom"), ("clique", "traz os parceiros"), ("O", "constelações"), ("?", "mais atalhos")]
+        vec![("arraste", "gira a galáxia"), ("roda", "zoom"), ("clique", "quem joga junto"), ("O", "constelações"), ("?", "mais atalhos")]
     };
     // Fundo escuro atrás das teclas e da frase: estrelas passam por aqui quando a câmera chega perto.
     let (under_keys, under_text) = (p.add(egui::Shape::Noop), p.add(egui::Shape::Noop));
@@ -132,12 +144,12 @@ pub(super) fn galaxy_footer(ui: &mut egui::Ui, p: &egui::Painter, st: &mut SkySt
     // Celular: a frase divide a linha com o zoom.
     let what = match (focus, theme::compact(ui.ctx())) {
         (None, _) => mean.to_string(),
-        (Some((name, true, false)), true) => format!("Perto: quem joga com {name}"),
-        (Some((name, true, true)), true) => format!("Perto: gasta o mesmo que {name}"),
+        (Some((name, true, false)), true) => format!("Fios: quem joga com {name}"),
+        (Some((name, true, true)), true) => format!("Fios: gasta o mesmo que {name}"),
         (Some((name, false, false)), true) => format!("Sem guias com {name}"),
         (Some((name, false, true)), true) => format!("Sem materiais com {name}"),
-        (Some((name, true, false)), false) => format!("Nos anéis de dentro: quem mais divide guias com {name}"),
-        (Some((name, true, true)), false) => format!("Nos anéis de dentro: quem mais gasta os mesmos materiais que {name}"),
+        (Some((name, true, false)), false) => format!("Fios de luz: quem joga com {name}. Mais grosso, mais guias em comum"),
+        (Some((name, true, true)), false) => format!("Fios de luz: quem gasta os mesmos materiais que {name}. Mais grosso, mais materiais em comum"),
         (Some((name, false, false)), false) => format!("Nenhum guia desta biblioteca põe {name} num time com mais alguém"),
         (Some((name, false, true)), false) => format!("Ninguém desta biblioteca gasta quase os mesmos materiais que {name}"),
     };

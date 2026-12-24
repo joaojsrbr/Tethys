@@ -1,9 +1,5 @@
-//! A poeira do Céu na GPU, em dois desenhos:
-//!
-//! - **Emblema** ([`emblems`]): cada grão lê um ponto do emblema de uma região e viaja da estrela-guia até
-//!   o lugar dele, onde fica cintilando.
-//! - **Enxame** ([`swarm`]): poeira solta em volta de pontos do céu, do jeito de cada elemento (os climas,
-//!   os rastros da Galáxia).
+//! A poeira do Céu na GPU: os emblemas ([`emblems`]). Cada grão lê um ponto do emblema de uma região e
+//! viaja da estrela-guia até o lugar dele, onde fica cintilando.
 //!
 //! A placa calcula cada grão sozinha a partir do número dele: nada é guardado entre os quadros, e o
 //! processador só manda uma dúzia de números. Se o shader não compilar, só a poeira some (`ready()`
@@ -19,46 +15,9 @@ use std::sync::{Arc, Mutex};
 static BROKEN: AtomicBool = AtomicBool::new(false);
 static DUST: Mutex<Option<Dust>> = Mutex::new(None);
 
-/// Pontos por chamada do enxame (tamanho dos vetores no shader).
-const HOSTS: usize = 48;
-
 /// A placa desenha poeira (ou ainda não foi testada).
 pub fn ready() -> bool {
     super::ready() && !BROKEN.load(Ordering::Relaxed)
-}
-
-/// O jeito de se mover da poeira de cada elemento.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum Kind {
-    /// Sem elemento: só deriva.
-    #[default]
-    Plain = 0,
-    /// Cristais que caem devagar.
-    Glacio = 1,
-    /// Brasas que sobem.
-    Fusion = 2,
-    /// Saltos em arco.
-    Electro = 3,
-    /// Redemoinho.
-    Aero = 4,
-    /// Raios retos.
-    Spectro = 5,
-    /// Puxada para dentro.
-    Havoc = 6,
-}
-
-impl Kind {
-    pub fn of(key: &str) -> Kind {
-        match key {
-            "glacio" => Kind::Glacio,
-            "fusion" => Kind::Fusion,
-            "electro" => Kind::Electro,
-            "aero" => Kind::Aero,
-            "spectro" => Kind::Spectro,
-            "havoc" => Kind::Havoc,
-            _ => Kind::Plain,
-        }
-    }
 }
 
 /// Um emblema feito de poeira.
@@ -80,17 +39,6 @@ pub struct Emblem {
     pub t: f32,
 }
 
-/// Um punhado de poeira num ponto do céu.
-#[derive(Clone, Copy)]
-pub struct Host {
-    pub at: Pos2,
-    pub radius: f32,
-    /// Para onde a poeira fica para trás (o rastro), em pontos.
-    pub tail: Vec2,
-    pub color: Color32,
-    pub kind: Kind,
-}
-
 /// Os emblemas, para `painter.add`, numa chamada só. `rect` é a área da tela em que podem aparecer.
 pub fn emblems(rect: Rect, all: Vec<Emblem>) -> egui::Shape {
     shape(rect, move |d, gl, painter| {
@@ -98,15 +46,6 @@ pub fn emblems(rect: Rect, all: Vec<Emblem>) -> egui::Shape {
             if let Some(tex) = painter.texture(f.texture) {
                 unsafe { d.emblem(gl, rect, f, tex) }
             }
-        }
-    })
-}
-
-/// O enxame, para `painter.add`: `per` grãos em cada ponto.
-pub fn swarm(rect: Rect, hosts: Vec<Host>, per: u32, t: f32) -> egui::Shape {
-    shape(rect, move |d, gl, _| {
-        for h in hosts.chunks(HOSTS) {
-            unsafe { d.swarm(gl, rect, h, per, t) }
         }
     })
 }
@@ -137,7 +76,6 @@ fn shape(rect: Rect, f: impl Fn(&Dust, &glow::Context, &egui_glow::Painter) + Se
 
 struct Dust {
     emblem: glow::Program,
-    swarm: glow::Program,
     vao: glow::VertexArray,
     quad: glow::Buffer,
 }
@@ -208,91 +146,6 @@ void main() {
 }
 ";
 
-/// Poeira em volta de cada ponto, com o jeito do elemento, e o rastro que ela deixa.
-const SWARM_VS: &str = "
-ATTR vec2 a_corner;
-VARY vec2 v_c;
-VARY vec4 v_col;
-VARY float v_cut;
-uniform vec4 u_at[48];
-uniform vec4 u_how[48];
-uniform vec4 u_ink[48];
-uniform float u_n;
-uniform float u_t;
-void main() {
-    int host = gl_InstanceID % int(u_n + 0.5);
-    uint n = uint(gl_InstanceID);
-    float f = float(gl_InstanceID);
-    float a = rnd(n), b = rnd(n + 1000003u), c = rnd(n + 2000029u);
-    vec4 at = u_at[host];
-    vec4 how = u_how[host];
-    vec4 ink = u_ink[host];
-    int kind = int(how.z + 0.5);
-    float life = fract(u_t * (0.16 + 0.16 * a) + b * 9.0);
-    float r = at.z;
-    float ang = a * 2.0 * PI;
-    vec2 axis = vec2(1.0, 0.0);
-    vec2 grow = vec2(1.0);
-    vec2 o;
-    float hot = 0.0;
-    if (kind == 1) {
-        o = vec2((a - 0.5) * 2.0 * r + sin(u_t * 0.8 + f) * r * 0.08, (life * 2.0 - 1.0) * r);
-        float th = u_t * (0.4 + c) + f;
-        axis = vec2(cos(th), sin(th));
-    } else if (kind == 2) {
-        o = vec2((a - 0.5) * 1.5 * r * (1.0 - 0.45 * life) + sin(u_t * 2.0 + f) * r * 0.08, (1.0 - life * 2.0) * r);
-        hot = 1.0 - life;
-        axis = vec2(0.0, 1.0);
-        grow = vec2(1.7, 1.0);
-    } else if (kind == 3) {
-        // Um arco por punhado de grãos: todos no mesmo traço, que pula de lugar.
-        uint bolt = n / 480u;
-        float beat = floor(u_t * 2.6 + float(bolt % 5u) * 0.37);
-        uint seed = bolt * 13u + uint(host) * 7919u + uint(beat) * 104729u;
-        float g0 = rnd(seed) * 2.0 * PI, g1 = g0 + 0.7 + 1.3 * rnd(seed + 5u);
-        vec2 p0 = vec2(cos(g0), sin(g0)) * r * (0.35 + 0.6 * rnd(seed + 9u)), p1 = vec2(cos(g1), sin(g1)) * r * (0.35 + 0.6 * rnd(seed + 11u));
-        vec2 side = normalize(vec2(-(p1 - p0).y, (p1 - p0).x) + 0.001);
-        float jag = rnd(seed + 17u + uint(floor(a * 7.0))) - 0.5;
-        o = mix(p0, p1, a) + side * (jag * 0.20 * r + sin(a * PI) * 0.16 * r);
-        float since = fract(u_t * 2.6 + float(bolt % 5u) * 0.37);
-        life = 0.5; hot = 1.0;
-        ink.a *= exp(-since * 5.0) * 1.5;
-        axis = normalize(p1 - p0 + 0.001);
-        grow = vec2(3.0, 0.8);
-    } else if (kind == 4) {
-        float rad = r * (0.25 + 0.75 * c);
-        float th = ang + u_t * 1.5 / (0.35 + c);
-        o = vec2(cos(th), sin(th) * 0.55) * rad;
-        axis = normalize(vec2(-sin(th), cos(th) * 0.55));
-        grow = vec2(3.2, 0.8);
-        life = 0.5;
-    } else if (kind == 5) {
-        float th = floor(a * 12.0) / 12.0 * 2.0 * PI + 0.13 + u_t * 0.03;
-        axis = vec2(cos(th), sin(th));
-        o = axis * r * (0.15 + 0.95 * life) + vec2(-axis.y, axis.x) * (c - 0.5) * r * 0.05;
-        grow = vec2(6.0, 0.7);
-        hot = 0.4;
-    } else if (kind == 6) {
-        float th = ang + life * life * 2.4;
-        o = vec2(cos(th), sin(th)) * r * (1.0 - life * 0.9);
-        axis = normalize(o + 0.001);
-        grow = vec2(1.0 + 2.0 * life, 1.0);
-    } else {
-        o = vec2(cos(ang), sin(ang)) * r * sqrt(c) + vec2(sin(u_t * 0.7 + f), cos(u_t * 0.6 + f)) * r * 0.06;
-    }
-    float behind = c * c;
-    vec2 p = at.xy + o * (1.0 - 0.45 * behind * step(1.0, dot(how.xy, how.xy))) + how.xy * behind;
-    float al = ink.a * sin(clamp(life, 0.02, 0.98) * PI) * (0.35 + 0.65 * b) * (1.0 - 0.75 * behind * step(1.0, dot(how.xy, how.xy)));
-    vec3 col = mix(ink.rgb, vec3(1.0), hot * 0.45);
-    v_c = a_corner;
-    v_cut = kind == 1 ? 1.0 : 0.0;
-    v_col = vec4(col * al, 0.0);
-    float s = 0.55 + 0.95 * c * c * c + how.w;
-    vec2 q = axis * a_corner.x * s * grow.x + vec2(-axis.y, axis.x) * a_corner.y * s * grow.y;
-    gl_Position = to_ndc(p + q);
-}
-";
-
 impl Dust {
     unsafe fn new(gl: &glow::Context) -> Result<Self, String> {
         unsafe {
@@ -302,13 +155,12 @@ impl Dust {
             }
             let vs = |s: &str| format!("{RANDOM}{s}");
             let emblem = compile(gl, v, &vs(EMBLEM_VS), GRAIN_FS, &["a_corner"])?;
-            let swarm = compile(gl, v, &vs(SWARM_VS), GRAIN_FS, &["a_corner"])?;
             let vao = gl.create_vertex_array()?;
             let quad = gl.create_buffer()?;
             gl.bind_buffer(glow::ARRAY_BUFFER, Some(quad));
             gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, &bytes(&[-1.0, -1.0, 1.0, -1.0, -1.0, 1.0, 1.0, 1.0]), glow::STATIC_DRAW);
             gl.bind_buffer(glow::ARRAY_BUFFER, None);
-            Ok(Self { emblem, swarm, vao, quad })
+            Ok(Self { emblem, vao, quad })
         }
     }
 
@@ -352,31 +204,6 @@ impl Dust {
             one(gl, p, "u_t", f.t);
             one(gl, p, "u_alpha", f.alpha);
             gl.draw_arrays_instanced(glow::TRIANGLE_STRIP, 0, 4, (cols * rows) as i32);
-            self.end(gl);
-        }
-    }
-
-    unsafe fn swarm(&self, gl: &glow::Context, rect: Rect, hosts: &[Host], per: u32, t: f32) {
-        if hosts.is_empty() || per == 0 {
-            return;
-        }
-        let (mut at, mut how, mut ink) = ([0.0f32; HOSTS * 4], [0.0f32; HOSTS * 4], [0.0f32; HOSTS * 4]);
-        for (i, h) in hosts.iter().enumerate() {
-            let k = i * 4;
-            at[k..k + 4].copy_from_slice(&[h.at.x, h.at.y, h.radius, 0.0]);
-            // Nuvens grandes (os climas) pedem grãos um pouco maiores.
-            how[k..k + 4].copy_from_slice(&[h.tail.x, h.tail.y, h.kind as u8 as f32, (h.radius / 260.0).min(0.7)]);
-            ink[k..k + 4].copy_from_slice(&rgba(h.color));
-        }
-        unsafe {
-            let p = self.swarm;
-            self.begin(gl, p, rect);
-            gl.uniform_4_f32_slice(gl.get_uniform_location(p, "u_at[0]").as_ref(), &at);
-            gl.uniform_4_f32_slice(gl.get_uniform_location(p, "u_how[0]").as_ref(), &how);
-            gl.uniform_4_f32_slice(gl.get_uniform_location(p, "u_ink[0]").as_ref(), &ink);
-            one(gl, p, "u_n", hosts.len() as f32);
-            one(gl, p, "u_t", t);
-            gl.draw_arrays_instanced(glow::TRIANGLE_STRIP, 0, 4, (hosts.len() as u32 * per) as i32);
             self.end(gl);
         }
     }

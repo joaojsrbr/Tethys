@@ -165,7 +165,7 @@ pub(super) fn weigh(cx: &Ctx, lib: &Library, lens: Lens, fd: &Data, graph: &Syne
         .zip(ws)
         .map(|(r, w)| {
             let guides = guides(r.id);
-            Mass { id: r.id, w: if by == Lens::None { guides } else { w }, guides, rarity: r.rarity, order: r.source_order }
+            Mass { id: r.id, w: if by == Lens::None { guides } else { w }, guides, rarity: r.rarity, order: r.source_order, arm: lib.elements.iter().position(|e| e.id == r.element_id).unwrap_or(0) }
         })
         .collect();
     let items = if lens == Lens::Prep { shared_items(cx, lib) } else { vec![] };
@@ -189,7 +189,7 @@ fn shared_items(cx: &Ctx, lib: &Library) -> Vec<(u32, u32, u32)> {
     out
 }
 
-/// Por que esta estrela está neste anel, em poucas palavras (o cartão junto do mouse).
+/// Por que esta estrela está a essa distância do centro, em poucas palavras (o cartão junto do mouse).
 pub(super) fn weight_line(fd: &Data, w: &Weights, r: &Resonator, m: &Mass, place: usize, by_guides: bool) -> String {
     let nth = |s: String| format!("{s} · {place}º em peso");
     match w.by {
@@ -207,19 +207,19 @@ pub(super) fn weight_line(fd: &Data, w: &Weights, r: &Resonator, m: &Mass, place
 }
 
 /// O que a distância ao centro quer dizer agora, em uma linha.
-pub(super) fn rings_mean(w: &Weights, by_guides: bool, compact: bool) -> &'static str {
+pub(super) fn arms_mean(w: &Weights, by_guides: bool, compact: bool) -> &'static str {
     match (w.by, compact) {
-        (Lens::Times, false) => "De dentro para fora: quem entra nos times de mais gente",
+        (Lens::Times, false) => "Um braço por elemento. Maior e mais perto do centro: entra nos times de mais gente",
         (Lens::Times, true) => "Perto: entra em mais times",
-        (Lens::Mine, false) => "De dentro para fora: mais cópias. Quem falta fica nos anéis de fora",
+        (Lens::Mine, false) => "Um braço por elemento. Maior e mais perto do centro: mais cópias. Quem falta fica na ponta",
         (Lens::Mine, true) => "Perto: mais cópias",
-        (Lens::Now, false) => "De dentro para fora: em banner, os próximos e quem ganhou guias",
+        (Lens::Now, false) => "Um braço por elemento. Do centro para a ponta: em banner, os próximos e quem ganhou guias",
         (Lens::Now, true) => "Perto: em banner",
-        (Lens::Prep, false) => "De dentro para fora: quem mais gasta os materiais dos seus planos",
+        (Lens::Prep, false) => "Um braço por elemento. Maior e mais perto do centro: gasta mais materiais dos seus planos",
         (Lens::Prep, true) => "Perto: gasta o que você junta",
-        (Lens::None, false) if by_guides => "De dentro para fora: mais guias oficiais com time",
+        (Lens::None, false) if by_guides => "Um braço por elemento. Maior e mais perto do centro: mais guias oficiais com time",
         (Lens::None, true) if by_guides => "Mais guias, mais perto",
-        (Lens::None, false) => "De dentro para fora: raridade e lançamento (esta biblioteca não tem guias)",
+        (Lens::None, false) => "Um braço por elemento. Do centro para a ponta: raridade e lançamento (esta biblioteca não tem guias)",
         (Lens::None, true) => "Por raridade e lançamento",
     }
 }

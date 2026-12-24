@@ -205,14 +205,14 @@ impl Palco {
         self.st.fib.view().at(Vec2::ZERO, 0.0).0
     }
 
-    /// Uma estrela do anel `ring` da Galáxia que o mouse alcança (nada por cima dela).
-    fn on_ring(&self, ring: usize) -> u32 {
+    /// Uma estrela da Galáxia que o mouse alcança (nada por cima dela), a partir da `rank` em peso.
+    fn on_arm(&self, rank: usize) -> u32 {
         let f = &self.st.fib;
         let v = f.view();
         let at = |i: usize| v.at(f.orbs[i].p, 0.0).0;
         let gap = if f.small { 18.0 } else { 40.0 };
         let free = |i: &usize| (0..f.orbs.len()).all(|j| j == *i || !f.orbs[j].live() || at(j).distance(at(*i)) > gap) && !self.st.blocked.iter().any(|b| b.expand(30.0).contains(at(*i)));
-        let i = (0..f.orbs.len()).filter(|i| f.ring(*i) == Some(ring)).find(free).expect("estrela livre no anel");
+        let i = (rank..f.orbs.len()).filter(|i| f.orbs[*i].live()).find(free).expect("estrela livre no braço");
         f.orbs[i].m.id
     }
 
@@ -525,32 +525,51 @@ fn palco_galaxia_responde_a_mao_e_devolve_o_ceu_igual() {
     let mut p = Palco::new(1440.0, 900.0);
     let (cam, before) = ((p.st.zoom, p.st.pan), p.all());
     p.galaxy();
-    assert!(p.st.fib.orbs.iter().all(|o| o.live()), "todas nos anéis");
+    assert!(p.st.fib.orbs.iter().all(|o| o.live()), "todas nos braços");
 
-    // Clique: a estrela escolhida, com os parceiros nos anéis de dentro. Esc desfaz.
-    let id = p.on_ring(3);
+    // Clique: a estrela escolhida, e ninguém muda de lugar. Esc desfaz.
+    let id = p.on_arm(18);
+    let seats: Vec<_> = p.st.fib.orbs.iter().map(|o| o.seat).collect();
     p.click(p.at(id), 1);
     p.run(2.0);
     assert_eq!(p.st.sel, Some(id));
-    let f = p.st.fib.index(id).unwrap();
-    assert_eq!((p.st.fib.focus, p.st.fib.ring(f)), (Some(f), Some(0)));
-    let first = p.st.fib.partners(f).next().map(|x| x.0);
-    assert!(first.is_none_or(|j| p.st.fib.ring(j) == Some(0)), "o parceiro mais forte fica no mesmo anel");
+    assert_eq!(p.st.fib.focus, p.st.fib.index(id));
+    assert!(p.st.fib.orbs.iter().zip(&seats).all(|(o, s)| o.seat == *s), "a galáxia é um mapa: escolher não embaralha");
     p.key(Key::Escape);
     p.run(2.0);
     assert_eq!((p.st.sel, p.st.fib.focus), (None, None));
 
-    // Arremesso para o vazio: volta ao anel, ninguém entra no buraco negro.
-    let id = p.on_ring(4);
+    // O nome de um braço: um clique o deixa aceso, Esc apaga.
+    let mut lit = 0;
+    for arm in 0..p.st.fib.arms.len() {
+        p.mouse(pos2(-1.0, -1.0));
+        p.run(1.0);
+        let line = p.st.fib_hand.names_of_arms().swap_remove(arm);
+        if line.is_empty() {
+            continue;
+        }
+        p.click(line[line.len() / 2], 1);
+        p.run(0.2);
+        assert_eq!(p.st.fib_hand.pin, Some(p.st.fib.arms[arm]), "{arm}: {:?}", line[line.len() / 2]);
+        lit += 1;
+    }
+    assert!(lit >= 4, "quase todo braço tem o nome à vista: {lit}");
+    p.mouse(pos2(-1.0, -1.0));
+    p.key(Key::Escape);
+    p.run(1.0);
+    assert!(p.st.fib_hand.pin.is_none());
+
+    // Arremesso para o vazio: volta ao braço, ninguém entra no buraco negro.
+    let id = p.on_arm(31);
     let from = p.at(id);
     let out = from + (from - p.core()).normalized() * 60.0;
     p.flick(from, out);
     p.run(6.0);
     let i = p.st.fib.index(id).unwrap();
-    assert!(p.st.fib.settled(i) > 0.9 && p.st.swallowed.is_empty(), "volta ao anel");
+    assert!(p.st.fib.settled(i) > 0.9 && p.st.swallowed.is_empty(), "volta ao braço");
 
     // Até o buraco negro: ela entra, sozinha. O clique no ponto dela no disco devolve.
-    let id = p.on_ring(4);
+    let id = p.on_arm(31);
     let i = p.st.fib.index(id).unwrap();
     p.drag(p.at(id), p.core());
     p.run(2.0);
@@ -649,7 +668,7 @@ fn palco_galaxia_troca_de_arranjo_a_qualquer_hora() {
         p.run(6.0);
         assert_eq!(p.st.fib.stage, fib::Stage::On);
         // Uma estrela pedida pela busca, e o filtro que a tira de cena.
-        let id = p.on_ring(2);
+        let id = p.on_arm(10);
         p.st.fly = Some(id);
         p.run(2.0);
         assert_eq!(p.st.fib.focus, p.st.fib.index(id));
@@ -674,7 +693,7 @@ fn palco_galaxia_com_reduzir_movimento_fica_parada() {
     let a = p.all();
     p.run(3.0);
     assert_eq!(a, p.all(), "nada se mexe sozinho");
-    let id = p.on_ring(3);
+    let id = p.on_arm(18);
     p.click(p.at(id), 1);
     // A galáxia dá lugar à figura de quem foi escolhido.
     p.run(1.0);
@@ -788,7 +807,8 @@ fn palco_a_roda_desce_as_tres_alturas_e_volta() {
                 }
             }
             let mid = Rect::from_points(&at).center();
-            assert!(mid.distance(p.plot().center()) < 70.0, "{w} {g}: ela fica no meio do quadro: {:?}, com {at:?} em {:?}, zoom {} de {}, {:?}", mid - p.plot().center(), p.plot(), p.st.zoom, p.st.zoom_t, p.st.pan_t);
+            // O quadro medido antes: com o aro aberto, as vizinhas que saem de cima dele enganam a medida.
+            assert!(mid.distance(wide.center()) < 70.0, "{w} {g}: ela fica no meio do quadro: {:?}, com {at:?} em {wide:?}, zoom {} de {}, {:?}", mid - wide.center(), p.st.zoom, p.st.zoom_t, p.st.pan_t);
             // Atravessar não troca a figura; parar em alguém, sim. (Ao chegar, quem está ao lado é a guia,
             // ou quem ficou debaixo do mouse.)
             let first = p.st.cast.id().unwrap();
@@ -970,7 +990,7 @@ fn palco_rolar_no_aro_entra_no_sistema_dessa_pessoa() {
 fn palco_galaxia_sistema_e_ficha() {
     let mut p = Palco::new(1440.0, 900.0);
     p.galaxy();
-    let id = p.on_ring(2);
+    let id = p.on_arm(10);
     p.click(p.at(id), 1);
     p.run(1.5);
     // Uma rolada sem fim pousa no sistema inteiro, sem passar para os planetas.
