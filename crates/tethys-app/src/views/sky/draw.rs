@@ -151,6 +151,29 @@ pub(super) fn pair_bend(a: u32, b: u32) -> f32 {
     if a < b { s } else { -s }
 }
 
+/// Tem mais texto rolando para cima ou para baixo: a borda se desfaz na cor do fundo, sem corte seco.
+pub(super) fn soft_edges<R>(p: &egui::Painter, out: &egui::scroll_area::ScrollAreaOutput<R>, fill: Color32) {
+    let (r, off) = (out.inner_rect, out.state.clamped_offset().y);
+    let left = out.content_size.y - r.height() - off;
+    let h = 22.0_f32.min(r.height() / 3.0);
+    let side = |edge: f32, inner: f32, more: f32| {
+        let k = (more / h).clamp(0.0, 1.0);
+        if k <= 0.0 {
+            return;
+        }
+        let mut m = egui::Mesh::default();
+        for (y, c) in [(edge, with_alpha(fill, k)), (inner, with_alpha(fill, 0.0))] {
+            m.colored_vertex(pos2(r.left(), y), c);
+            m.colored_vertex(pos2(r.right(), y), c);
+        }
+        m.add_triangle(0, 1, 2);
+        m.add_triangle(1, 2, 3);
+        p.add(m);
+    };
+    side(r.top(), r.top() + h, off);
+    side(r.bottom(), r.bottom() - h, left);
+}
+
 /// Vidro dos controles flutuantes.
 pub(super) fn glass() -> egui::Frame {
     egui::Frame::new()

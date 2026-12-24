@@ -7,17 +7,17 @@
 //! - **Linha do tempo**: → ordem na fonte (aproxima o lançamento), ↕ elemento;
 //! - **Elementos**: um aglomerado por elemento, em espiral do primeiro ao mais recente.
 //!
-//! Camadas desenham as relações da estrela em foco, todas de dado real, **uma ligação por par**
-//! (equipe, quem leva, armas e farm do mesmo par viram um arco só, com o rótulo somando os papéis):
-//! Equipe, Quem leva, Armas (as recomendadas orbitam a estrela como planetas), Farm em comum e
-//! Favoritos. Shift+clique traça a rota de sinergia entre duas estrelas.
+//! Quatro lentes (ver `lens`) escolhem a pergunta que o céu responde. As relações da estrela em foco
+//! são todas de dado real, **uma ligação por par** (equipe, quem leva, armas e farm do mesmo par viram
+//! um arco só, com o rótulo somando os papéis). Shift+clique traça a rota de sinergia entre duas
+//! estrelas.
+//!
+//! Quem está em foco mora na própria estrela (ver `cast`): o aro dela se abre e a pessoa sai de dentro.
+//! Chegando perto, o mesmo aro deita e vira a primeira órbita do sistema (ver `system` e `rings`).
 //!
 //! Movimento: entrada com uma varredura de calibração que acende as estrelas do centro para fora;
 //! voo entre arranjos; luzes correndo nos arcos da estrela selecionada. Parado, sem estrela
 //! selecionada, o céu não pede quadros.
-//!
-//! A barra lateral mostra o "Observatório" (mini-mapa, foco e camadas) a partir de
-//! [`SkyCard`], publicado aqui a cada quadro; o que o usuário faz nele volta por [`SkyCmd`].
 
 use super::*;
 use crate::app::{Action, Call, Ctx, Store, View};
@@ -28,6 +28,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::Arc;
 
 mod ambience;
+mod ascent;
 mod astrolabe;
 mod canvas;
 mod cast;
@@ -47,14 +48,17 @@ mod gravity;
 mod heights;
 mod hud;
 mod inspector;
+mod layers;
+mod lens;
 pub mod link;
+mod map;
+mod menu;
 mod meta;
 #[cfg(test)]
 mod palco;
 mod pieces;
 mod relations;
 mod rings;
-mod split;
 mod synergy;
 mod system;
 
@@ -62,8 +66,10 @@ use ambience::*;
 use canvas::*;
 use draw::*;
 use footer::*;
+pub use hud::chrome;
 use hud::*;
 use inspector::*;
+use lens::Lens;
 use pieces::*;
 use relations::*;
 pub use synergy::{constellations, emblem_texture, Constellation, Synergy};
@@ -94,9 +100,7 @@ const TEAM2: Color32 = Color32::from_rgb(0xC4, 0xB5, 0xFD);
 /// Cor da rota entre duas estrelas.
 const ROUTE: Color32 = Color32::from_rgb(0x5E, 0xEA, 0xD4);
 
-const CARD_ID: &str = "sky_card";
-const CMD_ID: &str = "sky_cmd";
-
+/// O que o céu sabe desenhar. As lentes escolhem o que se vê (ver `lens`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Layer {
     /// Teia de sinergia: as ligações de fundo do grafo, o tamanho por centralidade e os mais
@@ -142,8 +146,6 @@ const PRE_MINE_LAYERS: usize = 10;
 const PRE_FEAT_LAYERS: usize = 11;
 /// Velocidades das Órbitas (multiplicador, rótulo).
 const ORBIT_SPEEDS: [(f32, &str); 3] = [(1.0, "1×"), (2.0, "2×"), (4.0, "4×")];
-/// Camadas do grupo "Céu" (o que o céu desenha); as demais são relações da estrela em foco.
-pub const SKY_LAYERS: usize = 10;
 /// Camadas antes das Órbitas.
 const PRE_ORBIT_LAYERS: usize = 9;
 /// Camadas que existiam antes de Sinergia, Constelações e Céu vivo virarem camadas.
@@ -153,70 +155,6 @@ const PRE_HOLE_LAYERS: usize = 8;
 
 impl Layer {
     pub const ALL: [Layer; N_LAYERS] = [Layer::Synergy, Layer::Constellations, Layer::Ambience, Layer::BlackHole, Layer::Orbits, Layer::Meteors, Layer::Horizon, Layer::Fog, Layer::Belt, Layer::Trend, Layer::Team, Layer::Calls, Layer::Weapons, Layer::Farm, Layer::Favorites, Layer::Mine, Layer::Builds];
-    pub fn label(self) -> &'static str {
-        match self {
-            Layer::Synergy => "Sinergia",
-            Layer::Constellations => "Constelações",
-            Layer::Ambience => "Céu vivo",
-            Layer::BlackHole => "Buraco negro",
-            Layer::Orbits => "Órbitas",
-            Layer::Meteors => "Meteoros",
-            Layer::Horizon => "Banners",
-            Layer::Fog => "Névoa",
-            Layer::Belt => "Cinturão",
-            Layer::Trend => "Em alta",
-            Layer::Team => "Equipe",
-            Layer::Calls => "Outros times",
-            Layer::Weapons => "Armas",
-            Layer::Farm => "Farm em comum",
-            Layer::Favorites => "Favoritos",
-            Layer::Mine => "Meus times",
-            Layer::Builds => "Mesma build",
-        }
-    }
-    fn hint(self) -> &'static str {
-        match self {
-            Layer::Synergy => "Teia de sinergia: quem aparece junto nos mesmos guias (cosseno: guias juntos ÷ √(guias de cada um)). Liga as linhas de fundo, o tamanho por centralidade (PageRank, ◆) e os mais ligados. Desligue tudo para um céu limpo, só com as constelações.",
-            Layer::Constellations => "Facções do jogo (a Afiliação do perfil oficial) como constelações: cada uma na sua região, traço curto entre vizinhas (árvore mínima), névoa e o nome da facção. ✦ = as 3 maiores. Com uma estrela em foco e a Equipe ligada, surgem as Constelações do Sentinela: o Time 1 e o Time 2 dela, unindo as facções de onde vêm. Clique no nome para voar até lá.",
-            Layer::Ambience => "Via Láctea ao fundo, estrelas cintilando e, de tempos em tempos, uma estrela cadente que cai em alguém de verdade.",
-            Layer::BlackHole => "O buraco negro do centro passa a engolir. No Céu, arraste uma constelação até ele e ela entra inteira; segurando Ctrl, vai só a estrela que você pegou. Em Elementos, entra uma estrela de cada vez. Clique num ponto do disco para devolver e dê um duplo clique no buraco para devolver tudo. Quem não tem laço nenhum nos guias (ninguém leva para o time) já orbita o disco. Segure B para uma lente gravitacional no cursor.",
-            Layer::Orbits => "Tudo gira devagar em volta do buraco negro do centro. No Céu, cada constelação gira rígida em volta da estrela-guia e orbita o centro. Em Elementos, cada aglomerado faz o mesmo giro. Indisponível na Linha do tempo. Desligue para o céu parado.",
-            Layer::Meteors => "As 5★ de personagem do seu histórico de convocações (a conta importada por último no Convene): um anel por cópia e uma rachadura se alguma veio de 50/50 perdido. \"Reviver convocações\", na barra de baixo, toca o histórico em ordem, um meteoro por 5★.",
-            Layer::Horizon => "A agenda de banners do Convene: halo pulsando em quem está em banner agora (com a data de fim), anel girando e contagem em quem já tem banner marcado, cauda apagada em quem espera reprise. Só 5★ em destaque têm data.",
-            Layer::Fog => "Névoa sobre quem você ainda não tem (histórico de convocações, Rover e as marcações em Equipes). Quem chegou desde a última visita ao céu estoura numa supernova.",
-            Layer::Belt => "Os materiais específicos dos seus planos de farm marcados giram em volta do céu, com um fio até cada Resonator dos planos que os gasta. Passe o mouse num material para ver todo mundo que o usa.",
-            Layer::Trend => "Quanto cada Resonator ganhou ou perdeu em guias com time desde o sync anterior. Precisa de dois syncs guardados; o primeiro só tira o retrato.",
-            Layer::Team => "Constelações do Sentinela da estrela em foco: Time 1 (guia oficial mais curtido) e Time 2 (o guia mais curtido com outros titulares), cada um como uma figura de três estrelas. Tracejado: alternativas de cada vaga.",
-            Layer::Calls => "Todos os times de outros Resonators (guias oficiais) em que a estrela em foco entra. Arco cheio: no time do guia mais curtido, com o colega de vaga ligado por um fio; tracejado: só em outros guias.",
-            Layer::Weapons => "As armas recomendadas pelo jogo orbitam a estrela como planetas; as linhas vão a quem tem armas recomendadas em comum.",
-            Layer::Farm => "Quem gasta os mesmos materiais específicos de ascensão e habilidades. Materiais que mais de um terço dos Resonators usam ficam de fora.",
-            Layer::Favorites => "Apaga o céu e deixa acesos só os seus favoritos.",
-            Layer::Mine => "Deixa acesos só os Resonators que você tem (histórico de convocações, Rover e as suas marcações em Equipes) e desenha os times montados em Equipes: linha cheia entre quem você tem, tracejada até quem falta.",
-            Layer::Builds => "Quem usa o mesmo eco principal ou a mesma sonata de 5 peças na build do guia (a formação principal) da estrela em foco. Linha cheia: divide os dois; tracejada: só um. Quem não tem build no guia fica de fora.",
-        }
-    }
-    /// Uma linha sobre o que a camada desenha (no menu Camadas; o texto inteiro fica no hover).
-    fn short(self) -> &'static str {
-        match self {
-            Layer::Synergy => "Linhas de quem aparece junto nos guias",
-            Layer::Constellations => "Facções do jogo como constelações",
-            Layer::Ambience => "Via Láctea, cintilação e estrelas cadentes",
-            Layer::BlackHole => "O centro engole o que você arrasta até ele",
-            Layer::Orbits => "O céu gira em volta do centro",
-            Layer::Meteors => "Suas 5★ convocadas, como crateras",
-            Layer::Horizon => "Quem está ou vai entrar em banner",
-            Layer::Fog => "Névoa em quem você não tem",
-            Layer::Belt => "Materiais dos seus planos de farm",
-            Layer::Trend => "Guias ganhos desde o sync anterior",
-            Layer::Team => "Time 1 e Time 2 dos guias oficiais",
-            Layer::Calls => "Times de outros em que ela entra",
-            Layer::Weapons => "Armas recomendadas, como planetas",
-            Layer::Farm => "Quem gasta os mesmos materiais",
-            Layer::Favorites => "Deixa acesos só os seus favoritos",
-            Layer::Mine => "Quem você tem e os seus times",
-            Layer::Builds => "Mesmo eco principal ou sonata no guia",
-        }
-    }
     pub fn color(self) -> Color32 {
         match self {
             Layer::Synergy => SYN,
@@ -270,7 +208,7 @@ impl Mode {
     }
     fn hint(self) -> &'static str {
         match self {
-            Mode::Synergy => "Cada facção do jogo ocupa uma região do céu, com quem anda junto nos guias mais perto. Ligue a camada Sinergia para ver a teia por trás. Arraste com o botão direito para inclinar: quem tem mais guias sobe. A tecla O troca as constelações pela Galáxia, em que todos orbitam o buraco negro.",
+            Mode::Synergy => "Cada facção do jogo ocupa uma região do céu, com quem anda junto nos guias mais perto. A lente Times mostra a teia por trás. Arraste com o botão direito para inclinar: quem tem mais guias sobe. A tecla O troca as constelações pela Galáxia, em que todos orbitam o buraco negro.",
             Mode::Timeline => "Horizontal = ordem na fonte (aproxima o lançamento); vertical = elemento.",
             Mode::Elements => "Um aglomerado por elemento, em espiral do primeiro (centro) ao mais recente (borda). Arraste com o botão direito para inclinar: quem tem mais guias sobe.",
             Mode::Galaxy => "Suas convocações em espiral: um braço por banner, do primeiro tiro (centro) ao mais recente (borda). Cada estrela fica onde você a tirou; quem falta, no halo.",
@@ -279,41 +217,8 @@ impl Mode {
 }
 
 // ---------------------------------------------------------------------------
-// Estado, cartão da barra lateral e comandos
+// Estado e preferências
 // ---------------------------------------------------------------------------
-
-/// O que a barra lateral mostra no "Observatório" (publicado a cada quadro pelo céu).
-#[derive(Clone)]
-pub struct SkyCard {
-    pub focus: Option<u32>,
-    pub why: &'static str,
-    /// Estrelas em coordenadas 0–1 do quadro, com a cor e se estão acesas.
-    pub dots: Vec<(Pos2, Color32, bool)>,
-    /// Posição (0–1) e cor da estrela em foco.
-    pub focus_at: Option<(Pos2, Color32)>,
-    /// Parte do quadro visível (0–1).
-    pub view: Rect,
-    pub layers: [bool; N_LAYERS],
-    /// Quantas relações a estrela em foco tem em cada camada.
-    pub counts: [usize; N_LAYERS],
-    pub mode: &'static str,
-    /// Pulso de entrada: origem (0–1), cor e progresso (1 = terminou).
-    pub sweep: (Pos2, Color32, f32),
-    /// Ligações da estrela em foco (0–1, cor da camada), para o mini-mapa.
-    pub links: Vec<(Pos2, Pos2, Color32)>,
-    /// Proporção do quadro do céu (largura / altura), para o mini-mapa não deformar.
-    pub aspect: f32,
-}
-
-/// Pedidos da barra lateral para o céu.
-#[derive(Clone, Copy, Debug)]
-pub enum SkyCmd {
-    Toggle(usize),
-    PanTo(Pos2),
-    Fit,
-    /// Seleciona a estrela e voa até ela (clique no nome de uma constelação).
-    Focus(u32),
-}
 
 /// Aurora do Céu vivo: duas cortinas de luz no alto do céu, ondulando devagar. Cada cortina é uma
 /// faixa de malha com a borda de baixo acesa e a de cima sumindo; dobras de brilho correm ao
@@ -354,22 +259,26 @@ fn aurora(p: &egui::Painter, rect: Rect, pan: Vec2, t: f32, w: f32) {
     }
 }
 
-pub fn card(ctx: &egui::Context) -> Option<SkyCard> {
-    ctx.data(|d| d.get_temp::<SkyCard>(egui::Id::unique(CARD_ID)))
+fn yes() -> bool {
+    true
 }
 
-pub fn send(ctx: &egui::Context, cmd: SkyCmd) {
-    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(CMD_ID), cmd));
-    ctx.request_repaint();
-}
-
-/// Preferências do céu salvas entre sessões: arranjo, barra/painel recolhidos, camadas e filtros.
+/// Preferências do céu salvas entre sessões: arranjo, lente e filtros.
 #[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 struct SkyPrefs {
     mode: u8,
-    hud_min: bool,
-    /// Vec (e não array) para ler as preferências antigas, de 5 camadas e 4 arranjos.
+    /// As camadas de antes das lentes: só se leem, e viram a lente mais parecida com o que difere dela.
+    #[serde(default, skip_serializing)]
     layers: Vec<bool>,
+    #[serde(default)]
+    lens: Option<String>,
+    #[serde(default)]
+    flips: u32,
+    #[serde(default = "yes")]
+    map: bool,
+    /// A pessoa em foco sai de dentro da estrela dela.
+    #[serde(default = "yes")]
+    figure: bool,
     hidden: Vec<u32>,
     rarity: u8,
     /// Estrelas jogadas no buraco negro (escondidas) e esquecidas resgatadas de lá.
@@ -411,8 +320,11 @@ impl SkyState {
     fn prefs(&self) -> SkyPrefs {
         SkyPrefs {
             mode: Mode::ALL.iter().position(|m| *m == self.mode).unwrap_or(0) as u8,
-            hud_min: self.hud_min,
-            layers: self.layers.to_vec(),
+            layers: vec![],
+            lens: Some(self.lens.key().into()),
+            flips: self.flips,
+            map: self.map_on,
+            figure: self.cast.on,
             hidden: self.hidden.clone(),
             rarity: self.rarity,
             swallowed: self.swallowed.clone(),
@@ -434,7 +346,6 @@ impl SkyState {
         let mode = if old { (p.mode as usize).saturating_sub(1) } else { p.mode as usize };
         self.mode = Mode::ALL.get(mode).copied().unwrap_or(Mode::Synergy);
         self.mode_from = self.mode;
-        self.hud_min = p.hud_min;
         self.cast.visit = p.visit;
         self.cast.day = p.cast_day;
         let mut layers = p.layers;
@@ -465,9 +376,13 @@ impl SkyState {
         self.eaten = p.eaten_sets;
         self.galaxy = p.galaxy;
         self.galaxy_day = p.galaxy_day;
-        if layers.len() == N_LAYERS {
-            self.layers.copy_from_slice(&layers);
-        }
+        (self.lens, self.flips) = match p.lens.as_deref().and_then(Lens::of_key) {
+            Some(l) => (l, p.flips),
+            None if layers.len() == N_LAYERS => layers::split(|l| layers[l as usize]),
+            None => (Lens::default(), 0),
+        };
+        self.map_on = p.map;
+        self.cast.on = p.figure;
         self.hidden = p.hidden;
         self.rarity = p.rarity;
     }
@@ -504,8 +419,19 @@ pub struct SkyState {
     alt: heights::Heights,
     /// Zoom infinito: o sistema da estrela (ver `system`).
     sys: system::Sys,
+    /// O pouso de uma rolada no sistema inteiro.
+    land: system::Landing,
     sel: Option<u32>,
-    layers: [bool; N_LAYERS],
+    /// A pergunta que o céu responde (ver `lens`) e quando ela mudou.
+    lens: Lens,
+    lens_t0: f64,
+    /// Camadas trocadas à mão por cima da lente, um bit por camada, e o painel delas (ver `layers`).
+    flips: u32,
+    layers_open: bool,
+    /// O mini-mapa (ver `map`): à vista, o retrato do quadro e o ponto pedido nele.
+    map_on: bool,
+    shot: map::Shot,
+    pan_to: Option<Pos2>,
     query: String,
     mode: Mode,
     mode_from: Mode,
@@ -515,9 +441,9 @@ pub struct SkyState {
     mode_snap: HashMap<u32, Pos2>,
     /// Posição mostrada no quadro anterior (fonte do `mode_snap`).
     last_u: HashMap<u32, Pos2>,
-    /// Quem está em cena: a figura do protagonista ou de quem está em foco (ver `cast`).
+    /// Quem está em cena, dentro da própria estrela (ver `cast`).
     cast: cast::Cast,
-    /// Painel de detalhes da estrela aberto, no lugar da figura.
+    /// Painel de detalhes da estrela aberto.
     details: bool,
     graph: Option<Arc<Synergy>>,
     enter_t: f64,
@@ -562,8 +488,6 @@ pub struct SkyState {
     absent: std::collections::HashSet<u32>,
     /// Astrolábio de times aberto.
     astro: Option<astrolabe::Astro>,
-    /// Céu dividido (lâmina e lente).
-    split: Option<split::Split>,
     ripple: Option<(u32, f64)>,
     /// Rota de sinergia (Shift+clique): de → até.
     route: Option<(u32, u32)>,
@@ -573,7 +497,6 @@ pub struct SkyState {
     rarity: u8,
     /// Centralizar a câmera nesta estrela no próximo quadro.
     fly: Option<u32>,
-    pan_to: Option<Pos2>,
     /// Câmera presa a uma estrela que se move (modo Órbitas): id e deslocamento (em unidades do
     /// céu) do ponto focado em relação a ela. Arrastar ou dar zoom solta.
     follow: Option<(u32, Vec2)>,
@@ -583,8 +506,6 @@ pub struct SkyState {
     weapon: Option<u32>,
     /// O pulso de entrada já tocou nesta sessão.
     pulsed: bool,
-    /// Barra de cima recolhida: só marca e arranjos (camadas e filtros ficam no Observatório).
-    hud_min: bool,
     /// Sugestões da busca: aberta e item marcado pelas setas.
     sugg_open: bool,
     sugg: usize,
@@ -623,8 +544,9 @@ pub struct SkyState {
     new_sync: u64,
     /// Minijogo aberto (clique no buraco negro).
     game: Option<games::Game>,
-    /// Camadas abertas dentro da barra de cima.
-    layers_open: bool,
+    /// Menu do céu (o botão ao lado da busca) aberto; no celular, a busca aberta na largura toda.
+    menu_open: bool,
+    search_open: bool,
     /// Clique simples no buraco negro esperando para ver se vira duplo (ejetar) antes de abrir o
     /// jogo: quando e onde.
     hole_click: Option<(f64, Pos2)>,
@@ -660,8 +582,15 @@ impl Default for SkyState {
             tilt_drag: false,
             alt: heights::Heights::default(),
             sys: system::Sys::default(),
+            land: system::Landing::default(),
             sel: None,
-            layers: [true, true, true, true, true, true, true, false, false, false, true, true, false, false, false, false, false],
+            lens: Lens::default(),
+            lens_t0: -10.0,
+            flips: 0,
+            layers_open: false,
+            map_on: true,
+            shot: map::Shot::default(),
+            pan_to: None,
             query: String::new(),
             mode: Mode::Synergy,
             mode_from: Mode::Synergy,
@@ -693,18 +622,15 @@ impl Default for SkyState {
             chrono: None,
             absent: Default::default(),
             astro: None,
-            split: None,
             ripple: None,
             route: None,
             hidden: vec![],
             rarity: 0,
             fly: None,
-            pan_to: None,
             follow: None,
             blocked: vec![],
             weapon: None,
             pulsed: false,
-            hud_min: false,
             sugg_open: false,
             sugg: 0,
             prefs_loaded: false,
@@ -726,7 +652,8 @@ impl Default for SkyState {
             new_sync: 0,
             hole_anim: HashMap::new(),
             game: None,
-            layers_open: false,
+            menu_open: false,
+            search_open: false,
             hole_click: None,
             feats: feats::FeatState::default(),
         }
@@ -734,24 +661,28 @@ impl Default for SkyState {
 }
 
 impl SkyState {
-    /// Camada ligada E disponível no arranjo atual.
+    /// A lente mostra a camada (ou você a ligou por cima) E ela faz sentido no arranjo atual.
     fn on(&self, l: Layer) -> bool {
-        self.layers[l as usize] && self.available(l)
+        (self.lens.shows(l) != (self.flips & layers::bit(l) != 0)) && self.available(l)
+    }
+    /// Troca de lente. A onda da troca (`canvas`, `fib_view`) sai daqui.
+    fn look_through(&mut self, lens: Lens, t: f64) {
+        if self.lens != lens {
+            self.lens = lens;
+            self.flips = layers::kept(self.flips);
+            self.lens_t0 = t;
+        }
+        if lens != Lens::Now {
+            self.feats.well_open = false;
+        }
     }
     /// Na Linha do tempo a posição é a data: órbitas, buraco negro e constelações embaralhariam
     /// a leitura. Em Elementos os grupos já são os aglomerados de elemento, então constelações
-    /// (por região) cruzariam o céu inteiro. Ficam desabilitados ali (a escolha do usuário é
-    /// guardada e volta no Céu).
+    /// (por região) cruzariam o céu inteiro.
     ///
-    /// Camadas que repetem outra também saem: a Névoa apaga quem você não tem, o que Meus times já
-    /// faz (com ela ligada, a Névoa fica desabilitada).
-    ///
-    /// Na Galáxia a posição é o peso nos guias, e escolher alguém já traz os parceiros para os anéis
+    /// Na Galáxia a posição é o peso da lente, e escolher alguém já traz os parceiros para os anéis
     /// de dentro: teia, constelações e as relações da estrela em foco repetiriam isso em linhas.
     fn available(&self, l: Layer) -> bool {
-        if l == Layer::Fog && self.layers[Layer::Mine as usize] {
-            return false;
-        }
         if self.in_galaxy() {
             return matches!(l, Layer::Ambience | Layer::Meteors | Layer::Horizon | Layer::Fog | Layer::Trend | Layer::Favorites | Layer::Mine);
         }
@@ -770,6 +701,17 @@ impl SkyState {
             self.ripple = id.map(|x| (x, now));
             self.weapon = None;
         }
+    }
+    /// Sai do sistema de alguém: a câmera volta exatamente para onde estava antes do mergulho.
+    fn surface(&mut self) {
+        self.sys.pick = None;
+        if self.in_galaxy() {
+            self.fib.zoom_to(fib::FOCUS_ZOOM);
+            return;
+        }
+        (self.zoom_t, self.pan_t) = self.sys.back.unwrap_or((system::ENTER * 0.6, self.pan_t * 0.6 / self.zoom_t.max(1.0)));
+        self.follow = None;
+        self.fling = Vec2::ZERO;
     }
     /// O arranjo da tela é a Galáxia? (vale só no Céu; nos outros arranjos a escolha espera)
     fn in_galaxy(&self) -> bool {
@@ -945,9 +887,10 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
         let away = now - st.last_t;
         st.enter_t = if !st.pulsed || away > 45.0 { now } else { -100.0 };
         st.pulsed = true;
-        // Voltando de uma ficha, aberta por onde for: ela fica em foco, e a figura volta de lá.
+        // Voltando de uma ficha, aberta por onde for: o ícone volta para a estrela e ela descansa, sem
+        // aro aberto. De dentro do sistema de alguém, a volta é para dentro dele.
         if let Some(id) = cx.came_from {
-            st.sel = Some(id);
+            st.sel = st.sys.id.filter(|s| *s == id && st.sys.w > 0.5);
             st.details = false;
             st.enter_t = -100.0;
         }
@@ -970,24 +913,6 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
     };
     if st.graph.is_none() {
         st.graph = Some(Arc::new(build_synergy(cx.store, &lib)));
-    }
-    // Pedidos da barra lateral.
-    let cmd_id = egui::Id::unique(CMD_ID);
-    if let Some(cmd) = ui.ctx().data_mut(|d| {
-        let c = d.get_temp::<SkyCmd>(cmd_id);
-        d.remove::<SkyCmd>(cmd_id);
-        c
-    }) {
-        match cmd {
-            SkyCmd::Toggle(i) if i < N_LAYERS && st.available(Layer::ALL[i]) => st.layers[i] = !st.layers[i],
-            SkyCmd::PanTo(u) => st.pan_to = Some(u),
-            SkyCmd::Fit => st.fit(),
-            SkyCmd::Focus(id) => {
-                st.select(Some(id), now);
-                st.fly = Some(id);
-            }
-            _ => {}
-        }
     }
     link::sync(st, now);
     let reduced = theme::reduced(ui.ctx());
@@ -1030,26 +955,27 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
                     cinema::start(st, i.time, false);
                 }
                 if i.key_pressed(egui::Key::A) {
-                    match (st.astro.as_ref().is_some_and(astrolabe::active), st.sel) {
-                        (true, _) => astrolabe::close(st, i.time),
-                        (false, Some(id)) if !astrolabe::open(st, id, i.time) => {
-                            st.feats.toast = Some(("Sem parceiros nos guias para montar o astrolábio".into(), i.time));
-                        }
-                        _ => {}
-                    }
+                    lens::toggle_trio(st, i.time);
                 }
                 if i.key_pressed(egui::Key::Questionmark) {
                     st.hints_pin = !st.hints_pin;
                 }
-                if i.key_pressed(egui::Key::H) {
-                    st.hud_min = !st.hud_min;
-                }
+                // A próxima lente da barra; depois da última, a primeira.
                 if i.key_pressed(egui::Key::L) {
+                    let k = Lens::CHIPS.iter().position(|l| *l == st.lens).map_or(0, |k| (k + 1) % Lens::CHIPS.len());
+                    st.look_through(Lens::CHIPS[k], i.time);
+                }
+                if i.key_pressed(egui::Key::V) {
                     st.layers_open = !st.layers_open;
-                    st.hud_min = false;
+                }
+                if i.key_pressed(egui::Key::N) {
+                    st.map_on = !st.map_on;
                 }
                 if i.key_pressed(egui::Key::P) {
                     st.toggle_chrono();
+                }
+                if i.key_pressed(egui::Key::T) {
+                    menu::toggle_tour(st, i.time);
                 }
                 // Constelações ↔ Galáxia; de outro arranjo, vai para o Céu já na Galáxia.
                 if i.key_pressed(egui::Key::O) {
@@ -1064,40 +990,34 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
             }
         });
         // Enter abre a ficha de quem está em cena (dentro do sistema, a tecla é dele).
-        if let Some(id) = st.cast.id().filter(|_| st.sys.w < 0.5 && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
+        if let Some(id) = st.cast.id().or(st.sel).filter(|_| st.sys.w < 0.5 && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
             open_sheet(st, cx, id, now);
         }
     }
     if st.game.is_none() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         if st.astro.as_ref().is_some_and(astrolabe::active) {
             astrolabe::close(st, now);
-        } else if st.split.is_some_and(|s| s.closing.is_none()) {
-            if let Some(s) = st.split.as_mut() {
-                split::close(s, now);
-            }
+        } else if st.menu_open {
+            st.menu_open = false;
+        } else if st.layers_open {
+            st.layers_open = false;
+        } else if st.search_open {
+            st.search_open = false;
+            st.query.clear();
         } else if st.chrono.is_some() {
             st.chrono = None;
         } else if st.tour.is_some() {
             st.tour = None;
         } else if st.sys.pick.is_some() {
             st.sys.pick = None;
-        } else if st.sys.w > 0.0 && st.in_galaxy() {
-            st.fib.zoom_to(fib::FOCUS_ZOOM);
         } else if st.sys.w > 0.0 {
-            // Fora do sistema: a câmera volta exatamente para onde estava antes do mergulho.
-            let (z, pan) = st.sys.back.unwrap_or((system::ENTER * 0.6, st.pan_t * 0.6 / st.zoom_t.max(1.0)));
-            st.zoom_t = z;
-            st.pan_t = pan;
-            st.follow = None;
-            st.fling = Vec2::ZERO;
+            st.surface();
         } else if st.feats.picking.is_some() {
             st.feats.picking = None;
         } else if st.feats.compare.is_some() {
             st.feats.compare = None;
         } else if st.feats.well_open {
             st.feats.well_open = false;
-        } else if st.layers_open {
-            st.layers_open = false;
         } else if st.details {
             st.details = false;
         } else if !st.query.is_empty() {
@@ -1126,31 +1046,22 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
     };
     st.feats.answer = asked.map(|a| a.1);
 
-    // Detalhes: um painel por cima do céu, à direita, no lugar da figura. O quadro das estrelas abre
-    // espaço para o que estiver ali (no celular o painel cobre a largura toda).
+    // Detalhes: um painel por cima do céu, à direita. O quadro das estrelas abre espaço para ele (no
+    // celular o painel cobre a largura toda). Mais nada tira lugar das estrelas.
     let compact = theme::compact(ui.ctx());
     let dur = if reduced { 0.0 } else { 0.32 };
     let pk_raw = ui.ctx().animate_bool_with_time(ui.make_persistent_id("sky_insp"), st.details, dur);
     let pk = ease_out(pk_raw);
-    let hk_raw = ui.ctx().animate_bool_with_time(ui.make_persistent_id("sky_hud_min"), !st.hud_min, if reduced { 0.0 } else { 0.28 });
-    if (pk_raw > 0.0 && pk_raw < 1.0) || (hk_raw > 0.0 && hk_raw < 1.0) {
+    if pk_raw > 0.0 && pk_raw < 1.0 {
         ui.ctx().request_repaint();
     }
     let insp_w = if compact { area.width() - 32.0 } else { 332.0 };
     let side = if compact { 0.0 } else { (insp_w + 16.0) * pk };
-    let room = cast::update(ui, cx, &lib, st, area, st.details);
-    let reserve = if compact { 0.0 } else { side.max(room) };
-    // Observatório flutuante (canto de baixo à esquerda): as estrelas abrem espaço para ele.
-    let obs = ui.ctx().data(|d| d.get_temp::<Rect>(egui::Id::unique(crate::sidebar::OBS_RECT))).filter(|r| area.intersects(*r));
-    // Celular: não há largura para abrir espaço ao Observatório; o céu usa a tela toda e as
-    // estrelas passam por baixo dele.
-    let left = if compact { area.left() + 20.0 } else { obs.map(|r| r.right() + 32.0).unwrap_or(area.left() + 56.0).max(area.left() + 56.0) };
-    let top = area.top() + egui::lerp(76.0..=128.0, ease_out(hk_raw));
-    // Celular: os controles empilham, e o céu começa embaixo do último (a busca).
-    let search_at = ui.ctx().data(|d| d.get_temp::<Rect>(egui::Id::unique("sky_search_rect"))).filter(|_| compact && st.cinema.is_none());
-    let top = search_at.map_or(top, |r| r.bottom() - 6.0);
-    let (rm, bm) = if compact { (20.0, 140.0_f32.max(room)) } else { (64.0_f32.max(reserve), 64.0) };
-    let mut plot = Rect::from_min_max(pos2(left, top), pos2(area.right() - rm, area.bottom() - bm));
+    cast::update(ui, cx, &lib, st, area);
+    let (edge, bm) = if compact { (20.0, 116.0) } else { (56.0, 64.0) };
+    // Os botões de cima e a resposta da lente; o céu começa embaixo deles.
+    let top = area.top() + if compact { 132.0 } else { 116.0 };
+    let mut plot = Rect::from_min_max(pos2(area.left() + edge, top), pos2(area.right() - edge.max(side), area.bottom() - bm));
     if plot.width() < 120.0 || plot.height() < 120.0 {
         plot = area.shrink(16.0);
     }
@@ -1160,9 +1071,9 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
     let plate = crate::perf::span("céu · figura", || cast::draw(ui, cx, &lib, st, area, now, bare));
 
     st.blocked.clear();
-    st.blocked.extend(obs);
+    st.blocked.extend(ui.ctx().data(|d| d.get_temp::<Rect>(egui::Id::unique(crate::sidebar::DOCK_RECT))).filter(|r| area.intersects(*r)));
     st.blocked.extend(plate);
-    // Cartão do céu: sem controles por cima, só o título; a captura deixa o Observatório de fora.
+    // Cartão do céu: sem controles por cima, só o título.
     let fd = feats::data(ui.ctx(), cx, &lib);
     let hist = meta::history(ui.ctx(), cx, &lib);
     let tl = chrono::line(ui.ctx(), cx, &lib, &fd, &hist);
@@ -1171,8 +1082,7 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
         Some(c) => chrono::apply(&fd, &tl, c.t as i64),
         None => fd,
     };
-    let shot = Rect::from_min_max(pos2(obs.map_or(area.left(), |r| r.right() + 8.0), area.top()), area.max);
-    if feats::poster(ui, st, &fd, shot, super::teams::saved(ui.ctx()).len()) {
+    if feats::poster(ui, st, &fd, area, super::teams::saved(ui.ctx()).len()) {
         return;
     }
     // Cinema: nada de controles; só o céu, as barras e o título.
@@ -1181,13 +1091,16 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
         return;
     }
     let mut laps = crate::perf::Laps::start();
-    let feat_rects = feats::panels(ui, cx, &lib, st, &fd, area, side);
+    let shown = quiet(ui, st, area, now);
+    let under = hud(ui, cx, &lib, st, &fd, area, &matches, shown, now);
+    let mapped = map::show(ui, &lib, st, area, shown, now);
+    st.blocked.extend(mapped);
+    laps.lap("hud");
+    let feat_rects = feats::panels(ui, cx, &lib, st, &fd, area, under);
     st.blocked.extend(feat_rects);
     let chrono_rect = chrono::panel(ui, st, &lib, &tl, area);
     st.blocked.extend(chrono_rect);
     laps.lap("painéis (feats, tempo)");
-    hud(ui, cx, &lib, st, area, &matches, ease_out(hk_raw));
-    laps.lap("hud");
     zoom_controls(ui, st, area, side);
     if st.astro.is_some() {
         let r = astrolabe::controls(ui, cx, &lib, st, now);
@@ -1203,6 +1116,8 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
         });
     }
     tour_panel(ui, &lib, st, plot, now);
+    layers::tray(ui, cx, &lib, st, area, area.top() + if compact { 98.0 } else { 94.0 });
+    menu::show(ui, cx, &lib, st, &fd, area, now);
     // Sugestões da busca por último: ficam por cima do painel (desenho e cliques).
     if st.sugg_open {
         if let Some(anchor) = ui.ctx().data(|d| d.get_temp::<Rect>(egui::Id::unique("sky_search_rect"))) {
@@ -1377,8 +1292,7 @@ fn search(lib: &Library, query: &str, graph: Option<&Synergy>) -> Vec<u32> {
     scored.into_iter().map(|x| x.2).collect()
 }
 
-/// Abre a ficha. A figura já montada voa até a capa (`app.rs`, `figure::depart`); a estrela fica
-/// escolhida para a volta cair no mesmo lugar.
+/// Abre a ficha. O ícone de quem está no aro voa até o avatar da página (`app.rs`, `figure::depart`).
 fn open_sheet(st: &mut SkyState, cx: &mut Ctx, id: u32, now: f64) {
     st.select(Some(id), now);
     cx.actions.push(Action::Go(View::Resonator(id)));

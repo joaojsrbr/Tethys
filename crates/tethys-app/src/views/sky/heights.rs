@@ -2,8 +2,8 @@
 //!
 //! - **Céu:** as constelações inteiras. Só a estrela-guia de cada uma tem rosto; as outras são luz.
 //!   O mouse em cima de uma constelação acende o emblema e mostra o rosto de todos.
-//! - **Constelação:** uma delas toma a tela, com os membros em retrato grande. Ao lado, a poeira
-//!   forma quem está sob o mouse (sem ninguém, a estrela-guia).
+//! - **Constelação:** uma delas toma a tela, com os membros em retrato grande. O aro de quem está
+//!   sob o mouse se abre na própria estrela (sem ninguém, o da estrela-guia).
 //! - **Resonator:** a pessoa no meio e o sistema dela em volta (ver `system`).
 //!
 //! O que se vê sai do zoom, e não de um relógio: rolar devagar forma devagar, e voltar desfaz. A
@@ -58,7 +58,7 @@ pub(super) struct Heights {
     full: f32,
     /// A câmera do céu inteiro.
     home: Option<(f32, Vec2)>,
-    /// Quem a poeira forma ao lado, e quem está esperando a vez (há quanto tempo).
+    /// De quem é o aro aberto, e quem está esperando a vez (há quanto tempo).
     pub who: Option<u32>,
     wait: Option<(u32, f32)>,
     /// Quanto cada constelação está acesa pelo mouse, e quanto a poeira já formou o emblema (0–1).

@@ -328,7 +328,12 @@ Cada uma termina com o app funcionando, um commit e a medição no F3.
 1. **Feita. A Galáxia e a gravidade em conjunto.** Na Galáxia: entrada, anéis, gravidade, ondas, buraco negro e câmera, com o peso vindo dos guias e de quem está em foco. Nas Constelações: a gravidade move a constelação inteira, e o buraco negro a engole inteira. O resto do Céu ficou como estava.
 2. **Feita. A poeira e o protagonista.** Abertura, foco, abrir a ficha e voltar. Na Galáxia, a poeira se junta em quem pesa e deixa o rastro do elemento.
 3. **Feita. As três alturas.** A cena da constelação e a personagem no centro do zoom infinito.
-4. **As lentes e a limpeza.** As 17 camadas viram 4, cada lente passa a mudar os pesos da Galáxia, e o trilho e o Observatório saem.
+4. **Feita. As lentes e a limpeza.** As 4 lentes respondem no alto do céu e mudam os pesos da Galáxia; o trilho, o Observatório e o Céu dividido saíram. A pedido, mudou em relação à proposta:
+   - **As camadas ficaram**, reunidas num painel ao lado das lentes: a lente escolhe um conjunto e você troca o que quiser. O mini-mapa também ficou.
+   - **Quem está em cena aparece num aro na própria estrela,** e não numa figura de poeira ao lado. Dá para desligar no menu.
+   - **O que voa até a ficha é o ícone redondo,** e não a arte de corpo inteiro. Na volta, o aro se fecha.
+   - **O sistema ganhou a régua de nível,** que mostra atributos e materiais e leva a meta para o plano de farm.
+   - O menu ☰ da proposta é o botão de ajustes ao lado da busca.
 5. **Os arranjos.** Climas, corredor do tempo e Convocações, cada um com a sua gravidade, e a troca entre eles.
 6. **O descanso e o celular.** Rodízio de protagonistas, toque, `SKY.md` atualizado e código antigo removido.
 

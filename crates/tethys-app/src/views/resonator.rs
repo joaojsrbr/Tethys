@@ -480,8 +480,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
     let shift = (HERO_MAX - h) * 0.45; // parallax
     // Entrada: o banner acende e assenta (zoom 106% → 100%); a arte do personagem entra pela direita.
     let banner_in = phase(0.0, 0.8);
-    // Vindo do Céu a arte chega voando, feita de poeira (`figure`): o lugar dela já está parado.
-    let art_in = if crate::figure::flying(ui.ctx(), id) { 1.0 } else { phase(0.12, 0.8) };
+    let art_in = phase(0.12, 0.8);
     if let Some(b) = d.and_then(|d| d.art.banner.as_deref()) {
         let br = Rect::from_min_size(pos2(hero.left(), hero.top() - shift), vec2(hero.width(), HERO_MAX));
         // Folga de 12 px para a profundidade pelo mouse nunca mostrar a borda.
@@ -493,21 +492,8 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
         let cw = (hero.width() * 0.42).min(560.0);
         // O personagem fica "na frente": anda ao contrário do banner, um pouco mais.
         let cr = Rect::from_min_size(pos2(hero.right() - cw + 80.0 * (1.0 - art_in), hero.top() - shift * 0.6), vec2(cw, HERO_MAX + 40.0)).translate(par * 6.0);
-        let look = crate::figure::look(cx.store, &lib, r).filter(|l| l.body);
-        let own = match &look {
-            Some(l) => {
-                let to = crate::figure::Pose { rect: l.cover(cr, vec2(0.5, 0.12)), star: cr.center(), k: 1.0, alpha: t, floor: Some((hero.bottom(), h * 0.5)), left: crate::figure::LEFT_PAGE };
-                let own = crate::figure::land(ui.ctx(), id, look.as_ref(), to);
-                // A volta ao Céu sai daqui (com o hero recolhido, a figura se forma de novo lá).
-                if t > 0.3 {
-                    crate::figure::seat(ui.ctx(), id, to);
-                }
-                own
-            }
-            None => 1.0,
-        };
         if let Some(c) = d.and_then(|d| d.art.card.as_deref()) {
-            paint_cover_faded(ui, &cx.store.asset_uri(c), cr, hero, vec2(0.5, 0.12), with_alpha(Color32::WHITE, t * art_in * own), 0.4);
+            paint_cover_faded(ui, &cx.store.asset_uri(c), cr, hero, vec2(0.5, 0.12), with_alpha(Color32::WHITE, t * art_in), 0.4);
         }
     }
     // Entrada: uma faixa de luz na cor do elemento atravessa o hero uma vez.
@@ -579,7 +565,18 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
     let swap_k = page.swap.as_ref().map(|sw| ((now - sw.t0) / 0.4) as f32).unwrap_or(1.0);
     // Veio de um card do catálogo: o retrato voa do card até aqui (no lugar do voo cruzado).
     let land_a = face.map(|f| crate::motion::land(ui.ctx(), &cx.store.asset_uri(f), fly, fly.width() / 2.0)).unwrap_or(1.0);
-    if swap_k < 1.0 && !reduced && land_a >= 1.0 {
+    // Veio do Céu: o avatar é o ícone que saiu do aro, e solta uma onda ao pousar.
+    let from_sky = crate::figure::land(ui.ctx(), id, fly);
+    if let Some((at, wave)) = from_sky {
+        page.swap = None;
+        draw_avatar(at, face, 1.0, t);
+        if wave > 0.0 && wave < 1.0 {
+            let e = crate::motion::ease_out(wave);
+            for (k, reach) in [(1.0, 54.0), (0.6, 28.0)] {
+                lp.circle_stroke(fly.center(), fly.width() / 2.0 + 2.0 + reach * e, Stroke::new(2.0 * (1.0 - e), with_alpha(tint, 0.8 * k * (1.0 - e))));
+            }
+        }
+    } else if swap_k < 1.0 && !reduced && land_a >= 1.0 {
         let sw = page.swap.as_ref().expect("swap");
         let rects = ui.ctx().data(|m| m.get_temp::<std::collections::HashMap<u32, Rect>>(egui::Id::unique(RECENT_RECTS))).unwrap_or_default();
         let e = ease_in_out_cubic(swap_k);
@@ -596,7 +593,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
         draw_avatar(fly, face, fly_a * land_a, t);
     }
     // Entrada: o retrato acende com dois anéis na cor do elemento saindo dele.
-    if ent < 1.0 && t > 0.5 {
+    if ent < 1.0 && t > 0.5 && from_sky.is_none() {
         for (from, reach) in [(0.15, 46.0), (0.32, 80.0)] {
             let e = phase(from, 0.75);
             if e > 0.0 && e < 1.0 {
@@ -607,6 +604,8 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
         let fade = 1.0 - phase(0.6, 0.5);
         lp.circle_stroke(fly.center(), fly.width() / 2.0 + 5.0, Stroke::new(8.0 * bloom, with_alpha(tint, 0.18 * bloom * fade)));
     }
+    // A volta ao Céu sai daqui, esteja o avatar no hero ou no "Aberto agora".
+    crate::figure::seat(ui.ctx(), id, fly);
     page.last_fly = Some(fly);
     page.last_face = face.map(str::to_owned);
 

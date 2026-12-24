@@ -2,7 +2,7 @@
 //! constelação (da maior para a menor), aproximando devagar; barras de cinema em cima e embaixo,
 //! o nome da constelação grande em serifa, a guia e os membros, e o progresso em traços.
 //!
-//! - **Liga:** botão "Modo cinema" na barra de recursos, tecla C, ou sozinho depois de
+//! - **Liga:** "Modo cinema" no menu do Céu, tecla C, ou sozinho depois de
 //!   [`IDLE_S`] parado no céu (só com a janela em foco e sem "Reduzir movimento").
 //! - **Sai:** qualquer tecla, clique, rolagem ou um movimento de mouse de verdade.
 //! - **Janela fora de foco:** pausa (não pede quadros e o relógio da parada não anda).
@@ -31,7 +31,7 @@ pub(super) struct Cinema {
     auto: bool,
 }
 
-/// Flag em `ctx.data` para o app esconder o Observatório enquanto o cinema roda.
+/// Flag em `ctx.data` para o app esconder o botão Menu enquanto o cinema roda.
 pub const FLAG: &str = "sky_cinema_on";
 
 pub fn active(ctx: &egui::Context) -> bool {
@@ -46,7 +46,7 @@ pub(super) fn start(st: &mut SkyState, now: f64, auto: bool) {
     st.galaxy = false;
     st.switch_mode(Mode::Synergy, now);
     st.tour = None;
-    st.layers_open = false;
+    st.menu_open = false;
     st.sugg_open = false;
     st.cinema = Some(Cinema { k: 0, t0: now, began: now, moved: 0.0, auto });
     go(st, 0, now);
@@ -79,7 +79,9 @@ pub(super) fn update(ui: &egui::Ui, st: &mut SkyState, now: f64, reduced: bool) 
     let typing = ui.memory(|m| m.focused().is_some());
     if st.cinema.is_none() {
         // A Galáxia já se move sozinha: parado nela, ninguém é levado para as constelações.
-        let calm = !st.in_galaxy() && st.game.is_none() && st.tour.is_none() && st.feats.poster.is_none() && !typing && st.drag_star.is_none() && st.grav.hold.is_none();
+        // Com a barra do app aberta, quem parou está olhando para ela.
+        let menu = ui.ctx().data(|d| d.get_temp::<f32>(egui::Id::unique(crate::sidebar::MENU_K))).unwrap_or(0.0) > 0.0;
+        let calm = !menu && !st.in_galaxy() && st.game.is_none() && st.tour.is_none() && st.feats.poster.is_none() && !typing && st.drag_star.is_none() && st.grav.hold.is_none();
         if focused && !reduced && calm && now - st.idle_t > IDLE_S {
             start(st, now, true);
         }
@@ -93,7 +95,7 @@ pub(super) fn update(ui: &egui::Ui, st: &mut SkyState, now: f64, reduced: bool) 
     if settled && (gesture || c.moved > MOVE_EXIT) {
         st.cinema = None;
         st.idle_t = now;
-        // O gesto que tirou do cinema não vira atalho (a tecla L não abre as camadas etc.).
+        // O gesto que tirou do cinema não vira atalho (a tecla L não troca de lente etc.).
         ui.ctx().input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Key { .. } | egui::Event::Text(_))));
         ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique(FLAG), false));
         return false;

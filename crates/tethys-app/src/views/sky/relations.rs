@@ -167,7 +167,9 @@ impl Link {
             parts.push("time 2".to_string());
         }
         if let Some(c) = &self.call {
-            parts.push(format!("time · {}/{} guias", c.seen, c.guides));
+            // Com o time já dito, basta em quantos guias.
+            let of = format!("{}/{} guias", c.seen, c.guides);
+            parts.push(if parts.is_empty() { format!("time · {of}") } else { of });
         }
         if let Some(t) = self.build {
             parts.push(t.label().to_string());

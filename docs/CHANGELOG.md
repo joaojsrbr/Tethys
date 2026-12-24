@@ -7,16 +7,28 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Adicionado
-- **Protagonista do Céu:** ao abrir o app, uma personagem se forma em poeira ao lado do céu, com o motivo de estar ali: quem chegou na sua conta, quem está nos seus desejos e em banner, uma estreia, quem está em banner agora, a última ficha que você abriu ou a chegada mais recente. Clicar abre a ficha, e qualquer gesto no céu a desfaz.
-- **A figura de quem está em foco:** clicar numa estrela reúne poeira na cor do elemento e forma a arte do jogo ao lado, sem cobrir o mapa, que abre espaço para ela.
-- **Uma arte só do Céu à ficha:** ao abrir a ficha, a mesma figura voa até o lugar dela na página, e volta para a estrela quando você sai.
+- **O aro na estrela:** escolher alguém abre um aro na própria estrela, e a arte do jogo aparece dentro dele, com a cabeça passando da borda. As vizinhas abrem espaço. Dá para desligar em "Personagem na estrela", no menu do Céu.
+- **Protagonista do Céu:** ao abrir o app, o aro já mostra alguém e diz por quê: chegou na sua conta, está nos seus desejos e em banner, estreia, está em banner agora, é a última ficha que você abriu ou a chegada mais recente. Clicar abre a ficha, e qualquer gesto no céu fecha o aro.
+- **O ícone voa do Céu à ficha:** ao abrir a ficha, o ícone redondo da pessoa vai da estrela até o lugar dele na página. Ao voltar, faz o caminho contrário, e o aro se fecha sozinho.
+- **Quatro lentes no Céu:** Times (quem joga junto), Meus (o que você tem), Agora (banners e quem subiu) e Preparo (materiais e builds). Cada uma responde em uma frase, sobre quem está em foco ou sobre o céu todo. Na Galáxia, a lente também decide quem fica perto do centro.
+- **Nível em volta da pessoa:** no zoom de perto, o anel de fora é uma régua do nível 1 ao máximo. Arrastando, os atributos mudam e os materiais mostram quanto cada um pede até lá. Um botão leva a meta para o plano de farm.
+- **Três alturas no Céu:** a roda do mouse vai do céu inteiro a uma constelação e dela a uma pessoa. A constelação tem cena própria: o emblema em poeira no fundo e todos com o rosto e o nome. Girar com força leva direto à pessoa.
+- **A pessoa no meio do sistema:** de perto, a arte de corpo inteiro fica no centro, e sequência, habilidades, armas, time e materiais chegam em órbita e giram em volta dela, por trás e pela frente. "Voltar ao céu" fica no alto, à esquerda.
 - **Galáxia:** quem pesa mais nos guias junta poeira do próprio elemento e deixa um rastro no anel.
-- **Três alturas no Céu:** a roda do mouse vai do céu inteiro a uma constelação e dela a uma pessoa. A constelação tem cena própria: o emblema em poeira no fundo, todos com o rosto e o nome, e a figura de quem está sob o mouse ao lado. Girar com força leva direto à pessoa.
-- **A pessoa no meio do sistema:** de perto, a arte de corpo inteiro fica no centro, e sequência, habilidades, armas, time e materiais giram em volta dela, por trás e pela frente.
 
 ### Mudado
+- **Controles do Céu:** o trilho da direita e o Observatório da barra lateral saíram. Lentes e camadas ficam no alto, e o resto (passeio, máquina do tempo, minijogos, imagem, cinema) num menu só, ao lado da busca. Com o mouse parado, os controles se recolhem.
+- **Camadas:** continuam todas lá, agora reunidas num painel. A lente escolhe um conjunto, e você troca o que quiser.
+- **Mini-mapa:** fica no canto e desce quando a barra lateral abre. O botão de fechar a barra fica dentro dela.
 - **Rostos no Céu:** de longe, só a estrela-guia de cada constelação tem rosto. Com o mouse numa constelação, todos aparecem.
-- **Foco no Céu:** o cartão pequeno e o efeito de invocação saíram. A figura e a legenda dela ocupam esse lugar, e **M** abre os detalhes completos.
+- **Foco no Céu:** o cartão pequeno e o efeito de invocação saíram. **M** abre os detalhes completos.
+- **Cartão da habilidade:** abre ao lado do planeta, e contas longas de dano descem para a linha de baixo em vez de cobrir o nome.
+
+### Removido
+- **Céu dividido:** a lente Meus responde à mesma pergunta.
+
+### Corrigido
+- O cinema não aparece mais por cima da barra lateral aberta.
 
 ---
 

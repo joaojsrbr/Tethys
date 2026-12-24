@@ -1165,13 +1165,8 @@ impl TethysApp {
         crate::sidebar::show(ui, state, &self.store, &self.favorites, &self.recent, farm_n, &self.view, dock, open, st, update, sky, &mut self.actions);
     }
 
-    /// Céu do Tethys: a barra lateral desliza por cima do mapa (a partir do botão "Menu" acima do
-    /// Observatório ou Ctrl+B). Clique fora, Esc ou navegar fecham.
-    /// O Observatório e o botão Menu andam com a barra: fechado, eles flutuam sozinhos (área só do
-    /// tamanho deles, o céu segue recebendo gestos em volta); abrindo, vão para a camada da barra e
-    /// são empurrados por ela.
-    /// Abertura do menu do Céu neste quadro (0–1). A barra é uma coluna de verdade: o céu (e os
-    /// filtros) se reposicionam ao lado dela, sem véu nem nada por cima do mapa.
+    /// Abertura do menu do Céu neste quadro (0–1), pelo botão Menu ou Ctrl+B. A barra é uma coluna de
+    /// verdade: o céu (e os controles dele) se reposicionam ao lado dela, sem véu nem nada por cima.
     fn sky_menu_k(&self, ctx: &egui::Context) -> f32 {
         let k = ctx.animate_bool_with_time(egui::Id::unique("sky_menu_k"), self.sky_menu, if self.reduce_motion { 0.0 } else { 0.7 });
         ctx.data_mut(|d| d.insert_temp(egui::Id::unique(crate::sidebar::MENU_K), k));
@@ -1181,28 +1176,26 @@ impl TethysApp {
         k
     }
 
-    /// Observatório flutuante e botão Menu (área só do tamanho do que está visível: o céu segue
-    /// recebendo gestos em volta). Com o menu abrindo, o card voa para dentro da barra.
+    /// O botão Menu do Céu (área só do tamanho dele: o céu segue recebendo gestos em volta). Com a barra
+    /// abrindo, ele entra no rodapé dela e fecha dali: nada fica solto no céu.
     fn sky_chrome(&mut self, ctx: &egui::Context, central: egui::Rect, st: &SyncStatus, k: f32) {
-        let Some((card, btn)) = crate::sidebar::observatory_rects(ctx, central) else { return };
-        // Botão: com o menu, pousa na barra ao lado do título do Observatório.
-        let drop = card.height() + crate::theme::S2;
-        let btn_now = crate::sidebar::menu_btn_rect(ctx, btn, k, drop);
-        let dock = ctx.data(|d| d.get_temp::<egui::Rect>(egui::Id::unique("sky_obs_dock")));
-        let mut whole = btn_now;
-        if k < 1.0 {
-            whole = whole.union(btn.translate(egui::vec2(btn.width() + 100.0, 0.0))).union(card);
-            if let Some(d) = dock.filter(|_| k > 0.0) {
-                whole = whole.union(d).union(d.translate(egui::vec2(0.0, -70.0)));
+        // A barra empurra o céu; o botão parte sempre da borda da janela.
+        let window = egui::Rect::from_min_max(egui::pos2(ctx.content_rect().left(), central.top()), central.max);
+        let dock = crate::sidebar::sky_dock_rect(window);
+        ctx.data_mut(|d| {
+            let key = egui::Id::unique(crate::sidebar::DOCK_RECT);
+            if k <= 0.0 {
+                d.insert_temp(key, dock);
+            } else {
+                d.remove::<egui::Rect>(key);
             }
-        } else {
-            // Aberto: tudo está dentro da barra; o céu usa o quadro inteiro.
-            ctx.data_mut(|d| d.remove::<egui::Rect>(egui::Id::unique(crate::sidebar::OBS_RECT)));
-        }
+        });
+        let btn = crate::sidebar::sky_dock_btn(window, k);
+        let size = if k < 0.5 { dock.size() } else { btn.size() };
         let mut clicked = false;
-        egui::Area::new(egui::Id::unique("sky_observatory")).order(egui::Order::Middle).fixed_pos(whole.min).constrain(false).show(ctx, |ui| {
-            ui.set_min_size(whole.size());
-            clicked = crate::sidebar::observatory(ui, &self.store, st, card, btn, k, drop, &mut self.actions);
+        egui::Area::new(egui::Id::unique("sky_dock")).order(egui::Order::Middle).fixed_pos(btn.min).constrain(false).show(ctx, |ui| {
+            ui.set_min_size(size);
+            clicked = crate::sidebar::sky_dock(ui, &self.store, st, btn, k, &mut self.actions);
         });
         if clicked {
             self.sky_menu = !self.sky_menu;
@@ -2186,8 +2179,8 @@ impl eframe::App for TethysApp {
             match &self.shown_view {
                 Some(old) if is_sky(old) && self.view == View::Catalog => start(&ctx, Dir::ToGrid, self.reduce_motion),
                 Some(View::Catalog) if is_sky(&self.view) => start(&ctx, Dir::ToSky, self.reduce_motion),
-                // Céu → ficha por qualquer caminho (figura, busca, Enter, recentes): a figura de
-                // quem está em cena voa até a arte da ficha; sem ela, se forma no caminho.
+                // Céu → ficha por qualquer caminho (figura, busca, Enter, recentes): o ícone sai do aro,
+                // ou da estrela, e pousa no avatar da ficha.
                 Some(old) if is_sky(old) => {
                     if let View::Resonator(id) = self.view {
                         crate::figure::depart(&ctx, id, views::sky::handoff::star_at(&ctx, id));
@@ -2244,15 +2237,18 @@ impl eframe::App for TethysApp {
             });
             });
         });
-        if on_sky && compact {
-            // Celular: o menu está no cabeçalho e o Observatório vai dentro da gaveta; flutuando,
-            // os dois cobririam metade do mapa.
-            ctx.data_mut(|d| d.remove::<egui::Rect>(egui::Id::unique(crate::sidebar::OBS_RECT)));
-        } else if on_sky && !views::sky::cinema::active(&ctx) {
+        if on_sky && !compact && !views::sky::cinema::active(&ctx) {
             self.sky_chrome(&ctx, central.response.rect, &st, menu_k);
-        } else if !on_sky {
+        } else {
+            // O cinema toma a tela toda: a barra se fecha com ele.
+            if on_sky && views::sky::cinema::active(&ctx) {
+                self.sky_menu = false;
+            }
+            // Celular: o menu está no cabeçalho do app.
+            ctx.data_mut(|d| d.remove::<egui::Rect>(egui::Id::unique(crate::sidebar::DOCK_RECT)));
+        }
+        if !on_sky {
             views::sky::link::leave();
-            ctx.data_mut(|d| d.remove::<egui::Rect>(egui::Id::unique(crate::sidebar::OBS_RECT)));
         }
         whole.lap("tela + fundo");
         views::sky::handoff::paint(&ctx);

@@ -90,10 +90,12 @@ fn ring_of(k: usize) -> usize {
     .unwrap_or(COUNT.len() - 1)
 }
 
-/// O que pesa em cada Resonator. Empate em guias: raridade; depois, o mais recente.
+/// O que pesa em cada Resonator. Empate no peso: guias; depois, raridade; por fim, o mais recente.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Mass {
     pub id: u32,
+    /// O peso pela lente de agora (ver `lens::weigh`); sem lente, os guias.
+    pub w: u32,
     /// Guias oficiais com time.
     pub guides: u32,
     pub rarity: u8,
@@ -251,7 +253,7 @@ impl View {
         let y = d.y * FOCAL / (FOCAL * self.cos + d.y * self.sin).max(FOCAL * 0.05);
         rot(vec2(d.x * (FOCAL - y * self.sin) / FOCAL, y), -self.az)
     }
-    /// O plano visto de cima, já com o giro da câmera (o mini-mapa).
+    /// O ponto `q` visto de cima, no giro de agora (para o mini-mapa).
     pub fn above(&self, q: Vec2) -> Vec2 {
         rot(q, self.az)
     }
@@ -319,21 +321,25 @@ impl Fib {
         if self.orbs.iter().filter(|o| o.live()).count() > COUNT[..7].iter().sum() { 8 } else { 7 }
     }
 
-    /// Troca os corpos (biblioteca nova) sem perder quem já estava no lugar.
+    /// Troca os corpos ou os pesos (biblioteca ou lente nova). Quem já estava continua onde está, com
+    /// o foco e a carona, e viaja daí até o anel novo.
     pub fn load(&mut self, masses: &[Mass], edges: &[(u32, u32, u32)]) {
+        let id = |i: Option<usize>| i.and_then(|i| self.orbs.get(i)).map(|o| o.m.id);
+        let (focus, hover, rider) = (id(self.focus), id(self.hover), id(self.cam.rider.map(|r| r.0)));
         let old: std::collections::HashMap<u32, Orb> = self.orbs.drain(..).map(|o| (o.m.id, o)).collect();
-        let max = masses.iter().map(|m| m.guides).max().unwrap_or(0).max(1) as f32;
+        let max = masses.iter().map(|m| m.w).max().unwrap_or(0).max(1) as f32;
         self.orbs = masses
             .iter()
             .map(|m| {
-                let heavy = m.guides as f32 / max;
+                let heavy = m.w as f32 / max;
                 match old.get(&m.id) {
                     Some(o) => Orb { m: *m, heavy, ..o.clone() },
                     None => Orb { m: *m, heavy, p: Vec2::ZERO, v: Vec2::ZERO, seat: None, eaten: false, disc: 0, off: false, free: 0.0, wait: false, home: Vec2::ZERO, size: LIGHT, alpha: 1.0, lit: 1.0 },
                 }
             })
             .collect();
-        self.orbs.sort_by(|a, b| b.m.guides.cmp(&a.m.guides).then(b.m.rarity.cmp(&a.m.rarity)).then(b.m.order.cmp(&a.m.order)).then(a.m.id.cmp(&b.m.id)));
+        let rank = |m: &Mass| std::cmp::Reverse((m.w, m.guides, m.rarity, m.order, std::cmp::Reverse(m.id)));
+        self.orbs.sort_by_key(|o| rank(&o.m));
         let ix: std::collections::HashMap<u32, usize> = self.orbs.iter().enumerate().map(|(i, o)| (o.m.id, i)).collect();
         self.ties = vec![vec![]; self.orbs.len()];
         for (a, b, w) in edges {
@@ -345,10 +351,13 @@ impl Fib {
         for t in &mut self.ties {
             t.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
         }
-        self.focus = None;
-        self.hover = None;
+        self.focus = focus.and_then(|id| ix.get(&id).copied());
+        self.hover = hover.and_then(|id| ix.get(&id).copied());
         self.grab = None;
-        self.ride_with(None, Vec2::ZERO);
+        match rider.and_then(|id| ix.get(&id).copied()) {
+            Some(i) => self.cam.rider = self.cam.rider.map(|r| (i, r.1)),
+            None => self.ride_with(None, Vec2::ZERO),
+        }
         self.reseat();
     }
 
@@ -1202,14 +1211,39 @@ impl Fib {
 mod tests {
     use super::*;
 
+    fn masses(n: u32) -> Vec<Mass> {
+        let guides = |k: u32| 18 - (k / 4).min(18);
+        (0..n).map(|k| Mass { id: 1000 + k, w: guides(k), guides: guides(k), rarity: if k % 3 == 0 { 4 } else { 5 }, order: k }).collect()
+    }
+
+    fn edges(n: u32) -> Vec<(u32, u32, u32)> {
+        (0..n).flat_map(|a| (1..4).map(move |d| (a, a + d * 7, 7 - d * 2))).filter(|e| e.1 < n).map(|(a, b, w)| (1000 + a, 1000 + b, w)).collect()
+    }
+
+    #[test]
+    fn trocar_a_lente_refaz_os_aneis_de_onde_cada_uma_esta() {
+        let mut g = galaxy(63);
+        run(&mut g, 1.0);
+        g.set_focus(Some(1005));
+        run(&mut g, 3.0);
+        let at: std::collections::HashMap<u32, Vec2> = g.orbs.iter().map(|o| (o.m.id, o.p)).collect();
+        // Uma lente em que pesa mais quem antes pesava menos.
+        let turned: Vec<Mass> = masses(63).into_iter().map(|m| Mass { w: m.id - 1000, ..m }).collect();
+        g.load(&turned, &edges(63));
+        assert!(g.orbs.iter().all(|o| o.p == at[&o.m.id]), "ninguém salta");
+        assert_eq!(g.focus.map(|i| g.orbs[i].m.id), Some(1005), "o foco continua em quem estava");
+        g.set_focus(None);
+        assert_eq!([0, 1].map(|i| (g.orbs[i].m.id, g.ring(i))), [(1062, Some(0)), (1061, Some(0))]);
+        run(&mut g, 5.0);
+        assert!(stray(&g) < 6.0, "todas chegam ao anel novo: {}", stray(&g));
+    }
+
     /// Uma galáxia de `n` estrelas, com guias em comum entre vizinhas de peso.
     fn galaxy(n: u32) -> Fib {
-        let masses: Vec<Mass> = (0..n).map(|k| Mass { id: 1000 + k, guides: 18 - (k / 4).min(18), rarity: if k % 3 == 0 { 4 } else { 5 }, order: k }).collect();
-        let edges: Vec<(u32, u32, u32)> = (0..n).flat_map(|a| (1..4).map(move |d| (a, a + d * 7, 7 - d * 2))).filter(|e| e.1 < n).map(|(a, b, w)| (1000 + a, 1000 + b, w)).collect();
         let mut g = Fib::default();
         g.frame(Rect::from_min_size(pos2(60.0, 70.0), vec2(1300.0, 760.0)));
         g.core = pos2(700.0, 450.0);
-        g.load(&masses, &edges);
+        g.load(&masses(n), &edges(n));
         g.enter(|_| None, false, true);
         g
     }

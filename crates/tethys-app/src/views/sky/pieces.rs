@@ -20,16 +20,27 @@ pub(super) fn team_lines(p: &egui::Painter, teams: &[super::teams::SavedTeam], r
     }
 }
 
-/// Cartão junto da estrela sob o mouse: nome e três linhas. Vira de lado para não sair da tela.
-pub(super) fn star_card(p: &egui::Painter, rect: Rect, at: Pos2, name: &str, col: Color32, lines: &[String; 3], last: Color32) {
-    let w = 236.0;
-    let mut cr = Rect::from_min_size(at + vec2(22.0, 10.0), vec2(w, 82.0));
-    if cr.right() > rect.right() - 8.0 {
-        cr = cr.translate(vec2(-w - 44.0, 0.0));
+/// Onde o cartão de uma estrela de raio `r` cabe: ao lado dela e nunca abaixo do pé dela, que é onde
+/// começa o nome.
+fn card_at(rect: Rect, at: Pos2, r: f32, size: Vec2) -> Rect {
+    let gap = r + 14.0;
+    let x = if at.x + gap + size.x <= rect.right() - 8.0 { at.x + gap } else { at.x - gap - size.x };
+    let y = at.y + r * 0.8 - size.y;
+    let cr = Rect::from_min_size(pos2(x, y), size);
+    if y >= rect.top() + 8.0 {
+        return cr;
     }
-    if cr.bottom() > rect.bottom() - 8.0 {
-        cr = cr.translate(vec2(0.0, -102.0));
-    }
+    // Colada no alto da tela: o cartão vai mais para o lado, para fora da largura do nome.
+    let out = (90.0 - gap).max(0.0) * if x > at.x { 1.0 } else { -1.0 };
+    cr.translate(vec2(out, rect.top() + 8.0 - y))
+}
+
+/// Cartão junto da estrela sob o mouse: nome e três linhas. `r` = raio dela na tela.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn star_card(p: &egui::Painter, rect: Rect, at: Pos2, r: f32, name: &str, col: Color32, lines: &[String; 3], last: Color32) {
+    let font = |k: usize| FontId::proportional(if k == 0 { FS_LABEL } else { FS_LABEL - 1.0 });
+    let wide = lines.iter().enumerate().map(|(k, l)| p.layout_no_wrap(l.clone(), font(k), col).size().x).fold(0.0, f32::max);
+    let cr = card_at(rect, at, r, vec2((wide + 24.0).clamp(190.0, 340.0), 82.0));
     p.rect(cr, 10.0, with_alpha(theme::hex_color("#0B0D14").unwrap_or(BASE), 0.94), Stroke::new(1.0, with_alpha(col, 0.5)), egui::StrokeKind::Inside);
     p.text(cr.min + vec2(12.0, 10.0), Align2::LEFT_TOP, name, FontId::new(FS_CONTROL, theme::strong()), STAR);
     p.text(cr.min + vec2(12.0, 30.0), Align2::LEFT_TOP, &lines[0], FontId::proportional(FS_LABEL), col);
@@ -60,6 +71,11 @@ pub(super) fn unseen(cx: &Ctx, lib: &Library, st: &mut SkyState, debut: &[u32]) 
     ids.into_iter().filter(|id| !st.new_seen.contains(id)).collect()
 }
 
+/// Onde fica a etiqueta "novo" de uma estrela de raio `r`: os nomes desviam dela.
+pub(super) fn new_rect(q: Pos2, r: f32) -> Rect {
+    Rect::from_min_size(q + vec2(r * 0.7 + 2.0, -r - 12.0), vec2(38.0, 18.0))
+}
+
 /// A marca de estrela nova: um anel pulsando com a etiqueta e, nos primeiros segundos no céu
 /// (`since`), dois anéis de nascimento.
 pub(super) fn new_tag(ui: &egui::Ui, p: &egui::Painter, q: Pos2, r: f32, col: Color32, since: f32, reduced: bool) {
@@ -76,7 +92,7 @@ pub(super) fn new_tag(ui: &egui::Ui, p: &egui::Painter, q: Pos2, r: f32, col: Co
     let pulse = if reduced { 0.6 } else { 0.5 + 0.5 * ((ui.input(|i| i.time) * 2.4) as f32).sin() };
     p.circle_stroke(q, r + 5.0 + 2.0 * pulse, Stroke::new(1.2, with_alpha(SIGNAL, 0.35 + 0.4 * pulse)));
     let tag = p.layout_no_wrap("novo".into(), FontId::new(FS_LABEL - 1.0, theme::strong()), STAR);
-    let tr = Rect::from_min_size(q + vec2(r * 0.7 + 2.0, -r - 12.0), tag.size() + vec2(10.0, 4.0));
+    let tr = Rect::from_min_size(new_rect(q, r).min, tag.size() + vec2(10.0, 4.0));
     p.rect_filled(tr, 6.0, with_alpha(SIGNAL, 0.85));
     p.galley(tr.min + vec2(5.0, 2.0), tag, STAR);
     crate::motion::ambient(ui.ctx(), 50);
@@ -99,6 +115,25 @@ pub(super) fn sys_click(st: &mut SkyState, cx: &mut Ctx, h: system::Hit, t: f64)
             st.select(Some(m), t);
             st.fly = Some(m);
         }
+        system::Hit::Level(l) => st.sys.goal = Some(l),
         system::Hit::Item(_) => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn o_cartao_nunca_cobre_o_nome_da_estrela() {
+        let screen = Rect::from_min_max(Pos2::ZERO, pos2(1440.0, 900.0));
+        for r in [6.0, 24.0, 44.0] {
+            for at in [pos2(700.0, 450.0), pos2(1400.0, 450.0), pos2(40.0, 860.0), pos2(700.0, 50.0), pos2(1390.0, 60.0)] {
+                let c = card_at(screen, at, r, vec2(236.0, 82.0));
+                let name = Rect::from_center_size(at + vec2(0.0, r + 16.0), vec2(150.0, 24.0));
+                assert!(screen.contains_rect(c), "{at:?} {r}: {c:?}");
+                assert!(!c.intersects(name) && c.distance_to_pos(at) >= r, "{at:?} {r}: {c:?} sobre {name:?}");
+            }
+        }
     }
 }

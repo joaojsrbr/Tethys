@@ -6,7 +6,6 @@ use super::*;
 /// Dica de teclas à esquerda do rodapé e, no Céu com as constelações à vista, a legenda das linhas.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn footer(ui: &mut egui::Ui, p: &egui::Painter, st: &mut SkyState, rect: Rect, route: &[u32], hovered: Option<usize>, t_now: f64, w_bh: f32, w_con: f32) {
-    // Dica de rodapé (esquerda).
     // Dica de rodapé: teclas em "keycaps", e o que fazem.
     let steps = format!("rota de sinergia · {}", super::plural(route.len().saturating_sub(1), "passo", "passos"));
     let hint: Vec<(&str, &str)> = if !route.is_empty() {
@@ -56,30 +55,45 @@ pub(super) fn footer(ui: &mut egui::Ui, p: &egui::Painter, st: &mut SkyState, re
             h.extend([
                 ("/", "busca"),
                 ("T", "passeio"),
-                ("L", "camadas"),
-                ("H", "recolher barra"),
+                ("L", "troca a lente"),
+                ("V", "camadas"),
+                ("N", "mini-mapa"),
                 ("Enter", "abre a ficha"),
                 ("M", "detalhes"),
                 ("C", "cinema"),
-                ("A", "astrolábio"),
+                ("A", "monta um trio"),
+                ("P", "máquina do tempo"),
                 ("F3", "desempenho"),
                 ("◆", "pontos de ligação"),
             ]);
             if w_bh > 0.5 {
-                h.push(("B", "lente"));
+                h.push(("B", "lente gravitacional"));
             }
             h.push(("?", "esconder"));
             h
         }
     };
+    let p = &faded(ui, p);
     keycaps(ui, p, st, rect, &hint);
-    legend(ui, p, st, rect, w_bh, w_con);
+    // Dentro do sistema de alguém não há constelação para explicar.
+    if st.sys.w < 0.5 {
+        legend(ui, p, st, rect, w_bh, w_con);
+    }
 }
 
-/// O rodapé da Galáxia: o que a mão faz ali e, numa linha, o que a posição quer dizer. `focus` é
-/// quem está em foco e se algum guia junta essa pessoa com alguém.
+/// O rodapé se apaga junto com os outros controles (`hud::quiet`).
+fn faded(ui: &egui::Ui, p: &egui::Painter) -> egui::Painter {
+    let mut p = p.clone();
+    p.multiply_opacity(chrome(ui.ctx()));
+    p
+}
+
+/// O rodapé da Galáxia: o que a mão faz ali e, numa linha, o que a posição quer dizer: `mean`, ou, com
+/// alguém em foco, quem divide mais com essa pessoa (`focus` = o nome, se há com quem, e se a conta é
+/// de materiais no lugar de guias).
 #[allow(clippy::too_many_arguments)]
-pub(super) fn galaxy_footer(ui: &mut egui::Ui, p: &egui::Painter, st: &mut SkyState, rect: Rect, star: bool, hole: bool, t_now: f64, by_guides: bool, focus: Option<(&str, bool)>) {
+pub(super) fn galaxy_footer(ui: &mut egui::Ui, p: &egui::Painter, st: &mut SkyState, rect: Rect, star: bool, hole: bool, t_now: f64, mean: &str, focus: Option<(&str, bool, bool)>) {
+    let p = &faded(ui, p);
     let calm = theme::reduced(ui.ctx());
     let hint: Vec<(&str, &str)> = if theme::compact(ui.ctx()) {
         vec![("pinça", "zoom"), ("arraste", "gira"), ("toque duplo", "abre a ficha")]
@@ -98,8 +112,9 @@ pub(super) fn galaxy_footer(ui: &mut egui::Ui, p: &egui::Painter, st: &mut SkySt
             ("← →", "por peso"),
             ("↑ ↓", "por anel"),
             ("/", "busca"),
-            ("L", "camadas"),
-            ("H", "recolher barra"),
+            ("L", "troca a lente"),
+            ("V", "camadas"),
+            ("N", "mini-mapa"),
             ("Enter", "abre a ficha"),
             ("M", "detalhes"),
             ("?", "esconder"),
@@ -114,26 +129,28 @@ pub(super) fn galaxy_footer(ui: &mut egui::Ui, p: &egui::Painter, st: &mut SkySt
     let back = |r: Rect| egui::Shape::rect_filled(r, 9.0, with_alpha(BASE, 0.72));
     let keys = keycaps(ui, p, st, rect, &hint);
     p.set(under_keys, back(keys.expand2(vec2(7.0, 3.0))));
-    let what = match focus {
-        // Celular: a frase divide a linha com o zoom.
-        Some((name, true)) if theme::compact(ui.ctx()) => format!("Perto: quem joga com {name}"),
-        Some((name, false)) if theme::compact(ui.ctx()) => format!("Sem guias com {name}"),
-        None if theme::compact(ui.ctx()) && by_guides => "Mais guias, mais perto".to_string(),
-        None if theme::compact(ui.ctx()) => "Por raridade e lançamento".to_string(),
-        Some((name, true)) => format!("Nos anéis de dentro: quem mais divide guias com {name}"),
-        Some((name, false)) => format!("Nenhum guia desta biblioteca põe {name} num time com mais alguém"),
-        None if by_guides => "De dentro para fora: mais guias oficiais com time".to_string(),
-        None => "De dentro para fora: raridade e lançamento (esta biblioteca não tem guias)".to_string(),
+    // Celular: a frase divide a linha com o zoom.
+    let what = match (focus, theme::compact(ui.ctx())) {
+        (None, _) => mean.to_string(),
+        (Some((name, true, false)), true) => format!("Perto: quem joga com {name}"),
+        (Some((name, true, true)), true) => format!("Perto: gasta o mesmo que {name}"),
+        (Some((name, false, false)), true) => format!("Sem guias com {name}"),
+        (Some((name, false, true)), true) => format!("Sem materiais com {name}"),
+        (Some((name, true, false)), false) => format!("Nos anéis de dentro: quem mais divide guias com {name}"),
+        (Some((name, true, true)), false) => format!("Nos anéis de dentro: quem mais gasta os mesmos materiais que {name}"),
+        (Some((name, false, false)), false) => format!("Nenhum guia desta biblioteca põe {name} num time com mais alguém"),
+        (Some((name, false, true)), false) => format!("Ninguém desta biblioteca gasta quase os mesmos materiais que {name}"),
     };
-    let x = corner(st, rect, 60.0);
+    let x = corner(st, rect);
     let top = rect.bottom() - 52.0;
     let r = super::text_elided(p, pos2(x, top), &what, FontId::proportional(FS_LABEL - 1.0), with_alpha(MUTED, 0.95), stop(st, rect, x, top + 8.0) - x);
     p.set(under_text, back(r.expand2(vec2(7.0, 3.0))));
 }
 
-/// Onde o rodapé começa: depois do que flutua no canto de baixo à esquerda (Observatório, Menu).
-fn corner(st: &SkyState, rect: Rect, up: f32) -> f32 {
-    st.blocked.iter().filter(|b| b.bottom() > rect.bottom() - up && b.left() < rect.left() + 80.0).map(|b| b.right() + 18.0).fold(rect.left() + 20.0, f32::max)
+/// Onde o rodapé começa: depois do que flutua no canto de baixo à esquerda (o botão Menu e, em cima
+/// dele, o mini-mapa). As linhas do rodapé começam todas no mesmo lugar.
+fn corner(st: &SkyState, rect: Rect) -> f32 {
+    st.blocked.iter().filter(|b| b.bottom() > rect.bottom() - 60.0 && b.left() < rect.left() + 80.0).map(|b| b.right() + 18.0).fold(rect.left() + 20.0, f32::max)
 }
 
 /// Onde uma linha do rodapé na altura `y` termina: antes do que ocupa essa faixa mais à direita
@@ -145,8 +162,7 @@ fn stop(st: &SkyState, rect: Rect, x: f32, y: f32) -> f32 {
 /// Uma linha de teclas e o que cada uma faz. Devolve o espaço que ela ocupou.
 fn keycaps(ui: &egui::Ui, p: &egui::Painter, st: &mut SkyState, rect: Rect, hint: &[(&str, &str)]) -> Rect {
     let y = rect.bottom() - 20.0;
-    // Começa depois do que flutua no canto de baixo à esquerda (Observatório, botão Menu).
-    let mut x = corner(st, rect, 34.0);
+    let mut x = corner(st, rect);
     let mut used = Rect::from_min_max(pos2(x, y - 9.0), pos2(x, y + 9.0));
     // Em tela estreita, as últimas dicas somem inteiras em vez de passar por baixo.
     let stop = stop(st, rect, x, y);
@@ -185,7 +201,7 @@ fn keycaps(ui: &egui::Ui, p: &egui::Painter, st: &mut SkyState, rect: Rect, hint
 /// brilho, ponte e estrela-guia. Recolhida, é uma pílula no canto.
 fn legend(ui: &egui::Ui, p: &egui::Painter, st: &mut SkyState, rect: Rect, w_bh: f32, w_con: f32) {
     if w_con > 0.5 && st.mode == Mode::Synergy {
-        let left = corner(st, rect, 60.0);
+        let left = corner(st, rect);
         let pill = Rect::from_min_size(pos2(left, rect.bottom() - 62.0), vec2(92.0, 24.0));
         let resp = ui.interact(pill, egui::Id::unique("sky_legend"), Sense::click());
         let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);

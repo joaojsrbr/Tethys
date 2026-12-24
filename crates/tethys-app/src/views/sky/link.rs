@@ -1,15 +1,16 @@
-//! Link do céu: o estado que dá para mandar a alguém (arranjo, estrela em foco e camadas).
+//! Link do céu: o estado que dá para mandar a alguém (arranjo, estrela em foco e lente).
 //!
-//! - **Web:** a URL acompanha o céu (`#ceu?modo=elementos&foco=1404&camadas=0.2.5`), trocada no
+//! - **Web:** a URL acompanha o céu (`#ceu?modo=elementos&foco=1404&lente=times`), trocada no
 //!   lugar com `history.replaceState` (sem encher o "voltar"). Abrir a página com um link desses
 //!   abre o Céu assim; colar outro link na barra de endereço reaplica.
 //! - **Desktop e web:** "Copiar link" copia o endereço da versão web com o estado de agora.
 //! - **Desktop:** `tethys --link "<endereço>"` abre o céu como o link pede.
 //!
-//! As camadas vão pelo índice em `Layer::ALL`; camada nova entra sempre no fim, então links
-//! antigos continuam valendo.
+//! Com camadas trocadas à mão, o link leva também as que estão ligadas, pelo índice em `Layer::ALL`
+//! (`camadas=0.2.5`). Os links de antes das lentes só têm isso: abrem na lente mais parecida, com o que
+//! difere dela trocado.
 
-use super::{Mode, SkyState, N_LAYERS};
+use super::{layers, lens::Lens, Layer, Mode, SkyState};
 
 /// Endereço da versão web. `TETHYS_WEB_URL` na compilação troca (fork, domínio próprio).
 pub const WEB_URL: &str = match option_env!("TETHYS_WEB_URL") {
@@ -33,8 +34,11 @@ pub(super) fn encode(st: &SkyState) -> String {
     if let Some(id) = st.sel {
         s.push_str(&format!("&foco={id}"));
     }
-    let on: Vec<String> = (0..N_LAYERS).filter(|k| st.layers[*k]).map(|k| k.to_string()).collect();
-    s.push_str(&format!("&camadas={}", on.join(".")));
+    s.push_str(&format!("&lente={}", st.lens.key()));
+    if st.flips != 0 {
+        let on: Vec<String> = Layer::ALL.into_iter().filter(|l| st.lens.shows(*l) != (st.flips & layers::bit(*l) != 0)).map(|l| (l as usize).to_string()).collect();
+        s.push_str(&format!("&camadas={}", on.join(".")));
+    }
     // Máquina do tempo aberta: o céu da data (campo no fim; links antigos continuam valendo).
     if let Some(c) = st.chrono {
         let (y, m, d) = super::chrono::ymd(c.t as i64);
@@ -50,7 +54,9 @@ pub(super) struct Wanted {
     /// `modo=galaxia` liga a Galáxia de Fibonacci e `modo=ceu` a desliga (os dois são o Céu).
     galaxy: Option<bool>,
     focus: Option<u32>,
-    layers: Option<Vec<usize>>,
+    lens: Option<Lens>,
+    /// As camadas ligadas, quando o link diz quais.
+    on: Option<Vec<usize>>,
     /// `data=AAAA-MM-DD`: abre a máquina do tempo nesse dia (meio-dia UTC, longe da virada).
     date: Option<i64>,
 }
@@ -69,7 +75,7 @@ pub(super) fn parse(h: &str) -> Option<Wanted> {
     let h = h.trim_start_matches('#');
     let rest = h.strip_prefix("ceu")?;
     let q = rest.strip_prefix('?').unwrap_or("");
-    let mut w = Wanted { mode: None, galaxy: None, focus: None, layers: None, date: None };
+    let mut w = Wanted { mode: None, galaxy: None, focus: None, lens: None, on: None, date: None };
     for kv in q.split('&').filter(|s| !s.is_empty()) {
         let (k, v) = kv.split_once('=').unwrap_or((kv, ""));
         match k {
@@ -88,7 +94,8 @@ pub(super) fn parse(h: &str) -> Option<Wanted> {
                 }
             }
             "foco" => w.focus = v.parse().ok(),
-            "camadas" => w.layers = Some(v.split('.').filter_map(|x| x.parse().ok()).filter(|k| *k < N_LAYERS).collect()),
+            "lente" => w.lens = Lens::of_key(v),
+            "camadas" => w.on = Some(v.split('.').filter_map(|x| x.parse().ok()).filter(|k| *k < Layer::ALL.len()).collect()),
             "data" => w.date = parse_date(v),
             _ => {}
         }
@@ -104,10 +111,10 @@ pub(super) fn apply(st: &mut SkyState, w: Wanted, t: f64) {
     if let Some(g) = w.galaxy {
         st.galaxy = g;
     }
-    if let Some(ls) = w.layers {
-        for (k, on) in st.layers.iter_mut().enumerate() {
-            *on = ls.contains(&k);
-        }
+    let on = |l: Layer| w.on.as_ref().is_some_and(|v| v.contains(&(l as usize)));
+    if let Some(l) = w.lens.or(w.on.as_ref().map(|_| Lens::from_layers(on))) {
+        st.look_through(l, t);
+        st.flips = if w.on.is_some() { layers::flips_from(l, on) } else { 0 };
     }
     if let Some(id) = w.focus {
         st.select(Some(id), t);
@@ -201,30 +208,45 @@ mod tests {
 
     #[test]
     fn link_ida_e_volta() {
-        let mut layers = [false; N_LAYERS];
-        layers[0] = true;
-        layers[2] = true;
-        let st = SkyState { mode: Mode::Elements, sel: Some(1404), layers, ..Default::default() };
+        let st = SkyState { mode: Mode::Elements, sel: Some(1404), lens: Lens::Prep, ..Default::default() };
         let h = encode(&st);
-        assert_eq!(h, "#ceu?modo=elementos&foco=1404&camadas=0.2");
+        assert_eq!(h, "#ceu?modo=elementos&foco=1404&lente=preparo");
         let w = parse(&h).unwrap();
-        assert_eq!(w, Wanted { mode: Some(Mode::Elements), galaxy: None, focus: Some(1404), layers: Some(vec![0, 2]), date: None });
+        assert_eq!(w, Wanted { mode: Some(Mode::Elements), galaxy: None, focus: Some(1404), lens: Some(Lens::Prep), on: None, date: None });
+    }
+
+    #[test]
+    fn link_leva_as_camadas_trocadas() {
+        let flips = layers::bit(Layer::Orbits) | layers::bit(Layer::Horizon);
+        let st = SkyState { lens: Lens::Times, flips, ..Default::default() };
+        let h = encode(&st);
+        assert_eq!(h, "#ceu?modo=ceu&lente=times&camadas=0.1.2.3.6.10.11");
+        let mut outro = SkyState::default();
+        apply(&mut outro, parse(&h).unwrap(), 0.0);
+        assert_eq!((outro.lens, outro.flips), (Lens::Times, flips));
+        // Um link de antes das lentes abre com as mesmas camadas.
+        apply(&mut outro, parse("#ceu?camadas=1.2.5.7.15").unwrap(), 1.0);
+        assert_eq!(outro.lens, Lens::Mine);
+        for l in Layer::ALL {
+            assert_eq!(outro.lens.shows(l) != (outro.flips & layers::bit(l) != 0), [1, 2, 5, 7, 15].contains(&(l as usize)), "{l:?}");
+        }
     }
 
     #[test]
     fn link_tolerante() {
         assert_eq!(parse("#catalogo"), None);
         let w = parse("ceu?foco=abc&camadas=1.999.x&modo=?&data=2024-13-01").unwrap();
-        assert_eq!(w, Wanted { mode: None, galaxy: None, focus: None, layers: Some(vec![1]), date: None });
+        assert_eq!(w, Wanted { mode: None, galaxy: None, focus: None, lens: None, on: Some(vec![1]), date: None });
+        assert_eq!(parse("#ceu?lente=outra").unwrap().lens, None);
         assert!(parse("#ceu").is_some());
         assert_eq!(parse("#ceu?data=2024-05").unwrap().date, None);
     }
 
     #[test]
     fn link_da_galaxia_ida_e_volta() {
-        let st = SkyState { mode: Mode::Synergy, galaxy: true, sel: Some(1404), layers: [false; N_LAYERS], ..Default::default() };
+        let st = SkyState { mode: Mode::Synergy, galaxy: true, sel: Some(1404), ..Default::default() };
         let h = encode(&st);
-        assert_eq!(h, "#ceu?modo=galaxia&foco=1404&camadas=");
+        assert_eq!(h, "#ceu?modo=galaxia&foco=1404&lente=times");
         let mut outro = SkyState::default();
         apply(&mut outro, parse(&h).unwrap(), 0.0);
         assert!(outro.in_galaxy());

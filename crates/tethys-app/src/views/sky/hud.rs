@@ -1,337 +1,330 @@
-//! Controles flutuantes do Céu: a barra de cima (arranjos, camadas e filtros), a busca, o zoom e
-//! as bandejas de elemento e raridade.
+//! Controles flutuantes do Céu, soltos sobre as estrelas: os arranjos, as lentes com a resposta delas, a
+//! busca, o zoom e as bandejas de elemento e raridade (que moram no menu, ver `menu`).
+//!
+//! Depois de uns segundos com o mouse parado, o que não é preciso o tempo todo se apaga; qualquer
+//! movimento traz de volta.
 
 use super::*;
 
-/// Barra superior: título, arranjos, camadas e filtros à esquerda; busca à direita.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn hud(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, area: Rect, matches: &[u32], hk: f32) {
-    let now = ui.input(|i| i.time);
-    let row2_key = egui::Id::unique("sky_hud_row2");
-    let row2: Vec2 = ui.ctx().data(|d| d.get_temp(row2_key)).unwrap_or(vec2(640.0, 30.0));
-    // --- Esquerda: título + arranjos; embaixo, camadas e filtros ---
-    // Celular: a barra ocupa a largura toda e a busca desce para baixo dela.
-    let compact = theme::compact(ui.ctx());
-    let left = if compact {
-        Rect::from_min_size(area.min + vec2(12.0, 10.0), vec2(area.width() - 24.0, 120.0))
-    } else {
-        Rect::from_min_size(area.min + vec2(16.0, 14.0), vec2((area.width() - 32.0 - 300.0).max(300.0), 120.0))
-    };
-    let counts = card(ui.ctx()).map(|c| c.counts).unwrap_or_default();
-    let shown = lib.resonators.iter().filter(|r| !st.hidden.contains(&r.element_id) && !st.absent.contains(&r.id) && (st.rarity == 0 || r.rarity == st.rarity)).count();
-    let r = ui
-        .scope_builder(egui::UiBuilder::new().max_rect(left), |ui| {
-            let mut split = 0.0;
-            // Fio acima das camadas abertas (y e abertura), de ponta a ponta como o de cima.
-            let mut split2: Option<(f32, f32)> = None;
-            let fr = glass()
-                .inner_margin(egui::Margin { left: 14, right: 12, top: 10, bottom: 10 })
-                .show(ui, |ui| {
-                    // Linha 1: marca, contagem e arranjos.
-                    let row1 = ui
-                        .horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 8.0;
-                            // Celular: o nome já está no cabeçalho do app; a linha fica só com os
-                            // arranjos (que sozinhos já ocupam a largura).
-                            if !compact {
-                                let (d, _) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::hover());
-                                ui.painter().circle_filled(d.center(), 12.0, with_alpha(SYN, 0.10));
-                                ui.painter().circle_stroke(d.center(), 12.0, Stroke::new(1.0, with_alpha(SYN, 0.45)));
-                                // Satélite no anel da marca.
-                                let a = -0.8f32;
-                                ui.painter().circle_filled(d.center() + vec2(a.cos(), a.sin()) * 12.0, 1.6, STAR);
-                                theme::paint_icon(ui.painter(), d.center(), theme::icon::SPARKLES, 13.0, STAR);
-                                ui.vertical(|ui| {
-                                    ui.spacing_mut().item_spacing.y = 0.0;
-                                    ui.label(RichText::new("Céu do Tethys").family(theme::strong()).size(FS_BODY + 1.0).color(STAR));
-                                    let sub = if shown == lib.resonators.len() { super::plural(shown, "estrela", "estrelas") } else { format!("{shown} de {} estrelas", lib.resonators.len()) };
-                                    ui.label(RichText::new(sub).size(FS_LABEL - 1.0).color(FAINT));
-                                });
-                                ui.add_space(14.0);
-                            }
-                            // Celular: rótulos curtos para os quatro arranjos caberem numa linha.
-                            let labels: Vec<&str> = Mode::ALL.iter().map(|m| if compact { m.short_label() } else { m.label() }).collect();
-                            let cur = Mode::ALL.iter().position(|m| *m == st.mode).unwrap_or(0);
-                            if let Some(i) = segmented(ui, "Arranjo do céu", &labels, cur, &Mode::ALL.map(|m| m.hint()), &["Tecla 1", "Tecla 2", "Tecla 3", "Tecla 4"]) {
-                                st.switch_mode(Mode::ALL[i], now);
-                            }
-                            // Recolher/expandir a barra (camadas e filtros também estão no Observatório).
-                            ui.add_space(2.0);
-                            let (b, resp) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
-                            let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
-                            ui.painter().rect_filled(b, 8.0, with_alpha(STAR, 0.03 + 0.08 * hov));
-                            // Seta lateral: a barra recolhe para a esquerda (←) e abre para a direita (→);
-                            // gira suave entre os dois sentidos.
-                            theme::icon_rotated(ui.painter(), b.center(), theme::icon::CHEVRON_RIGHT, 16.0, mix(MUTED, STAR, hov), PI * hk);
-                            let tip = if st.hud_min { "Mostrar camadas e filtros" } else { "Recolher a barra (camadas e filtros seguem no Observatório)" };
-                            if super::action_tip(resp, tip, Some("H")).clicked() {
-                                st.hud_min = !st.hud_min;
-                            }
-                        })
-                        .response
-                        .rect;
-                    split = row1.bottom() + 6.0;
-                    if hk <= 0.01 {
-                        return;
-                    }
-                    // Linha 2 (abre e fecha com altura e largura animadas): camadas (com quantas
-                    // relações a estrela em foco tem em cada) e filtros.
-                    // Recolher corre da direita para a esquerda: primeiro a largura encolhe até a
-                    // linha de cima, depois a altura fecha (expandir faz o caminho inverso).
-                    // Largura = a das duas linhas (Céu + Filtrar; Relações embaixo).
-                    let maxw = ui.available_width();
-                    let kw = smooth(((hk - 0.3) / 0.7).clamp(0.0, 1.0));
-                    let kh = ease_out((hk / 0.3).min(1.0));
-                    let w = egui::lerp(row1.width()..=row2.x.clamp(row1.width(), maxw), kw);
-                    // Camadas abertas: o próprio vidro cresce para baixo e mostra as cápsulas
-                    // (em vez de um menu solto por cima do céu).
-                    let lk_raw = ui.ctx().animate_bool_with_time(egui::Id::unique("sky_layers_open"), st.layers_open, if theme::reduced(ui.ctx()) { 0.0 } else { 0.26 });
-                    let lk = crate::motion::ease_in_out(lk_raw);
-                    if lk_raw > 0.0 && lk_raw < 1.0 {
-                        ui.ctx().request_repaint();
-                    }
-                    let lay_key = egui::Id::unique("sky_hud_layers_h");
-                    let lay_h: f32 = ui.ctx().data(|d| d.get_temp(lay_key)).unwrap_or(86.0);
-                    let row2_h = row2.y.clamp(30.0, 120.0);
-                    let (slot, _) = ui.allocate_exact_size(vec2(w, (12.0 + row2_h + lk * (12.0 + lay_h)) * kh), Sense::hover());
-                    let inner = Rect::from_min_size(slot.min + vec2(0.0, 12.0), vec2(maxw, 30.0));
-                    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true)));
-                    child.set_clip_rect(ui.clip_rect().intersect(slot.expand2(vec2(2.0, 2.0))));
-                    child.multiply_opacity(kh * (0.35 + 0.65 * kw));
-                    // Painel das camadas, logo abaixo da linha 2 (desliza um pouco ao abrir).
-                    let lay_top = inner.top() + row2_h + 12.0;
-                    let lay_rect = Rect::from_min_size(pos2(slot.left(), lay_top - 6.0 * (1.0 - lk)), vec2(w, lay_h));
-                    let mut lay = ui.new_child(egui::UiBuilder::new().max_rect(lay_rect).layout(egui::Layout::top_down(egui::Align::Min)));
-                    lay.set_clip_rect(ui.clip_rect().intersect(Rect::from_min_max(pos2(slot.left() - 2.0, lay_top - 7.0), slot.max + vec2(2.0, 2.0))));
-                    lay.multiply_opacity(kh * lk);
-                    let ui = &mut child;
-                    ui.spacing_mut().item_spacing = vec2(4.0, 6.0);
-                    let r2 = ui.scope(|ui| {
-                        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-                        // Três cápsulas que quebram em duas linhas: o que o céu desenha e os
-                        // filtros em cima; as relações da estrela em foco embaixo (contagem só
-                        // nelas: é o número da estrela em foco).
-                        // Uma linha só: as camadas (o que o céu desenha e as relações da estrela
-                        // em foco) num menu, e os filtros à vista. Antes eram três grupos de
-                        // chips em duas linhas, mais pesados que o próprio céu.
-                        // Celular: "Filtrar" desce para a linha de baixo quando não cabe.
-                        let body = |ui: &mut egui::Ui| {
-                        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-                        // O Céu tem duas formas de ler as mesmas estrelas: por origem ou por peso.
-                        if st.mode == Mode::Synergy {
-                            let tips = [
-                                "Cada estrela na constelação da sua região ou casa. A gravidade move a constelação inteira.",
-                                "Todas em volta do buraco negro, em anéis de Fibonacci: quem mais aparece nos guias fica mais perto do centro.",
-                            ];
-                            if let Some(i) = segmented(ui, "Desenho do Céu", &["Constelações", "Galáxia"], st.in_galaxy() as usize, &tips, &["Tecla O", "Tecla O"]) {
-                                st.galaxy = i == 1;
-                            }
-                        }
-                        let n_on = Layer::ALL.iter().filter(|l| st.available(**l) && st.on(**l)).count();
-                        let n_ok = Layer::ALL.iter().filter(|l| st.available(**l)).count();
-                        // Botão que abre as camadas dentro do próprio vidro; a seta gira.
-                        let b = ui.add(
-                            egui::Button::new(RichText::new(format!("Camadas  {n_on}/{n_ok}      ")).size(FS_LABEL).color(TEXT))
-                                .fill(with_alpha(STAR, 0.04 + 0.05 * lk))
-                                .stroke(Stroke::new(1.0, with_alpha(mix(LINE_STRONG, STAR, 0.3 * lk), 0.7 + 0.3 * lk)))
-                                .corner_radius(8)
-                                .min_size(vec2(0.0, 30.0)),
-                        );
-                        theme::icon_rotated(ui.painter(), pos2(b.rect.right() - 15.0, b.rect.center().y), theme::icon::CHEVRON_RIGHT, 14.0, mix(MUTED, STAR, lk), FRAC_PI_2 - PI * lk);
-                        if b.hovered() {
-                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                        }
-                        if super::action_tip(b, if st.layers_open { "Fechar as camadas" } else { "O que o céu desenha e as relações da estrela em foco" }, Some("L")).clicked() {
-                            st.layers_open = !st.layers_open;
-                        }
-                        if compact {
-                            ui.end_row();
-                        }
-                        let rarity_and_clear = |ui: &mut egui::Ui, st: &mut SkyState| {
-                            rarity_tray(ui, st);
-                            if !st.hidden.is_empty() || st.rarity != 0 {
-                                let (b, resp) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
-                                let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
-                                ui.painter().circle_filled(b.center(), 11.0, with_alpha(STAR, 0.04 + 0.08 * hov));
-                                theme::paint_icon(ui.painter(), b.center(), theme::icon::X, 13.0, mix(MUTED, STAR, hov));
-                                if super::action_tip(resp, "Limpar filtros", None).clicked() {
-                                    st.hidden.clear();
-                                    st.rarity = 0;
-                                }
-                            }
-                        };
-                        hud_group(ui, "Filtrar", |ui| {
-                            element_tray(ui, cx, lib, st);
-                            if !compact {
-                                let (sep, _) = ui.allocate_exact_size(vec2(9.0, 30.0), Sense::hover());
-                                ui.painter().vline(sep.center().x, sep.y_range().shrink(8.0), Stroke::new(1.0, LINE));
-                                rarity_and_clear(ui, st);
-                            }
-                        });
-                        // Celular: a raridade ganha uma linha própria (os dois juntos passam da tela).
-                        if compact {
-                            ui.end_row();
-                            hud_group(ui, "Raridade", |ui| rarity_and_clear(ui, st));
-                        }
-                        };
-                        if compact {
-                            ui.horizontal_wrapped(body);
-                        } else {
-                            ui.horizontal(body);
-                        }
-                    });
-                    let sz = r2.response.rect.size();
-                    ui.ctx().data_mut(|d| d.insert_temp(row2_key, sz));
-                    // Camadas: dois grupos, rótulo à esquerda e as cápsulas ao lado.
-                    if lk > 0.001 {
-                        let top = lay.max_rect().top();
-                        split2 = Some((top - 6.0, lk));
-                        lay.spacing_mut().item_spacing = vec2(6.0, 4.0);
-                        for (gi, (title, note, ls, with_n)) in [
-                            ("CÉU", None, &Layer::ALL[..SKY_LAYERS], false),
-                            ("RELAÇÕES DA ESTRELA EM FOCO", st.sel.is_none().then_some("escolha uma estrela no céu"), &Layer::ALL[SKY_LAYERS..], true),
-                        ]
-                        .into_iter()
-                        .enumerate()
-                        {
-                            if gi > 0 {
-                                lay.add_space(S1);
-                            }
-                            // Título do grupo; o aviso vai na mesma linha, mais apagado.
-                            lay.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 8.0;
-                                ui.label(RichText::new(title).size(FS_LABEL - 1.0).color(FAINT).extra_letter_spacing(1.0));
-                                if let Some(n) = note {
-                                    ui.label(RichText::new(n).size(FS_LABEL - 1.0).color(with_alpha(FAINT, 0.6)));
-                                }
-                            });
-                            // Quebra de linha dentro da largura do vidro (nunca corta a última cápsula).
-                            lay.scope(|ui| {
-                                ui.set_max_width(w);
-                                ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
-                                ui.horizontal_wrapped(|ui| {
-                                    ui.set_max_width(w);
-                                    for l in ls {
-                                        let ok = st.available(*l);
-                                        let on = st.on(*l);
-                                        let n = if with_n { counts[*l as usize] } else { 0 };
-                                        // `add_enabled_ui` cria um sub-Ui que não quebra linha: a
-                                        // quebra é decidida aqui, com a largura medida antes.
-                                        if layer_chip_w(ui, *l, n) > ui.available_size_before_wrap().x {
-                                            ui.end_row();
-                                        }
-                                        let resp = ui.add_enabled_ui(ok, |ui| layer_chip(ui, *l, on, n)).inner;
-                                        let why = if st.in_galaxy() {
-                                            "na Galáxia (a posição já é o peso nos guias, e os parceiros vêm para os anéis de dentro)"
-                                        } else if st.mode == Mode::Elements { "em Elementos (os grupos são os aglomerados de elemento)" } else { "na Linha do tempo (a posição das estrelas é a data)" };
-                                        let resp = resp.on_disabled_hover_text(format!("{}: indisponível {why}.", l.label()));
-                                        if ok && resp.clicked() {
-                                            st.layers[*l as usize] = !st.layers[*l as usize];
-                                        }
-                                        // Órbitas ligadas: a velocidade fica colada na cápsula.
-                                        if *l == Layer::Orbits && on {
-                                            orbit_speed_seg(ui, st);
-                                        }
-                                    }
-                                });
-                            });
-                        }
-                        let h = lay.min_rect().bottom() - top;
-                        ui.ctx().data_mut(|d| d.insert_temp(lay_key, h));
-                    }
-                })
-                .response
-                .rect;
-            // Fio entre as duas linhas, de ponta a ponta do vidro.
-            if hk > 0.01 {
-                ui.painter().hline((fr.left() + 1.0)..=(fr.right() - 1.0), split, Stroke::new(1.0, with_alpha(LINE, 0.8 * hk)));
-            }
-            if let Some((y, k)) = split2 {
-                ui.painter().hline((fr.left() + 1.0)..=(fr.right() - 1.0), y, Stroke::new(1.0, with_alpha(LINE, 0.8 * hk * k)));
-            }
-            fr
-        })
-        .inner;
-    st.blocked.push(r);
+/// Quanto os controles estão à vista (0–1), para quem os desenha fora do Céu.
+const CHROME: &str = "sky_chrome_k";
+/// Segundos de mouse parado até os controles se apagarem.
+const QUIET: f64 = 4.0;
 
-    // --- Direita: busca + painel ---
-    let right = if compact {
-        Rect::from_min_size(pos2(left.left(), r.bottom() + 8.0), vec2(left.width(), 44.0))
-    } else {
-        Rect::from_min_size(pos2(area.right() - 16.0 - 300.0, area.top() + 14.0), vec2(300.0, 44.0))
-    };
-    let r = ui
-        .scope_builder(egui::UiBuilder::new().max_rect(right), |ui| {
-            glass().inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    let (ir, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
-                    // Não é a busca do app (barra de título, Ctrl+K): esta leva a câmera até a
-                    // estrela. Ícone e texto próprios para as duas não parecerem a mesma coisa.
-                    theme::paint_icon(ui.painter(), ir.center(), theme::icon::STAR, 14.0, MUTED);
-                    let before = st.query.clone();
-                    let search = ui.add(egui::TextEdit::singleline(&mut st.query).id(egui::Id::unique("sky_search")).hint_text("Achar no céu: estrela, região, 5★  ( / )").frame(egui::Frame::NONE).desired_width(if compact { (ui.available_width() - 100.0).max(120.0) } else { 168.0 }));
-                    if st.game.is_none() && ui.input(|i| i.key_pressed(egui::Key::Slash)) && ui.memory(|m| m.focused().is_none()) {
-                        search.request_focus();
-                    }
-                    if st.query != before {
-                        st.sugg = 0;
-                    }
-                    if search.has_focus() {
-                        st.sugg_open = true;
-                        // Setas: percorrem as sugestões e a câmera passeia até cada uma (prévia).
-                        let (down, up) = ui.input(|i| (i.key_pressed(egui::Key::ArrowDown), i.key_pressed(egui::Key::ArrowUp)));
-                        let n = suggestions(cx, lib, st, matches).len();
-                        if n > 0 && (down || up) {
-                            st.sugg = if down { (st.sugg + 1) % n } else { (st.sugg + n - 1) % n };
-                            st.fly = suggestions(cx, lib, st, matches).get(st.sugg).copied();
-                        }
-                    }
-                    // Enter: a sugestão marcada (setas) ganha foco e a câmera vai até ela;
-                    // Shift+Enter abre a ficha direto (com a animação).
-                    if search.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                        let list = suggestions(cx, lib, st, matches);
-                        if let Some(id) = list.get(st.sugg.min(list.len().saturating_sub(1))).copied() {
-                            if ui.input(|i| i.modifiers.shift) {
-                                open_sheet(st, cx, id, now);
-                            } else {
-                                st.select(Some(id), now);
-                                st.fly = Some(id);
-                            }
-                        }
-                        st.sugg_open = false;
-                    }
-                    if !st.query.is_empty() {
-                        ui.label(RichText::new(matches.len().to_string()).monospace().size(FS_LABEL).color(if matches.is_empty() { LAMENT } else { SIGNAL }));
-                    }
-                    // Passeio guiado pelas constelações.
-                    let (tr, resp) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
-                    let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
-                    let touring = st.tour.is_some();
-                    ui.painter().rect_filled(tr, 8.0, with_alpha(STAR, if touring { 0.12 } else { 0.04 * hov }));
-                    theme::paint_icon(ui.painter(), tr.center(), if touring { theme::icon::SQUARE } else { theme::icon::PLAY }, 15.0, if touring { STAR } else { MUTED });
-                    if super::action_tip(resp, if touring { "Parar o passeio" } else { "Passeio pelas constelações" }, Some("T")).clicked() || (st.game.is_none() && ui.input(|i| i.key_pressed(egui::Key::T)) && !ui.ctx().text_edit_focused()) {
-                        if touring {
-                            st.tour = None;
-                        } else {
-                            tour_go(st, 0, now);
-                        }
-                    }
-                    let (br, resp) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
-                    let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
-                    ui.painter().rect_filled(br, 8.0, with_alpha(STAR, if st.details { 0.12 } else { 0.04 * hov }));
-                    theme::icon_rotated(ui.painter(), br.center(), theme::icon::PANEL_LEFT_OPEN, 15.0, if st.details { STAR } else { MUTED }, PI);
-                    if super::action_tip(resp, if st.details { "Fechar os detalhes" } else { "Detalhes de quem está em cena" }, Some("M")).clicked() {
-                        st.details = !st.details;
-                    }
-                });
-            })
-            .response
-            .rect
+pub fn chrome(ctx: &egui::Context) -> f32 {
+    ctx.data(|d| d.get_temp(egui::Id::unique(CHROME))).unwrap_or(1.0)
+}
+
+/// Anda o apagar dos controles. Só com mouse: no toque não há o que os traga de volta sem agir no céu.
+pub(super) fn quiet(ui: &egui::Ui, st: &SkyState, area: Rect, now: f64) -> f32 {
+    let ctx = ui.ctx();
+    let mouse = ui.input(|i| i.pointer.hover_pos().filter(|_| !i.any_touches()));
+    let busy = theme::compact(ctx)
+        || st.menu_open
+        || st.layers_open
+        || st.details
+        || st.sugg_open
+        || !st.query.is_empty()
+        || st.chrono.is_some()
+        || st.tour.is_some()
+        || st.game.is_some()
+        || st.astro.is_some()
+        || st.legend_open
+        || st.hints_pin
+        || st.feats.well_open
+        || st.feats.compare.is_some()
+        || st.feats.picking.is_some()
+        || ui.memory(|m| m.focused().is_some())
+        || mouse.is_none_or(|q| !area.contains(q) || st.blocked.iter().any(|b| b.contains(q)));
+    let left = QUIET - (now - st.idle_t);
+    if !busy && left > 0.0 {
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(left + 0.02));
+    }
+    let k = ctx.animate_bool_with_time(egui::Id::unique("sky_quiet"), busy || left > 0.0, if theme::reduced(ctx) { 0.0 } else { 0.4 });
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(CHROME), k));
+    k
+}
+
+/// Os botões de cima, a busca e a resposta da lente. `k` = quanto o que se apaga está à vista. Devolve
+/// onde eles terminam, para os painéis começarem embaixo.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn hud(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, fd: &Arc<feats::Data>, area: Rect, matches: &[u32], k: f32, now: f64) -> f32 {
+    let compact = theme::compact(ui.ctx());
+    let (edge, h) = if compact { (12.0, 36.0) } else { (16.0, 32.0) };
+    let mut at = area.min + vec2(edge, if compact { 10.0 } else { 14.0 });
+    let wide = area.width() - 2.0 * edge;
+    let pad = if !compact { 22.0 } else if area.width() < 350.0 { 8.0 } else { 14.0 };
+    let row = |ui: &mut egui::Ui, at: Pos2, k: f32, add: &mut dyn FnMut(&mut egui::Ui)| -> Rect {
+        ui.scope_builder(egui::UiBuilder::new().max_rect(Rect::from_min_size(at, vec2(wide, h))).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
+            ui.multiply_opacity(k);
+            ui.spacing_mut().item_spacing.x = 6.0;
+            add(ui);
+            ui.min_rect()
         })
-        .inner;
+        .inner
+    };
+
+    // --- A busca e o menu, à direita ---
+    let right = tools(ui, cx, lib, st, area, matches, edge, h, now);
+    st.blocked.push(right);
+
+    // --- Os arranjos ---
+    if !(compact && st.search_open) {
+        let labels: Vec<&str> = Mode::ALL.iter().map(|m| if compact { m.short_label() } else { m.label() }).collect();
+        let cur = Mode::ALL.iter().position(|m| *m == st.mode).unwrap_or(0);
+        let r = row(ui, at, 1.0, &mut |ui| {
+            if let Some(i) = segmented(ui, "Arranjo do céu", &labels, cur, &Mode::ALL.map(|m| m.hint()), &["Tecla 1", "Tecla 2", "Tecla 3", "Tecla 4"], pad) {
+                st.switch_mode(Mode::ALL[i], now);
+            }
+        });
+        st.blocked.push(r);
+    }
+
+    // --- O desenho do Céu, as lentes e o filtro ligado ---
+    at.y += h + 8.0;
+    // Dentro do sistema de alguém não há o que filtrar: no lugar delas, a volta.
+    let away = st.sys.w;
+    if away >= 0.5 {
+        let r = row(ui, at, (away - 0.5) * 2.0, &mut |ui| {
+            if back_chip(ui, h) {
+                st.surface();
+            }
+        });
+        st.blocked.push(r);
+        return at.y + h;
+    }
+    let k = k * (1.0 - away * 2.0);
+    let r = row(ui, at, k, &mut |ui| {
+        // As mesmas estrelas, lidas por origem ou por peso.
+        if st.mode == Mode::Synergy {
+            let tips = [
+                "Cada estrela na constelação da sua região ou casa. A gravidade move a constelação inteira.",
+                "Todas em volta do buraco negro, em anéis de Fibonacci: quem mais pesa na lente fica mais perto do centro.",
+            ];
+            if let Some(i) = segmented(ui, "Desenho do Céu", &["Constelações", "Galáxia"], st.in_galaxy() as usize, &tips, &["Tecla O", "Tecla O"], pad) {
+                st.galaxy = i == 1;
+            }
+            ui.add_space(if compact { 0.0 } else { 6.0 });
+        }
+        for l in Lens::CHIPS {
+            if lens_chip(ui, l, st.lens == l, h, compact) {
+                st.look_through(if st.lens == l { Lens::None } else { l }, now);
+            }
+        }
+        // No celular ele mora no menu: a linha não tem onde pôr mais um.
+        if !compact {
+            layers::button(ui, st, h);
+        }
+        if let Some(what) = filter_text(lib, st).filter(|_| !compact) {
+            if filter_chip(ui, &what, h) {
+                menu::clear(st);
+            }
+        }
+    });
     st.blocked.push(r);
-    // As sugestões são desenhadas no fim de `show`, por cima do painel da direita.
-    ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("sky_search_rect"), r));
+    at.y += h + 9.0;
+
+    // --- A resposta (a bandeja de camadas abre em cima dela) ---
+    if st.layers_open {
+        return at.y;
+    }
+    let line = lens::line(ui, cx, lib, st, fd, at, if compact { wide } else { (area.width() * 0.5).min(680.0) }, k, now);
+    st.blocked.extend(line);
+    line.map_or(at.y, |r| r.bottom())
+}
+
+/// De dentro do sistema de alguém, a volta para o céu de antes.
+fn back_chip(ui: &mut egui::Ui, h: f32) -> bool {
+    let g = ui.painter().layout_no_wrap("Voltar ao céu".to_owned(), FontId::proportional(FS_LABEL + 1.0), TEXT);
+    let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 44.0, h), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Voltar ao céu"));
+    let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
+    let (p, ink) = (ui.painter(), mix(TEXT, STAR, hov));
+    p.rect(r, h / 2.0, with_alpha(mix(lens::night(), CONTROL, hov), 0.86), Stroke::new(1.0, mix(LINE, LINE_STRONG, hov)), egui::StrokeKind::Inside);
+    theme::paint_icon(p, pos2(r.left() + 18.0 - 2.0 * hov, r.center().y), theme::icon::ARROW_LEFT, 15.0, ink);
+    p.galley_with_override_text_color(pos2(r.left() + 31.0, r.center().y - g.size().y / 2.0), g, ink);
+    crate::motion::focus_ring(ui, &resp, r, (h / 2.0) as u8);
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    action_tip(resp, "Voltar para onde você estava no mapa", Some("Esc")).clicked()
+}
+
+/// A lente: ícone e nome (só o ícone no celular). Ligada, leva a cor dela.
+fn lens_chip(ui: &mut egui::Ui, l: Lens, on: bool, h: f32, compact: bool) -> bool {
+    let font = FontId::proportional(FS_LABEL + 1.0);
+    let name = ui.painter().layout_no_wrap(l.label().to_owned(), font, STAR);
+    let w = if compact { h } else { name.size().x + 40.0 };
+    let (r, resp) = ui.allocate_exact_size(vec2(w, h), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, l.label()));
+    let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
+    let k = ui.ctx().animate_bool_with_time(resp.id.with("on"), on, crate::motion::SETTLE);
+    let c = l.color();
+    let p = ui.painter();
+    p.rect(r, h / 2.0, with_alpha(mix(mix(lens::night(), CONTROL, hov), c, 0.20 * k), 0.86), Stroke::new(1.0, mix(LINE, with_alpha(c, 0.75), k.max(0.25 * hov))), egui::StrokeKind::Inside);
+    let ink = mix(mix(MUTED, TEXT, hov), STAR, k);
+    let ix = if compact { r.center().x } else { r.left() + 17.0 };
+    theme::paint_icon(p, pos2(ix, r.center().y), l.icon(), 15.0, mix(ink, c, 0.7 * k));
+    if !compact {
+        p.galley_with_override_text_color(pos2(r.left() + 29.0, r.center().y - name.size().y / 2.0), name, ink);
+    }
+    crate::motion::focus_ring(ui, &resp, r, (h / 2.0) as u8);
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    rich_tip(resp, Some(l.label()), l.question(), l.draws(), Some(if on { "Clique para o céu sem lente · L troca" } else { "Tecla L" })).clicked()
+}
+
+/// O que o filtro deixa à vista, em poucas palavras. `None` = nada apagado.
+pub(super) fn filter_text(lib: &Library, st: &SkyState) -> Option<String> {
+    let shown: Vec<&str> = lib.elements.iter().filter(|e| !st.hidden.contains(&e.id)).map(|e| loc(&e.name)).collect();
+    let hidden = lib.elements.len() - shown.len();
+    let el = match (hidden, shown.len()) {
+        (0, _) => None,
+        (_, 0) => Some("nenhum elemento".to_owned()),
+        (_, 1 | 2) => Some(shown.join(" e ")),
+        (n, _) => Some(format!("sem {}", plural(n, "elemento", "elementos"))),
+    };
+    let rar = (st.rarity != 0).then(|| format!("{}★", st.rarity));
+    let parts: Vec<String> = el.into_iter().chain(rar).collect();
+    (!parts.is_empty()).then(|| parts.join(" · "))
+}
+
+/// Um filtro ligado nunca fica escondido no menu: ele aparece aqui, e o clique o limpa.
+fn filter_chip(ui: &mut egui::Ui, what: &str, h: f32) -> bool {
+    let g = ui.painter().layout_no_wrap(what.to_owned(), FontId::proportional(FS_LABEL + 1.0), STAR);
+    let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 56.0, h), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Limpar filtro: {what}")));
+    let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
+    let p = ui.painter();
+    p.rect(r, h / 2.0, with_alpha(mix(lens::night(), CONTROL, hov), 0.86), Stroke::new(1.0, mix(LINE_STRONG, STAR, 0.3 * hov)), egui::StrokeKind::Inside);
+    theme::paint_icon(p, pos2(r.left() + 16.0, r.center().y), theme::icon::FILTER, 13.0, MUTED);
+    p.galley(pos2(r.left() + 28.0, r.center().y - g.size().y / 2.0), g, STAR);
+    theme::paint_icon(p, pos2(r.right() - 15.0, r.center().y), theme::icon::X, 13.0, mix(MUTED, STAR, hov));
+    crate::motion::focus_ring(ui, &resp, r, (h / 2.0) as u8);
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    action_tip(resp, "Mostrar todas de novo", None).clicked()
+}
+
+/// Botão redondo com um ícone. `dot` = há algo ligado lá dentro que não se vê daqui.
+#[allow(clippy::too_many_arguments)]
+fn round(ui: &egui::Ui, id: &str, r: Rect, glyph: &str, label: &str, key: Option<&str>, on: bool, dot: bool) -> bool {
+    let resp = ui.interact(r, egui::Id::unique(id), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, label));
+    let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
+    let k = ui.ctx().animate_bool_with_time(resp.id.with("on"), on, crate::motion::QUICK);
+    let p = ui.painter();
+    p.rect(r, r.height() / 2.0, with_alpha(mix(lens::night(), CONTROL, hov.max(k)), 0.86), Stroke::new(1.0, mix(LINE, LINE_STRONG, hov.max(k))), egui::StrokeKind::Inside);
+    theme::paint_icon(p, r.center(), glyph, 16.0, mix(MUTED, STAR, hov.max(k)));
+    if dot {
+        p.circle_filled(r.right_top() + vec2(-5.0, 5.0), 3.5, SIGNAL);
+    }
+    crate::motion::focus_ring(ui, &resp, r, (r.height() / 2.0) as u8);
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    action_tip(resp, label, key).clicked()
+}
+
+/// A busca e o botão do menu, no canto de cima. No celular a busca é um ícone, que abre o campo na
+/// largura toda.
+#[allow(clippy::too_many_arguments)]
+fn tools(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, area: Rect, matches: &[u32], edge: f32, h: f32, now: f64) -> Rect {
+    let compact = theme::compact(ui.ctx());
+    let y = area.top() + if compact { 10.0 } else { 14.0 };
+    let menu = Rect::from_min_size(pos2(area.right() - edge - h, y), Vec2::splat(h));
+    let slash = st.game.is_none() && ui.input(|i| i.key_pressed(egui::Key::Slash)) && ui.memory(|m| m.focused().is_none());
+    st.search_open &= compact;
+    let filtered = !st.hidden.is_empty() || st.rarity != 0;
+    if round(ui, "sky_menu_open", menu, theme::icon::SLIDERS, "Opções do céu", None, st.menu_open, filtered && compact) {
+        st.menu_open = !st.menu_open;
+    }
+    ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique(menu::BUTTON), menu));
+    let mut focus = slash;
+    if compact && !st.search_open {
+        let r = Rect::from_min_size(pos2(menu.left() - 6.0 - h, y), Vec2::splat(h));
+        if round(ui, "sky_search_open", r, theme::icon::SEARCH, "Achar no céu", Some("/"), !st.query.is_empty(), !st.query.is_empty()) || slash {
+            st.search_open = true;
+            st.menu_open = false;
+            focus = true;
+            ui.ctx().request_repaint();
+        }
+        if !st.search_open {
+            return r.union(menu);
+        }
+    }
+    let left = if compact { area.left() + edge } else { menu.left() - 6.0 - 262.0 };
+    let r = Rect::from_min_max(pos2(left, y), pos2(menu.left() - 6.0, y + h));
+    field(ui, cx, lib, st, r, matches, focus, now);
+    ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("sky_search_rect"), r.union(menu)));
+    r.union(menu)
+}
+
+/// O campo da busca do céu. Não é a do app (barra de título, Ctrl+K): esta leva a câmera até a estrela.
+#[allow(clippy::too_many_arguments)]
+fn field(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, r: Rect, matches: &[u32], focus: bool, now: f64) {
+    let compact = theme::compact(ui.ctx());
+    let id = egui::Id::unique("sky_search");
+    let live = ui.memory(|m| m.has_focus(id));
+    let hov = ui.ctx().animate_bool_with_time(id.with("live"), live, crate::motion::QUICK);
+    let p = ui.painter().clone();
+    p.rect(r, r.height() / 2.0, with_alpha(lens::night(), 0.86), Stroke::new(1.0, mix(LINE, LINE_STRONG, hov)), egui::StrokeKind::Inside);
+    theme::paint_icon(&p, pos2(r.left() + 17.0, r.center().y), theme::icon::SEARCH, 14.0, mix(MUTED, STAR, hov));
+    // À direita do texto: quantas achou e o ×.
+    let mut end = r.right() - 14.0;
+    if !st.query.is_empty() || st.search_open {
+        let x = Rect::from_center_size(pos2(r.right() - r.height() / 2.0, r.center().y), Vec2::splat(r.height() - 4.0));
+        let resp = ui.interact(x, id.with("x"), Sense::click());
+        theme::paint_icon(&p, x.center(), theme::icon::X, 14.0, if resp.hovered() { STAR } else { MUTED });
+        if action_tip(resp, "Limpar a busca", Some("Esc")).clicked() {
+            st.query.clear();
+            st.search_open = false;
+            st.sugg_open = false;
+        }
+        end = x.left() - 2.0;
+        if !st.query.is_empty() {
+            let n = p.text(pos2(end, r.center().y), Align2::RIGHT_CENTER, matches.len().to_string(), FontId::monospace(FS_LABEL), if matches.is_empty() { LAMENT } else { SIGNAL });
+            end = n.left() - 8.0;
+        }
+    }
+    let before = st.query.clone();
+    let slot = Rect::from_min_max(pos2(r.left() + 32.0, r.top()), pos2(end.max(r.left() + 60.0), r.bottom()));
+    let hint = if compact { "Estrela, região ou 5★" } else { "Achar no céu  ( / )" };
+    let edit = egui::TextEdit::singleline(&mut st.query).id(id).hint_text(hint).frame(egui::Frame::NONE).align(Align2::LEFT_CENTER).desired_width(slot.width());
+    let search = ui.put(slot, edit);
+    if focus {
+        search.request_focus();
+    }
+    if st.query != before {
+        st.sugg = 0;
+    }
+    if search.has_focus() {
+        st.sugg_open = true;
+        // Setas: percorrem as sugestões e a câmera passeia até cada uma (prévia).
+        let (down, up) = ui.input(|i| (i.key_pressed(egui::Key::ArrowDown), i.key_pressed(egui::Key::ArrowUp)));
+        let list = suggestions(cx, lib, st, matches);
+        if !list.is_empty() && (down || up) {
+            let n = list.len();
+            st.sugg = if down { (st.sugg + 1) % n } else { (st.sugg + n - 1) % n };
+            st.fly = list.get(st.sugg).copied();
+        }
+    }
+    // Enter: a sugestão marcada ganha foco e a câmera vai até ela; Shift+Enter abre a ficha direto.
+    if search.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+        let list = suggestions(cx, lib, st, matches);
+        if let Some(id) = list.get(st.sugg.min(list.len().saturating_sub(1))).copied() {
+            if ui.input(|i| i.modifiers.shift) {
+                open_sheet(st, cx, id, now);
+            } else {
+                st.select(Some(id), now);
+                st.fly = Some(id);
+            }
+        }
+        st.sugg_open = false;
+        st.search_open = false;
+    }
 }
 
 /// O que a busca sugere: com o campo vazio, os vistos por último; senão, os resultados.
@@ -348,7 +341,8 @@ pub(super) fn search_dropdown(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st
     let empty = st.query.trim().is_empty();
     let row_h = 44.0;
     let head_h = 28.0;
-    let foot_h = 26.0;
+    // No celular não há teclas para lembrar.
+    let foot_h = if theme::compact(ui.ctx()) { 0.0 } else { 26.0 };
     let n = list.len();
     let h = head_h + row_h * n.max(1) as f32 + foot_h + 8.0;
     let r = Rect::from_min_size(pos2(anchor.left(), anchor.bottom() + 6.0), vec2(anchor.width(), h));
@@ -429,15 +423,16 @@ pub(super) fn search_dropdown(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st
     if n == 0 {
         p.text(pos2(r.left() + 14.0, y + row_h / 2.0), Align2::LEFT_CENTER, if empty { "Abra fichas para elas aparecerem aqui" } else { "Tente um nome, um elemento ou 5★" }, FontId::proportional(FS_LABEL), with_alpha(FAINT, a));
     }
-    // Rodapé com os atalhos.
-    let fy = r.bottom() - foot_h / 2.0 - 4.0;
-    p.hline((r.left() + 10.0)..=(r.right() - 10.0), r.bottom() - foot_h - 4.0, Stroke::new(1.0, with_alpha(LINE, 0.7 * a)));
-    // Atalhos como teclas: [↑↓] passear · [↵] focar · [Shift ↵] abrir · [Esc] fechar.
-    let mut x = r.left() + 12.0;
-    for (k, what) in [("↑↓", "passear"), ("↵", "focar"), ("Shift ↵", "abrir"), ("Esc", "fechar")] {
-        let kr = kbd(&p, pos2(x, fy), k, a, Align2::LEFT_CENTER);
-        let t = p.text(pos2(kr.right() + 4.0, fy), Align2::LEFT_CENTER, what, FontId::proportional(FS_LABEL - 1.0), with_alpha(FAINT, 0.9 * a));
-        x = t.right() + 8.0;
+    // Rodapé com os atalhos, como teclas: [↑↓] passear · [↵] focar · [Shift ↵] abrir · [Esc] fechar.
+    if foot_h > 0.0 {
+        let fy = r.bottom() - foot_h / 2.0 - 4.0;
+        p.hline((r.left() + 10.0)..=(r.right() - 10.0), r.bottom() - foot_h - 4.0, Stroke::new(1.0, with_alpha(LINE, 0.7 * a)));
+        let mut x = r.left() + 12.0;
+        for (k, what) in [("↑↓", "passear"), ("↵", "focar"), ("Shift ↵", "abrir"), ("Esc", "fechar")] {
+            let kr = kbd(&p, pos2(x, fy), k, a, Align2::LEFT_CENTER);
+            let t = p.text(pos2(kr.right() + 4.0, fy), Align2::LEFT_CENTER, what, FontId::proportional(FS_LABEL - 1.0), with_alpha(FAINT, 0.9 * a));
+            x = t.right() + 8.0;
+        }
     }
     st.blocked.push(r);
     if let Some((id, open)) = chosen {
@@ -448,6 +443,10 @@ pub(super) fn search_dropdown(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st
             st.fly = Some(id);
         }
         st.sugg_open = false;
+        // No celular o campo cobre os arranjos: achou, ele sai da frente.
+        if std::mem::take(&mut st.search_open) {
+            st.query.clear();
+        }
     } else if !focused && !over {
         st.sugg_open = false;
     }
@@ -475,6 +474,7 @@ pub(super) fn zoom_controls(ui: &mut egui::Ui, st: &mut SkyState, area: Rect, ri
     let r = Rect::from_min_size(pos2(area.right() - 16.0 - right_pad - w, area.bottom() - 16.0 - 40.0), vec2(w, 40.0));
     let out = ui
         .scope_builder(egui::UiBuilder::new().max_rect(r), |ui| {
+            ui.multiply_opacity(chrome(ui.ctx()));
             glass().inner_margin(egui::Margin::symmetric(4, 4)).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
@@ -541,18 +541,19 @@ pub(super) fn zoom_controls(ui: &mut egui::Ui, st: &mut SkyState, area: Rect, ri
 }
 
 /// Controle segmentado com pílula deslizante; devolve o índice clicado. `kicker` é o que a dica
-/// diz que ele escolhe, e `keys` a tecla de cada opção.
-pub(super) fn segmented(ui: &mut egui::Ui, kicker: &str, labels: &[&str], sel: usize, tips: &[&str], keys: &[&str]) -> Option<usize> {
+/// diz que ele escolhe, `keys` a tecla de cada opção e `pad` a folga em volta de cada nome.
+fn segmented(ui: &mut egui::Ui, kicker: &str, labels: &[&str], sel: usize, tips: &[&str], keys: &[&str], pad: f32) -> Option<usize> {
     let font = FontId::proportional(FS_LABEL + 1.0);
-    let ws: Vec<f32> = labels.iter().map(|l| ui.painter().layout_no_wrap((*l).to_owned(), font.clone(), TEXT).size().x + 22.0).collect();
-    let (r, _) = ui.allocate_exact_size(vec2(ws.iter().sum::<f32>() + 6.0, 30.0), Sense::hover());
-    ui.painter().rect(r, 15.0, with_alpha(CONTROL, 0.7), Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
+    let ws: Vec<f32> = labels.iter().map(|l| ui.painter().layout_no_wrap((*l).to_owned(), font.clone(), TEXT).size().x + pad).collect();
+    let h = ui.available_height().clamp(30.0, 36.0);
+    let (r, _) = ui.allocate_exact_size(vec2(ws.iter().sum::<f32>() + 6.0, h), Sense::hover());
+    ui.painter().rect(r, h / 2.0, with_alpha(lens::night(), 0.86), Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
     let id = ui.make_persistent_id(("sky_seg", labels.len()));
     let x_sel: f32 = 3.0 + ws[..sel].iter().sum::<f32>();
     let x = ui.ctx().animate_value_with_time(id, x_sel, 0.25);
     let w = ui.ctx().animate_value_with_time(id.with("w"), ws[sel], 0.25);
     let pill = Rect::from_min_size(pos2(r.left() + x, r.top() + 3.0), vec2(w, r.height() - 6.0));
-    ui.painter().rect(pill, 12.0, with_alpha(SYN, 0.10), Stroke::new(1.0, with_alpha(SYN, 0.35)), egui::StrokeKind::Inside);
+    ui.painter().rect(pill, pill.height() / 2.0, with_alpha(STAR, 0.13), Stroke::NONE, egui::StrokeKind::Inside);
     let mut out = None;
     let mut cx = r.left() + 3.0;
     for (i, l) in labels.iter().enumerate() {
@@ -569,64 +570,6 @@ pub(super) fn segmented(ui: &mut egui::Ui, kicker: &str, labels: &[&str], sel: u
         cx += ws[i];
     }
     out
-}
-
-/// Chip de camada: desligado é só texto; ligado ganha a cor da camada. À direita, quantas
-/// relações a estrela em foco tem nela.
-/// Grupo da barra: uma cápsula com o título dentro, à esquerda, e os controles em seguida. Quebra
-/// de linha acontece entre grupos, nunca no meio de um.
-pub(super) fn hud_group(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
-    let bg = ui.painter().add(egui::Shape::Noop);
-    let r = ui
-        .horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
-            ui.add_space(11.0);
-            let g = ui.painter().layout_no_wrap(title.to_uppercase(), FontId::proportional(FS_LABEL - 1.0), FAINT);
-            let (lr, _) = ui.allocate_exact_size(vec2(g.size().x + 6.0, 30.0), Sense::hover());
-            ui.painter().galley(pos2(lr.left(), lr.center().y - g.size().y / 2.0), g, FAINT);
-            add(ui);
-            ui.add_space(3.0);
-        })
-        .response
-        .rect;
-    ui.painter().set(bg, egui::epaint::RectShape::new(r, 15.0, with_alpha(CONTROL, 0.45), Stroke::new(1.0, LINE), egui::StrokeKind::Inside));
-}
-
-/// Cápsula de camada: desligada = só o texto (fundo no hover); ligada = fundo tingido e borda
-/// fina na cor da camada. A frase curta do que ela desenha vai no topo do hover.
-/// Largura que `layer_chip` vai ocupar (para decidir a quebra de linha antes de alocar).
-pub(super) fn layer_chip_w(ui: &egui::Ui, l: Layer, n: usize) -> f32 {
-    let tw = ui.painter().layout_no_wrap(l.label().to_owned(), FontId::proportional(FS_LABEL), TEXT).size().x;
-    let nw = if n > 0 { ui.painter().layout_no_wrap(n.to_string(), FontId::monospace(FS_LABEL - 1.0), TEXT).size().x + 8.0 + 5.0 } else { 0.0 };
-    20.0 + tw + nw + 8.0
-}
-
-pub(super) fn layer_chip(ui: &mut egui::Ui, l: Layer, on: bool, n: usize) -> egui::Response {
-    let c = l.color();
-    let font = FontId::proportional(FS_LABEL);
-    let ng = (n > 0).then(|| ui.painter().layout_no_wrap(n.to_string(), FontId::monospace(FS_LABEL - 1.0), TEXT));
-    let (slot, resp) = ui.allocate_exact_size(vec2(layer_chip_w(ui, l, n), 30.0), Sense::click());
-    let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
-    let k = ui.ctx().animate_bool_with_time(resp.id.with("on"), on, crate::motion::QUICK);
-    let p = ui.painter();
-    let r = slot.shrink2(vec2(0.0, 3.0));
-    p.rect(r, 12.0, mix(with_alpha(STAR, 0.05 * hov), with_alpha(c, 0.11 + 0.04 * hov), k), Stroke::new(1.0, with_alpha(c, 0.30 * k)), egui::StrokeKind::Inside);
-    let dot = pos2(r.left() + 11.0, r.center().y);
-    p.circle_filled(dot, 3.0, mix(with_alpha(FAINT, 0.55), c, k));
-    if k < 1.0 {
-        p.circle_stroke(dot, 3.0, Stroke::new(1.0, with_alpha(FAINT, 0.6 * (1.0 - k))));
-    }
-    p.text(pos2(dot.x + 9.0, r.center().y), Align2::LEFT_CENTER, l.label(), font, mix(MUTED, STAR, k.max(hov * 0.6)));
-    if let Some(g) = ng {
-        let br = Rect::from_min_size(pos2(r.right() - 4.0 - g.size().x - 8.0, r.center().y - 7.5), vec2(g.size().x + 8.0, 15.0));
-        p.rect_filled(br, 7.5, mix(with_alpha(STAR, 0.06), with_alpha(c, 0.14), k));
-        p.galley(pos2(br.left() + 4.0, br.center().y - g.size().y / 2.0), g, mix(FAINT, TEXT, k));
-    }
-    if resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    let sub = if n > 0 { format!("{} {} da estrela em foco nesta camada.", l.hint(), super::plural(n, "relação", "relações")) } else { l.hint().to_owned() };
-    super::rich_tip(resp, Some(l.short()), l.label(), &sub, Some(if on { "Ligada · clique para desligar." } else { "Desligada · clique para ligar." }))
 }
 
 /// Velocidade das Órbitas: três segmentos (1× 2× 4×) num trilho, com o marcador deslizando.

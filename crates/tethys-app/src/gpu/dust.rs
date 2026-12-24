@@ -101,12 +101,7 @@ pub struct Host {
     pub kind: Kind,
 }
 
-/// A figura, para `painter.add`. `rect` é a área da tela em que ela pode aparecer.
-pub fn figure(rect: Rect, f: Figure) -> egui::Shape {
-    figures(rect, vec![f])
-}
-
-/// Várias figuras numa chamada só.
+/// As figuras, para `painter.add`, numa chamada só. `rect` é a área da tela em que podem aparecer.
 pub fn figures(rect: Rect, all: Vec<Figure>) -> egui::Shape {
     shape(rect, move |d, gl, painter| {
         for f in &all {

@@ -88,6 +88,9 @@ pub(super) struct Shot<'a> {
     pub alive: f32,
     /// Peso do sistema da estrela em foco: com ele aberto, os outros recuam.
     pub sys: f32,
+    /// O lugar de um ponto da tela com o aro de quem está em cena aberto (`cast::apart`): poeira e
+    /// rastros cedem junto com as estrelas.
+    pub bend: &'a dyn Fn(Pos2) -> Pos2,
 }
 
 impl Shot<'_> {
@@ -156,6 +159,7 @@ impl Shot<'_> {
             let ring = ((r - r0) / (r1 - r0) * last as f32).round().clamp(0.0, last as f32) as usize;
             let q = Vec2::angled(s.a + turned[ring]) * r;
             let (at, scale) = self.v.at(q, f.lift(q));
+            let at = (self.bend)(at);
             if !self.rect.contains(at) {
                 continue;
             }
@@ -180,17 +184,21 @@ impl Shot<'_> {
                 continue;
             }
             let r = f.radius(ring);
-            let line: Vec<(Pos2, f32)> = (0..=TAIL)
-                .map(|j| {
-                    let q = Vec2::angled(a - span * j as f32 / TAIL as f32) * r;
-                    self.v.at(q, f.lift(q))
-                })
-                .collect();
+            let spot = |j: usize, n: usize| {
+                let q = Vec2::angled(a - span * j as f32 / n as f32) * r;
+                self.v.at(q, f.lift(q))
+            };
+            // Quem contorna o aro aberto faz uma curva fechada: mais trechos, para não sair em quinas.
+            // O de quem está em cena sai de trás do próprio aro.
+            let own = f.focus == Some(i);
+            let near = !own && (0..=TAIL).map(|j| spot(j, TAIL).0).any(|q| (self.bend)(q).distance_sq(q) > 1.0);
+            let n = if near { TAIL * 4 } else { TAIL };
+            let line: Vec<(Pos2, f32)> = (0..=n).map(|j| spot(j, n)).map(|(at, k)| (if near { (self.bend)(at) } else { at }, k)).collect();
             let col = mix(self.bodies[i].color, STAR, 0.12);
             let base = m.vertices.len() as u32;
             for (j, (q, k)) in line.iter().enumerate() {
-                let u = j as f32 / TAIL as f32;
-                let d = line[(j + 1).min(TAIL)].0 - line[j.saturating_sub(1)].0;
+                let u = j as f32 / n as f32;
+                let d = line[(j + 1).min(n)].0 - line[j.saturating_sub(1)].0;
                 let half = (2.4 * (1.0 - u) + 0.7) * (k / self.v.s) * self.v.s.sqrt().clamp(0.8, 1.6);
                 let side = d.rot90() / d.length().max(0.01) * half;
                 let c = with_alpha(col, 0.46 * (1.0 - u).powf(1.7) * w);
@@ -226,7 +234,7 @@ impl Shot<'_> {
             let back = Vec2::angled(a - (f.spin(ring) * 5.0 * (1.0 + 2.0 * f.pull)).min(0.7)) * f.radius(ring);
             let at = self.spots[i].at;
             let b = &self.bodies[i];
-            Some(crate::gpu::dust::Host { at, radius: self.spots[i].r + 9.0 * near, tail: (self.v.at(back, f.lift(back)).0 - at) * 0.9, color: with_alpha(b.color, 0.55 * w), kind: b.kind })
+            Some(crate::gpu::dust::Host { at, radius: self.spots[i].r + 9.0 * near, tail: ((self.bend)(self.v.at(back, f.lift(back)).0) - at) * 0.9, color: with_alpha(b.color, 0.55 * w), kind: b.kind })
         };
         let hosts: Vec<_> = (0..f.orbs.len()).filter(|i| f.orbs[*i].live()).take(if f.small { 8 } else { HEAVY }).filter_map(one).collect();
         self.p.add(crate::gpu::dust::swarm(self.rect, hosts, 150, f.wall));

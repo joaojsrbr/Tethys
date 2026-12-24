@@ -1,24 +1,28 @@
-//! A figura: a arte de um Resonator feita de poeira (`gpu::dust`), e o voo dela entre o Céu e a ficha.
+//! A figura: a arte de um Resonator dentro do aro da estrela dela ([`through`]), e a viagem do ícone dela
+//! entre o Céu e a ficha.
 //!
-//! O Céu desenha a figura de quem está em cena e diz a cada quadro onde ela ficou ([`seat`]). Abrir a
-//! ficha faz a mesma figura voar até a arte da página ([`depart`], [`land`]); voltar faz o caminho
-//! contrário, a partir do lugar que a página registrou. A arte é a mesma nas duas pontas: ela não é
-//! trocada no meio do caminho.
-//!
-//! Sem GPU, ou com "Reduzir movimento", a arte aparece com uma transição simples de opacidade.
+//! Quem viaja é o retrato redondo: ele sai do aro (ou da estrela) e pousa no avatar da página, e na volta
+//! sai do avatar e encolhe até a estrela. Cada tela diz a cada quadro onde o retrato está ([`seat`]); a
+//! ida é [`depart`] e [`land`], a volta é [`back`]. O avatar da página é o próprio ícone que voa: não há
+//! troca de imagem no fim.
 
 use crate::app::Store;
 use crate::assets::{self, Fit};
-use crate::gpu::dust::{self, Kind};
 use crate::motion::ease_in_out;
 use crate::theme::{self, element_color, with_alpha};
 use crate::views::element_key;
 use egui::{pos2, vec2, Color32, Id, Painter, Pos2, Rect, Vec2};
 use tethys_sync::model::{Library, Resonator};
 
-/// Quanto a figura leva para voar do Céu até a ficha, e de volta (s).
-const GO: f32 = 0.7;
-const BACK: f32 = 0.6;
+/// Quanto o ícone leva do Céu até a ficha, e de volta (s).
+const GO: f32 = 0.62;
+const BACK: f32 = 0.62;
+/// Fração da volta em que ele já está em cima da estrela.
+const NEAR: f32 = 0.86;
+/// Quanto dura a onda do pouso (s).
+const WAVE: f32 = 0.55;
+/// Raio de quem sai de uma estrela sem aro.
+const DOT: f32 = 12.0;
 
 /// O que se desenha de cada pessoa: a arte de corpo ou, sem ela, o retrato.
 #[derive(Clone, Debug)]
@@ -29,7 +33,6 @@ pub struct Look {
     size: Vec2,
     pub body: bool,
     pub color: Color32,
-    pub kind: Kind,
 }
 
 pub fn look(store: &Store, lib: &Library, r: &Resonator) -> Option<Look> {
@@ -40,139 +43,107 @@ pub fn look(store: &Store, lib: &Library, r: &Resonator) -> Option<Look> {
     let face = art.and_then(|a| a.portrait.as_deref()).or(r.icon.as_deref());
     let uri = store.asset_uri(card.or(face)?);
     let size = assets::original_size(&uri)?;
-    Some(Look { id: r.id, uri, size, body: card.is_some(), color: element_color(&key), kind: Kind::of(&key) })
+    Some(Look { id: r.id, uri, size, body: card.is_some(), color: element_color(&key) })
 }
 
 impl Look {
-    /// O retângulo da imagem inteira dentro de `slot`: o corpo encosta embaixo; o retrato, menor,
-    /// fica no meio (ampliado até o tamanho de um corpo ele ficaria mole).
-    pub fn fit(&self, slot: Rect) -> Rect {
-        let k = (slot.width() / self.size.x).min(slot.height() / self.size.y);
-        if self.body {
-            let size = self.size * k;
-            Rect::from_min_size(pos2(slot.center().x - size.x / 2.0, slot.bottom() - size.y), size)
-        } else {
-            Rect::from_center_size(slot.center() - vec2(0.0, slot.height() * 0.06), self.size * k * 0.62)
-        }
-    }
-    /// O retângulo da imagem inteira quando ela cobre `r` com o ponto `focus` (0–1) no lugar dele
-    /// (o recorte que a ficha usa).
-    pub fn cover(&self, r: Rect, focus: Vec2) -> Rect {
-        let size = self.size * (r.width() / self.size.x).max(r.height() / self.size.y);
-        Rect::from_min_size(r.min + (r.size() - size) * focus, size)
+    /// O tamanho da imagem inteira com `tall` de altura.
+    pub fn sized(&self, tall: f32) -> Vec2 {
+        self.size * (tall / self.size.y.max(1.0))
     }
 }
 
-/// Como a figura está num quadro.
+/// A arte já está na memória, para desenhar com `tall` pontos de altura? (pede para carregar se não)
+pub fn ready(ctx: &egui::Context, look: &Look, tall: f32) -> bool {
+    texture(ctx, look, tall).is_some()
+}
+
+/// A arte na resolução de quem a desenha com `tall` pontos de altura. As resoluções são poucas: enquanto
+/// ela cresce, a troca de uma para a outra não se vê.
+fn texture(ctx: &egui::Context, look: &Look, tall: f32) -> Option<egui::TextureId> {
+    let size = look.size * (tall / look.size.y).min(1.0 / ctx.pixels_per_point());
+    assets::texture(ctx, &look.uri, size, Fit::Contain).map(|t| t.id)
+}
+
+/// Por onde a figura aparece: o furo redondo de um aro. Embaixo do meio, o aro a corta; em cima, ela sai
+/// inteira para fora dele.
 #[derive(Clone, Copy, Debug)]
-pub struct Pose {
-    /// A imagem inteira, em pontos.
-    pub rect: Rect,
-    /// De onde a poeira sai e para onde volta.
-    pub star: Pos2,
-    /// 0 = tudo na estrela; 1 = formada.
-    pub k: f32,
-    pub alpha: f32,
-    /// Onde a cena acaba embaixo e quanto antes a figura começa a sumir.
-    pub floor: Option<(f32, f32)>,
-    /// Largura do lado esquerdo que se desfaz (0–1).
-    pub left: f32,
+pub struct Hole {
+    pub at: Pos2,
+    pub r: f32,
+    /// 0 = só pelo furo; 1 = o furo se abriu e a figura está inteira.
+    pub open: f32,
 }
 
-/// Lado esquerdo no Céu e na ficha (que põe o nome em cima dele).
-pub const LEFT_SKY: f32 = 0.10;
-pub const LEFT_PAGE: f32 = 0.40;
-
-/// A arte já está na memória? (pede para carregar se não)
-pub fn ready(ctx: &egui::Context, look: &Look) -> bool {
-    texture(ctx, look).is_some()
-}
-
-fn texture(ctx: &egui::Context, look: &Look) -> Option<egui::TextureId> {
-    // Sempre o original: a figura muda de tamanho o tempo todo, e trocar de resolução no meio piscaria.
-    assets::texture(ctx, &look.uri, look.size / ctx.pixels_per_point(), Fit::Contain).map(|t| t.id)
-}
-
-/// Desenha a figura. `clip` é a área da tela em que ela pode aparecer.
-pub fn paint(p: &Painter, clip: Rect, look: &Look, pose: &Pose, t: f32) {
-    let ctx = p.ctx();
-    if pose.k <= 0.0 || pose.alpha <= 0.0 {
-        return;
+impl Hole {
+    /// Meia largura do que se vê na altura `y`. `wide` = metade da imagem.
+    fn half(&self, y: f32, wide: f32) -> f32 {
+        let d = y - self.at.y;
+        let through = if d >= 0.0 { (self.r * self.r - d * d).max(0.0).sqrt() } else { egui::lerp(self.r..=self.r.max(wide), smooth(-d / (self.r * 0.7))) };
+        egui::lerp(through..=wide, self.open)
     }
-    let Some(texture) = texture(ctx, look) else { return };
-    let clip = clip.intersect(ctx.content_rect());
-    if theme::reduced(ctx) || !dust::ready() {
-        return plain(&p.with_clip_rect(clip), texture, pose);
-    }
-    let grains = (pose.rect.height() / 720.0).clamp(0.35, 1.3) * grains(ctx, pose.k > 0.02 && pose.k < 0.98);
-    p.add(dust::figure(clip, dust::Figure { texture, rect: pose.rect, star: pose.star, color: look.color, kind: look.kind, k: pose.k, alpha: pose.alpha, soft: 1.0, left: pose.left, floor: pose.floor, stencil: false, turn: 0.0, grains: grains as u32, t }));
 }
 
-/// Sem poeira: a imagem numa malha, sumindo nas bordas como no shader.
-fn plain(p: &Painter, texture: egui::TextureId, pose: &Pose) {
+/// A figura saindo do furo de um aro: `rect` é onde a imagem inteira cairia.
+pub fn through(p: &Painter, look: &Look, rect: Rect, hole: Hole, alpha: f32) {
+    let Some(texture) = texture(p.ctx(), look, rect.height()).filter(|_| alpha > 0.0 && hole.r > 1.0) else { return };
+    let mut ys: Vec<f32> = vec![rect.top(), rect.top() + rect.height() * 0.03];
+    const UP: usize = 16;
+    const DOWN: usize = 14;
+    let first = ys[1];
+    ys.extend((1..=UP).map(|j| egui::lerp(first..=hole.at.y.max(first), j as f32 / UP as f32)));
+    // No arco de baixo as alturas seguem o círculo: a borda sai redonda.
+    ys.extend((1..=DOWN).map(|j| hole.at.y + hole.r * (std::f32::consts::FRAC_PI_2 * j as f32 / DOWN as f32).sin()));
+    if hole.open > 0.0 {
+        let from = hole.at.y + hole.r;
+        ys.extend((1..=10).map(|j| egui::lerp(from..=rect.bottom().max(from), j as f32 / 10.0)));
+    }
+    ys.retain(|y| *y >= rect.top() && *y <= rect.bottom());
     let mut m = egui::Mesh::with_texture(texture);
-    let xs = [0.0, pose.left.max(0.01), 0.90, 1.0];
-    const ROWS: u32 = 16;
-    for j in 0..=ROWS {
-        // A primeira faixa é curta: é onde a arte encosta no alto.
-        let v = if j == 1 { 0.035 } else { j as f32 / ROWS as f32 };
-        let y = pose.rect.top() + v * pose.rect.height();
-        let low = (1.0 - smooth((v - 0.74) / 0.24)) * if j == 0 { 0.0 } else { 1.0 };
-        let floor = pose.floor.map_or(1.0, |(end, span)| 1.0 - smooth((y - end + span) / span.max(1.0)));
-        for (i, u) in xs.iter().enumerate() {
-            let side = if i == 0 || i == 3 { 0.0 } else { 1.0 };
-            m.vertices.push(egui::epaint::Vertex { pos: pos2(pose.rect.left() + u * pose.rect.width(), y), uv: pos2(*u, v), color: with_alpha(Color32::WHITE, pose.alpha * pose.k * side * low * floor) });
+    let wide = rect.width() / 2.0;
+    for (j, y) in ys.iter().enumerate() {
+        let half = hole.half(*y, wide);
+        let x = egui::lerp(hole.at.x..=rect.center().x, hole.open);
+        let above = *y < hole.at.y;
+        // Dentro do aro a borda é seca (o aro a cobre); fora dele, a imagem some aos poucos.
+        let soft = if above { 1.5 + (half - hole.r).max(0.0).max(hole.r * 0.22 * smooth((hole.at.y - y) / hole.r)) } else { 1.5 };
+        let soft = egui::lerp(soft..=wide * 0.2, hole.open).min(half);
+        let v = (y - rect.top()) / rect.height().max(1.0);
+        let low = 1.0 - smooth((v - 0.74) / 0.24) * hole.open;
+        let a = alpha * low * if j == 0 { 0.0 } else { 1.0 };
+        for (x, a) in [(x - half, 0.0), (x - half + soft, a), (x + half - soft, a), (x + half, 0.0)] {
+            // A imagem não vai além dela mesma.
+            let x = x.clamp(rect.left(), rect.right());
+            m.vertices.push(egui::epaint::Vertex { pos: pos2(x, *y), uv: pos2((x - rect.left()) / rect.width().max(1.0), v), color: with_alpha(Color32::WHITE, a) });
         }
-        if j > 0 {
-            for i in 0..3 {
-                let (a, b) = ((j - 1) * 4 + i, j * 4 + i);
-                m.add_triangle(a, a + 1, b);
-                m.add_triangle(a + 1, b + 1, b);
-            }
+    }
+    // Liga as linhas de quatro vértices.
+    for j in 1..ys.len() as u32 {
+        for i in 0..3 {
+            let (a, b) = ((j - 1) * 4 + i, j * 4 + i);
+            m.add_triangle(a, a + 1, b);
+            m.add_triangle(a + 1, b + 1, b);
         }
     }
     p.add(m);
 }
 
-/// Quantos grãos por figura: 40 mil, 15 mil em tela pequena, e menos quando os quadros atrasam
-/// enquanto ela se forma (`forming`). A conta fica com a tela: quem é lento uma vez continua com menos.
-pub fn grains(ctx: &egui::Context, forming: bool) -> f32 {
-    let id = Id::unique("figure_quality");
-    let (mut q, mut late): (f32, f32) = ctx.data(|d| d.get_temp(id)).unwrap_or((1.0, 0.0));
-    if forming {
-        let dt = ctx.input(|i| i.unstable_dt);
-        // Mais de um quarto de segundo é aba em segundo plano ou uma carga, não a placa.
-        late = match dt {
-            dt if dt > 0.25 => late,
-            dt if dt > 0.030 => late + 1.0,
-            _ => (late - 0.5).max(0.0),
-        };
-        if late >= 10.0 {
-            (q, late) = ((q * 0.6).max(0.25), 0.0);
-        }
-        ctx.data_mut(|d| d.insert_temp(id, (q, late)));
-    }
-    let base = if theme::compact(ctx) || ctx.content_rect().width() < 900.0 { 15_000.0 } else { 40_000.0 };
-    base * q
-}
-
 // ---------------------------------------------------------------------------
-// O voo entre o Céu e a ficha
+// A viagem do ícone entre o Céu e a ficha
 // ---------------------------------------------------------------------------
 
-/// Onde a figura de alguém ficou no último quadro de uma tela.
+/// Onde o retrato de alguém ficou no último quadro de uma tela.
 #[derive(Clone)]
-pub struct Seat {
-    pub id: u32,
-    pub pose: Pose,
+struct Seat {
+    id: u32,
+    at: Rect,
     nr: u64,
 }
 
 #[derive(Clone)]
 struct Flight {
     id: u32,
-    from: Option<Pose>,
-    star: Pos2,
+    from: Rect,
     /// Tempo voado (s): anda quadro a quadro, então um quadro lento atrasa o voo em vez de pular.
     run: f32,
     nr: u64,
@@ -181,90 +152,73 @@ struct Flight {
 const SEAT: &str = "figure_seat";
 const FLIGHT: &str = "figure_flight";
 
-/// A tela diz onde a figura está neste quadro.
-pub fn seat(ctx: &egui::Context, id: u32, pose: Pose) {
-    let nr = ctx.cumulative_frame_nr();
-    ctx.data_mut(|d| d.insert_temp(Id::unique(SEAT), Seat { id, pose, nr }));
+/// O quadrado de um retrato redondo.
+pub fn disc(at: Pos2, r: f32) -> Rect {
+    Rect::from_center_size(at, Vec2::splat(2.0 * r))
 }
 
-/// Onde a figura de `id` estava no quadro que acabou de passar.
-pub fn seated(ctx: &egui::Context, id: u32) -> Option<Pose> {
+/// A tela diz onde o retrato está neste quadro.
+pub fn seat(ctx: &egui::Context, id: u32, at: Rect) {
     let nr = ctx.cumulative_frame_nr();
-    ctx.data(|d| d.get_temp::<Seat>(Id::unique(SEAT))).filter(|s| s.id == id && s.nr + 2 >= nr).map(|s| s.pose)
+    ctx.data_mut(|d| d.insert_temp(Id::unique(SEAT), Seat { id, at, nr }));
 }
 
-/// Do Céu para a ficha de `id`: a figura sai de onde está; sem figura, se forma a caminho, a partir
-/// da estrela. Falso = não há de onde sair.
-pub fn depart(ctx: &egui::Context, id: u32, star: Option<Pos2>) -> bool {
-    let from = seated(ctx, id);
-    let Some(star) = from.map(|f| f.star).or(star).filter(|_| !theme::reduced(ctx)) else {
-        ctx.data_mut(|d| d.remove::<Flight>(Id::unique(FLIGHT)));
-        return false;
-    };
+/// Onde o retrato de `id` estava no quadro que acabou de passar.
+pub fn seated(ctx: &egui::Context, id: u32) -> Option<Rect> {
     let nr = ctx.cumulative_frame_nr();
-    ctx.data_mut(|d| d.insert_temp(Id::unique(FLIGHT), Flight { id, from, star, run: 0.0, nr }));
+    ctx.data(|d| d.get_temp::<Seat>(Id::unique(SEAT))).filter(|s| s.id == id && s.nr + 2 >= nr).map(|s| s.at)
+}
+
+/// Do Céu para a ficha de `id`: o ícone sai do aro ou, sem aro, da estrela. Sem lugar de onde sair, a
+/// página só entra.
+pub fn depart(ctx: &egui::Context, id: u32, star: Option<Pos2>) {
+    let from = seated(ctx, id).or(star.map(|q| disc(q, DOT))).filter(|_| !theme::reduced(ctx));
+    let nr = ctx.cumulative_frame_nr();
+    ctx.data_mut(|d| match from {
+        Some(from) => {
+            d.insert_temp(Id::unique(FLIGHT), Flight { id, from, run: 0.0, nr });
+        }
+        None => d.remove::<Flight>(Id::unique(FLIGHT)),
+    });
     ctx.request_repaint();
-    true
 }
 
-/// Há uma figura voando para a ficha de `id`?
-pub fn flying(ctx: &egui::Context, id: u32) -> bool {
-    ctx.data(|d| d.get_temp::<Flight>(Id::unique(FLIGHT))).is_some_and(|f| f.id == id)
+/// Onde o ícone está no caminho de `a` até `b`, com `e` de 0 a 1: um arco, tanto maior quanto a viagem.
+fn along(a: Rect, b: Rect, e: f32) -> Rect {
+    let way = b.center() - a.center();
+    let bow = vec2(0.0, -(way.length() * 0.10).min(90.0)) * (std::f32::consts::PI * e).sin();
+    Rect::from_center_size(a.center().lerp(b.center(), e) + bow, a.size() + (b.size() - a.size()) * e)
 }
 
-/// A figura no caminho entre dois lugares: `e` = 0 na origem, 1 no destino.
-fn between(a: &Pose, b: &Pose, screen: Rect, e: f32) -> Pose {
-    let far = (screen.bottom() + 200.0, 200.0);
-    let (fa, fb) = (a.floor.unwrap_or(far), b.floor.unwrap_or(far));
-    let mix = |x: f32, y: f32| egui::lerp(x..=y, e);
-    Pose {
-        rect: Rect::from_min_max(a.rect.min.lerp(b.rect.min, e), a.rect.max.lerp(b.rect.max, e)),
-        star: a.star,
-        k: mix(a.k, b.k),
-        alpha: mix(a.alpha, b.alpha),
-        floor: Some((mix(fa.0, fb.0), mix(fa.1, fb.1))),
-        left: mix(a.left, b.left),
-    }
-}
-
-/// O pouso na ficha: `to` é onde a arte da página está. Devolve a opacidade da arte da própria página
-/// (0 enquanto a figura voa; no fim as duas coincidem e a página assume).
-pub fn land(ctx: &egui::Context, id: u32, look: Option<&Look>, to: Pose) -> f32 {
+/// O avatar da página de `id` neste quadro, com o lugar dele em `to`: onde desenhá-lo e, depois de pousar,
+/// quanto da onda já passou (0–1). `None` = ninguém está chegando.
+pub fn land(ctx: &egui::Context, id: u32, to: Rect) -> Option<(Rect, f32)> {
     let key = Id::unique(FLIGHT);
-    let Some(mut f) = ctx.data(|d| d.get_temp::<Flight>(key)) else { return 1.0 };
+    let mut f = ctx.data(|d| d.get_temp::<Flight>(key))?;
     let nr = ctx.cumulative_frame_nr();
     // Voo de outra ficha, ou de uma página que saiu da tela antes de ele acabar.
-    let Some(look) = look.filter(|_| f.id == id && f.nr + 3 >= nr && f.run < GO) else {
+    if f.id != id || f.nr + 3 < nr || f.run >= GO + WAVE {
         ctx.data_mut(|d| d.remove::<Flight>(key));
-        return 1.0;
-    };
-    if ready(ctx, look) {
-        f.run += ctx.input(|i| i.unstable_dt).min(0.05);
-    }
-    f.nr = nr;
-    let x = (f.run / GO).clamp(0.0, 1.0);
-    let from = f.from.unwrap_or(Pose { k: 0.0, star: f.star, ..to });
-    let screen = ctx.content_rect();
-    let mut pose = between(&from, &to, screen, ease_in_out(x));
-    // Quem sai pela metade termina de se formar no caminho, sem esperar a curva do voo.
-    pose.k = (from.k + (1.0 - from.k) * (x / 0.86).min(1.0)).min(1.0);
-    pose.alpha = 1.0 - smooth((x - 0.88) / 0.12);
-    // Por cima dos painéis: ela cruza a barra lateral e o cabeçalho.
-    let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, Id::unique("figure_flight_layer")));
-    paint(&p, screen, look, &pose, ctx.input(|i| i.time) as f32);
-    ctx.data_mut(|d| d.insert_temp(key, f));
-    ctx.request_repaint();
-    smooth((x - 0.72) / 0.16)
-}
-
-/// A volta ao Céu: a pose no caminho da ficha (`from`) até o lugar dela no céu, depois de `run`
-/// segundos. `None` = chegou.
-pub fn back(ctx: &egui::Context, from: &Pose, to: &Pose, run: f32) -> Option<Pose> {
-    if run >= BACK || theme::reduced(ctx) {
         return None;
     }
-    let e = ease_in_out(run / BACK);
-    Some(Pose { star: to.star, ..between(from, to, ctx.content_rect(), e) })
+    f.run += ctx.input(|i| i.unstable_dt).min(0.05);
+    f.nr = nr;
+    let out = (along(f.from, to, ease_in_out((f.run / GO).min(1.0))), ((f.run - GO) / WAVE).clamp(0.0, 1.0));
+    ctx.data_mut(|d| d.insert_temp(key, f));
+    ctx.request_repaint();
+    Some(out)
+}
+
+/// A volta ao Céu: onde o ícone está depois de `run` segundos, do avatar (`from`) até a estrela (`to`), e
+/// quanto dele se vê. `None` = chegou.
+pub fn back(from: Rect, to: Rect, run: f32) -> Option<(Rect, f32)> {
+    let x = run / BACK;
+    (x < 1.0).then(|| (along(from, to, ease_in_out(x)), 1.0 - smooth((x - NEAR) / (1.0 - NEAR))))
+}
+
+/// O ícone ainda está longe da estrela? (dali em diante, o retrato do mapa aparece por baixo dele)
+pub fn away(run: f32) -> bool {
+    run < BACK * NEAR
 }
 
 pub fn smooth(t: f32) -> f32 {
@@ -276,38 +230,23 @@ pub fn smooth(t: f32) -> f32 {
 mod tests {
     use super::*;
 
-    fn look(w: f32, h: f32, body: bool) -> Look {
-        Look { id: 1, uri: String::new(), size: vec2(w, h), body, color: Color32::WHITE, kind: Kind::Plain }
+    #[test]
+    fn o_aro_corta_embaixo_e_solta_em_cima() {
+        let h = Hole { at: pos2(0.0, 0.0), r: 50.0, open: 0.0 };
+        assert_eq!((h.half(0.0, 70.0), h.half(50.0, 70.0), h.half(80.0, 70.0)), (50.0, 0.0, 0.0));
+        assert!(h.half(30.0, 70.0) < 50.0 && h.half(-60.0, 70.0) > 69.0, "os ombros passam do aro");
+        let whole = Hole { open: 1.0, ..h };
+        assert!([-80.0, 0.0, 49.0, 200.0].iter().all(|y| whole.half(*y, 70.0) == 70.0), "aberto, nada a corta");
     }
 
     #[test]
-    fn o_corpo_encosta_embaixo_e_o_retrato_fica_no_meio() {
-        let slot = Rect::from_min_size(pos2(100.0, 50.0), vec2(600.0, 720.0));
-        let b = look(524.0, 720.0, true).fit(slot);
-        assert!((b.bottom() - slot.bottom()).abs() < 0.01 && (b.height() - 720.0).abs() < 0.01);
-        assert!((b.center().x - slot.center().x).abs() < 0.01);
-        let f = look(256.0, 256.0, false).fit(slot);
-        assert!(slot.contains_rect(f) && f.width() < b.width());
-    }
-
-    #[test]
-    fn cobrir_a_area_da_ficha_nunca_deixa_borda() {
-        let l = look(524.0, 720.0, true);
-        for r in [vec2(504.0, 380.0), vec2(200.0, 380.0), vec2(560.0, 300.0)] {
-            let r = Rect::from_min_size(pos2(900.0, 40.0), r);
-            let c = l.cover(r, vec2(0.5, 0.12));
-            assert!(c.expand(0.01).contains_rect(r), "{c:?} não cobre {r:?}");
-            assert!((c.width() / c.height() - 524.0 / 720.0).abs() < 1e-3, "a arte não deforma");
-        }
-    }
-
-    #[test]
-    fn o_voo_sai_de_um_lugar_e_chega_no_outro() {
-        let screen = Rect::from_min_size(Pos2::ZERO, vec2(1440.0, 900.0));
-        let a = Pose { rect: Rect::from_min_size(pos2(800.0, 100.0), vec2(500.0, 700.0)), star: pos2(10.0, 10.0), k: 1.0, alpha: 1.0, floor: None, left: LEFT_SKY };
-        let b = Pose { rect: Rect::from_min_size(pos2(900.0, 0.0), vec2(510.0, 701.0)), floor: Some((340.0, 170.0)), left: LEFT_PAGE, ..a };
-        let (x, y) = (between(&a, &b, screen, 0.0), between(&a, &b, screen, 1.0));
-        assert!(x.rect.min.distance(a.rect.min) < 0.01 && x.rect.max.distance(a.rect.max) < 0.01 && x.floor.unwrap().0 > 900.0);
-        assert!(y.rect.min.distance(b.rect.min) < 0.01 && y.floor.unwrap().0 == 340.0 && y.left == LEFT_PAGE);
+    fn o_icone_sai_de_um_lugar_e_chega_no_outro() {
+        let (star, avatar) = (disc(pos2(900.0, 500.0), 80.0), disc(pos2(310.0, 190.0), 56.0));
+        assert!(along(star, avatar, 0.0).center().distance(star.center()) < 0.01 && along(star, avatar, 1.0).center().distance(avatar.center()) < 0.01);
+        assert!((along(star, avatar, 1.0).width() - 112.0).abs() < 0.01);
+        let mid = along(star, avatar, 0.5);
+        assert!(mid.center().y < star.center().lerp(avatar.center(), 0.5).y && mid.width() > 112.0 && mid.width() < 160.0, "em arco, mudando de tamanho no caminho");
+        let (at, a) = back(avatar, star, 0.0).unwrap();
+        assert!(at == avatar && a == 1.0 && back(avatar, star, BACK).is_none());
     }
 }

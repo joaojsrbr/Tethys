@@ -5,7 +5,7 @@
 //! materiais. As regras (o que cada anel tem, zoom, teclas e cartão) estão em `system`; aqui fica o
 //! desenho e o que o mouse encontra.
 
-use super::system::{belt, card, glyph, initials, ring_k, tag, weight, Hit, Pick, Sys, CARD_ZOOM, ENTER, FULL};
+use super::system::{belt, card, glyph, initials, ring_k, tag, weight, Arrival, Hit, Pick, Sys, CARD_ZOOM, ENTER, FULL, LAND};
 use super::*;
 use tethys_sync::model::ResonatorDetail;
 
@@ -69,11 +69,13 @@ struct Body {
     r: f32,
     /// Quanto já chegou (0–1).
     k: f32,
+    /// Por onde veio na chegada, do lugar de agora para trás (vazio = já no lugar).
+    path: Vec<Pos2>,
 }
 
 /// Desenha o sistema de quem está em `star` e devolve o que está sob o mouse.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn draw(ui: &mut egui::Ui, cx: &Ctx, lib: &Library, st: &mut SkyState, star: Pos2, rect: Rect, plot: Rect, zoom: f32, ptr: Option<Pos2>, dt: f32, reduced: bool) -> Option<Hit> {
+pub(super) fn draw(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, star: Pos2, rect: Rect, plot: Rect, zoom: f32, ptr: Option<Pos2>, dt: f32, reduced: bool) -> Option<Hit> {
     // Fora do `st` durante o desenho: a figura do meio também é dele.
     let mut s = std::mem::take(&mut st.sys);
     let out = body(ui, cx, lib, st, &mut s, star, rect, plot, zoom, ptr, dt, reduced);
@@ -82,41 +84,61 @@ pub(super) fn draw(ui: &mut egui::Ui, cx: &Ctx, lib: &Library, st: &mut SkyState
 }
 
 #[allow(clippy::too_many_arguments)]
-fn body(ui: &mut egui::Ui, cx: &Ctx, lib: &Library, st: &mut SkyState, s: &mut Sys, star: Pos2, rect: Rect, plot: Rect, zoom: f32, ptr: Option<Pos2>, dt: f32, reduced: bool) -> Option<Hit> {
+fn body(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, s: &mut Sys, star: Pos2, rect: Rect, plot: Rect, zoom: f32, ptr: Option<Pos2>, dt: f32, reduced: bool) -> Option<Hit> {
     let w = weight(zoom);
     let zoom_prev = std::mem::replace(&mut s.zoom_prev, zoom);
     (s.w, s.shift) = (w, Vec2::ZERO);
     let id = s.id.filter(|_| w > 0.001)?;
     let r = lib.resonator(id)?;
     let p = ui.painter_at(rect);
-    let t = ui.input(|i| i.time) as f32;
+    if s.of != Some(id) {
+        (s.of, s.born, s.goal, s.beat) = (Some(id), 0.0, None, None);
+    }
+    // Um quadro lento atrasa a montagem em vez de pular um pedaço dela.
+    s.born = if reduced { Arrival::DONE } else { Arrival::tick(s.born, w, dt.min(0.05)) };
+    let arrival = Arrival(s.born);
+    if s.born > 0.0 && s.born < Arrival::DONE {
+        ui.ctx().request_repaint();
+    }
     let col = lib.element(r.element_id).map_or(STAR, |e| element_color(&e.key));
     let detail = cx.store.detail(id);
     let ro = crate::roster::get(ui.ctx(), cx.store, cx.entered);
     let night = theme::hex_color("#05070E").unwrap_or(BASE);
     let slate = theme::hex_color("#10131C").unwrap_or(CONTROL);
 
-    // O sistema fica no meio da tela, e não no meio do quadro das estrelas (que cede um lado à figura):
-    // chegando, os dois deslizam juntos do lugar da estrela até lá.
-    let mid = pos2(if st.details { plot.center().x } else { rect.center().x }, (plot.top() + rect.bottom() - if theme::compact(ui.ctx()) { 130.0 } else { 64.0 }) / 2.0);
-    s.shift = (mid - plot.center()) * smooth(w * 1.4);
-    let at = star + s.shift;
+    let compact = theme::compact(ui.ctx());
     // Unidade do sistema: cresce com o zoom (é zoom de verdade), 4% do quadro a 8×.
     let unit = (rect.height() - 192.0).max(200.0) * 0.04 / ENTER;
     let u = unit * zoom;
     // Numa tela em pé os anéis se fecham dos lados e se abrem para cima e para baixo.
-    let wide = ((rect.width() * 0.5 - 16.0) / (RINGS[BELT] * unit * FULL)).clamp(0.2, 1.0);
-    let plane = Plane { at, u, wide, tall: 1.0 + (1.0 - wide) * 0.6 };
+    let wide = ((rect.width() * 0.5 - 26.0) / (ascent::TRACK * unit * FULL)).clamp(0.2, 1.0);
+    // Embaixo da régua de nível vêm o nome, os atributos e o botão do plano: a altura desse bloco.
+    let foot = if compact { 214.0 } else { 166.0 };
+    let rest = unit * LAND;
+    let top = rect.top() + if compact { 98.0 } else { 54.0 };
+    // No pouso a régua cabe entre a pessoa e esse bloco, então os anéis só se abrem até onde dá.
+    let room = (rect.bottom() - foot - 26.0 - top - cast::OVER * rest) / (rest * ascent::TRACK * FLAT);
+    let tall = (1.0 + (1.0 - wide) * 0.6).min(room).max(0.5);
+    let under = |u: f32| u * ascent::TRACK * FLAT * tall + 26.0;
+    // A cabeça da pessoa e o pé do bloco ficam à mesma distância das bordas livres. Chegando, o sistema
+    // desliza do lugar da estrela até lá.
+    let mid = pos2(if st.details { plot.center().x } else { rect.center().x }, (top + cast::OVER * rest + rect.bottom() - foot - under(rest)) / 2.0);
+    s.shift = (mid - plot.center()) * smooth(w * 1.4);
+    let at = star + s.shift;
+    let plane = Plane { at, u, wide, tall };
     let ring = |k: usize| ring_k(w, k);
+    // Mais perto que o pouso, quem conta são os planetas: o nome, a régua e os atributos dão lugar.
+    let calm = 1.0 - smooth((zoom - LAND - 0.8) / 4.0);
 
-    // Véu: o céu em volta escurece, e a cor da pessoa fica atrás dela.
-    radial(&p, at, vec2(17.0, 12.0) * u, with_alpha(night, 0.96 * w));
-    radial(&p, at, vec2(11.0, 8.0) * u, with_alpha(night, 0.8 * w));
-    radial(&p, at - vec2(0.0, u), vec2(5.6, 7.4) * u, with_alpha(col, 0.15 * w));
+    // Véu: o céu inteiro se apaga (sobra um resto das estrelas), e a cor da pessoa fica atrás dela.
+    p.rect_filled(rect, 0.0, with_alpha(night, 0.93 * smooth(w * 1.3)));
+    radial(&p, at - vec2(0.0, u), vec2(9.0, 8.4) * u, with_alpha(col, 0.13 * w));
 
     // --- Quem está em cada anel, e onde ---
     let empty = std::sync::Arc::new(ResonatorDetail::default());
     let d = detail.as_ref().unwrap_or(&empty);
+    let dial = if calm > 0.05 { ascent::dial(ui, cx, d, s, at, ascent::TRACK * u * vec2(wide, FLAT * plane.tall), arrival.dial() * smooth((w - 0.6) / 0.4)) } else { None };
+    let need = dial.as_ref().and_then(|x| x.need(d));
     let weapons: Vec<_> = d.recommended_weapons.iter().filter_map(|x| lib.weapon(*x)).take(3).collect();
     let mates: Vec<_> = d.team.iter().flat_map(|t| &t.slots).filter_map(|x| lib.resonator(x.main)).collect();
     let mats: Vec<_> = belt(d).into_iter().take(if wide < 0.7 { 11 } else { 16 }).collect();
@@ -130,59 +152,84 @@ fn body(ui: &mut egui::Ui, cx: &Ctx, lib: &Library, st: &mut SkyState, s: &mut S
         }
     }
     let mut bodies: Vec<Body> = vec![];
-    let mut place = |ring: usize, size: f32, i: usize, a: f32, hit: Hit| {
+    let mut place = |ring: usize, size: f32, i: usize, n: usize, a: f32, hit: Hit| {
         // A sequência é o anel 1 na ordem de chegada; o 0 é a própria pessoa.
-        let k = ring_k(w, ring + 1);
-        let (q, depth) = plane.at(RINGS[ring] * (0.6 + 0.4 * k), a);
-        if k > 0.0 {
-            bodies.push(Body { hit, i, ring, at: q, depth, r: size * u * (1.0 + 0.13 * depth) * (0.5 + 0.5 * k), k });
+        let kw = ring_k(w, ring + 1);
+        let came = arrival.body(ring, i, n);
+        if kw <= 0.0 || came <= 0.0 {
+            return;
         }
+        let full = RINGS[ring] * (0.6 + 0.4 * kw);
+        // Os colegas vêm da estrela de cada um (ou da beira da tela, se ela ficou para trás); os outros
+        // saem do centro em espiral. A sequência e os materiais acendem no próprio lugar.
+        let home = if let Hit::Mate(x) = hit { handoff::star_at(ui.ctx(), x) } else { None };
+        let at = |x: f32| -> (Pos2, f32) {
+            let e = ease_out(x);
+            let (q, depth) = plane.at(full, a);
+            match (ring, home) {
+                (TEAM, Some(from)) => {
+                    let far = from - at;
+                    let from = at + far * (rect.size().length() * 0.6 / far.length().max(1.0)).min(1.0);
+                    let bow = (q - from).rot90() * 0.18 * (PI * e).sin();
+                    (from.lerp(q, e) + bow, depth)
+                }
+                (SKILLS | WEAPONS | TEAM, _) => plane.at(full * e, a - SPIN[ring].signum() * 2.4 * (1.0 - e).powi(2)),
+                _ => (q, depth),
+            }
+        };
+        let (q, depth) = at(came);
+        let path = if came < 1.0 && matches!(ring, SKILLS | WEAPONS | TEAM) { (0..=10).map(|j| at((came - 0.022 * j as f32).max(0.0)).0).collect() } else { vec![] };
+        // Quem acende no lugar passa um pouco do tamanho e volta.
+        let pop = if came < 1.0 && path.is_empty() { smooth(came * 1.6) * (1.0 + 0.5 * (PI * came).sin()) } else { 0.4 + 0.6 * smooth(came) };
+        bodies.push(Body { hit, i, ring, at: q, depth, r: size * u * (1.0 + 0.13 * depth) * (0.5 + 0.5 * kw) * pop, k: kw * smooth(came * 1.8), path });
     };
     let around = |ring: usize, i: usize, n: usize| lean((i as f32 + 0.5) / n.max(1) as f32 * TAU + s.spin[ring]);
     let nodes = d.chain.len();
     for i in 0..nodes {
         let x = if nodes > 1 { i as f32 / (nodes - 1) as f32 } else { 0.5 };
-        place(CHAIN, 0.30, i, egui::lerp(PI * 0.89..=PI * 0.11, x), Hit::Chain(i));
+        place(CHAIN, 0.30, i, nodes, egui::lerp(PI * 0.89..=PI * 0.11, x), Hit::Chain(i));
     }
     for i in 0..d.skills.len() {
-        place(SKILLS, 0.45, i, around(SKILLS, i, d.skills.len()), Hit::Skill(i));
+        place(SKILLS, 0.45, i, d.skills.len(), around(SKILLS, i, d.skills.len()), Hit::Skill(i));
     }
     for (i, x) in weapons.iter().enumerate() {
-        place(WEAPONS, if i == 0 { 0.46 } else { 0.38 }, i, around(WEAPONS, i, weapons.len()), Hit::Weapon(x.id));
+        place(WEAPONS, if i == 0 { 0.46 } else { 0.38 }, i, weapons.len(), around(WEAPONS, i, weapons.len()), Hit::Weapon(x.id));
     }
     for (i, x) in mates.iter().enumerate() {
-        place(TEAM, 0.50, i, around(TEAM, i, mates.len()), Hit::Mate(x.id));
+        place(TEAM, 0.50, i, mates.len(), around(TEAM, i, mates.len()), Hit::Mate(x.id));
     }
     for (i, x) in mats.iter().enumerate() {
-        place(BELT, 0.25, i, around(BELT, i, mats.len()), Hit::Item(x.id));
+        place(BELT, 0.25, i, mats.len(), around(BELT, i, mats.len()), Hit::Item(x.id));
     }
     bodies.sort_by(|a, b| a.depth.total_cmp(&b.depth));
 
     // --- O que o mouse encontra: de frente para trás; atrás da pessoa, nada ---
     let alpha = egui::lerp(1.0..=LEFT, smooth((zoom - THIN.0) / (THIN.1 - THIN.0)));
-    let stand = cast::Stand { at, u, w, alpha: alpha * (w / 0.25).min(1.0) };
+    let orbit = RINGS[CHAIN] * u * vec2(plane.wide, FLAT * plane.tall);
+    let stand = cast::Stand { at, u, orbit, w, alpha };
     let over = ptr.and_then(|m| {
-        let on = |b: &&Body| m.distance(b.at) <= (b.r * 1.15).max(if theme::compact(ui.ctx()) { 16.0 } else { 10.0 });
+        let on = |b: &&Body| m.distance(b.at) <= (b.r * 1.15).max(if compact { 16.0 } else { 10.0 });
         let covered = stand.covers(m);
-        bodies.iter().rev().filter(|b| b.k > 0.5 && (b.depth >= 0.0 || !covered)).find(on).map(|b| b.hit).or((covered && w > 0.5).then_some(Hit::Center))
+        bodies.iter().rev().filter(|b| b.k > 0.5 && (b.depth >= 0.0 || !covered)).find(on).map(|b| b.hit).or(dial.as_ref().and_then(|x| x.over(m)).map(Hit::Level)).or((covered && w > 0.5).then_some(Hit::Center))
     });
 
-    // Onde fica o nome, embaixo dos anéis: quem passa por ele quase se apaga (o nome se lê sempre).
-    let kn = ring(1);
-    let compact = theme::compact(ui.ctx());
-    let name_y = (at.y + u * (RINGS[BELT] * FLAT * plane.tall + 0.75)).min(rect.bottom() - if compact { 186.0 } else { 122.0 });
-    let name_half = 0.5 * p.layout_no_wrap(loc(&r.name).to_owned(), FontId::new(if compact { 24.0 } else { 32.0 }, theme::display()), STAR).size().x;
+    // Onde fica o bloco do nome, embaixo dos anéis: quem passa por ele se apaga enquanto ele se lê.
+    let kn = ring(1) * calm;
+    let name_y = (at.y + under(u)).min(rect.bottom() - foot);
     let clear = |b: &Body| {
-        let d = b.at - pos2(at.x, name_y + 26.0);
-        let out = ((d.x.abs() - name_half - b.r) / 34.0).max((d.y.abs() - 28.0 - b.r) / 20.0);
-        1.0 - 0.86 * kn * smooth(1.0 - out.clamp(0.0, 1.0))
+        let half = vec2((rect.width() * 0.5 - 12.0).min(240.0), foot * 0.5 - 14.0);
+        let d = (b.at - pos2(at.x, name_y + half.y)).abs() - half - Vec2::splat(b.r);
+        1.0 - kn * smooth(1.0 - (d.x / 34.0).max(d.y / 16.0).clamp(0.0, 1.0))
     };
 
     let have = |i: usize| ro.sequence(id).is_some_and(|sq| d.chain[i].index <= sq);
+    let pick = s.pick;
     let paint = |ui: &egui::Ui, b: &Body| {
         // Atrás, a luz é menor.
         let a = b.k * egui::lerp(0.42..=1.0, (b.depth * 0.8 + 0.8).clamp(0.0, 1.0)) * clear(b);
         let hot = over == Some(b.hit);
+        // Chegando, cada um deixa o rastro do caminho que fez.
+        tail(&p, &b.path, b.r * 0.55, mix(col, STAR, 0.35), 0.55 * b.k);
         let disc = |fill: Color32, edge: Color32, width: f32| {
             p.circle_filled(b.at, b.r, with_alpha(fill, a));
             p.circle_stroke(b.at, b.r, Stroke::new(if hot { width + 0.8 } else { width }, with_alpha(if hot { STAR } else { edge }, a)));
@@ -190,15 +237,16 @@ fn body(ui: &mut egui::Ui, cx: &Ctx, lib: &Library, st: &mut SkyState, s: &mut S
         let square = |k: f32| Rect::from_center_size(b.at, Vec2::splat(b.r * k));
         match b.ring {
             CHAIN => {
-                let (node, lit, open) = (&d.chain[b.i], have(b.i), s.pick == Some(Pick::Chain(b.i)));
+                let (node, lit, open) = (&d.chain[b.i], have(b.i), pick == Some(Pick::Chain(b.i)));
                 disc(if lit { mix(night, col, 0.45) } else { night }, if open { STAR } else { with_alpha(col, if lit { 0.95 } else { 0.4 }) }, if open { 1.8 } else { 1.1 });
                 glyph(ui, cx.store, node.icon.as_deref(), square(1.4), with_alpha(Color32::WHITE, a * if lit { 1.0 } else { 0.45 }), &node.index.to_string(), false);
+                // Em cima do nó: embaixo passam as habilidades.
                 if u > 30.0 {
-                    p.text(b.at + vec2(0.0, b.r + 3.0), Align2::CENTER_TOP, format!("S{}", node.index), FontId::proportional(FS_LABEL - 1.0), with_alpha(if lit { STAR } else { MUTED }, a));
+                    canvas::soft_text(&p, b.at - vec2(0.0, b.r + 17.0), &format!("S{}", node.index), FontId::new(FS_LABEL - 1.0, theme::strong()), if lit { STAR } else { TEXT }, a, 60.0);
                 }
             }
             SKILLS => {
-                let (sk, open) = (&d.skills[b.i], s.pick == Some(Pick::Skill(b.i)));
+                let (sk, open) = (&d.skills[b.i], pick == Some(Pick::Skill(b.i)));
                 radial(&p, b.at, Vec2::splat(b.r * 2.4), with_alpha(col, 0.16 * a));
                 disc(slate, if open { STAR } else { with_alpha(col, 0.85) }, if open { 2.0 } else { 1.2 });
                 let mark = initials(&sk.kind);
@@ -228,22 +276,38 @@ fn body(ui: &mut egui::Ui, cx: &Ctx, lib: &Library, st: &mut SkyState, s: &mut S
             }
             _ => {
                 let m = &mats[b.i];
+                // Com a régua na mão, fica aceso o que a subida pede, com a quantia.
+                let count = need.as_ref().map(|n| n.get(&m.id).copied().unwrap_or(0));
+                let a = if count == Some(0) { a * 0.28 } else { a };
+                let disc = |fill: Color32, edge: Color32, width: f32| {
+                    p.circle_filled(b.at, b.r, with_alpha(fill, a));
+                    p.circle_stroke(b.at, b.r, Stroke::new(if hot { width + 0.8 } else { width }, with_alpha(if hot { STAR } else { edge }, a)));
+                };
+                if let Some(n) = count.filter(|n| *n > 0 && u > 24.0) {
+                    let text = if n >= 10_000 { format!("{} mil", fmt_thousands(n as u64 / 1000)) } else { fmt_thousands(n as u64) };
+                    canvas::soft_text(&p, b.at + vec2(0.0, b.r + 2.0), &text, FontId::new(FS_LABEL, theme::strong()), STAR, a, 80.0);
+                }
                 disc(slate, with_alpha(theme::rarity_gradient(m.rarity).0, 0.5), 1.0);
                 let mark = cx.store.item(m.id).map(|x| initials(loc(&x.name))).unwrap_or_default();
                 glyph(ui, cx.store, m.icon.as_deref(), square(1.7), with_alpha(Color32::WHITE, a), &mark, false);
             }
         }
     };
+    // Um anel sem ninguém não se desenha.
+    let stocked = [nodes > 0, !d.skills.is_empty(), !weapons.is_empty(), !mates.is_empty(), !mats.is_empty()];
     // Metade de um anel: a de trás é mais fraca, e as duas se encontram sem emenda nos lados.
     let line = |front: bool| {
         for (j, r) in RINGS.iter().enumerate() {
-            let k = ring(j + 1);
-            if k <= 0.0 || !bodies.iter().any(|b| b.ring == j) {
+            let (k, open) = (ring(j + 1), arrival.orbit(j));
+            if k <= 0.0 || open <= 0.0 || !stocked[j] {
                 continue;
             }
-            let c = if j == CHAIN { col } else { STAR };
-            let pts: Vec<Pos2> = (0..=40).map(|n| plane.at(r * (0.6 + 0.4 * k), if front { 0.0 } else { PI } + n as f32 / 40.0 * PI).0).collect();
-            p.add(egui::Shape::line(pts, Stroke::new(1.0, with_alpha(c, k * if front { 0.17 } else { 0.08 }))));
+            // Abrindo, a órbita sai do aro da pessoa, acesa, e se apaga ao chegar no lugar.
+            let r = egui::lerp(RINGS[CHAIN]..=*r, open) * (0.6 + 0.4 * k);
+            let c = if j == CHAIN { col } else { mix(STAR, col, 1.0 - open) };
+            let a = if front { 0.17 } else { 0.08 } + 0.5 * (1.0 - open);
+            let pts: Vec<Pos2> = (0..=40).map(|n| plane.at(r, if front { 0.0 } else { PI } + n as f32 / 40.0 * PI).0).collect();
+            p.add(egui::Shape::line(pts, Stroke::new(1.0 + 0.8 * (1.0 - open), with_alpha(c, k * a))));
         }
     };
 
@@ -253,8 +317,8 @@ fn body(ui: &mut egui::Ui, cx: &Ctx, lib: &Library, st: &mut SkyState, s: &mut S
         paint(ui, b);
     }
     let k0 = ring(0);
-    if !cast::figure_now(&p, st, rect, Some(stand), t) {
-        // Sem a figura (os detalhes abertos no lugar dela, ou a arte ainda chegando): o retrato.
+    if !cast::stand(ui, &p, cx, lib, st, id, stand) {
+        // Sem a figura (desligada no menu, ou a arte ainda chegando): o retrato.
         let r0 = u * 1.5 * (0.6 + 0.4 * k0);
         let face = detail.as_ref().and_then(|d| d.art.portrait.clone()).filter(|i| cx.store.has_asset(i)).or_else(|| r.icon.clone());
         p.circle_filled(at, r0 + 3.0, with_alpha(night, k0));
@@ -264,6 +328,9 @@ fn body(ui: &mut egui::Ui, cx: &Ctx, lib: &Library, st: &mut SkyState, s: &mut S
         p.circle_stroke(at, r0, Stroke::new(1.6, with_alpha(col, 0.9 * k0)));
     }
     line(true);
+    if let Some(x) = &dial {
+        x.draw(ui, &p, s, col, ring(5) * calm, dt);
+    }
     for b in bodies.iter().filter(|b| b.depth >= 0.0) {
         paint(ui, b);
     }
@@ -279,10 +346,13 @@ fn body(ui: &mut egui::Ui, cx: &Ctx, lib: &Library, st: &mut SkyState, s: &mut S
     };
     let status = if detail.is_some() && d.skills.is_empty() && d.chain.is_empty() { format!("{status} · sem kit nesta biblioteca") } else { status };
     let title = p.text(pos2(at.x, y), Align2::CENTER_TOP, loc(&r.name), FontId::new(if compact { 24.0 } else { 32.0 }, theme::display()), with_alpha(STAR, kn));
-    p.text(pos2(at.x, title.bottom() + 1.0), Align2::CENTER_TOP, status, FontId::proportional(FS_LABEL), with_alpha(MUTED, kn));
+    let status = p.text(pos2(at.x, title.bottom() + 1.0), Align2::CENTER_TOP, status, FontId::proportional(FS_LABEL), with_alpha(MUTED, kn));
+    if let Some(b) = dial.as_ref().and_then(|x| x.sheet(ui, cx, d, pos2(at.x, status.bottom() + 3.0), col, ring(5) * calm)) {
+        st.blocked.push(b);
+    }
 
     // --- O giro: para com o mouse em cima de algo (dá para clicar) e com um cartão aberto ---
-    if !reduced && s.pick.is_none() && over.is_none_or(|h| h == Hit::Center) {
+    if !reduced && s.pick.is_none() && over.is_none_or(|h| h == Hit::Center) && !dial.as_ref().is_some_and(|x| x.held()) {
         for (a, v) in s.spin.iter_mut().zip(SPIN) {
             *a = (*a + v * dt) % TAU;
         }
@@ -295,9 +365,15 @@ fn body(ui: &mut egui::Ui, cx: &Ctx, lib: &Library, st: &mut SkyState, s: &mut S
         s.pick = bodies.iter().filter(|b| b.ring == SKILLS).min_by(|a, b| a.at.distance(m).total_cmp(&b.at.distance(m))).map(|b| Pick::Skill(b.i));
     }
 
-    if let (Some(h), Some(m)) = (over, ptr) {
+    let of = |pick: Pick| match pick {
+        Pick::Skill(i) => Hit::Skill(i),
+        Pick::Chain(i) => Hit::Chain(i),
+    };
+    // Com o cartão dele aberto, o nome já está lá.
+    if let (Some(h), Some(m)) = (over.filter(|h| s.pick.map(of) != Some(*h)), ptr) {
         let (text, c) = match h {
             Hit::Center => (format!("{} · abrir a ficha", loc(&r.name)), col),
+            Hit::Level(l) => (format!("Nível {l}"), col),
             Hit::Chain(i) => (format!("S{} · {}{}", d.chain[i].index, d.chain[i].name, if have(i) { " · você tem" } else { "" }), col),
             Hit::Skill(i) => (format!("{} · {}", d.skills[i].kind, d.skills[i].name), col),
             Hit::Weapon(x) => {
@@ -324,16 +400,36 @@ fn body(ui: &mut egui::Ui, cx: &Ctx, lib: &Library, st: &mut SkyState, s: &mut S
     }
 
     // --- Cartão do que está aberto ---
-    let of = |pick: Pick| match pick {
-        Pick::Skill(i) => Hit::Skill(i),
-        Pick::Chain(i) => Hit::Chain(i),
-    };
     if let Some((pick, b)) = s.pick.filter(|_| ring(2) > 0.3).and_then(|pick| Some((pick, bodies.iter().find(|b| b.hit == of(pick))?))) {
-        if let Some(r) = card(ui, cx, d, s, pick, b.at, at, rect, col, ring(2)) {
+        if let Some(r) = card(ui, cx, d, s, pick, (b.at, b.r), at, rect, col, ring(2)) {
             st.blocked.push(r);
         }
     }
     over
+}
+
+/// A cauda de luz de quem chega: larga e acesa junto do corpo, some para trás, com a borda macia.
+fn tail(p: &egui::Painter, path: &[Pos2], half: f32, col: Color32, a: f32) {
+    if path.len() < 2 || a <= 0.0 {
+        return;
+    }
+    let mut m = egui::Mesh::default();
+    for (j, q) in path.iter().enumerate() {
+        let u = 1.0 - j as f32 / (path.len() - 1) as f32;
+        let along = path[(j + 1).min(path.len() - 1)] - path[j.saturating_sub(1)];
+        let side = along.normalized().rot90() * half * u;
+        for (d, k) in [(-1.0, 0.0), (0.0, u * u), (1.0, 0.0)] {
+            m.colored_vertex(*q + side * d, with_alpha(col, a * k));
+        }
+        if j > 0 {
+            let v = 3 * j as u32;
+            for k in [0, 1] {
+                m.add_triangle(v - 3 + k, v - 2 + k, v + k);
+                m.add_triangle(v - 2 + k, v + 1 + k, v + k);
+            }
+        }
+    }
+    p.add(m);
 }
 
 /// Em quantos guias com time o colega aparece, e de quantos.

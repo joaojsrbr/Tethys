@@ -246,16 +246,13 @@ pub fn show(
         const FOOTER_H: f32 = 44.0;
         // Entrada do "Aberto agora": sobe de trás do rodapé (240 ms, ease-out); ao sair da página,
         // encolhe de volta (200 ms). Reduzido: só troca de opacidade.
-        // No Céu do Tethys a barra não existe: o céu ocupa a janela e o Observatório flutua sobre
-        // ele (`observatory`); esta barra só abre por cima do mapa (`overlay`).
+        // No Céu do Tethys a barra não existe: o céu ocupa a janela, e ela só abre ao lado do mapa
+        // (`overlay`), pelo botão de `sky_dock`.
         let footer_h = FOOTER_H;
         let gap = S4;
-        // Aberta por cima do Céu, a barra recebe o Observatório no lugar do "Aberto agora" (ele
-        // voa do canto do céu até aqui; ver `observatory`).
-        let obs = if overlay { views::sky::card(&ctx) } else { None };
-        let has_open = dock.is_some() || open.is_some() || obs.is_some();
+        let has_open = dock.is_some() || open.is_some();
         let full_key = Id::unique("open_card_full_h");
-        let full_h = match dock.map(|d| dock_height(k, d.p)).or(open.as_ref().map(|_| open_height(k))).or(obs.as_ref().map(|_| OBS_DOCK_H)) {
+        let full_h = match dock.map(|d| dock_height(k, d.p)).or(open.as_ref().map(|_| open_height(k))) {
             Some(h) => {
                 ctx.data_mut(|d| d.insert_temp(full_key, h));
                 h
@@ -426,14 +423,17 @@ pub fn show(
                     dock_card(ui, store, k, dk, &name, tint, &mut dock_acts);
                 } else if let Some(o) = &open {
                     open_card(ui, store, k, o);
-                } else if let Some(c) = &obs {
-                    obs_dock(ui, store, c, &mut dock_acts);
                 }
             });
         }
         ctx.data_mut(|d| d.insert_temp(Id::unique(RECENT_RECTS), recent_rects.clone()));
 
         // --- rodapé: anel de sincronização ---
+        // No Céu, o começo dele é o × do menu (`sky_dock`).
+        let mut footer_rect = footer_rect;
+        if overlay {
+            footer_rect.min.x += CLOSE_W + S2;
+        }
         ui.scope_builder(egui::UiBuilder::new().max_rect(footer_rect), |ui| {
             ui.multiply_opacity(dim);
             // Atualização baixando ou pronta vem antes do status do sync (é o que pede ação).
@@ -888,446 +888,71 @@ fn dock_height(k: f32, p: f32) -> f32 {
     }
 }
 
-const SKY_MAP_H: f32 = 136.0;
-/// Rótulo "Observatório" no alto do card.
-const SKY_HEAD_H: f32 = 24.0;
-/// Foco, camadas e margens do card (tudo menos o mapa).
-/// Derivada das camadas (nunca um número solto): uma camada nova cresce o card em vez de cortar.
-const SKY_BASE_H: f32 = 8.0 + 6.0 + 36.0 + 30.0 + (CHIP_ROWS as f32 - 1.0) * 28.0 + (views::sky::N_LAYERS - views::sky::SKY_LAYERS) as f32 * 24.0 + 8.0;
-/// Linhas de chips de camada no Observatório (nomes inteiros, sem reticências).
-const CHIP_ROWS: usize = 4;
-/// Largura do Observatório flutuante.
-const OBS_W: f32 = 264.0;
-/// Botão "Menu" acima do Observatório.
-const OBS_BTN_H: f32 = 34.0;
-/// Retângulo (temp) ocupado pelo Observatório e pelo botão: o céu não aceita gestos por baixo
-/// dele e abre espaço à esquerda.
-pub const OBS_RECT: &str = "sky_observatory_rect";
-
-/// No Céu do Tethys a barra lateral não existe: o céu ocupa a janela e o Observatório flutua no
-/// canto de baixo à esquerda. Logo acima dele, o botão "Menu" abre a barra por cima do mapa (para
-/// ir a outro lugar) e, ao lado, o estado da sincronização. Devolve `true` quando o botão foi
-/// clicado.
-/// Lugar de repouso do Observatório e do botão Menu (menu fechado). Publica o retângulo para o
-/// céu abrir espaço; `None` sem céu publicado.
-pub fn observatory_rects(ctx: &egui::Context, area: Rect) -> Option<(Rect, Rect)> {
-    if views::sky::card(ctx).is_none() {
-        ctx.data_mut(|d| d.remove::<Rect>(Id::unique(OBS_RECT)));
-        return None;
-    }
-    let card_h = SKY_HEAD_H + SKY_MAP_H + SKY_BASE_H;
-    let x = area.left() + S4;
-    let card = Rect::from_min_size(pos2(x, area.bottom() - S4 - card_h), vec2(OBS_W, card_h));
-    let btn = Rect::from_min_size(pos2(x, card.top() - S2 - OBS_BTN_H), vec2(96.0, OBS_BTN_H));
-    ctx.data_mut(|d| d.insert_temp(Id::unique(OBS_RECT), card.union(btn)));
-    Some((card, btn))
-}
-
-/// No Céu do Tethys a barra lateral não existe: o céu ocupa a janela e o Observatório flutua no
-/// canto de baixo à esquerda. Logo acima dele, o botão "Menu" abre a barra por cima do mapa (para
-/// ir a outro lugar) e, ao lado, o estado da sincronização.
-///
-/// Os dois andam juntos com o menu (`k` = abertura, 0–1): a coluna abre e o menu sobe de baixo; o
-/// Observatório voa num arco até o lugar do "Aberto agora" da barra; o botão desce `push` px
-/// para o canto e vira "Fechar" (as três linhas giram e viram um ×) e a sincronização se recolhe
-/// (o rodapé da barra mostra o estado). Devolve `true` quando o botão foi clicado.
-#[allow(clippy::too_many_arguments)]
-pub fn observatory(ui: &mut egui::Ui, store: &Store, sync: &SyncStatus, card: Rect, btn: Rect, k: f32, push: f32, acts: &mut Vec<Action>) -> bool {
-    let ctx = ui.ctx().clone();
-    let Some(c) = views::sky::card(&ctx) else { return false };
-    // O botão vira "Fechar" e pousa na barra, ao lado do título do Observatório; o card voa
-    // para dentro dela (abaixo).
-    let kb = ease_out(k);
-    let btn = menu_btn_rect(&ctx, btn, k, push);
-    let glass = with_alpha(theme::hex_color("#0C0C0E").unwrap_or(SHELL), 0.92);
-    let p = ui.painter().clone();
-    p.add(egui::epaint::Shadow { offset: [0, 6], blur: 22, spread: 0, color: with_alpha(Color32::BLACK, 0.45) }.as_shape(btn, R_PANEL));
-    // --- botão Menu ⇄ Fechar ---
-    let resp = ui.interact(btn, Id::unique("sky_menu_btn"), Sense::click());
-    let hov = ctx.animate_bool_with_time(resp.id, resp.hovered(), motion::QUICK);
-    p.rect(btn, R_PANEL, mix(glass, CONTROL, hov.max(k * 0.6)), Stroke::new(1.0, mix(LINE, with_alpha(views::sky::SYN, 0.6), k.max(hov * 0.4))), egui::StrokeKind::Inside);
-    let ic = mix(MUTED, STAR, hov.max(k));
-    // Estreito (só o ×): o ícone vai para o meio e o texto some.
-    let narrow = ((84.0 - btn.width()) / 24.0).clamp(0.0, 1.0);
-    let ix = egui::lerp((btn.left() + 20.0)..=btn.center().x, narrow);
-    let cy = btn.center().y;
-    // Três linhas → ×: a do meio some, as de fora giram 45° em sentidos opostos.
-    let ang = kb * std::f32::consts::FRAC_PI_4;
-    for (dy, s) in [(-4.5, 1.0), (4.5, -1.0)] {
-        let cpt = pos2(ix, cy + dy * (1.0 - kb));
-        let d = vec2(ang.cos(), s * ang.sin()) * 6.0;
-        p.line_segment([cpt - d, cpt + d], Stroke::new(1.5, ic));
-    }
-    p.line_segment([pos2(ix - 6.0 * (1.0 - kb), cy), pos2(ix + 6.0 * (1.0 - kb), cy)], Stroke::new(1.5, with_alpha(ic, 1.0 - kb)));
-    let (label, la_) = if k < 0.5 { ("Menu", 1.0 - k * 2.0) } else { ("Fechar", k * 2.0 - 1.0) };
-    if narrow < 1.0 {
-        p.with_clip_rect(btn.shrink(2.0)).text(pos2(ix + 14.0, cy), Align2::LEFT_CENTER, label, FontId::new(FS_CONTROL, theme::strong()), with_alpha(ic, la_.max(0.15) * (1.0 - narrow)));
-    }
-    if resp.hovered() {
-        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    let open = k > 0.5;
-    if views::action_tip(resp, if open { "Fechar o menu" } else { "Abrir o menu por cima do mapa" }, Some("Ctrl+B")).clicked() {
-        return_click(&ctx);
-    }
-    // --- sincronização: ao lado do botão; recolhe para dentro dele com o menu aberto (o rodapé
-    // da barra já mostra o estado) ---
-    if k < 0.98 {
-        let w = 86.0 * (1.0 - kb);
-        let chip = Rect::from_min_size(pos2(btn.right() + S2 * (1.0 - kb), cy - 11.0), vec2(w.max(22.0), 22.0));
-        ui.scope(|ui| {
-            ui.multiply_opacity(1.0 - kb);
-            ui.painter().rect_filled(chip, 11.0, glass);
-            if w > 40.0 {
-                sync_chip(ui, chip, store, sync, acts);
-            }
-        });
-    }
-    // --- card: no canto do céu; com o menu, voa até o lugar do "Aberto agora" da barra ---
-    // 0–0,15: o conteúdo do card apaga; 0,08–0,82: um card de vidro com o mini-mapa vivo sobe
-    // num arco até a barra, encolhendo, com um rastro de faíscas; 0,8–1: pousa (onda no contorno)
-    // e o conteúdo do card da barra acende. Fechando, o mesmo caminho de volta.
-    let full_a = 1.0 - (k / 0.15).clamp(0.0, 1.0);
-    if full_a > 0.0 {
-        ui.scope(|ui| {
-            ui.multiply_opacity(full_a);
-            ui.painter().add(egui::epaint::Shadow { offset: [0, 6], blur: 22, spread: 0, color: with_alpha(Color32::BLACK, 0.45) }.as_shape(card, R_PANEL));
-            ui.painter().rect(card, R_PANEL, glass, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
-            sky_card(ui, store, &c, card, acts);
-        });
-    }
-    let dock = (k > 0.0).then(|| ctx.data(|d| d.get_temp::<Rect>(Id::unique(OBS_DOCK)))).flatten();
-    let ghost_a = (k / 0.08).min(1.0) * (1.0 - ((k - 0.86) / 0.14).clamp(0.0, 1.0));
-    if let Some(dc) = dock.filter(|_| ghost_a > 0.0 && k < 1.0) {
-        let (dcard, dmr) = dock_rects(dc);
-        let rest_mr = Rect::from_min_size(card.min + vec2(8.0, SKY_HEAD_H + 8.0), vec2(card.width() - 16.0, SKY_MAP_H));
-        let lerp_r = |a: Rect, b: Rect, t: f32| Rect::from_min_max(a.min.lerp(b.min, t), a.max.lerp(b.max, t));
-        let path_t = |k: f32| ease_in_out(((k - 0.08) / 0.74).clamp(0.0, 1.0));
-        let lift = |t: f32| (std::f32::consts::PI * t).sin() * 56.0;
-        let t = path_t(k);
-        // Rastro: faíscas que ficam para trás no arco.
-        for j in 1..=7 {
-            let tj = path_t(k - j as f32 * 0.035);
-            if tj <= 0.0 || tj >= t {
-                continue;
-            }
-            let q = card.center().lerp(dcard.center(), tj) - vec2(0.0, lift(tj));
-            let f = 1.0 - j as f32 / 8.0;
-            p.circle_filled(q, 2.2 * f + 0.6, with_alpha(if j % 2 == 0 { STAR } else { views::sky::SYN }, ghost_a * f * (std::f32::consts::PI * t).sin()));
-        }
-        let g = lerp_r(card, dcard, t).translate(vec2(0.0, -lift(t)));
-        let gm = lerp_r(rest_mr, dmr, t).translate(vec2(0.0, -lift(t)));
-        ui.scope(|ui| {
-            ui.multiply_opacity(ghost_a);
-            let p = ui.painter();
-            p.add(egui::epaint::Shadow { offset: [0, 10], blur: 30, spread: 0, color: with_alpha(Color32::BLACK, 0.5) }.as_shape(g, R_PANEL));
-            p.rect(g, R_PANEL, glass, Stroke::new(1.0, mix(LINE, with_alpha(views::sky::SYN, 0.8), (t * (1.0 - t) * 4.0).min(1.0))), egui::StrokeKind::Inside);
-            minimap(ui, &c, gm, false);
-        });
-        ctx.request_repaint();
-    }
-    ctx.data_mut(|d| d.remove_temp::<bool>(Id::unique("sky_menu_click"))).unwrap_or(false)
-}
-
-/// Onde está o botão Menu/Fechar com o menu em `k`: do lugar de repouso (acima do Observatório)
-/// até a linha do título "Observatório" na barra, à direita (sem a barra publicada ainda, desce
-/// `drop` px para o canto).
-pub fn menu_btn_rect(ctx: &egui::Context, btn: Rect, k: f32, drop: f32) -> Rect {
-    let kb = ease_in_out(k);
-    match ctx.data(|d| d.get_temp::<Rect>(Id::unique(OBS_DOCK))).filter(|_| k > 0.0) {
-        Some(dc) => {
-            // Cabe à direita do título "Observatório" (~84 px). Se "✕ Fechar" inteiro não cabe, o
-            // botão vira um quadrado só com o × (nunca corta o texto nem cobre o título).
-            let bw = if dc.width() - 92.0 >= 88.0 { 88.0 } else { 26.0 };
-            let to = Rect::from_min_size(pos2(dc.right() - bw, dc.top() - 26.0), vec2(bw, 24.0));
-            Rect::from_min_max(btn.min.lerp(to.min, kb), btn.max.lerp(to.max, kb))
-        }
-        None => btn.translate(vec2(0.0, drop * kb)),
-    }
-}
-
-fn return_click(ctx: &egui::Context) {
-    ctx.data_mut(|d| d.insert_temp(Id::unique("sky_menu_click"), true));
-}
-
-/// "Observatório": mini-mapa vivo (estrelas, as acesas pela estrela em foco e o retângulo do que
-/// a tela mostra; clique ou arraste move a câmera, duplo clique enquadra), a estrela em foco e as
-/// camadas como um índice que liga e desliga cada uma.
 /// Abertura do menu do Céu neste quadro (0–1), publicada pelo shell.
 pub const MENU_K: &str = "sky_menu_kv";
 /// Entrada da barra fixa ao sair do Céu (0–1), publicada pelo shell.
 pub const ENTER_K: &str = "sidebar_enter_k";
-/// Onde o Observatório pousa na barra (card e mini-mapa), publicado por `obs_dock`.
-const OBS_DOCK: &str = "sky_obs_dock";
-const OBS_DOCK_CARD: f32 = 92.0;
-const OBS_DOCK_H: f32 = S2 + 22.0 + OBS_DOCK_CARD;
+/// Retângulo (temp) do botão Menu no Céu: o céu não aceita gestos embaixo dele.
+pub const DOCK_RECT: &str = "sky_dock_rect";
 
-/// Largura mínima por ponto de camada (abaixo disso os pontos se encostam).
-const DOCK_DOT: f32 = 14.0;
-
-/// Se os pontos das camadas não cabem ao lado do mini-mapa, vão para uma linha própria embaixo,
-/// na largura do card.
-fn dock_compact(card: Rect) -> bool {
-    let mw = (card.width() * 0.5).min(112.0);
-    card.width() - 26.0 - mw < DOCK_DOT * views::sky::N_LAYERS as f32
+/// Lugar do botão Menu do Céu e da sincronização ao lado dele, no canto de baixo à esquerda.
+pub fn sky_dock_rect(area: Rect) -> Rect {
+    Rect::from_min_size(pos2(area.left() + S4, area.bottom() - S4 - 34.0), vec2(96.0 + S2 + 86.0, 34.0))
 }
 
-fn dock_rects(card: Rect) -> (Rect, Rect) {
-    // Em barra estreita o mini-mapa encolhe e sobra lugar para o texto ao lado.
-    let mw = (card.width() * 0.5).min(112.0);
-    let mh = card.height() - 16.0 - if dock_compact(card) { 20.0 } else { 0.0 };
-    (card, Rect::from_min_size(card.min + vec2(8.0, 8.0), vec2(mw, mh)))
+/// Largura do botão Menu do Céu e lado do × que ele vira no rodapé da barra (a altura do rodapé).
+const DOCK_BTN_W: f32 = 96.0;
+const CLOSE_W: f32 = 44.0;
+
+/// O botão Menu do Céu com a barra aberta `k` (0–1): do canto da janela ele vai para o rodapé dela, ao
+/// lado da sincronização. `area` começa na borda esquerda da janela.
+pub fn sky_dock_btn(area: Rect, k: f32) -> Rect {
+    let from = Rect::from_min_size(sky_dock_rect(area).min, vec2(DOCK_BTN_W, 34.0));
+    let to = Rect::from_min_size(pos2(area.left() + S2, area.bottom() - S3 - CLOSE_W), Vec2::splat(CLOSE_W));
+    let e = ease_out(k);
+    Rect::from_min_max(from.min.lerp(to.min, e), from.max.lerp(to.max, e))
 }
 
-/// Observatório pousado na barra aberta por cima do Céu, no formato do "Aberto agora": mini-mapa
-/// à esquerda, estrela em foco e as camadas como pontos que ligam/desligam. O conteúdo acende só
-/// depois que o card voador chega (e apaga antes de ele sair de volta).
-fn obs_dock(ui: &mut egui::Ui, store: &Store, c: &views::sky::SkyCard, acts: &mut Vec<Action>) {
+/// No Céu do Tethys a barra lateral não ocupa lugar: este botão a abre ao lado do mapa. Abrindo (`k`,
+/// 0–1), as três linhas viram um ×, o botão entra no rodapé da barra ([`sky_dock_btn`]) e a sincronização
+/// se recolhe, porque ali ela já está. Devolve `true` quando o botão foi clicado.
+pub fn sky_dock(ui: &mut egui::Ui, store: &Store, sync: &SyncStatus, btn: Rect, k: f32, acts: &mut Vec<Action>) -> bool {
     let ctx = ui.ctx().clone();
-    let w = ui.available_width();
-    let mk = ctx.data(|d| d.get_temp::<f32>(Id::unique(MENU_K))).unwrap_or(1.0);
-    let a = ((mk - 0.82) / 0.18).clamp(0.0, 1.0);
-    ui.add_space(S2);
-    let (lr, _) = ui.allocate_exact_size(vec2(w, 22.0), Sense::hover());
-    ui.painter().text(pos2(lr.left() + S2, lr.center().y), Align2::LEFT_CENTER, "Observatório", FontId::proportional(FS_LABEL), with_alpha(FAINT, la(&ctx)));
-    let (card, _) = ui.allocate_exact_size(vec2(w, OBS_DOCK_CARD), Sense::hover());
-    let (_, mr) = dock_rects(card);
-    ctx.data_mut(|d| d.insert_temp(Id::unique(OBS_DOCK), card));
-    let lib = store.library.clone();
-    let tint = c.focus.and_then(|id| lib.as_ref().and_then(|l| l.resonator(id).map(|r| element_color(&views::element_key(l, r))))).unwrap_or(views::sky::SYN);
-    // Pouso: o contorno acende na cor do céu e uma onda sai do card.
-    let land = ((mk - 0.80) / 0.20).clamp(0.0, 1.0);
+    let kb = ease_out(k);
+    ui.multiply_opacity(views::sky::chrome(&ctx).max(kb));
+    let glass = with_alpha(theme::hex_color("#0C0C0E").unwrap_or(SHELL), 0.88);
     let p = ui.painter().clone();
-    if a > 0.0 {
-        p.rect(card, R_PANEL, with_alpha(mix(with_alpha(ACTIVE, 0.35), CONTROL, 0.6), a), Stroke::new(1.0, with_alpha(mix(LINE, with_alpha(tint, 0.7), 0.6), a)), egui::StrokeKind::Inside);
+    let resp = ui.interact(btn, Id::unique("sky_menu_btn"), Sense::click());
+    let hov = ctx.animate_bool_with_time(resp.id, resp.hovered(), motion::QUICK);
+    p.rect(btn, R_PANEL, mix(mix(glass, PANEL, kb), CONTROL, hov), Stroke::new(1.0, mix(LINE, LINE_STRONG, hov)), egui::StrokeKind::Inside);
+    let ic = mix(MUTED, STAR, hov);
+    let (ix, cy) = (btn.left() + egui::lerp(20.0..=CLOSE_W / 2.0, kb), btn.center().y);
+    // Três linhas → ×: a do meio some, as de fora giram 45° em sentidos opostos.
+    let ang = kb * std::f32::consts::FRAC_PI_4;
+    for (dy, s) in [(-4.5, 1.0), (4.5, -1.0)] {
+        let c = pos2(ix, cy + dy * (1.0 - kb));
+        let d = vec2(ang.cos(), s * ang.sin()) * 6.0;
+        p.line_segment([c - d, c + d], Stroke::new(1.5, ic));
     }
-    if land > 0.0 && land < 1.0 {
-        p.rect_stroke(card.expand(10.0 * land), R_PANEL + 2, Stroke::new(1.5 * (1.0 - land), with_alpha(views::sky::SYN, 0.8 * (1.0 - land))), egui::StrokeKind::Outside);
+    p.line_segment([pos2(ix - 6.0 * (1.0 - kb), cy), pos2(ix + 6.0 * (1.0 - kb), cy)], Stroke::new(1.5, with_alpha(ic, 1.0 - kb)));
+    // O nome some antes de o botão encolher por cima dele.
+    if kb < 0.3 {
+        p.text(pos2(ix + 14.0, cy), Align2::LEFT_CENTER, "Menu", FontId::new(FS_CONTROL, theme::strong()), with_alpha(ic, 1.0 - kb / 0.3));
     }
-    if a <= 0.0 {
-        return;
+    motion::focus_ring(ui, &resp, btn, R_PANEL);
+    if resp.hovered() {
+        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
     }
-    ui.scope(|ui| {
-        ui.multiply_opacity(a);
-        minimap(ui, c, mr, a > 0.9);
-        let x = mr.right() + 10.0;
-        let maxw = card.right() - 8.0 - x;
-        let fr = Rect::from_min_max(pos2(x - 4.0, card.top() + 6.0), pos2(card.right() - 6.0, card.top() + 50.0));
-        let fresp = ui.interact(fr, Id::unique("sky_dock_focus"), Sense::click());
-        let p = ui.painter();
-        match c.focus.and_then(|id| lib.as_ref().and_then(|l| l.resonator(id))) {
-            Some(r) => {
-                views::avatar(ui, store, Rect::from_min_size(pos2(x, card.top() + 10.0), Vec2::splat(22.0)), r.icon.as_deref(), tint);
-                views::text_elided(p, pos2(x + 28.0, card.top() + 8.0), views::loc(&r.name), FontId::new(FS_LABEL + 1.0, theme::strong()), STAR, maxw - 28.0);
-                views::text_elided(p, pos2(x + 28.0, card.top() + 24.0), c.why, FontId::proportional(FS_LABEL - 1.0), MUTED, maxw - 28.0);
-                if fresp.hovered() {
-                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                }
-                if views::action_tip(fresp, &format!("Abrir {}", views::loc(&r.name)), None).clicked() {
-                    acts.push(Action::Go(View::Resonator(r.id)));
-                }
-            }
-            None => {
-                views::text_elided(p, pos2(x, card.top() + 12.0), "sem foco", FontId::proportional(FS_LABEL), FAINT, maxw);
-            }
-        }
-        // Camadas: pontos que ligam/desligam (a cor cheia = ligada).
-        let (dx, y, dw) = if dock_compact(card) { (card.left() + 8.0, card.bottom() - 13.0, card.width() - 16.0) } else { (x, card.bottom() - 18.0, maxw) };
-        let step = (dw / views::sky::N_LAYERS as f32).min(20.0);
-        for (i, l) in views::sky::Layer::ALL.iter().enumerate() {
-            let q = pos2(dx + step * 0.5 + i as f32 * step, y);
-            let hit = Rect::from_center_size(q, Vec2::splat(step.min(18.0)));
-            let resp = ui.interact(hit, Id::unique(("sky_dock_layer", i)), Sense::click());
-            let on = c.layers[i];
-            let col = l.color();
-            let p = ui.painter();
-            if resp.hovered() {
-                p.circle_filled(q, 8.0, with_alpha(STAR, 0.06));
-                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-            }
-            if on {
-                p.circle_filled(q, 4.0, col);
-            } else {
-                p.circle_stroke(q, 3.5, Stroke::new(1.0, with_alpha(col, 0.6)));
-            }
-            if views::action_tip(resp, &format!("{} · {} ({})", l.label(), if on { "ligada" } else { "desligada" }, c.counts[i]), Some("clique alterna")).clicked() {
-                views::sky::send(&ctx, views::sky::SkyCmd::Toggle(i));
-            }
-        }
-    });
-}
-
-/// Mini-mapa do céu. Escala uniforme: o céu nunca deforma, fica centrado na altura que sobrar.
-/// Interativo: clique ou arraste move a câmera, duplo clique enquadra.
-fn minimap(ui: &mut egui::Ui, c: &views::sky::SkyCard, r: Rect, interactive: bool) {
-    let ctx = ui.ctx().clone();
-    let t = ctx.input(|i| i.time) as f32;
-    let reduced = theme::reduced(&ctx);
-    {
-        let p = ui.painter_at(r);
-        p.rect_filled(r, R_CONTROL, theme::hex_color("#05070E").unwrap_or(SHELL));
-        let room = r.shrink(6.0);
-        let a = c.aspect.max(0.2);
-        let sz = if room.width() / room.height().max(1.0) > a { vec2(room.height() * a, room.height()) } else { vec2(room.width(), room.width() / a) };
-        let inner = Rect::from_center_size(room.center(), sz);
-        let map = |u: egui::Pos2| pos2(inner.left() + u.x.clamp(-0.05, 1.05) * inner.width(), inner.top() + u.y.clamp(-0.05, 1.05) * inner.height());
-        // Ligações da estrela em foco (as mesmas do céu, finas).
-        for (a, b, col) in &c.links {
-            p.line_segment([map(*a), map(*b)], Stroke::new(1.0, with_alpha(*col, 0.45)));
-        }
-        for (u, col, lit) in &c.dots {
-            let q = map(*u);
-            if *lit {
-                p.circle_filled(q, 4.0, with_alpha(*col, 0.25));
-            }
-            p.circle_filled(q, if *lit { 1.8 } else { 1.2 }, with_alpha(*col, if *lit { 1.0 } else { 0.5 }));
-        }
-        // O que a tela mostra agora.
-        let v = Rect::from_min_max(map(c.view.min), map(c.view.max)).intersect(r.shrink(1.0));
-        if v.width() < inner.width() - 2.0 || v.height() < inner.height() - 2.0 {
-            p.rect_stroke(v, 3.0, Stroke::new(1.0, with_alpha(views::sky::SYN, 0.8)), egui::StrokeKind::Inside);
-        }
-        // Pulso de entrada do céu, espelhado: sai do mesmo lugar e na mesma cor.
-        let (so, sc, sk) = c.sweep;
-        if sk < 1.0 {
-            let q = map(so);
-            let rr = r.size().length() * (1.0 - (1.0 - sk).powi(3));
-            p.circle_stroke(q, rr, Stroke::new(1.0, with_alpha(sc, 0.7 * (1.0 - sk))));
-            p.circle_filled(q, 3.0 + 6.0 * sk, with_alpha(sc, 0.35 * (1.0 - sk)));
-        }
-        // Estrela em foco: anel que pulsa devagar.
-        if let Some((u, col)) = c.focus_at {
-            let q = map(u);
-            let ph = if reduced { 0.5 } else { (t * 1.6).sin() * 0.5 + 0.5 };
-            p.circle_stroke(q, 4.0 + 3.0 * ph, Stroke::new(1.0, with_alpha(col, 0.9 - 0.5 * ph)));
-        }
-        p.rect_stroke(r, R_CONTROL, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
-        if interactive {
-            let resp = ui.interact(r, Id::unique("sky_minimap"), Sense::click_and_drag());
-            if let Some(q) = resp.interact_pointer_pos().filter(|_| resp.clicked() || resp.dragged()) {
-                let u = pos2((q.x - inner.left()) / inner.width(), (q.y - inner.top()) / inner.height());
-                views::sky::send(&ctx, views::sky::SkyCmd::PanTo(u));
-            }
-            if resp.double_clicked() {
-                views::sky::send(&ctx, views::sky::SkyCmd::Fit);
-            }
-            if resp.hovered() {
-                ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
-            }
-            views::action_tip(resp, "Clique ou arraste para mover a câmera", Some("duplo clique enquadra"));
-        }
+    let clicked = views::action_tip(resp, if k > 0.5 { "Fechar o menu" } else { "Abrir o menu do app ao lado do céu" }, Some("Ctrl+B")).clicked();
+    if k < 0.5 {
+        let chip = Rect::from_min_size(pos2(btn.right() + S2, cy - 11.0), vec2(86.0, 22.0));
+        ui.scope(|ui| {
+            ui.multiply_opacity(1.0 - k * 2.0);
+            ui.painter().rect_filled(chip, 11.0, glass);
+            sync_chip(ui, chip, store, sync, acts);
+        });
     }
-}
-
-fn sky_card(ui: &mut egui::Ui, store: &Store, c: &views::sky::SkyCard, outer: Rect, acts: &mut Vec<Action>) {
-    let ctx = ui.ctx().clone();
-    let lib = store.library.clone();
-    let la = 1.0;
-    let map_h = SKY_MAP_H;
-    let tint = c.focus.and_then(|id| lib.as_ref().and_then(|l| l.resonator(id).map(|r| element_color(&views::element_key(l, r))))).unwrap_or(views::sky::SYN);
-    // A borda puxa de leve a cor da estrela em foco.
-    ui.painter().rect_stroke(outer, R_PANEL, Stroke::new(1.0, mix(LINE, with_alpha(tint, 0.6), 0.5)), egui::StrokeKind::Inside);
-    ui.painter().text(pos2(outer.left() + 14.0, outer.top() + 17.0), Align2::LEFT_CENTER, "Observatório", FontId::proportional(FS_LABEL), FAINT);
-    let card = Rect::from_min_max(pos2(outer.left(), outer.top() + SKY_HEAD_H), outer.max);
-    let mr = Rect::from_min_size(card.min + vec2(8.0, 8.0), vec2(card.width() - 16.0, map_h));
-    minimap(ui, c, mr, true);
-    // Arranjo por cima do mapa.
-    ui.painter_at(mr).text(pos2(mr.right() - 9.0, mr.top() + 8.0), Align2::RIGHT_TOP, c.mode, FontId::proportional(FS_LABEL - 1.0), with_alpha(views::sky::SYN, 0.9 * la));
-    // Foco.
-    let fr = Rect::from_min_size(pos2(card.left() + 8.0, mr.bottom() + 6.0), vec2(card.width() - 16.0, 36.0));
-    let fresp = ui.interact(fr, Id::unique("sky_card_focus"), Sense::click());
-    let fh = ctx.animate_bool_with_time(fresp.id, fresp.hovered(), motion::QUICK);
-    let p = ui.painter();
-    p.rect_filled(fr, R_CONTROL, with_alpha(STAR, 0.05 * fh));
-    match c.focus.and_then(|id| lib.as_ref().and_then(|l| l.resonator(id))) {
-        Some(r) => {
-            views::avatar(ui, store, Rect::from_center_size(pos2(fr.left() + 16.0, fr.center().y), Vec2::splat(26.0)), r.icon.as_deref(), tint);
-            views::text_elided(p, pos2(fr.left() + 36.0, fr.center().y - 15.0), views::loc(&r.name), FontId::new(FS_CONTROL, theme::strong()), STAR, fr.width() - 40.0);
-            views::text_elided(p, pos2(fr.left() + 36.0, fr.center().y + 1.0), c.why, FontId::proportional(FS_LABEL - 1.0), MUTED, fr.width() - 40.0);
-            if fresp.hovered() {
-                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-            }
-            if views::action_tip(fresp, &format!("Abrir {}", views::loc(&r.name)), None).clicked() {
-                acts.push(Action::Go(View::Resonator(r.id)));
-            }
-        }
-        None => {
-            p.text(pos2(fr.left() + 8.0, fr.center().y), Align2::LEFT_CENTER, "nenhuma estrela em foco", FontId::proportional(FS_LABEL), FAINT);
-        }
-    }
-    // O que o céu desenha (Sinergia, Constelações, Céu vivo…): chips com o nome inteiro, em até
-    // duas linhas (numa só eles viravam "Si…", "C…"). Cada linha estica até a borda.
-    let row = Rect::from_min_size(pos2(card.left() + 8.0, fr.bottom() + 4.0), vec2(card.width() - 16.0, 24.0));
-    let layers = &views::sky::Layer::ALL[..views::sky::SKY_LAYERS];
-    let chip_font = FontId::proportional(FS_LABEL - 1.0);
-    let need: Vec<f32> = layers.iter().map(|l| ui.painter().layout_no_wrap(l.label().to_owned(), chip_font.clone(), FAINT).size().x + 28.0).collect();
-    let mut lines: Vec<Vec<usize>> = vec![vec![]];
-    let mut used = 0.0;
-    for (i, n) in need.iter().enumerate() {
-        let n_lines = lines.len();
-        let cur = lines.last_mut().expect("uma linha");
-        if !cur.is_empty() && used + 4.0 + n > row.width() && n_lines < CHIP_ROWS {
-            lines.push(vec![i]);
-            used = *n;
-        } else {
-            used += if cur.is_empty() { *n } else { 4.0 + n };
-            cur.push(i);
-        }
-    }
-    let mut chip_rects = vec![Rect::NOTHING; layers.len()];
-    for (li, line) in lines.iter().enumerate() {
-        let sum: f32 = line.iter().map(|&i| need[i]).sum();
-        let k = (row.width() - 4.0 * (line.len() as f32 - 1.0)) / sum.max(1.0);
-        let mut x = row.left();
-        for &i in line {
-            chip_rects[i] = Rect::from_min_size(pos2(x, row.top() + li as f32 * 28.0), vec2(need[i] * k, 24.0));
-            x += need[i] * k + 4.0;
-        }
-    }
-    let row = Rect::from_min_max(row.min, pos2(row.right(), row.top() + 24.0 + (CHIP_ROWS as f32 - 1.0) * 28.0));
-    for (i, l) in layers.iter().enumerate() {
-        let rr = chip_rects[i];
-        let resp = ui.interact(rr, Id::unique(("sky_card_layer", i)), Sense::click());
-        let hov = ctx.animate_bool_with_time(resp.id, resp.hovered(), motion::QUICK);
-        let on = ctx.animate_bool_with_time(resp.id.with("on"), c.layers[i], motion::QUICK);
-        let col = l.color();
-        let p = ui.painter();
-        p.rect(rr, 12.0, mix(with_alpha(STAR, 0.04 * hov), with_alpha(col, 0.12), on), Stroke::new(1.0, mix(LINE, with_alpha(col, 0.35), on)), egui::StrokeKind::Inside);
-        p.circle_filled(pos2(rr.left() + 11.0, rr.center().y), 3.0, mix(with_alpha(FAINT, 0.4), col, on));
-        views::text_elided(p, pos2(rr.left() + 19.0, rr.center().y - 7.5), l.label(), FontId::proportional(FS_LABEL - 1.0), mix(FAINT, STAR, on.max(hov * 0.5)), rr.width() - 24.0);
-        if resp.hovered() {
-            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
-        if views::action_tip(resp, &format!("{} {}", if c.layers[i] { "Desligar" } else { "Ligar" }, l.label()), None).clicked() {
-            views::sky::send(&ctx, views::sky::SkyCmd::Toggle(i));
-        }
-    }
-    // Relações da estrela em foco, como índice.
-    let mut y = row.bottom() + 6.0;
-    for (i, l) in views::sky::Layer::ALL.iter().enumerate().skip(views::sky::SKY_LAYERS) {
-        let rr = Rect::from_min_size(pos2(card.left() + 8.0, y), vec2(card.width() - 16.0, 24.0));
-        y += 24.0;
-        let resp = ui.interact(rr, Id::unique(("sky_card_layer", i)), Sense::click());
-        let hov = ctx.animate_bool_with_time(resp.id, resp.hovered(), motion::QUICK);
-        let on = ctx.animate_bool_with_time(resp.id.with("on"), c.layers[i], motion::QUICK);
-        let col = l.color();
-        let p = ui.painter();
-        p.rect_filled(rr, R_CONTROL, with_alpha(STAR, 0.05 * hov));
-        // Marcador vertical à esquerda (camada ligada), como o índice de seções do Resonator.
-        p.line_segment([pos2(rr.left() + 2.0, rr.top() + 5.0), pos2(rr.left() + 2.0, rr.bottom() - 5.0)], Stroke::new(2.0, with_alpha(col, 0.9 * on)));
-        p.circle_filled(pos2(rr.left() + 14.0, rr.center().y), 3.5, mix(with_alpha(FAINT, 0.4), col, on));
-        p.text(pos2(rr.left() + 24.0, rr.center().y), Align2::LEFT_CENTER, l.label(), FontId::proportional(FS_LABEL + 1.0), mix(FAINT, STAR, on.max(hov * 0.5)));
-        let n = c.counts[i];
-        if n > 0 {
-            p.text(pos2(rr.right() - 6.0, rr.center().y), Align2::RIGHT_CENTER, n.to_string(), FontId::monospace(FS_LABEL), mix(FAINT, col, on));
-        }
-        if resp.hovered() {
-            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
-        if views::action_tip(resp, &format!("{} a camada {}", if c.layers[i] { "Desligar" } else { "Ligar" }, l.label()), None).clicked() {
-            views::sky::send(&ctx, views::sky::SkyCmd::Toggle(i));
-        }
-    }
+    clicked
 }
 
 /// Sincronização compacta (modo mapa, sem o rodapé): anel de estado + "há 4 h"; clique sincroniza.

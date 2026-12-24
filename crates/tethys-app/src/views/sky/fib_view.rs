@@ -9,8 +9,10 @@
 //!
 //! O disco é o mesmo das constelações: quem está nele lá está aqui, e vice-versa. Enquanto a Galáxia
 //! entra ou sai, o quadro das constelações é desenhado por baixo dela (ver `Under`).
+//!
+//! Quem pesa, e portanto quem fica perto do centro, é escolha da lente (`lens::weigh`).
 
-use super::fib::{Event, Fib, Mass, Stage, FOCUS_ZOOM, R1};
+use super::fib::{Event, Fib, Stage};
 use super::fib_paint::{self as paint, Body, Name, Shot, Spot};
 use super::*;
 
@@ -30,6 +32,15 @@ enum Over {
     Void,
 }
 
+/// Os corpos que estão nos anéis e de onde vieram: outra biblioteca, outra lente ou outro dado da conta
+/// refaz a conta.
+struct Kept {
+    graph: Arc<Synergy>,
+    data: Arc<feats::Data>,
+    lens: Lens,
+    by: lens::Weights,
+}
+
 /// A mão na Galáxia, entre um quadro e outro.
 #[derive(Clone, Default)]
 pub(super) struct Hand {
@@ -40,8 +51,7 @@ pub(super) struct Hand {
     held: bool,
     /// Quanto cada nome está à vista.
     names: HashMap<u32, f32>,
-    /// De qual grafo vieram os corpos (outro grafo = biblioteca nova).
-    graph: Option<Arc<Synergy>>,
+    kept: Option<Arc<Kept>>,
     /// Até quando a roda ainda é a do mergulho: ao sair do outro lado, o resto da rolagem não vira
     /// zoom nas constelações. Só uma pausa devolve a roda ao céu.
     through: f64,
@@ -53,9 +63,9 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
     let (t, dt) = ui.input(|i| (i.time, i.stable_dt.min(0.05)));
     let reduced = theme::reduced(&ctx);
     let compact = theme::compact(&ctx);
-    // A galáxia é um disco só e pode ocupar quase a tela toda; dos lados, encosta no Observatório e
-    // no trilho de botões sem passar por baixo deles (`plot` já guarda 32 pt e 64 pt).
-    let quad = if compact { plot } else { Rect::from_min_max(pos2(plot.left() - 38.0, plot.top() - 8.0), pos2(plot.right() + 8.0, area.bottom() - 44.0)) };
+    // A galáxia é um disco só e pode ocupar quase a tela toda; com os detalhes abertos, para antes deles.
+    let panel = (area.right() - plot.right() - 56.0).max(0.0);
+    let quad = if compact { plot } else { Rect::from_min_max(pos2(plot.left() - 38.0, plot.top() - 8.0), pos2(plot.right() + (38.0 - panel).max(0.0), area.bottom() - 44.0)) };
     st.fib.small = compact;
     st.fib.frame(quad);
     st.fib.core = depth::foot(plot.center() + st.pan, plot.center(), st.depth.tilt, plot.height() * 1.4);
@@ -69,8 +79,9 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
     }
 
     let here = matches!(st.fib.stage, Stage::In(..) | Stage::On);
+    let fd = feats::data(&ctx, cx, lib);
     match (st.in_galaxy(), here) {
-        (true, false) => enter(&ctx, cx, lib, st, t, reduced),
+        (true, false) => enter(&ctx, cx, lib, st, &fd, t, reduced),
         (false, true) => leave(st, reduced),
         _ => {}
     }
@@ -79,14 +90,19 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
     }
     let on = matches!(st.fib.stage, Stage::In(..) | Stage::On);
     if on {
-        load(cx, lib, st);
+        if load(cx, lib, st, &fd) && st.fib.stage == Stage::On && !reduced {
+            // Outra lente, outros pesos: a onda sai de quem está em foco (ou do buraco negro) e cada
+            // estrela viaja até o anel novo dela.
+            let from = st.fib.focus.map_or(Vec2::ZERO, |i| st.fib.orbs[i].p);
+            st.fib.wave(from, 40.0);
+        }
         sift(lib, st);
     }
 
     // --- Mão, teclas e física ---
     let resp = on.then(|| ui.interact(area, ui.make_persistent_id("sky_galaxy"), Sense::click_and_drag()));
     let free = st.fib.stage == Stage::On && st.game.is_none();
-    let ptr = ui.input(|i| i.pointer.hover_pos()).filter(|q| free && area.contains(*q) && !st.cast.covers(*q) && !st.blocked.iter().any(|b| b.contains(*q)));
+    let ptr = ui.input(|i| i.pointer.hover_pos()).filter(|q| free && area.contains(*q) && !st.blocked.iter().any(|b| b.contains(*q)));
     let mut over = Over::Void;
     match &resp {
         Some(resp) if free => {
@@ -102,7 +118,7 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
         st.fib.hover = None;
     }
     if on {
-        go(lib, st, plot, t);
+        go(lib, st, t);
         st.fib.set_focus(st.sel);
     }
     if reduced { st.fib.still_frame() } else { st.fib.advance(dt) }
@@ -145,16 +161,15 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
     };
 
     // --- O que está aceso ---
-    let fd = feats::data(&ctx, cx, lib);
     let tl = chrono::line(&ctx, cx, lib, &fd, &meta::history(&ctx, cx, lib));
     let graph = st.graph.clone();
-    let ro = crate::roster::get(&ctx, cx.store, cx.entered);
+    let ro = &fd.roster;
     let settled = st.fib.stage == Stage::On;
     let w_on = if reduced { f32::from(settled) } else { ctx.animate_bool_with_time(egui::Id::unique("sky_galaxy_on"), settled, 0.4) };
     // Só as camadas da Galáxia: as das constelações guardam o peso delas para a volta.
     let k: [f32; N_LAYERS] = std::array::from_fn(|i| {
         let l = Layer::ALL[i];
-        if !matches!(l, Layer::Ambience | Layer::Meteors | Layer::Horizon | Layer::Fog | Layer::Trend) {
+        if !matches!(l, Layer::Ambience | Layer::Meteors | Layer::Horizon | Layer::Fog | Layer::Trend | Layer::Favorites) {
             0.0
         } else if reduced {
             f32::from(st.on(l))
@@ -165,13 +180,17 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
     let (alive, fog) = (k[Layer::Ambience as usize], k[Layer::Fog as usize]);
     let k = k.map(|w| w * w_on);
     let v = st.fib.view();
-    let spots = paint::spots(&st.fib, &v);
+    let (spots, ports) = placed(&st.fib, &v, &st.cast);
+    let bend = |q: Pos2| ports.iter().fold(q, |q, (at, port)| cast::apart(q, *at, *port));
     let (hole, h) = paint::hole_at(&st.fib, &v, st.zoom);
     let (hover, focus) = (st.fib.hover, st.fib.focus);
+    if let Some((id, i)) = st.cast.id().and_then(|id| Some((id, st.fib.index(id)?))) {
+        st.cast.measure(id, spots[i].r);
+    }
     let zoom = st.fib.zoom();
     let sys = if on { st.sys.w } else { 0.0 };
     let searching = !st.query.trim().is_empty();
-    let (favs, mine) = (st.on(Layer::Favorites), st.on(Layer::Mine));
+    let mine = st.on(Layer::Mine);
     let region = |id: u32| graph.as_ref().and_then(|g| g.groups.iter().position(|x| x.1.contains(&id)));
     let home = hover.and_then(|i| region(st.fib.orbs[i].m.id));
     let ease = if reduced { 1.0 } else { 1.0 - (-dt * 10.0).exp() };
@@ -179,8 +198,6 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
         let id = st.fib.orbs[i].m.id;
         let lit = if searching && !matches.contains(&id) {
             0.14
-        } else if (favs && !cx.favorites.contains(&id)) || (mine && !ro.has(id)) {
-            0.2
         } else if let Some(h) = hover.filter(|h| *h != i) {
             if st.fib.tie(h, i) > 0 || (home.is_some() && region(id) == home) { 1.0 } else { 0.45 }
         } else if let Some(f) = focus.filter(|f| *f != i && hover != Some(i)) {
@@ -189,6 +206,11 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
             1.0
         };
         st.fib.orbs[i].lit += (lit - st.fib.orbs[i].lit) * ease;
+        // O ícone dela ainda vem da ficha: o lugar o espera vazio.
+        if st.cast.arriving() == Some(id) {
+            st.cast.measure(id, spots[i].r);
+            st.fib.orbs[i].lit = 0.0;
+        }
         let b = &mut bodies[i];
         b.alpha = feats::star_alpha(&st.feats, &fd, t, 0.0, id, fog, 0.0);
         if on && !st.fib.orbs[i].off {
@@ -215,14 +237,14 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
         }
     }
     {
-        let sh = Shot { p: &p, rect: area, f: &st.fib, v, spots: &spots, bodies: &bodies, hole, h, alive, sys };
+        let sh = Shot { p: &p, rect: area, f: &st.fib, v, spots: &spots, bodies: &bodies, hole, h, alive, sys, bend: &bend };
         sh.night();
         sh.disc();
         sh.waves();
         if settled {
             feats::under(&p, ui, cx, lib, &mut st.feats, &fd, &scene);
             if mine {
-                team_lines(&p, &super::teams::saved(&ctx), &ro, w_on * (1.0 - sys), |id| st.fib.index(id).filter(|i| st.fib.orbs[*i].live()).map(|i| spots[i].at));
+                team_lines(&p, &super::teams::saved(&ctx), ro, w_on * (1.0 - sys), |id| st.fib.index(id).filter(|i| st.fib.orbs[*i].live()).map(|i| spots[i].at));
             }
         }
         sh.trails();
@@ -230,19 +252,15 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
             sh.dust();
         }
         sh.glows();
-        let ring = |i: usize| {
-            let id = sh.f.orbs[i].m.id;
-            if hover != Some(i) && home.is_some() && region(id) == home {
-                home.map(|g| CONSTELLATION[g % CONSTELLATION.len()])
-            } else if favs && cx.favorites.contains(&id) {
-                Some(Layer::Favorites.color())
-            } else {
-                (mine && ro.has(id)).then_some(Layer::Mine.color())
-            }
-        };
+        // Com o mouse em alguém, quem é da mesma constelação leva o anel dela.
+        let ring = |i: usize| home.filter(|g| hover != Some(i) && region(sh.f.orbs[i].m.id) == Some(*g)).map(|g| CONSTELLATION[g % CONSTELLATION.len()]);
         sh.stars(&ctx, cx.store, false, st.sel, ring);
         sh.black_hole();
         sh.stars(&ctx, cx.store, true, st.sel, ring);
+        let favs = k[Layer::Favorites as usize] * (1.0 - sys);
+        for i in (0..spots.len()).filter(|i| favs > 0.02 && spots[*i].r > 5.0 && st.fib.orbs[*i].live() && cx.favorites.contains(&st.fib.orbs[*i].m.id)) {
+            heart(&p, spots[i].at, spots[i].r, favs * sh.light(i));
+        }
         if let Some((id, t0)) = st.ripple {
             let e = ((t - t0) / 0.7) as f32;
             match st.fib.index(id).filter(|_| e < 1.0 && !reduced) {
@@ -261,13 +279,17 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
             }
             let mut taken = st.blocked.clone();
             taken.push(sh.hole_name());
+            // Atrás da pessoa que sai do aro, nome nenhum.
+            taken.extend(ports.iter().map(|(at, x)| Rect::from_min_max(*at - vec2(x.r, x.r * 1.7), *at + Vec2::splat(x.r))));
             paint::names(&sh, &names(st, matches, searching, why), &mut st.fib_hand.names, taken, if reduced { 1.0 } else { dt });
             if let Some(i) = hover.filter(|_| st.fib.grab.is_none()).or(match over {
                 Over::Dot(i) => Some(i),
                 _ => None,
-            }) {
-                let (lines, last) = card_lines(lib, st, graph.as_deref(), i);
-                star_card(&p, area, spots[i].at, loc(&bodies[i].r.name), bodies[i].color, &lines, last);
+            })
+            .filter(|i| !st.cast.named(st.fib.orbs[*i].m.id))
+            {
+                let (lines, last) = card_lines(lib, st, &fd, graph.as_deref(), i);
+                star_card(&p, area, spots[i].at, spots[i].r, loc(&bodies[i].r.name), bodies[i].color, &lines, last);
             }
             if let (Some((i, hand)), Some(q)) = (st.fib.grab, ui.input(|i| i.pointer.interact_pos())) {
                 if hand.length() < fib::HOLE_R * 1.4 {
@@ -279,8 +301,12 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
     if settled && over == Over::Hole && !resp.as_ref().is_some_and(|r| r.is_pointer_button_down_on()) {
         hole_tip(ui, lib, st, hole, h, reduced);
     }
-    if on {
-        galaxy_footer(ui, &p, st, area, matches!(over, Over::Star(_)), over == Over::Hole, t, graph.as_ref().is_some_and(|g| g.by_guides), focus.map(|f| (loc(&bodies[f].r.name), st.fib.partners(f).next().is_some())));
+    if on && st.sys.w < 0.5 {
+        let by = st.fib_hand.kept.clone();
+        let mean = by.as_ref().map_or("", |x| lens::rings_mean(&x.by, x.graph.by_guides, compact));
+        let items = by.as_ref().is_some_and(|x| x.by.by_items);
+        let who = focus.map(|f| (loc(&bodies[f].r.name), st.fib.partners(f).next().is_some(), items));
+        galaxy_footer(ui, &p, st, area, matches!(over, Over::Star(_)), over == Over::Hole, t, mean, who);
     }
 
     // --- A estrela cadente, a mesma das constelações; só cai em quem está nos anéis ---
@@ -302,6 +328,10 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
             None
         }
     };
+    // Dentro do sistema de alguém os gestos são os dele.
+    if on && st.sys.w >= 0.5 {
+        footer(ui, &p, st, area, &[], None, t, 0.0, 0.0);
+    }
     paint::dark(&p, area, &st.fib);
     if let Some(resp) = resp.filter(|_| free) {
         clicks(ui, cx, lib, st, &resp, hit, hole, t);
@@ -309,7 +339,7 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
 
     // --- O que o resto do app lê daqui ---
     if on {
-        publish(&ctx, cx, lib, st, area, plot, &spots, &bodies, &fd, why);
+        publish(&ctx, st, area, plot, &spots, &bodies);
         out = (hover.map(|i| st.fib.orbs.get(i).map(|o| o.m.id)).unwrap_or(st.sel), why);
     }
     if reduced {
@@ -320,6 +350,19 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
         crate::motion::ambient(&ctx, 16);
     }
     out
+}
+
+/// Onde cada estrela está na tela, com lugar para o aro de quem está em cena, e os aros que pedem lugar.
+fn placed(f: &Fib, v: &fib::View, cast: &cast::Cast) -> (Vec<Spot>, Vec<(Pos2, cast::Port)>) {
+    let mut spots = paint::spots(f, v);
+    let ports: Vec<(usize, cast::Port)> = cast.ports().filter(|x| x.room > 0.0).filter_map(|x| Some((f.index(x.id).filter(|i| f.orbs[*i].live())?, x))).collect();
+    let ports: Vec<(usize, Pos2, cast::Port)> = ports.into_iter().map(|(i, x)| (i, spots[i].at, x)).collect();
+    for (o, at, port) in &ports {
+        for i in (0..spots.len()).filter(|i| i != o && f.orbs[*i].live()) {
+            spots[i].at = cast::apart(spots[i].at, *at, *port);
+        }
+    }
+    (spots, ports.into_iter().map(|(_, at, port)| (at, port)).collect())
 }
 
 fn name(lib: &Library, id: u32) -> &str {
@@ -338,16 +381,20 @@ fn bodies<'a>(lib: &'a Library, f: &Fib) -> Option<Vec<Body<'a>>> {
 
 // --- Entrar, sair e quem está em cena ---
 
-/// Os corpos saem dos guias: quantos com time cada Resonator tem, e quem divide guias com quem.
-fn load(cx: &Ctx, lib: &Library, st: &mut SkyState) {
-    let Some(graph) = st.graph.clone() else { return };
-    if st.fib_hand.graph.as_ref().is_some_and(|g| Arc::ptr_eq(g, &graph)) && bodies(lib, &st.fib).is_some() {
-        return;
+/// Os corpos pesam o que a lente pergunta (`lens::weigh`). Devolve se foi uma troca de pesos entre os
+/// mesmos corpos (outra lente, outro dado da conta), e não uma biblioteca nova.
+fn load(cx: &Ctx, lib: &Library, st: &mut SkyState, fd: &Arc<feats::Data>) -> bool {
+    let Some(graph) = st.graph.clone() else { return false };
+    let was = st.fib_hand.kept.clone().filter(|k| Arc::ptr_eq(&k.graph, &graph) && bodies(lib, &st.fib).is_some());
+    if was.as_ref().is_some_and(|k| Arc::ptr_eq(&k.data, fd) && k.lens == st.lens) {
+        return false;
     }
-    let mass = |r: &Resonator| Mass { id: r.id, guides: cx.store.detail(r.id).and_then(|d| d.team.as_ref().map(|t| t.guides)).unwrap_or(0), rarity: r.rarity, order: r.source_order };
-    let masses: Vec<Mass> = lib.resonators.iter().filter(|r| element(lib, r.element_id).is_some()).map(mass).collect();
-    st.fib.load(&masses, &graph.edges);
-    st.fib_hand = Hand { graph: Some(graph), ..Default::default() };
+    let by = lens::weigh(cx, lib, st.lens, fd, &graph);
+    let moved = was.is_some_and(|k| k.by != by);
+    st.fib.load(&by.masses, &by.ties);
+    // Os lugares na lista mudaram: o que a mão apontava não vale mais.
+    st.fib_hand = Hand { kept: Some(Arc::new(Kept { graph, data: fd.clone(), lens: st.lens, by })), names: std::mem::take(&mut st.fib_hand.names), through: st.fib_hand.through, ..Default::default() };
+    moved
 }
 
 /// Quem está no buraco negro: as que entraram sozinhas e as constelações inteiras.
@@ -382,8 +429,8 @@ fn free_one(st: &mut SkyState, id: u32) {
     st.fib.free(&[id]);
 }
 
-fn enter(ctx: &egui::Context, cx: &Ctx, lib: &Library, st: &mut SkyState, t: f64, reduced: bool) {
-    load(cx, lib, st);
+fn enter(ctx: &egui::Context, cx: &Ctx, lib: &Library, st: &mut SkyState, fd: &Arc<feats::Data>, t: f64, reduced: bool) {
+    load(cx, lib, st, fd);
     sift(lib, st);
     // O que é das constelações fecha; a câmera delas volta de dentro de um sistema.
     st.grav.clear();
@@ -391,7 +438,6 @@ fn enter(ctx: &egui::Context, cx: &Ctx, lib: &Library, st: &mut SkyState, t: f64
     st.chrono = None;
     st.absent.clear();
     st.astro = None;
-    st.split = None;
     st.tour = None;
     st.route = None;
     st.weapon = None;
@@ -446,8 +492,10 @@ fn pick(f: &Fib, spots: &[Spot], hole: Pos2, h: f32, q: Pos2, wide: f32, deep: b
 /// Arrastar, segurar, girar e rolar. Devolve o que está sob o mouse.
 fn hands(ui: &egui::Ui, st: &mut SkyState, resp: &egui::Response, area: Rect, ptr: Option<Pos2>, t: f64, reduced: bool) -> Over {
     let v = st.fib.view();
-    let spots = paint::spots(&st.fib, &v);
+    let (spots, _) = placed(&st.fib, &v, &st.cast);
     let (hole, h) = paint::hole_at(&st.fib, &v, st.zoom);
+    // O aro aberto, e quem sai dele, é a própria estrela.
+    let own = |st: &SkyState, q: Pos2| st.cast.over(q).and_then(|id| st.fib.index(id)).filter(|i| st.sys.w <= 0.3 && st.fib.orbs[*i].live()).map(Over::Star);
     let (deep, wide) = (st.sys.w > 0.3, if st.fib.small { 14.0 } else { 6.0 });
     let (pressed, at, origin, since) = ui.input(|i| (i.pointer.any_pressed(), i.pointer.interact_pos(), i.pointer.press_origin(), i.pointer.press_start_time()));
     let (primary, moved, shift, cmd) = ui.input(|i| (i.pointer.primary_down(), i.pointer.delta() != Vec2::ZERO || i.pointer.any_down(), i.modifiers.shift, i.modifiers.command));
@@ -457,12 +505,11 @@ fn hands(ui: &egui::Ui, st: &mut SkyState, resp: &egui::Response, area: Rect, pt
     }
     if pressed {
         let q = origin.or(at).filter(|q| area.contains(*q));
-        // Atrás da figura em cena ninguém responde.
-        st.fib_hand.press = q.map(|q| pick(&st.fib, &spots, hole, h, q, wide, deep || st.cast.covers(q)));
+        st.fib_hand.press = q.map(|q| own(st, q).unwrap_or_else(|| pick(&st.fib, &spots, hole, h, q, wide, deep)));
         st.fib_hand.held = false;
     }
     let press = st.fib_hand.press;
-    let over = ptr.map_or(Over::Void, |q| pick(&st.fib, &spots, hole, h, q, wide, deep));
+    let over = ptr.map_or(Over::Void, |q| own(st, q).unwrap_or_else(|| pick(&st.fib, &spots, hole, h, q, wide, deep)));
     let lasso = shift || !st.feats.lasso.is_empty();
 
     // Estrela na mão: vale a que estava ali quando o botão desceu.
@@ -506,7 +553,8 @@ fn hands(ui: &egui::Ui, st: &mut SkyState, resp: &egui::Response, area: Rect, pt
         if plunge {
             st.fib.plunge_in(dy * 0.004);
         } else {
-            st.fib.zoom_at(f.clamp(0.3, 3.0), q);
+            let z = st.fib.zoom_target();
+            st.fib.zoom_at(st.land.step(z, z * f.clamp(0.3, 3.0), t) / z, q);
             if let (None, Some(q), true) = (st.sel, q, f > 1.0 && st.fib.zoom_target() > LOCK) {
                 let near = (0..spots.len()).filter(|i| st.fib.orbs[*i].live()).min_by(|a, b| spots[*a].at.distance(q).total_cmp(&spots[*b].at.distance(q)));
                 if let Some(i) = near.filter(|i| spots[*i].at.distance(q) < 60.0) {
@@ -541,15 +589,11 @@ fn keys(ui: &egui::Ui, cx: &mut Ctx, st: &mut SkyState, t: f64) {
     }
 }
 
-/// Pedidos de fora: a busca e os painéis (uma estrela) e o mini-mapa (um ponto).
-fn go(lib: &Library, st: &mut SkyState, plot: Rect, t: f64) {
-    let mut to = st.fly.take();
-    if let Some(u) = st.pan_to.take() {
-        let v = st.fib.view();
-        let far = |i: &usize| (on_map(&v, st.fib.orbs[*i].p, plot) - u).length();
-        to = (0..st.fib.orbs.len()).filter(|i| st.fib.orbs[*i].live()).min_by(|a, b| far(a).total_cmp(&far(b))).map(|i| st.fib.orbs[i].m.id);
-    }
-    if let Some(id) = to {
+/// Pedidos de fora (a busca, os painéis e o mini-mapa): uma estrela.
+fn go(lib: &Library, st: &mut SkyState, t: f64) {
+    // Aqui a câmera gira em volta do centro: um ponto vazio do mini-mapa não leva a lugar nenhum.
+    st.pan_to = None;
+    if let Some(id) = st.fly.take() {
         st.select(Some(id), t);
         if st.fib.index(id).is_some_and(|i| st.fib.orbs[i].eaten) {
             st.feats.toast = Some((format!("{} está no buraco negro. Clique no ponto do disco para devolver.", name(lib, id)), t));
@@ -603,6 +647,8 @@ fn clicks(ui: &egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, resp: &
                         st.feats.picking = None;
                     }
                     Some(_) => {}
+                    // Com o aro aberto, clicar na pessoa é abrir a ficha.
+                    None if st.cast.named(to) => open_sheet(st, cx, to, t),
                     None => st.select(Some(to), t),
                 }
             }
@@ -617,12 +663,13 @@ fn clicks(ui: &egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, resp: &
 // --- Palavras ---
 
 /// Quem leva nome: a estrela em foco e os parceiros dela; na busca, os achados; em repouso, os dois
-/// anéis de dentro.
+/// anéis de dentro. Quem está no aro aberto já tem o nome na legenda dele.
 fn names(st: &SkyState, matches: &[u32], searching: bool, why: &str) -> Vec<Name> {
     let f = &st.fib;
+    let (one, many) = if st.fib_hand.kept.as_ref().is_some_and(|k| k.by.by_items) { ("material", "materiais") } else { ("guia", "guias") };
     let mut out: Vec<Name> = vec![];
     let mut put = |i: usize, sub: String, sub_color: Color32, strong: bool| {
-        if f.orbs[i].live() && !out.iter().any(|n| n.i == i) {
+        if f.orbs[i].live() && !st.cast.named(f.orbs[i].m.id) && !out.iter().any(|n| n.i == i) {
             out.push(Name { i, sub, sub_color, strong });
         }
     };
@@ -632,7 +679,7 @@ fn names(st: &SkyState, matches: &[u32], searching: bool, why: &str) -> Vec<Name
     if let Some(i) = f.focus {
         put(i, String::new(), FAINT, false);
         for (j, k) in f.partners(i).filter(|x| f.ring(x.0).is_some_and(|m| m <= 2)) {
-            put(j, super::plural(k as usize, "guia", "guias"), SYN, false);
+            put(j, super::plural(k as usize, one, many), SYN, false);
         }
     }
     if searching {
@@ -648,17 +695,20 @@ fn names(st: &SkyState, matches: &[u32], searching: bool, why: &str) -> Vec<Name
 }
 
 /// As três linhas do cartão junto da estrela e a cor da última (a da região dela).
-fn card_lines(lib: &Library, st: &SkyState, graph: Option<&Synergy>, i: usize) -> ([String; 3], Color32) {
+fn card_lines(lib: &Library, st: &SkyState, fd: &feats::Data, graph: Option<&Synergy>, i: usize) -> ([String; 3], Color32) {
     let f = &st.fib;
     let m = f.orbs[i].m;
     let el = lib.resonator(m.id).and_then(|r| element(lib, r.element_id)).map_or("—", |e| loc(&e.name));
+    let kept = st.fib_hand.kept.as_ref();
+    let items = kept.is_some_and(|k| k.by.by_items);
     let weight = match f.focus.filter(|x| *x != i) {
-        Some(x) => match f.tie(x, i) {
-            0 => format!("nenhum guia em comum com {}", name(lib, f.orbs[x].m.id)),
-            k => format!("{} em comum com {}", super::plural(k as usize, "guia", "guias"), name(lib, f.orbs[x].m.id)),
+        Some(x) => match (f.tie(x, i), items) {
+            (0, false) => format!("nenhum guia em comum com {}", name(lib, f.orbs[x].m.id)),
+            (0, true) => format!("quase nenhum material em comum com {}", name(lib, f.orbs[x].m.id)),
+            (k, false) => format!("{} em comum com {}", super::plural(k as usize, "guia", "guias"), name(lib, f.orbs[x].m.id)),
+            (k, true) => format!("{} em comum com {}", super::plural(k as usize, "material", "materiais"), name(lib, f.orbs[x].m.id)),
         },
-        None if graph.is_some_and(|g| g.by_guides) => format!("em {} com time · {}º em peso", super::plural(m.guides as usize, "guia", "guias"), f.place(i)),
-        None => format!("{}º por raridade e lançamento", f.place(i)),
+        None => kept.zip(lib.resonator(m.id)).map_or(String::new(), |(k, r)| lens::weight_line(fd, &k.by, r, &m, f.place(i), k.graph.by_guides)),
     };
     let g = graph.and_then(|g| g.groups.iter().position(|x| x.1.contains(&m.id)));
     let home = match (f.orbs[i].eaten, g.and_then(|k| graph.map(|g| g.groups[k].2.as_str()))) {
@@ -689,18 +739,10 @@ fn hole_tip(ui: &egui::Ui, lib: &Library, st: &SkyState, hole: Pos2, h: f32, red
 
 // --- O que o resto do app lê ---
 
-/// Onde um ponto do plano fica no mini-mapa (0–1): a galáxia vista de cima, inteira.
-fn on_map(v: &fib::View, q: Vec2, plot: Rect) -> Pos2 {
-    let u = v.above(q) / (R1 * 2.15);
-    pos2(0.5 + u.x * plot.height() / plot.width().max(1.0), 0.5 + u.y)
-}
-
-/// O mini-mapa e as contagens do Observatório, e onde cada estrela está (para o voo até outro
-/// arranjo e para a passagem até a grade de Resonators).
-#[allow(clippy::too_many_arguments)]
-fn publish(ctx: &egui::Context, cx: &Ctx, lib: &Library, st: &mut SkyState, area: Rect, plot: Rect, spots: &[Spot], bodies: &[Body], fd: &feats::Data, why: &'static str) {
+/// Onde cada estrela está: para o voo até outro arranjo, para o aro de quem está em cena e para a
+/// passagem até a grade de Resonators.
+fn publish(ctx: &egui::Context, st: &mut SkyState, area: Rect, plot: Rect, spots: &[Spot], bodies: &[Body]) {
     let f = &st.fib;
-    let v = f.view();
     let c0 = plot.center();
     st.last_u.clear();
     let mut seen = vec![];
@@ -712,31 +754,20 @@ fn publish(ctx: &egui::Context, cx: &Ctx, lib: &Library, st: &mut SkyState, area
         }
     }
     handoff::record_stars(ctx, seen);
-    let live = |i: &usize| f.orbs[*i].live();
-    let at = |i: usize| on_map(&v, f.orbs[i].p, plot);
-    let focus = f.hover.or(f.focus);
-    let mut counts = [0; N_LAYERS];
-    counts[Layer::Meteors as usize] = fd.meteors.len();
-    counts[Layer::Horizon as usize] = fd.schedule.as_ref().map_or(0, |s| lib.resonators.iter().filter(|r| matches!(s.when(r.name.get("en").map(String::as_str).unwrap_or_default(), fd.now), tethys_sync::convene::When::Open(_) | tethys_sync::convene::When::Next(_))).count());
-    counts[Layer::Fog as usize] = lib.resonators.iter().filter(|r| !fd.roster.has(r.id)).count();
-    counts[Layer::Trend as usize] = fd.trend.len();
-    counts[Layer::Favorites as usize] = cx.favorites.len();
-    counts[Layer::Mine as usize] = fd.roster.owned.len();
-    // O que a tela mostra: em volta do ponto do plano que está no meio dela.
-    let half = Vec2::splat(0.5 / f.zoom().max(1.0));
-    let mid = if f.zoom() <= FOCUS_ZOOM * 0.8 { pos2(0.5, 0.5) } else { on_map(&v, v.plane(area.center()), plot) };
-    let card = SkyCard {
-        focus: focus.map(|i| f.orbs[i].m.id).or(st.sel),
-        why,
-        dots: (0..bodies.len()).filter(live).map(|i| (at(i), bodies[i].color, focus.is_some_and(|x| x == i || f.tie(x, i) > 0))).collect(),
-        focus_at: focus.map(|i| (at(i), bodies[i].color)),
-        view: Rect::from_min_max(mid - half, mid + half).intersect(Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0))),
-        layers: std::array::from_fn(|i| st.on(Layer::ALL[i])),
-        counts,
-        mode: "Galáxia",
-        sweep: (pos2(0.5, 0.5), HOLE, 1.0),
-        links: focus.map(|i| f.partners(i).map(|(j, _)| (at(i), at(j), SYN)).collect()).unwrap_or_default(),
-        aspect: plot.width() / plot.height().max(1.0),
+    // O mini-mapa: a galáxia vista de cima, inteira, e a parte dela que está na tela.
+    let v = f.view();
+    let aspect = plot.width() / plot.height().max(1.0);
+    let on_map = |q: Vec2| {
+        let u = v.above(q) / (fib::R1 * 2.15);
+        pos2(0.5 + u.x / aspect, 0.5 + u.y)
     };
-    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(CARD_ID), card));
+    let half = Vec2::splat(0.5 / f.zoom().max(1.0));
+    let mid = if f.zoom() <= fib::FOCUS_ZOOM * 0.8 { pos2(0.5, 0.5) } else { on_map(v.plane(area.center())) };
+    let lit = |i: usize| f.focus.is_none_or(|x| x == i || f.tie(x, i) > 0);
+    st.shot = map::Shot {
+        dots: (0..bodies.len()).filter(|i| f.orbs[*i].live()).map(|i| (bodies[i].r.id, on_map(f.orbs[i].p), bodies[i].color, lit(i))).collect(),
+        view: Rect::from_min_max(mid - half, mid + half),
+        hole: Some(pos2(0.5, 0.5)),
+        aspect,
+    };
 }

@@ -93,10 +93,11 @@ pub(super) fn sec_head(ui: &mut egui::Ui, c: Color32, title: &str, n: usize) {
 
 /// Painel sem estrela em foco: um resumo do céu em vez de um aviso vazio. Constelações e
 /// pontes levam até lá no clique.
-pub(super) fn sky_summary(ui: &mut egui::Ui, lib: &Library, st: &SkyState) {
+pub(super) fn sky_summary(ui: &mut egui::Ui, lib: &Library, st: &mut SkyState, now: f64) {
     ui.label(theme::title("O céu agora", FS_PANEL_TITLE));
-    ui.label(RichText::new("Passe o mouse ou clique numa estrela: as camadas ligadas desenham as relações dela e a lista aparece aqui.").size(FS_LABEL).color(FAINT));
-    let Some(g) = st.graph.as_ref() else { return };
+    ui.label(RichText::new("Passe o mouse ou clique numa estrela: as relações dela aparecem aqui.").size(FS_LABEL).color(FAINT));
+    let Some(g) = st.graph.clone() else { return };
+    let mut to: Option<u32> = None;
     let in_groups: std::collections::HashSet<u32> = g.groups.iter().flat_map(|x| x.1.iter().copied()).collect();
     let loose = lib.resonators.iter().filter(|r| !in_groups.contains(&r.id)).count();
     ui.add_space(S3);
@@ -122,7 +123,7 @@ pub(super) fn sky_summary(ui: &mut egui::Ui, lib: &Library, st: &SkyState) {
             ui.add_space(S3);
             ui.label(theme::label("TEMPORADA"));
             if row(ui, CONSTELLATION[sg % CONSTELLATION.len()], &format!("{name} · {}", loc(&r.name)), "nova", "A região do Resonator mais novo; o fundo do céu ganha a cor dela. Clique para ir até lá.") {
-                send(ui.ctx(), SkyCmd::Focus(sid));
+                to = Some(sid);
             }
         }
     }
@@ -133,7 +134,7 @@ pub(super) fn sky_summary(ui: &mut egui::Ui, lib: &Library, st: &SkyState) {
     for i in big.into_iter().take(5) {
         let (hub, members, name) = &g.groups[i];
         if row(ui, CONSTELLATION[i % CONSTELLATION.len()], name, &members.len().to_string(), "Clique para ir até lá") {
-            send(ui.ctx(), SkyCmd::Focus(*hub));
+            to = Some(*hub);
         }
     }
     let mut br: Vec<&(usize, usize, f32)> = g.bridges.iter().filter(|b| b.2 >= BRIDGE_MIN).collect();
@@ -144,9 +145,13 @@ pub(super) fn sky_summary(ui: &mut egui::Ui, lib: &Library, st: &SkyState) {
         for &&(a, b, w) in br.iter().take(3) {
             let (Some(ga), Some(gb)) = (g.groups.get(a), g.groups.get(b)) else { continue };
             if row(ui, mix(CONSTELLATION[a % CONSTELLATION.len()], CONSTELLATION[b % CONSTELLATION.len()], 0.5), &format!("{} × {}", ga.2, gb.2), &format!("{:.0}%", w * 100.0), "Os Resonators das duas jogam juntos nos guias (força relativa à maior ponte). Clique para ir até a primeira.") {
-                send(ui.ctx(), SkyCmd::Focus(ga.0));
+                to = Some(ga.0);
             }
         }
+    }
+    if to.is_some() {
+        st.select(to, now);
+        st.fly = to;
     }
 }
 
@@ -156,7 +161,7 @@ pub(super) fn inspector(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut
         ui.set_width(ui.available_width());
         ui.set_height(ui.available_height());
         let Some(r) = focus.and_then(|id| lib.resonator(id)) else {
-            egui::Frame::new().inner_margin(S4 as i8).show(ui, |ui| sky_summary(ui, lib, st));
+            egui::Frame::new().inner_margin(S4 as i8).show(ui, |ui| sky_summary(ui, lib, st, now));
             return;
         };
         let rel = relations(cx.store, lib, r.id);
@@ -197,7 +202,7 @@ pub(super) fn inspector(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut
         if super::action_tip(fresp, if fav { "Tirar dos favoritos" } else { "Favoritar" }, None).clicked() {
             cx.actions.push(Action::ToggleFavorite(r.id));
         }
-        // Fechar os detalhes e devolver a figura (ao lado do favoritar).
+        // Fechar os detalhes (ao lado do favoritar).
         let mr = Rect::from_center_size(pos2(fr.center().x - 36.0, fr.center().y), Vec2::splat(30.0));
         let mresp = ui.interact(mr, egui::Id::unique("sky_insp_min_btn"), Sense::click());
         let mc = if mresp.hovered() { STAR } else { MUTED };
