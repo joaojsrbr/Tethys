@@ -1,7 +1,7 @@
 # Estado do projeto
 
-> Atualizado em 2026-12-24, na versão **0.2.0** (a Galáxia, a Rotação ao vivo e o refinamento do
-> app inteiro). O que mudou em cada versão está no [CHANGELOG](CHANGELOG.md); este arquivo diz onde
+> Atualizado em 2026-12-24, na versão **0.3.0** (todos os guias da comunidade, a Galáxia em
+> espiral e a revisão de todas as telas). O que mudou em cada versão está no [CHANGELOG](CHANGELOG.md); este arquivo diz onde
 > o projeto está e o que falta.
 > O histórico das fases antigas (protótipo HTML e Bloom 4 a 7) fica no git.
 
@@ -25,8 +25,8 @@ Distribuição: portátil (zip) e instalador (Inno Setup), gerados pelo CI na ta
 
 - **Seções "em breve"** na barra lateral: Calculadora de dano, Facções, Regiões, Linha do tempo
   e Glossário. A calculadora precisa de fórmula de fonte documentada; sem ela, não entra.
-- **O novo Céu:** as seis etapas do [CEU_NOVO.md](CEU_NOVO.md) estão prontas. A 1 (a Galáxia) saiu
-  na 0.2.0; da 2 à 6, falta gerar a versão.
+- **O novo Céu:** as seis etapas do [CEU_NOVO.md](CEU_NOVO.md) saíram na 0.3.0. Falta usar no
+  dia a dia e ajustar.
 - **Conferir na tela** a revisão de todas as telas. Na web, já foram vistas em 1440 px e em 390 px.
   Faltam: a janela do Windows, o Convene com histórico importado e com banners abertos, "Quem eu
   tenho", o cartão de habilidade do Céu e o Tab em cada tela.

@@ -6,6 +6,8 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ## [Não lançado]
 
+## [0.3.0 · 2026-12-24] — Todos os guias e a Galáxia nova
+
 ### Adicionado
 - **Todos os guias da comunidade na ficha do Resonator:** antes o app usava só o mais curtido e escondia os outros. Agora são mais de 500, de 5 a 18 por pessoa, com autor, título, idioma e curtidas.
   - O mais curtido vem selecionado. Escolher outro troca a equipe, os ecos, as armas, as metas de atributo e a ordem das habilidades na hora, e a escolha fica guardada.
