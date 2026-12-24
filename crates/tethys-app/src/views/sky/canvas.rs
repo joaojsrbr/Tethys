@@ -30,16 +30,10 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     laps.lap("céu · fundo");
     // --- Câmera: zoom suave em volta do cursor, arrasto, voo até uma estrela ---
     let c0 = plot.center();
-    // No túnel do Tempo, a roda, a pinça e o arrasto andam por ele. Em cima de quem está escolhido a
-    // roda entra no sistema dessa pessoa, como nos outros arranjos.
-    let on_sel = |st: &SkyState, q: Pos2| st.cast.over(q).is_some() || st.sel.and_then(|id| handoff::star_at(ui.ctx(), id)).is_some_and(|s| s.distance(q) < 40.0);
-    let strolls = st.mode == Mode::Timeline && st.zoom_t <= 1.001;
     let z_min = st.min_zoom();
     if let Some(q) = ptr {
         let (dy, cmd) = ui.input(|i| (i.smooth_scroll_delta.y, i.modifiers.command));
-        if dy.abs() > 0.0 && !cmd && strolls && !(dy > 0.0 && on_sel(st, q)) {
-            st.stroll().wheel(dy);
-        } else if dy.abs() > 0.0 && !cmd {
+        if dy.abs() > 0.0 && !cmd {
             // Enquanto o sistema se monta (8×–12×), o zoom mira a estrela dele (já no meio), não o
             // mouse: senão ela escorrega para fora do quadro no mergulho.
             let q = if st.sys.id.is_some() && st.sys.w > 0.0 && st.sys.w < 1.0 { c0 } else { q - st.sys.shift };
@@ -60,9 +54,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     // a escala da interface (tratada no app), não o céu.
     let (zd, pinch_at, cmd) = ui.input(|i| (i.zoom_delta(), i.multi_touch().map(|m| m.center_pos), i.modifiers.command));
     if (zd - 1.0).abs() > 1e-4 && !cmd && st.game.is_none() && !asleep {
-        if pinch_at.or(ptr).is_some_and(|q| rect.contains(q) && strolls && !(zd > 1.0 && on_sel(st, q))) {
-            st.stroll().push(zd.ln() * 2.2);
-        } else if let Some(q) = pinch_at.or(ptr).filter(|q| rect.contains(*q)) {
+        if let Some(q) = pinch_at.or(ptr).filter(|q| rect.contains(*q)) {
             let z1 = st.land.step(st.zoom_t, (st.zoom_t * zd).clamp(z_min, system::MAX_ZOOM), t_now);
             st.pan_t = st.alt.aim(st.zoom_t, z1, st.pan_t, q - st.sys.shift - c0);
             st.zoom_t = z1;
@@ -76,21 +68,12 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     let hist = meta::history(ui.ctx(), cx, lib);
     let tl = chrono::line(ui.ctx(), cx, lib, &fd, &hist);
     chrono::keys(ui, st, &tl);
-    // Quem anda no túnel leva a régua junto, e a régua leva quem anda.
-    let rings = tunnel::cached(ui.ctx(), &tl, lib);
-    let held_walk = resp.dragged() || pinch_at.is_some();
-    if let Some(c) = st.chrono.as_mut().filter(|_| st.mode == Mode::Timeline) {
-        c.t = c.t.clamp(tl.t0 as f64, tl.t1.max(tl.t0) as f64);
-        if st.walk.step(&rings, &mut c.t, held_walk, dt, reduced) {
-            ui.ctx().request_repaint();
-        }
-    }
     let when = st.past();
     let fd = match when {
         Some(t) => chrono::apply(&fd, &tl, t),
         None => fd,
     };
-    // Nos arranjos de data, quem ainda não chegou tem o seu lugar (e se apaga nele): ninguém some.
+    // Em Convocações, quem ainda não chegou tem o seu lugar (e se apaga nele): ninguém some.
     let undone = when.filter(|_| !st.mode.dated());
     st.absent = undone.map(|t| chrono::absent(&tl, t)).unwrap_or_default();
     let meta_v = undone.and_then(|t| chrono::meta_pos(&tl.shots, t)).map(|pos| meta::MetaView { pos });
@@ -114,12 +97,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
         st.depth.tilt_t = 0.0;
     }
     let panning = resp.dragged_by(egui::PointerButton::Primary) || resp.dragged_by(egui::PointerButton::Middle);
-    if panning && ptr_raw.is_some() && strolls && !lassoing {
-        if !resp.drag_started() {
-            st.stroll().drag(resp.drag_delta());
-        }
-        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-    } else if panning && ptr_raw.is_some() && st.grav.hold.is_none() && !lassoing {
+    if panning && ptr_raw.is_some() && st.grav.hold.is_none() && !lassoing {
         st.follow = None;
         // No quadro em que o arrasto começa o céu espera: primeiro se vê se a mão pegou uma estrela
         // (com o céu já andando, ela escapava de um gesto rápido). Ninguém pego: anda lá embaixo.
@@ -157,39 +135,44 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     laps.lap("céu · câmera");
     // --- Arranjos: o lugar de cada estrela (0–1 no quadro) no de agora ---
     let els = &lib.elements;
+    let ne = els.len().max(1) as f32;
+    let aspect = (plot.width() / plot.height().max(1.0)).max(0.5);
     let mut order: Vec<&Resonator> = lib.resonators.iter().collect();
     order.sort_by_key(|r| r.source_order);
+    let n = order.len().max(2) as f32;
+    let mut per_el: HashMap<u32, usize> = HashMap::new();
     let mut stars: Vec<Star> = vec![];
-    for r in &order {
-        let Some(e) = els.iter().find(|e| e.id == r.element_id) else { continue };
-        let syn = graph.pos.get(&r.id).copied().unwrap_or(pos2(0.5, 0.5));
-        stars.push(Star { r, syn, size: if r.rarity >= 5 { 3.6 } else { 2.4 }, color: element_color(&e.key), here: 1.0, delay: Rng::new(r.id as u64 + 3).next() * 0.3 });
+    for (k, r) in order.iter().enumerate() {
+        let Some(ei) = els.iter().position(|e| e.id == r.element_id) else { continue };
+        let jitter = (Rng::new(r.id as u64).next() - 0.5) * 0.42 / ne;
+        let tl = pos2(k as f32 / (n - 1.0), (ei as f32 + 0.5) / ne + jitter);
+        let syn = graph.pos.get(&r.id).copied().unwrap_or(tl);
+        // Elementos: centros numa elipse; cada aglomerado em espiral (girassol) pela ordem.
+        let j = per_el.entry(r.element_id).or_default();
+        let a_e = -FRAC_PI_2 + (ei as f32 + 0.5) / ne * TAU;
+        let ce = pos2(0.5 + 0.34 * a_e.cos(), 0.5 + 0.36 * a_e.sin());
+        let rr = 0.032 * (*j as f32 + 0.6).sqrt();
+        let a = *j as f32 * 2.399_963;
+        let el = ce + vec2(a.cos() * rr / aspect, a.sin() * rr);
+        *j += 1;
+        stars.push(Star { r, tl, syn, el, size: if r.rarity >= 5 { 3.6 } else { 2.4 }, color: element_color(&els[ei].key), here: 1.0, delay: Rng::new(r.id as u64 + 3).next() * 0.3 });
     }
     let star_ix: HashMap<u32, usize> = stars.iter().enumerate().map(|(i, s)| (s.r.id, i)).collect();
     let idx_of = |id: u32| star_ix.get(&id).copied();
-    // O Céu tem o arranjo dele; os outros três dão lugar, rosto e força a cada uma (ver `stage`).
-    let staged = st.mode != Mode::Synergy;
-    let mouth = tunnel::Mouth::new(plot, &st.walk);
-    if st.mode == Mode::Timeline && !reduced {
-        let to = ptr.map_or(Vec2::ZERO, |q| (q - c0) / plot.size() * -34.0);
-        if st.walk.look(to, dt) {
-            ui.ctx().request_repaint();
-        }
-    }
+    // Convocações dá lugar, rosto e força a cada uma (ver `stage`); nos outros, só o lugar muda.
+    let staged = st.mode == Mode::Summit;
     let peak = summit::cached(ui.ctx(), cx, lib);
     let low = summit::ground(&peak, &stars.iter().map(|s| s.r.id).collect::<Vec<_>>());
     let slope = summit::Slope::new(plot, &peak, low.len());
     let risen = summit::risen(&peak, when, st.chrono.is_some_and(|c| c.playing));
-    let el_ids: Vec<u32> = els.iter().map(|e| e.id).collect();
-    let climates = climate::map(&el_ids, &stars.iter().map(|s| (s.r.id, s.r.element_id, graph.height.get(&s.r.id).copied().unwrap_or(0.0), s.r.source_order)).collect::<Vec<_>>(), plot);
-    let five = |id: u32| lib.resonator(id).is_some_and(|r| r.rarity >= 5);
-    let spots: HashMap<u32, stage::Spot> = match st.mode {
-        Mode::Synergy => HashMap::new(),
-        Mode::Timeline => tunnel::spots(&rings, &st.walk, &mouth, plot, &tl, when),
-        Mode::Elements => climates.spots(plot, st.orbit_t as f32 * 0.02, st.zoom, &five),
-        Mode::Summit => summit::spots(&peak, &low, &slope, plot, &risen),
-    };
+    let spots: HashMap<u32, stage::Spot> = if staged { summit::spots(&peak, &low, &slope, plot, &risen) } else { HashMap::new() };
     let spot_of = |id: u32| spots.get(&id).copied().unwrap_or_default();
+    let unit_in = |m: Mode, s: &Star| match m {
+        Mode::Synergy => s.syn,
+        Mode::Timeline => s.tl,
+        Mode::Elements => s.el,
+        Mode::Summit => spot_of(s.r.id).u,
+    };
 
     // Voo entre arranjos.
     let mk = if reduced { 1.0 } else { ((t_now - st.mode_t0) as f32 / 1.15).clamp(0.0, 1.0) };
@@ -201,12 +184,12 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     // a partir do retrato de onde cada estrela estava na tela quando o arranjo mudou.
     let fly_k = |s: &Star| smooth((mk - s.delay) / 0.7);
     let world_of = |u: Pos2| plot.min + u.to_vec2() * plot.size();
-    let mut units: Vec<Pos2> = stars.iter().map(|s| if staged { spot_of(s.r.id).u } else { s.syn }).collect();
+    let mut units: Vec<Pos2> = stars.iter().map(|s| unit_in(mode, s)).collect();
     for s in stars.iter_mut() {
         let to = if staged { spot_of(s.r.id).a } else { 1.0 };
         s.here = st.mode_snap.get(&s.r.id).filter(|_| mk < 1.0).map_or(to, |x| egui::lerp(x.1.a..=to, smooth(fly_k(s))));
     }
-    let kin = Kin::of(st.mode, &graph, &climates, lib, plot);
+    let kin = Kin::of(st.mode, &graph);
 
     // Voo da câmera pedido (busca, painel, mini-mapa). Quem tem constelação aparece nela inteira.
     let set_of: HashMap<u32, usize> = graph.groups.iter().enumerate().flat_map(|(g, (_, m, _))| m.iter().map(move |id| (*id, g))).collect();
@@ -222,10 +205,6 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
                 st.alt.go = Some(g);
             }
         } else if let Some(i) = idx_of(id) {
-            // No túnel, ir até alguém é andar até a versão em que essa pessoa chegou.
-            if let Some(ring) = rings.of(id).filter(|_| st.mode == Mode::Timeline) {
-                st.stroll().go(ring);
-            }
             if staged && st.zoom_t <= 1.001 {
                 // Já está tudo no quadro.
                 st.follow = None;
@@ -246,7 +225,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     // Enquadrar: as estrelas visíveis ocupam a área livre (com folga para os nomes embaixo e o
     // giro das órbitas), em vez do zoom fixo que deixava o céu miúdo no meio da tela.
     if std::mem::take(&mut st.fit_req) {
-        // Os outros arranjos já são feitos do tamanho do quadro.
+        // Convocações já é feito do tamanho do quadro.
         let pts: Vec<Pos2> = if staged {
             vec![]
         } else {
@@ -330,16 +309,12 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     let w_con = layer_k(Layer::Constellations);
     let w_amb = layer_k(Layer::Ambience);
     let w_bh = layer_k(Layer::BlackHole);
-    // Órbitas: no Céu, as constelações em volta do centro; em Elementos, cada clima em volta do centro
-    // dele (já está em `spots`; aqui só anda a fase). Posições: só o arranjo de destino (o voo cuida da
-    // passagem). Desenho: peso animado.
+    // Órbitas valem no Céu (constelações) e em Elementos (aglomerados). Posições: só o arranjo de
+    // destino (o voo cuida da passagem). Desenho: peso animado.
+    let bodied = matches!(st.mode, Mode::Synergy | Mode::Elements);
     let k_orb = if reduced { 0.0 } else { layer_k(Layer::Orbits) };
-    let w_orb = if staged { 0.0 } else { k_orb };
-    let w_orb_draw = k_orb * mode_w(Mode::Synergy);
-    if st.mode == Mode::Elements && k_orb > 0.0 {
-        st.orbit_t += (dt * k_orb * orbit_pace(ui.ctx(), st)) as f64;
-        crate::motion::ambient(ui.ctx(), 33);
-    }
+    let w_orb = if bodied { k_orb } else { 0.0 };
+    let w_orb_draw = k_orb * (mode_w(Mode::Synergy) + w_el).min(1.0);
     let w_pk = mode_w(Mode::Summit);
 
     laps.lap("céu · decoração");
@@ -349,10 +324,9 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     // pelo caminho inverso.
     // Sem nenhum laço no grafo (guias não sincronizados, como na web, onde o servidor deles bloqueia
     // o navegador) não há como saber quem ficou de fora: ninguém é esquecido.
-    // Arrastar leva o conjunto inteiro (a constelação ou o clima: `st.eaten`, na parte da gravidade);
-    // com Ctrl, vai só aquela estrela (`st.swallowed`). Quem tem conjunto nunca é esquecido.
+    // Nas constelações, arrastar leva a constelação inteira (`st.eaten`, na parte da gravidade); com
+    // Ctrl, vai só aquela estrela (`st.swallowed`). Quem tem constelação nunca é esquecido.
     let sky = st.mode == Mode::Synergy;
-    let bodied = matches!(st.mode, Mode::Synergy | Mode::Elements);
     let forgotten = |id: u32| !graph.edges.is_empty() && graph.neighbors(id).is_empty() && !st.rescued.contains(&id);
     let sinks = |id: u32| st.swallowed.contains(&id) || (forgotten(id) && !kin.of.contains_key(&id));
     let mut in_hole: Vec<usize> = if w_bh > 0.01 { stars.iter().enumerate().filter(|(_, s)| sinks(s.r.id)).map(|(i, _)| i).collect() } else { vec![] };
@@ -423,7 +397,22 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
             let (x, y) = (d.x / sq, d.y);
             c + vec2((x * co - y * s) * sq, x * s + y * co)
         };
-        let groups: Vec<(u32, &[u32], Color32)> = graph.groups.iter().enumerate().map(|(g, (h, m, _))| (*h, m.as_slice(), CONSTELLATION[g % CONSTELLATION.len()])).collect();
+        // Grupos que orbitam: no Céu, as constelações; em Elementos, um aglomerado por elemento (guia =
+        // a estrela mais perto do centro do aglomerado, o miolo da espiral).
+        let groups: Vec<(u32, Vec<u32>, Color32)> = if sky {
+            graph.groups.iter().enumerate().map(|(g, (h, m, _))| (*h, m.clone(), CONSTELLATION[g % CONSTELLATION.len()])).collect()
+        } else {
+            els.iter()
+                .map(|e| (0..stars.len()).filter(|i| stars[*i].r.element_id == e.id).collect::<Vec<_>>())
+                .filter(|v| v.len() >= 2)
+                .filter_map(|v| {
+                    let c = v.iter().fold(Vec2::ZERO, |a, i| a + stars[*i].el.to_vec2()) / v.len() as f32;
+                    let far = |i: usize| (stars[i].el.to_vec2() - c).length();
+                    let hub = *v.iter().min_by(|a, b| far(**a).total_cmp(&far(**b)))?;
+                    Some((stars[hub].r.id, v.iter().map(|i| stars[*i].r.id).collect(), stars[hub].color))
+                })
+                .collect()
+        };
         for (g, (hub, members, _)) in groups.iter().enumerate() {
             let Some(hi) = idx_of(*hub).filter(|i| !held(*i)) else { continue };
             // (1) a figura balança em volta da guia como um corpo rígido (todos os membros com
@@ -477,6 +466,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
                 let r_fig = graph
                     .figures
                     .get(g)
+                    .filter(|_| sky)
                     .and_then(Option::as_ref)
                     .and_then(|f| {
                         let at: Vec<(Pos2, Pos2)> = graph.groups[g].1.iter().filter_map(|m| Some((*f.at.get(m)?, screen[idx_of(*m)?]))).collect();
@@ -627,8 +617,8 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
         st.pan_t -= d * st.zoom_t * st.alt.bound(st.zoom_t);
         d == Vec2::ZERO && !moving
     };
-    // --- Gravidade: cada constelação (no Céu) e cada clima (em Elementos) é um corpo só (ver `gravity`).
-    // No Tempo e em Convocações o lugar é um dado: ninguém puxa ninguém ---
+    // --- Gravidade das constelações: cada uma é um corpo só (ver `gravity`). Em Elementos a mão leva uma
+    // estrela de cada vez; no Tempo e em Convocações o lugar é um dado: ninguém puxa ninguém ---
     // Antes de tudo que lê `screen`: linhas, emblema, nome e cliques vão junto com as estrelas.
     let lift_px = plot.height() * 0.12 * zoom.sqrt();
     let focal = plot.height() * 1.4;
@@ -639,9 +629,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     let mut calm = vec![1.0f32; stars.len()];
     // Com Ctrl, o puxão é numa estrela só: a mão larga o conjunto (ele volta ao lugar) sem soltar a
     // estrela, e largar a tecla o traz de novo.
-    // Quanto a mão tirou cada uma do lugar (na tela).
-    let mut body_off = vec![Vec2::ZERO; stars.len()];
-    let solo = bodied && w_bh > 0.5 && ui.input(|i| i.modifiers.command);
+    let solo = bodied && w_bh > 0.5 && (!sky || ui.input(|i| i.modifiers.command));
     let sky_ptr = st.grav.hold.filter(|_| !solo).and_then(|h| {
         let q = ui.input(|i| i.pointer.interact_pos().or(i.pointer.hover_pos()))?;
         Some(to_sky(depth::unproject(q, graph.height.get(&h.star).copied().unwrap_or(0.0) * lift_px, c0, st.depth.tilt, focal)))
@@ -691,8 +679,6 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
         let eaten = |g: usize| w_bh > 0.01 && kin.name(g).is_some_and(|x| st.eaten.iter().any(|e| e == x));
         let gone: Vec<usize> = (0..sets.len()).filter(|g| eaten(*g) || sets[*g].ids.is_empty()).collect();
         if !reduced {
-            // Só as constelações se inclinam umas para as outras (é quem joga junto); os climas só abrem
-            // passagem.
             st.grav.step(&sets, if sky { &graph.bridges } else { &[] }, sky_ptr, &gone, dt, t_now);
         }
         let w_sky = mode_w(st.mode);
@@ -702,8 +688,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
             let off = if reduced { vec![Vec2::ZERO; sets[g].ids.len()] } else { st.grav.offsets(g, &sets[g]) };
             let inside = eaten(g);
             for (k, &i) in set_ix[g].iter().enumerate() {
-                body_off[i] = off[k] * zoom;
-                screen[i] += body_off[i];
+                screen[i] += off[k] * zoom;
                 calm[i] = (1.0 - off[k].length() * zoom / 40.0).clamp(0.0, 1.0);
                 let here = if reduced { f32::from(!inside) } else { st.grav.presence(g, k, inside, t_now) };
                 if here >= 1.0 || w_pass <= 0.01 {
@@ -765,7 +750,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     // --- As três alturas: qual constelação está em cena e quem mostra o rosto (ver `heights`) ---
     let (hidden_els, rarity_f, absent) = (st.hidden.clone(), st.rarity, st.absent.clone());
     let passes = |s: &Star| !hidden_els.contains(&s.r.element_id) && !absent.contains(&s.r.id) && (rarity_f == 0 || s.r.rarity == rarity_f);
-    // No túnel, quem está longe demais (ou já passou pela câmera) não responde ao mouse.
+    // Quem ainda não subiu em Convocações não responde ao mouse.
     let visible = |s: &Star| passes(s) && s.here > 0.2;
     // Quem está de fato em cada constelação neste quadro, e o disco que cabe as estrelas e o emblema.
     let crews: Vec<Vec<usize>> = graph.groups.iter().map(|(_, m, _)| m.iter().filter_map(|id| idx_of(*id)).filter(|i| visible(&stars[*i]) && !in_hole.contains(i)).collect()).collect();
@@ -824,7 +809,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
         let shown = st.alt.face(Some(g), guide).max(zoom_f * (1.0 - hushed[i]));
         faces.push((shown * w_con, egui::lerp(far..=near, in_scene[i])));
     }
-    // Nos outros arranjos o rosto é o que o lugar pede. Na viagem de um para o outro, ela é luz.
+    // Em Convocações o rosto é o que o lugar pede. Na viagem de um arranjo para o outro, ela é luz.
     for (i, s) in stars.iter().enumerate() {
         if staged {
             let sp = spot_of(s.r.id);
@@ -837,10 +822,6 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
         if in_hole.contains(&i) {
             faces[i].0 = 0.0;
         }
-    }
-    // Andou no tempo e deixou para trás quem estava em foco: solta.
-    if st.mode == Mode::Timeline && mk >= 1.0 && !moving && st.sel.and_then(idx_of).is_some_and(|i| stars[i].here < 0.12 && st.walk.at == st.walk.to) {
-        st.select(None, t_now);
     }
     st.last_look = stars.iter().zip(&faces).map(|(s, f)| (s.r.id, stage::Look { face: f.0, r: f.1, a: s.here })).collect();
     // Nada de rostos empilhados, e as linhas e o emblema leem o lugar final de cada um.
@@ -1103,23 +1084,43 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
         }
         hresp.on_hover_ui(|ui| {
             super::tip_title(ui, "Buraco negro", Some(&format!("{n_in} no disco")));
-            super::tip_body(ui, if sky { "Orbita aqui o que você arrastou até ele: constelações inteiras ou uma estrela só. Quem não tem constelação nem laço nos guias também cai no disco." } else { "Orbita aqui o que você arrastou até ele: um clima inteiro ou uma estrela só." });
+            super::tip_body(ui, if sky { "Orbita aqui o que você arrastou até ele: constelações inteiras ou uma estrela só. Quem não tem constelação nem laço nos guias também cai no disco." } else { "Orbitam aqui quem não tem laço nos guias (ninguém leva para o time) e quem você arrastou até ele." });
             super::tip_section(ui, "O que dá para fazer");
-            let set = if sky { "**Arraste uma constelação até ele:** ela entra inteira." } else { "**Arraste um clima até ele:** ele entra inteiro." };
-            super::tip_body(ui, &format!("{set}\n**Arraste segurando Ctrl:** vai só aquela estrela.\n**Clique num ponto do disco:** devolve.\n**Duplo clique no buraco:** devolve tudo.\n**Clique no buraco:** minijogos.\n**Segure B:** lente gravitacional no cursor."));
+            let set = if sky { "**Arraste uma constelação até ele:** ela entra inteira.\n**Arraste segurando Ctrl:** vai só aquela estrela." } else { "**Arraste uma estrela até ele:** ela entra em espiral." };
+            super::tip_body(ui, &format!("{set}\n**Clique num ponto do disco:** devolve.\n**Duplo clique no buraco:** devolve tudo.\n**Clique no buraco:** minijogos.\n**Segure B:** lente gravitacional no cursor."));
         });
         if !reduced {
             crate::motion::ambient(ui.ctx(), 33);
         }
     }
     milky_way(ui, &p, rect, pan, now, reduced, w_amb);
-    // No túnel ela cairia em quem não se vê; em Convocações, em cima dos números.
+    // Em Convocações ela cairia em cima dos números.
     let fallen = if st.mode.dated() { None } else { meteor(ui, &p, st, rect, t_now, reduced, w_amb, &stars, &screen, idx_of) };
     // --- O que cada arranjo desenha atrás das estrelas (no sistema de alguém, recua com o céu) ---
     let back = 1.0 - 0.94 * w_sys;
-    let color_of = |id: u32| idx_of(id).map_or(STAR, |i| stars[i].color);
-    if let Some(ring) = tunnel::under(ui, &p, &rings, &st.walk, &mouth, w_tl * back, &tunnel::Cam { to: &to_screen, zoom, reduced }, &color_of).filter(|_| st.mode == Mode::Timeline) {
-        st.stroll().go(ring);
+    // Linha do tempo: uma faixa por elemento e, embaixo, de quem a quem.
+    let tk = w_tl * back;
+    if tk > 0.01 {
+        for (i, e) in els.iter().enumerate() {
+            let y = to_screen(world_of(pos2(0.5, (i as f32 + 0.5) / ne))).y;
+            let x0 = to_screen(world_of(pos2(0.0, 0.0))).x - 30.0;
+            let x1 = to_screen(world_of(pos2(1.0, 0.0))).x + 30.0;
+            p.hline(x0..=x1, y, Stroke::new(1.0, with_alpha(element_color(&e.key), 0.08 * tk)));
+            let lx = (x0 - 8.0).max(rect.left() + 12.0);
+            if let Some(icon) = &e.icon {
+                super::paint_icon(ui, &cx.store.asset_uri(icon), Rect::from_center_size(pos2(lx - 8.0, y), Vec2::splat(14.0)), with_alpha(Color32::WHITE, 0.6 * tk));
+            }
+        }
+        let a0 = to_screen(world_of(pos2(0.0, 1.0)));
+        let a1 = to_screen(world_of(pos2(1.0, 1.0)));
+        let ay = a0.y + 26.0;
+        // O eixo começa ao lado do mini-mapa, se passaria por baixo dele.
+        let a0 = pos2(st.map_at.filter(|m| m.y_range().contains(ay + 12.0)).map_or(a0.x, |m| a0.x.max(m.right() + 14.0)), a0.y);
+        p.line_segment([pos2(a0.x, ay), pos2(a1.x, ay)], Stroke::new(1.0, with_alpha(LINE_STRONG, 0.6 * tk)));
+        let first = order.first().map(|r| loc(&r.name)).unwrap_or("—");
+        let last = order.last().map(|r| loc(&r.name)).unwrap_or("—");
+        p.text(pos2(a0.x, ay + 6.0), Align2::LEFT_TOP, format!("← {first}"), FontId::proportional(FS_LABEL), with_alpha(FAINT, tk));
+        p.text(pos2(a1.x, ay + 6.0), Align2::RIGHT_TOP, format!("{last} · mais recente →"), FontId::proportional(FS_LABEL), with_alpha(FAINT, tk));
     }
     let sel_k = ui.ctx().animate_bool_with_time(egui::Id::unique("sky_climb_dim"), st.sel.is_some(), if reduced { 0.0 } else { crate::motion::QUICK });
     let climb_col = |c: &summit::Climb| match (c.id.and_then(idx_of), c.weapon) {
@@ -1376,48 +1377,43 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
         crate::motion::ambient(ui.ctx(), 33);
         p.set(dusty_slot, dust::emblems(rect, dusty));
     }
-    // Os climas de Elementos: o tempo que faz em cada um, e o nome embaixo.
-    let mut climate_boxes: Vec<Rect> = vec![];
-    if w_el > 0.01 {
-        let r = climates.reach * zoom;
-        let at: Vec<(Pos2, f32, usize)> = climates
-            .all
-            .iter()
-            .map(|c| {
-                let ids: Vec<usize> = c.ids.iter().filter_map(|id| idx_of(*id)).collect();
-                // O clima vai com o corpo dele: o quanto a mão o levou do lugar.
-                let out: Vec<usize> = ids.iter().copied().filter(|i| !in_hole.contains(i)).collect();
-                let off = out.iter().fold(Vec2::ZERO, |a, i| a + body_off[*i]) / out.len().max(1) as f32;
-                let here = ids.iter().map(|i| if in_hole.contains(i) { 0.0 } else { pres[*i] }).sum::<f32>() / ids.len().max(1) as f32;
-                (plane(to_screen(world_of(c.center)) + off), smooth(here * 3.0), ids.iter().filter(|i| visible(&stars[**i]) && !in_hole.contains(i)).count())
-            })
-            .collect();
-        let over = ptr.filter(|_| st.grav.hold.is_none()).and_then(|q| at.iter().position(|(c, here, _)| *here > 0.5 && c.distance(q) < r + 12.0));
-        let lit: Vec<f32> = (0..at.len()).map(|k| if reduced { f32::from(over == Some(k)) } else { ui.ctx().animate_bool_with_time(egui::Id::unique(("sky_climate_lit", k)), over == Some(k), 0.25) }).collect();
-        let most = lit.iter().copied().fold(0.0, f32::max);
-        let now_all: Vec<climate::Now> = climates
-            .all
-            .iter()
-            .zip(&at)
-            .enumerate()
-            .filter_map(|(k, (c, (at, here, count)))| {
-                let e = els.iter().find(|e| e.id == c.element)?;
-                Some(climate::Now { at: *at, r, color: element_color(&e.key), key: &e.key, icon: e.icon.clone(), name: loc(&e.name), count: *count, here: *here, lit: lit[k], hush: (most - lit[k]).max(0.0) })
-            })
-            .collect();
-        climate::weather(&p, rect, &now_all, w_el * back, now, reduced);
-        // Os nomes chegam depois das estrelas.
-        let named = smooth((w_el - 0.6) / 0.4) * back;
-        let discs: Vec<(Pos2, f32)> = if ports.is_empty() { vec![] } else { (0..stars.len()).filter(|i| visible(&stars[*i]) && !in_hole.contains(i)).map(|i| (screen[i], faces[i].1.max(port_r(i)))).collect() };
-        let (hit, boxes) = climate::names(ui, &p, cx.store, &now_all, &discs, named, st.mode == Mode::Elements && w_sys < 0.5);
-        climate_boxes = boxes;
-        if let Some(k) = hit {
-            (st.zoom_t, st.pan_t) = climates.frame(k, plot);
-            st.follow = None;
-            st.fling = Vec2::ZERO;
+    // Elementos: a nebulosa de cada aglomerado, o contorno e o nome embaixo.
+    let mut el_boxes: Vec<Rect> = vec![];
+    let ek = w_el * back;
+    if ek > 0.01 {
+        // Nebulosas de verdade na GPU (ruído com filamentos e faixas escuras, escorrendo devagar);
+        // sem GPU, dois halos.
+        let gpu = crate::gpu::ready();
+        let mut nebulae: Vec<crate::gpu::Nebula> = vec![];
+        // Lugar reservado: a nebulosa fica atrás dos contornos e nomes desenhados no laço.
+        let neb_slot = p.add(egui::Shape::Noop);
+        for (k, e) in els.iter().enumerate() {
+            let pts: Vec<Pos2> = (0..stars.len()).filter(|i| stars[*i].r.element_id == e.id && !in_hole.contains(i)).map(|i| screen[i]).collect();
+            if pts.is_empty() {
+                continue;
+            }
+            let c = (pts.iter().fold(Vec2::ZERO, |acc, q| acc + q.to_vec2()) / pts.len() as f32).to_pos2();
+            let spread = (pts.iter().map(|q| q.distance(c)).fold(0.0, f32::max)).max(24.0);
+            let col = element_color(&e.key);
+            if gpu {
+                nebulae.push(crate::gpu::Nebula { center: c, radius: spread * 1.6 + 30.0, color: col, intensity: 0.42 * ek, seed: k as f32 + e.id as f32 * 0.37 });
+            } else {
+                radial(&p, c, Vec2::splat(spread * 2.2), with_alpha(col, 0.09 * ek));
+                radial(&p, c, Vec2::splat(spread * 1.1), with_alpha(col, 0.072 * ek));
+            }
+            p.circle_stroke(c, spread + 14.0, Stroke::new(1.0, with_alpha(col, 0.16 * ek)));
+            let ly = c.y + spread + 30.0;
+            if let Some(icon) = &e.icon {
+                super::paint_icon(ui, &cx.store.asset_uri(icon), Rect::from_center_size(pos2(c.x, ly - 18.0), Vec2::splat(16.0)), with_alpha(Color32::WHITE, 0.8 * ek));
+            }
+            let name = p.text(pos2(c.x, ly), Align2::CENTER_TOP, format!("{} · {}", loc(&e.name), pts.len()), FontId::proportional(FS_LABEL), with_alpha(col, 0.9 * ek));
+            el_boxes.push(name.with_min_y(ly - 26.0));
         }
-        if !reduced {
-            crate::motion::ambient(ui.ctx(), 33);
+        if gpu && !nebulae.is_empty() {
+            p.set(neb_slot, crate::gpu::nebulae(rect, &nebulae, if reduced { 0.0 } else { now }, Vec2::ZERO));
+            if !reduced {
+                crate::motion::ambient(ui.ctx(), 50);
+            }
         }
     }
 
@@ -1437,7 +1433,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     // Setas com uma estrela em foco: ← → passam para a anterior/próxima; ↑ ↓ pulam de grupo.
     // No Céu com Constelações a ordem é a das constelações (a mais votada primeiro, depois os
     // membros) e, ao passar da última, segue para a constelação seguinte. Fora disso, a ordem do
-    // arranjo.
+    // arranjo: data na Linha do tempo, elemento e data em Elementos, a vinda em Convocações.
     if let Some(cur) = st.sel.filter(|_| st.game.is_none() && !asleep && ui.memory(|m| m.focused().is_none())) {
         let (right, left, down, up) = ui.input(|i| (i.key_pressed(egui::Key::ArrowRight), i.key_pressed(egui::Key::ArrowLeft), i.key_pressed(egui::Key::ArrowDown), i.key_pressed(egui::Key::ArrowUp)));
         if right || left || down || up {
@@ -1450,11 +1446,11 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
                 g.push(loose);
                 g
             } else {
-                // Tempo: anel a anel (também os que ainda não estão à vista). Elementos: clima a clima.
-                // Convocações: a ordem em que vieram, depois o chão.
+                // (`stars` já vem na ordem da fonte.) Em Convocações, depois de quem veio, o chão.
+                let ids = |e: Option<u32>| stars.iter().filter(|s| e.is_none_or(|e| s.r.element_id == e)).map(|s| s.r.id).collect::<Vec<u32>>();
                 let by: Vec<Vec<u32>> = match st.mode {
-                    Mode::Timeline => rings.list.iter().map(|r| r.ids.clone()).collect(),
-                    Mode::Elements => climates.all.iter().map(|c| c.ids.clone()).collect(),
+                    Mode::Timeline => vec![ids(None)],
+                    Mode::Elements => els.iter().map(|e| ids(Some(e.id))).collect(),
                     _ => vec![peak.all.iter().filter(|c| c.first).filter_map(|c| c.id).collect(), low.clone()],
                 };
                 by.into_iter().map(|g| g.into_iter().filter(|id| idx_of(*id).is_some_and(|i| passes(&stars[i]))).collect()).collect()
@@ -1496,7 +1492,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
         .enumerate()
         .map(|(i, sp)| {
             let d = *sp - lp;
-            // Nos outros arranjos o lugar e o rosto já são os do arranjo.
+            // Em Convocações o lugar e o rosto já são os do arranjo.
             let free = if !staged && (discs.is_empty() || !set_of.contains_key(&stars[i].r.id)) { 1.0 } else { 0.0 };
             let f = lens[i] * (1.0 - zoom_f * 0.6) * (1.0 - hushed[i]) * free;
             let mut q = lp + d * (1.0 + 0.5 * f);
@@ -1517,9 +1513,9 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     // só das posições do quadro, então o movimento continua contínuo (órbitas, voo, lente).
     let mut shown = shown;
     laps.lap("céu · lente");
-    // --- Pegar uma constelação ou um clima: qualquer estrela dele serve; ele inteiro vem junto (com
-    // Ctrl, só a estrela) ---
-    if bodied && st.grav.hold.is_none() && resp.drag_started_by(egui::PointerButton::Primary) && !lassoing {
+    // --- Pegar uma constelação: qualquer estrela dela serve; ela inteira vem junto (com Ctrl, só a
+    // estrela). Em Elementos, com o buraco negro ligado, vem uma estrela de cada vez ---
+    if (sky || bodied && w_bh > 0.5) && st.grav.hold.is_none() && resp.drag_started_by(egui::PointerButton::Primary) && !lassoing {
         let o = ui.input(|i| i.pointer.press_origin());
         let hit = o.and_then(|o| shown.iter().enumerate().filter(|(i, _)| visible(&stars[*i]) && !in_hole.contains(i) && pres[*i] >= 1.0).map(|(i, (q, f))| (i, q.distance(o) - reach(i, *f))).filter(|(_, d)| *d < 0.0).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i));
         if let (Some(i), Some(o)) = (hit, o) {
@@ -1541,10 +1537,8 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     if let Some((h, i)) = st.grav.hold.and_then(|h| Some((h, idx_of(h.star)?))) {
         let at = ui.input(|i| i.pointer.interact_pos().or(i.pointer.hover_pos())).unwrap_or(shown[i].0);
         let near = w_hole > 0.5 && at.distance(hole) < hr * HOLE_REACH;
-        // Estrela sem conjunto vai sozinha, com ou sem Ctrl.
+        // Estrela sem constelação vai sozinha, com ou sem Ctrl.
         let set = kin.name(h.set).map(str::to_owned).filter(|_| !solo);
-        // "Huanglong entra inteira", "o clima Fusão entra inteiro".
-        let whole = |n: &str, verb: &str| if sky { format!("{n} {verb}") } else { format!("o clima {n} {verb}") };
         let one = loc(&stars[i].r.name);
         if !ui.input(|i| i.pointer.primary_down()) {
             st.grav.hold = None;
@@ -1557,7 +1551,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
                     if st.sel.is_some_and(|s| kin.of.get(&s) == Some(&h.set)) {
                         st.select(None, t_now);
                     }
-                    st.feats.toast = Some((format!("{} entrou no buraco negro. Clique num ponto do disco para devolver.", if sky { n } else { format!("O clima {n}") }), t_now));
+                    st.feats.toast = Some((format!("{n} entrou no buraco negro. Clique num ponto do disco para devolver."), t_now));
                 }
                 None if near => swallow_one(st, h.star, one, t_now),
                 _ => {}
@@ -1571,7 +1565,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
             }
             let ctrl = if ui.ctx().os().is_mac() { "⌘" } else { "Ctrl" };
             let txt = match &set {
-                Some(n) if near => Some(format!("Solte: {}  ·  com {ctrl}, só {one}", whole(n, if sky { "entra inteira" } else { "entra inteiro" }))),
+                Some(n) if near => Some(format!("Solte: {n} entra inteira  ·  com {ctrl}, só {one}")),
                 None if near => Some(format!("Solte: só {one} entra")),
                 None if solo => Some(format!("Só {one}  ·  leve até o buraco negro")),
                 _ => None,
@@ -1660,14 +1654,10 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     }
 
     laps.lap("céu · astrolábio");
-    // A mão não pegou ninguém: o primeiro pedaço do arrasto é do céu (no túnel, do passeio).
+    // A mão não pegou ninguém: o primeiro pedaço do arrasto é do céu.
     if resp.drag_started() && panning && ptr_raw.is_some() && !held && !lassoing {
-        if strolls {
-            st.stroll().drag(resp.drag_delta());
-        } else {
-            st.pan_t += resp.drag_delta();
-            st.pan = st.pan_t;
-        }
+        st.pan_t += resp.drag_delta();
+        st.pan = st.pan_t;
         ui.ctx().request_repaint();
     }
 
@@ -1926,7 +1916,8 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     let sc_pos: Vec<Pos2> = sc_idx.iter().map(|i| shown[*i].0).collect();
     let sc_col: Vec<Color32> = sc_idx.iter().map(|i| stars[*i].color).collect();
     let sc_rad: Vec<f32> = sc_idx.iter().map(|i| eye(*i, shown[*i].1)).collect();
-    let scene = feats::Scene { rect, plot, t: t_now, reduced, ids: &sc_ids, pos: &sc_pos, color: &sc_col, radius: &sc_rad, ptr, k: &feat_k, cam: (c0, zoom, pan), tails: !staged };
+    let sc_ord: Vec<f32> = sc_idx.iter().map(|i| stars[*i].tl.x).collect();
+    let scene = feats::Scene { rect, plot, t: t_now, reduced, ids: &sc_ids, pos: &sc_pos, color: &sc_col, radius: &sc_rad, order: &sc_ord, ptr, k: &feat_k, timeline: w_tl, cam: (c0, zoom, pan), tails: !staged };
     if st.grav.hold.is_none() && feats::lasso(ui, cx, &resp, &mut st.feats, &scene) {
         ui.ctx().request_repaint();
     }
@@ -1948,7 +1939,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     let wave_at = |q: Pos2| front.map_or(0.0, |(o, r, a)| (1.0 - (q.distance(o) - r).abs() / 90.0).max(0.0) * a);
     let syn_near: Vec<u32> = if w_web > 0.5 && explicit { focus_id.map(|f| graph.neighbors(f).into_iter().map(|x| x.0).collect()).unwrap_or_default() } else { vec![] };
     let mut idx: Vec<usize> = (0..stars.len()).collect();
-    // Rostos por cima das luzes, e os maiores (os da frente, no túnel) por cima dos menores.
+    // Rostos por cima das luzes, e os maiores por cima dos menores.
     idx.sort_by(|a, b| shown[*a].1.total_cmp(&shown[*b].1).then(faces[*a].1.total_cmp(&faces[*b].1)));
     let mut entering = false;
     // Os outros recuam com alguém em foco. Em Convocações só com a escolha: passar o mouse é ler a conta.
@@ -1978,7 +1969,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
         } else if (focal || !route.is_empty()) && !on {
             alpha = 0.38;
         }
-        // A força dela no arranjo (longe no túnel, ou ainda por subir, quase nada).
+        // A força dela no arranjo (em Convocações, quem ainda não subiu quase não se vê).
         alpha *= s.here;
         // Com uma constelação em cena, o resto do céu recua; no sistema de alguém, o céu todo.
         alpha *= (1.0 - 0.8 * hushed[i]) * (1.0 - 0.94 * w_sys);
@@ -1997,7 +1988,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
         if e <= 0.0 {
             continue;
         }
-        alpha *= e * feats::star_alpha(&fd, s.r.id, fog_k);
+        alpha *= e * feats::star_alpha(&st.feats, &fd, t_now, s.tl.x, s.r.id, fog_k, w_tl);
         handoff_rec.push((s.r.id, pos, s.color, alpha));
         alpha *= handoff::star(ui.ctx(), s.r.id, pos, s.color);
         if alpha <= 0.002 {
@@ -2132,9 +2123,9 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
         }
     }
 
-    // Meteoros, supernovas, datas de banner e Em alta, por cima das estrelas.
+    // Meteoros, supernovas, datas de banner, Em alta e o Big Bang, por cima das estrelas.
     feats::over(&p, ui, lib, &mut st.feats, &fd, &scene);
-    // (Nos outros arranjos a chegada já é o movimento deles.)
+    // (Em Convocações a chegada já é a subida.)
     if let Some(t) = when.filter(|_| !reduced && !staged) {
         chrono::births(&p, &tl, t, &scene);
     }
@@ -2147,7 +2138,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     taken.extend(hole_label.map(|r| r.expand(4.0)));
     // Nomes das constelações em arco: nenhum rótulo de estrela por cima deles.
     taken.extend(arc_boxes.iter().copied());
-    taken.extend(climate_boxes);
+    taken.extend(el_boxes);
     taken.extend(fallen);
     let rad_of = |i: usize| eye(i, shown[i].1);
     // Estrelas novas. No disco do buraco negro a etiqueta não cabe (várias se empilhavam nele):
@@ -2250,7 +2241,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
         }
     };
     if let Some(&(fi, _, _)) = lit.iter().rev().find(|(i, s, _)| s.is_empty() && !done.contains(i)) {
-        // Nos outros arranjos o cartão do mouse, logo ao lado, já diz quem é.
+        // Em Convocações o cartão do mouse, logo ao lado, já diz quem é.
         if !staged || hovered != Some(fi) {
             label(shown[fi].0, rad_of(fi), loc(&stars[fi].r.name), why, FAINT, true, true);
         }
@@ -2386,12 +2377,11 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
             match hub {
                 _ if in_hole.contains(&i) && !alone.contains(&i) => format!("{} no buraco negro · clique para devolver", body.unwrap_or("o conjunto")),
                 _ if in_hole.contains(&i) => "no buraco negro · clique para resgatar".to_string(),
-                // Nos arranjos de data, a linha é a da data.
-                _ if st.mode == Mode::Timeline => match (tl.arrival.get(&s.r.id), rings.of(s.r.id).map(|k| rings.list[k].kind)) {
-                    (Some(a), _) => format!("{} em {}", if *a > tl.t1 { "estreia" } else { "estreou" }, chrono::date_txt(*a)),
-                    (None, Some(tunnel::Kind::Soon)) => "chegando · a agenda ainda não tem a data".to_string(),
-                    _ => "a agenda não tem a data de chegada".to_string(),
-                },
+                // Na Linha do tempo, a data de estreia (de quem a agenda tem).
+                _ if st.mode == Mode::Timeline && tl.arrival.contains_key(&s.r.id) => {
+                    let a = tl.arrival[&s.r.id];
+                    format!("{} em {}", if a > tl.t1 { "estreia" } else { "estreou" }, chrono::date_txt(a))
+                }
                 _ if st.mode == Mode::Summit => match peak.all.iter().find(|c| c.first && c.id == Some(s.r.id)) {
                     Some(c) => summit::story(c),
                     None if peak.pulls.is_empty() => "sem histórico importado".to_string(),
@@ -2579,8 +2569,7 @@ fn spread(at: &mut [Pos2], free: &[usize], half: &[Vec2], calm: &[f32]) {
     }
 }
 
-/// Quem se move junto no arranjo de agora: as constelações no Céu, os climas em Elementos. No Tempo e em
-/// Convocações, ninguém.
+/// Quem se move junto no arranjo de agora: as constelações, no Céu. Nos outros, ninguém.
 #[derive(Default)]
 struct Kin {
     sets: Vec<Body>,
@@ -2591,26 +2580,13 @@ struct Kin {
 type Body = (String, u32, Vec<(u32, u32)>);
 
 impl Kin {
-    fn of(mode: Mode, graph: &Synergy, climates: &climate::Map, lib: &Library, plot: Rect) -> Self {
+    fn of(mode: Mode, graph: &Synergy) -> Self {
         let mut k = Self::default();
-        match mode {
-            Mode::Synergy => {
-                for (g, (first, ids, name)) in graph.groups.iter().enumerate() {
-                    k.of.extend(ids.iter().map(|id| (*id, g)));
-                    k.sets.push((name.clone(), *first, graph.bones.get(g).map(|b| b.iter().map(|(a, b, _)| (*a, *b)).collect()).unwrap_or_default()));
-                }
+        if mode == Mode::Synergy {
+            for (g, (first, ids, name)) in graph.groups.iter().enumerate() {
+                k.of.extend(ids.iter().map(|id| (*id, g)));
+                k.sets.push((name.clone(), *first, graph.bones.get(g).map(|b| b.iter().map(|(a, b, _)| (*a, *b)).collect()).unwrap_or_default()));
             }
-            Mode::Elements => {
-                // Parados e sem zoom: as linhas (por onde o puxão corre) não mudam com o giro.
-                let at = climates.spots(plot, 0.0, 1.0, &|_| true);
-                for (g, c) in climates.all.iter().enumerate() {
-                    k.of.extend(c.ids.iter().map(|id| (*id, g)));
-                    let pts: Vec<Pos2> = c.ids.iter().map(|id| (at[id].u.to_vec2() * plot.size()).to_pos2()).collect();
-                    let name = element(lib, c.element).map(|e| loc(&e.name)).unwrap_or("—").to_string();
-                    k.sets.push((name, c.ids.first().copied().unwrap_or(0), prim_tree(&pts).into_iter().map(|(a, b)| (c.ids[a], c.ids[b])).collect()));
-                }
-            }
-            _ => {}
         }
         k
     }

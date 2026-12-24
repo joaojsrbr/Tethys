@@ -1,6 +1,6 @@
-//! O que os arranjos Tempo, Elementos e Convocações têm em comum: cada um dá a cada estrela um lugar
-//! ([`Spot`]), e a troca de arranjo é uma viagem ([`Look::between`]): o rosto se apaga, a estrela
-//! atravessa o céu como luz, com um rastro curto, e vira rosto de novo ao chegar.
+//! O lugar de cada estrela em Convocações ([`Spot`]) e a troca de arranjo, que é uma viagem
+//! ([`Look::between`]): o rosto se apaga, a estrela atravessa o céu como luz, com um rastro curto, e vira
+//! rosto de novo ao chegar.
 
 use super::*;
 

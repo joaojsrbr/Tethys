@@ -212,7 +212,7 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
             st.fib.orbs[i].lit = 0.0;
         }
         let b = &mut bodies[i];
-        b.alpha = feats::star_alpha(&fd, id, fog);
+        b.alpha = feats::star_alpha(&st.feats, &fd, t, 0.0, id, fog, 0.0);
         if on && !st.fib.orbs[i].off {
             b.alpha *= handoff::star(&ctx, id, spots[i].at, b.color);
         }
@@ -229,7 +229,8 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
     let live: Vec<usize> = (0..bodies.len()).filter(|i| st.fib.orbs[*i].live() && st.fib.orbs[*i].alpha > 0.5).collect();
     let (ids, pos): (Vec<u32>, Vec<Pos2>) = live.iter().map(|i| (st.fib.orbs[*i].m.id, spots[*i].at)).unzip();
     let (color, radius): (Vec<Color32>, Vec<f32>) = live.iter().map(|i| (bodies[*i].color, spots[*i].r)).unzip();
-    let scene = feats::Scene { rect: area, plot: quad, t, reduced, ids: &ids, pos: &pos, color: &color, radius: &radius, ptr, k: &k, cam: (quad.center(), 1.0, Vec2::ZERO), tails: false };
+    let order = vec![0.0; ids.len()];
+    let scene = feats::Scene { rect: area, plot: quad, t, reduced, ids: &ids, pos: &pos, color: &color, radius: &radius, order: &order, ptr, k: &k, timeline: 0.0, cam: (quad.center(), 1.0, Vec2::ZERO), tails: false };
     if let Some(resp) = resp.as_ref().filter(|_| free && st.fib.grab.is_none()) {
         if feats::lasso(ui, cx, resp, &mut st.feats, &scene) {
             ctx.request_repaint();
@@ -310,7 +311,7 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
 
     // --- A estrela cadente, a mesma das constelações; só cai em quem está nos anéis ---
     if settled && st.fib.zoom() < 1.6 && st.fib.grab.is_none() {
-        let stars: Vec<Star> = bodies.iter().zip(&spots).map(|(b, s)| Star { r: b.r, syn: Pos2::ZERO, size: s.r, color: b.color, here: 1.0, delay: 0.0 }).collect();
+        let stars: Vec<Star> = bodies.iter().zip(&spots).map(|(b, s)| Star { r: b.r, tl: Pos2::ZERO, syn: Pos2::ZERO, el: Pos2::ZERO, size: s.r, color: b.color, here: 1.0, delay: 0.0 }).collect();
         let at: Vec<Pos2> = st.fib.orbs.iter().zip(&spots).map(|(o, s)| if o.live() { s.at } else { Pos2::new(-1e4, -1e4) }).collect();
         meteor(ui, &p, st, area, t, reduced, alive * w_on, &stars, &at, |id| stars.iter().position(|s| s.r.id == id));
     }

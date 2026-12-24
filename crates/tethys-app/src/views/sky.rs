@@ -4,8 +4,8 @@
 //! Quatro arranjos, com as estrelas viajando como luz de um para o outro (ver `stage`):
 //! - **Sinergia**: grafo de forças; dois Resonators se atraem quanto mais aparecem juntos nos
 //!   guias oficiais da Kuro;
-//! - **Linha do tempo**: um túnel com um anel por versão do jogo (ver `tunnel`);
-//! - **Elementos**: seis climas, com quem tem mais guias no meio de cada um (ver `climate`);
+//! - **Linha do tempo**: → ordem na fonte (aproxima o lançamento), ↕ elemento;
+//! - **Elementos**: um aglomerado por elemento, em espiral do primeiro ao mais recente;
 //! - **Convocações**: cada 5★ sua sobe tanto quanto menos tiros custou (ver `summit`).
 //!
 //! Quatro lentes (ver `lens`) escolhem a pergunta que o céu responde. As relações da estrela em foco
@@ -34,7 +34,6 @@ mod astrolabe;
 mod canvas;
 mod cast;
 mod chrono;
-mod climate;
 mod depth;
 mod draw;
 mod fib;
@@ -64,7 +63,6 @@ mod stage;
 mod summit;
 mod synergy;
 mod system;
-mod tunnel;
 
 use ambience::*;
 use canvas::*;
@@ -196,7 +194,7 @@ impl Mode {
     const ALL: [Mode; 4] = [Mode::Synergy, Mode::Timeline, Mode::Elements, Mode::Summit];
     /// O arranjo se lê numa data: a régua do tempo está sempre nele.
     fn dated(self) -> bool {
-        matches!(self, Mode::Timeline | Mode::Summit)
+        self == Mode::Summit
     }
     fn label(self) -> &'static str {
         match self {
@@ -217,8 +215,8 @@ impl Mode {
     fn hint(self) -> &'static str {
         match self {
             Mode::Synergy => "Cada facção do jogo ocupa uma região do céu, com quem anda junto nos guias mais perto. A lente Times mostra a teia por trás. Arraste com o botão direito para inclinar: quem tem mais guias sobe. A tecla O troca as constelações pela Galáxia, em que todos orbitam o buraco negro.",
-            Mode::Timeline => "Um anel por versão do jogo, com quem estreou nela. Hoje está na frente e o passado, ao fundo: a roda anda no tempo, e o ▶ da régua toca o jogo desde o primeiro banner.",
-            Mode::Elements => "Seis climas, um por elemento. No meio de cada um, quem aparece em mais guias. Arraste alguém e o clima inteiro vem junto; o nome embaixo leva a câmera até ele.",
+            Mode::Timeline => "Horizontal = ordem na fonte (aproxima o lançamento); vertical = elemento.",
+            Mode::Elements => "Um aglomerado por elemento, em espiral do primeiro (centro) ao mais recente (borda). Arraste com o botão direito para inclinar: quem tem mais guias sobe.",
             Mode::Summit => "Cada 5★ sua sobe do chão, na ordem em que veio. Quanto menos tiros custou, mais alto fica. O ▶ da régua refaz a subida.",
         }
     }
@@ -437,6 +435,7 @@ pub struct SkyState {
     layers_open: bool,
     /// O mini-mapa (ver `map`): à vista, o retrato do quadro e o ponto pedido nele.
     map_on: bool,
+    map_at: Option<Rect>,
     shot: map::Shot,
     pan_to: Option<Pos2>,
     query: String,
@@ -448,8 +447,6 @@ pub struct SkyState {
     /// Posição e rosto mostrados no quadro anterior (fonte do `mode_snap`).
     last_u: HashMap<u32, Pos2>,
     last_look: HashMap<u32, stage::Look>,
-    /// Onde a pessoa está no túnel do Tempo.
-    walk: tunnel::Walk,
     /// Quem está em cena, dentro da própria estrela (ver `cast`).
     cast: cast::Cast,
     /// Painel de detalhes da estrela aberto.
@@ -605,6 +602,7 @@ impl Default for SkyState {
             flips: 0,
             layers_open: false,
             map_on: true,
+            map_at: None,
             shot: map::Shot::default(),
             pan_to: None,
             query: String::new(),
@@ -613,7 +611,6 @@ impl Default for SkyState {
             mode_snap: HashMap::new(),
             last_u: HashMap::new(),
             last_look: HashMap::new(),
-            walk: tunnel::Walk::default(),
             cast: cast::Cast::default(),
             details: false,
             graph: None,
@@ -693,8 +690,8 @@ impl SkyState {
             self.feats.well_open = false;
         }
     }
-    /// No Tempo e em Convocações a posição é um dado (a versão, os tiros): órbitas, buraco negro, teia e
-    /// constelações embaralhariam a leitura. Em Elementos os grupos já são os elementos, então
+    /// Na Linha do tempo e em Convocações a posição é um dado (a ordem, os tiros): órbitas, buraco negro
+    /// e constelações embaralhariam a leitura. Em Elementos os grupos já são os elementos, então
     /// constelações (por região) cruzariam o céu inteiro.
     ///
     /// Na Galáxia a posição é o peso da lente, e escolher alguém já traz os parceiros para os anéis
@@ -704,7 +701,9 @@ impl SkyState {
             return matches!(l, Layer::Ambience | Layer::Meteors | Layer::Horizon | Layer::Fog | Layer::Trend | Layer::Favorites | Layer::Mine);
         }
         match self.mode {
-            Mode::Timeline | Mode::Summit => !matches!(l, Layer::Orbits | Layer::BlackHole | Layer::Constellations | Layer::Belt | Layer::Synergy),
+            // O cinturão contorna o céu inteiro; na faixa da Linha do tempo ele só atrapalharia.
+            Mode::Timeline => !matches!(l, Layer::Orbits | Layer::BlackHole | Layer::Constellations | Layer::Belt),
+            Mode::Summit => !matches!(l, Layer::Orbits | Layer::BlackHole | Layer::Constellations | Layer::Belt | Layer::Synergy),
             Mode::Elements => l != Layer::Constellations,
             Mode::Synergy => true,
         }
@@ -764,27 +763,13 @@ impl SkyState {
     fn go_today(&mut self) {
         self.chrono = self.mode.dated().then(chrono::Chrono::today);
     }
-    /// A mão toma o passeio pelo túnel: a régua para de tocar e passa a seguir quem anda.
-    fn stroll(&mut self) -> &mut tunnel::Walk {
-        if let Some(c) = self.chrono.as_mut() {
-            c.playing = false;
-            self.walk.sync(c.t);
-        }
-        &mut self.walk
-    }
-    /// O menor zoom: no Céu dá para ver o céu de longe; os outros arranjos já cabem no quadro.
+    /// O menor zoom: dá para ver o céu de longe; Convocações já cabe no quadro.
     fn min_zoom(&self) -> f32 {
-        if self.mode == Mode::Synergy { 0.5 } else { 1.0 }
+        if self.mode == Mode::Summit { 1.0 } else { 0.5 }
     }
     fn zoom_by(&mut self, f: f32) {
         if self.in_galaxy() {
             self.fib.zoom_at(f, None);
-            return;
-        }
-        // No túnel, chegar perto é andar: uma versão por vez.
-        if self.mode == Mode::Timeline && self.zoom_t <= 1.001 {
-            let ring = (self.walk.to.round() + if f > 1.0 { 1.0 } else { -1.0 }).max(0.0) as usize;
-            self.stroll().go(ring);
             return;
         }
         let z1 = (self.zoom_t * f).clamp(self.min_zoom(), system::MAX_ZOOM);
@@ -797,14 +782,15 @@ impl SkyState {
 // Tela
 // ---------------------------------------------------------------------------
 
-/// Uma estrela neste quadro.
+/// Uma estrela neste quadro, com o lugar dela em cada arranjo (0–1). O de Convocações sai de `summit`.
 struct Star<'a> {
     r: &'a Resonator,
-    /// O lugar dela no Céu (0–1 no quadro).
+    tl: Pos2,
     syn: Pos2,
+    el: Pos2,
     size: f32,
     color: Color32,
-    /// Força no arranjo de agora: quem passou pela câmera no túnel, ou ainda não subiu, é 0.
+    /// Força no arranjo de agora: em Convocações, quem ainda não subiu é 0.
     here: f32,
     /// Atraso próprio (voo entre arranjos).
     delay: f32,
@@ -1076,7 +1062,7 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
         } else if st.sel.is_none() && st.in_galaxy() {
             st.fib.settle();
         } else if st.sel.is_none() && (st.alt.w > 0.1 || (st.mode != Mode::Synergy && st.zoom_t > 1.05)) {
-            // Da constelação (ou de um clima), de volta ao céu inteiro.
+            // Da constelação, de volta ao céu inteiro.
             st.fit();
         } else if st.sel.is_none() && st.depth.tilt_t > 0.0 {
             st.depth.tilt_t = 0.0;
@@ -1141,8 +1127,8 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
     }
     ui.multiply_opacity(1.0 - gone);
     let under = hud(ui, cx, &lib, st, &fd, area, &matches, shown, now);
-    let mapped = map::show(ui, &lib, st, area, shown, now);
-    st.blocked.extend(mapped);
+    st.map_at = map::show(ui, &lib, st, area, shown, now);
+    st.blocked.extend(st.map_at);
     laps.lap("hud");
     let feat_rects = feats::panels(ui, cx, &lib, st, &fd, area, under);
     st.blocked.extend(feat_rects);

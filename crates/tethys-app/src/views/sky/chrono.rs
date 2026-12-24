@@ -268,7 +268,6 @@ pub(super) fn panel(ui: &mut egui::Ui, st: &mut SkyState, lib: &Library, l: &Lin
     let small = r.width() < 440.0;
     if !small {
         let title = match mode {
-            Mode::Timeline => "Versões do jogo",
             Mode::Summit => "Suas convocações",
             _ => "Máquina do tempo",
         };

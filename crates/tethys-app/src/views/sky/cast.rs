@@ -118,11 +118,11 @@ fn motives(cx: &Ctx, lib: &Library, st: &SkyState, d: &feats::Data, debut: &[u32
 }
 
 /// O que a agenda e a sua conta dizem agora, e quem estreia.
-fn facts(ctx: &egui::Context, cx: &Ctx, lib: &Library) -> (Arc<feats::Data>, Arc<chrono::Line>, Vec<u32>) {
+fn facts(ctx: &egui::Context, cx: &Ctx, lib: &Library) -> (Arc<feats::Data>, Vec<u32>) {
     let d = feats::data(ctx, cx, lib);
     let tl = chrono::line(ctx, cx, lib, &d, &meta::history(ctx, cx, lib));
     let debut = tl.debut(&lib.resonators.iter().map(|r| (r.id, r.source_order, r.rarity)).collect::<Vec<_>>());
-    (d, tl, debut)
+    (d, debut)
 }
 
 /// Todos os que têm um motivo, na ordem em que eles valem, cada um uma vez só.
@@ -144,10 +144,10 @@ fn once(mut all: Vec<(u32, Why)>) -> Vec<(u32, Why)> {
 }
 
 /// Quem se alterna no descanso (`rest`): quem tem um motivo e, depois, a estrela-guia de cada constelação.
-/// No Tempo, da versão de hoje para trás; em Convocações, quem subiu, na ordem em que veio. Só entra quem
+/// Na Linha do tempo, de quem chegou por último para trás; em Convocações, quem subiu, na ordem em que veio. Só entra quem
 /// está à vista.
 pub(super) fn parade(ctx: &egui::Context, cx: &Ctx, lib: &Library, st: &SkyState) -> Vec<(u32, Why)> {
-    let (d, tl, debut) = facts(ctx, cx, lib);
+    let (d, debut) = facts(ctx, cx, lib);
     let groups = st.graph.as_ref().map(|g| g.groups.as_slice()).unwrap_or_default();
     let mode = if st.in_galaxy() { Mode::Synergy } else { st.mode };
     let mut all = if mode == Mode::Summit {
@@ -160,8 +160,7 @@ pub(super) fn parade(ctx: &egui::Context, cx: &Ctx, lib: &Library, st: &SkyState
     let eaten = |id: u32| groups.iter().any(|x| st.eaten.contains(&x.2) && x.1.contains(&id));
     all.retain(|(id, _)| there(lib, st, *id) && !eaten(*id));
     if mode == Mode::Timeline {
-        let rings = tunnel::cached(ctx, &tl, lib);
-        all.sort_by_key(|x| rings.of(x.0).unwrap_or(usize::MAX));
+        all.sort_by_key(|x| std::cmp::Reverse(lib.resonator(x.0).map(|r| r.source_order)));
     }
     all
 }
@@ -375,7 +374,7 @@ pub(super) fn update(ui: &egui::Ui, cx: &Ctx, lib: &Library, st: &mut SkyState, 
     let mut first = None;
     if st.cast.choosing && st.rest.is_none() {
         st.cast.choosing = false;
-        let (d, _, debut) = facts(ctx, cx, lib);
+        let (d, debut) = facts(ctx, cx, lib);
         st.cast.lead = choose(&motives(cx, lib, st, &d, &debut), st.cast.visit).filter(|_| st.cast.on);
         let today = (crate::views::convene::now_unix() / 86_400) as u32;
         let long = st.cast.day != today || st.cast.lead.is_some_and(|l| l.1 == Why::Arrived);
@@ -402,7 +401,7 @@ pub(super) fn update(ui: &egui::Ui, cx: &Ctx, lib: &Library, st: &mut SkyState, 
     let resting = st.rest.is_some();
     let passing = st.alt.who.filter(|_| scene > 0.0 && sure.is_none() && !resting);
     // Quem está no buraco negro, ou apagado pelo filtro, não abre aro nenhum.
-    // Nem quem o arranjo apagou (no fundo do túnel, ou que ainda não subiu): um aro que ninguém vê ainda
+    // Nem quem o arranjo apagou (em Convocações, quem ainda não subiu): um aro que ninguém vê ainda
     // empurraria as vizinhas.
     let seen = |id: &u32| st.mode == Mode::Synergy || st.last_look.get(id).is_none_or(|l| l.a > 0.25);
     // Com as estrelas viajando para a Galáxia (ou de volta), o aro espera cada uma chegar.

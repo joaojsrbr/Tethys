@@ -3,7 +3,7 @@
 //! ([`cast::parade`]). Depois ela volta para dentro e a câmera segue para a próxima.
 //!
 //! - **Vale em qualquer arranjo,** no jeito dele: no Céu a câmera vai de constelação em constelação, no
-//!   Tempo ela anda pelas versões, na Galáxia todos continuam em órbita.
+//!   Tempo ela anda de quem chegou por último para trás, na Galáxia todos continuam em órbita.
 //! - **Liga:** "Descanso" no menu do Céu, tecla C, ou sozinho depois de [`IDLE_S`] parado (só com a
 //!   janela em foco e sem "Reduzir movimento").
 //! - **Acaba** com qualquer tecla, toque, rolagem ou um movimento de mouse de verdade. A câmera, a data e

@@ -11,6 +11,7 @@
 //!   supernova.
 //! - **Cinturão**: os materiais específicos dos planos de farm marcados, girando em volta do céu,
 //!   ligados a quem os gasta.
+//! - **Big Bang**: na Linha do tempo, as estrelas nascem na ordem da fonte (aproxima o lançamento).
 //! - **Laço**: Shift+arrastar em volta de 2–3 estrelas cria o time em Equipes; o principal é quem
 //!   tem os outros mais citados nos próprios guias.
 //! - **Estrela binária**: compara duas estrelas lado a lado.
@@ -26,8 +27,9 @@ use tethys_sync::convene::{self as cv, FiftyFifty, NextFive, Schedule, When};
 pub(super) const KEY_WISHES: &str = "sky_wishes";
 const KEY_SEEN: &str = "sky_seen_owned";
 const KEY_TREND: &str = "sky_trend";
-/// Duração do "Reviver" (s).
+/// Duração do "Reviver" (s) e do Big Bang (s).
 const REPLAY_S: f32 = 14.0;
+const BANG_S: f32 = 16.0;
 
 // ---------------------------------------------------------------------------
 // Dados
@@ -323,6 +325,8 @@ pub(super) fn verdict(d: &Data, r: &Resonator) -> (String, Color32) {
 pub(super) struct FeatState {
     /// Reviver as convocações: início.
     pub replay: Option<f64>,
+    /// Big Bang: início.
+    pub bang: Option<f64>,
     /// Supernovas na fila: (id, início).
     pub novas: Vec<(u32, f64)>,
     pub novas_checked: f64,
@@ -355,9 +359,12 @@ pub(super) struct Scene<'a> {
     pub pos: &'a [Pos2],
     pub color: &'a [Color32],
     pub radius: &'a [f32],
+    /// Ordem na fonte (0–1), a mesma da Linha do tempo.
+    pub order: &'a [f32],
     pub ptr: Option<Pos2>,
-    /// Peso animado de cada camada (0–1).
+    /// Peso animado de cada camada (0–1) e o da Linha do tempo.
     pub k: &'a [f32; N_LAYERS],
+    pub timeline: f32,
     /// Câmera: centro do quadro, zoom e deslocamento (mundo → tela).
     pub cam: (Pos2, f32, Vec2),
     /// Cauda em quem espera reprise. Na Galáxia as estrelas já deixam rastro: uma segunda cauda, em
@@ -547,9 +554,23 @@ pub(super) fn under(p: &egui::Painter, ui: &egui::Ui, cx: &Ctx, lib: &Library, f
     }
 }
 
-/// Quanto a névoa deixa ver de cada estrela.
-pub(super) fn star_alpha(d: &Data, id: u32, fog: f32) -> f32 {
-    if fog > 0.0 && d.known() && !d.roster.has(id) { 1.0 - 0.7 * fog } else { 1.0 }
+/// Multiplicador de opacidade de cada estrela (névoa e Big Bang).
+pub(super) fn star_alpha(fs: &FeatState, d: &Data, sc_t: f64, order: f32, id: u32, fog: f32, timeline: f32) -> f32 {
+    let mut a = 1.0;
+    if fog > 0.0 && d.known() && !d.roster.has(id) {
+        a *= 1.0 - 0.7 * fog;
+    }
+    if let Some(t0) = fs.bang {
+        let c = bang_cut(sc_t, t0);
+        a *= (((c - order) * 60.0).clamp(0.0, 1.0) * timeline) + (1.0 - timeline);
+    }
+    a
+}
+
+fn bang_cut(t: f64, t0: f64) -> f32 {
+    let k = ((t - t0) as f32 / BANG_S).clamp(0.0, 1.0);
+    // Começa devagar (o primeiro lançamento) e acelera até hoje.
+    -0.02 + 1.04 * k
 }
 
 pub(super) fn point_in(poly: &[Pos2], q: Pos2) -> bool {
@@ -573,9 +594,10 @@ pub(super) fn point_in(poly: &[Pos2], q: Pos2) -> bool {
 // Depois das estrelas
 // ---------------------------------------------------------------------------
 
-/// Meteoros, supernovas, rótulos do horizonte e Em alta.
+/// Meteoros, supernovas, rótulos do horizonte, Em alta e o Big Bang.
 pub(super) fn over(p: &egui::Painter, ui: &egui::Ui, lib: &Library, fs: &mut FeatState, d: &Data, sc: &Scene) {
     let on = |l: Layer| sc.k[l as usize];
+    let timeline = sc.timeline;
     let tf = sc.t as f32;
     let mut busy = false;
     // --- Meteoros ---
@@ -733,6 +755,35 @@ pub(super) fn over(p: &egui::Painter, ui: &egui::Ui, lib: &Library, fs: &mut Fea
             p.galley(pos2(r.left() + 12.0, y), body, TEXT);
             y += bh + 6.0;
             p.galley(pos2(r.left() + 12.0, y), foot, MUTED);
+        }
+    }
+    // --- Big Bang ---
+    if let Some(t0) = fs.bang {
+        let c = bang_cut(sc.t, t0);
+        if timeline > 0.01 {
+            // Linha de varredura na ordem da fonte (x da Linha do tempo).
+            let x = sc.plot.left() + sc.plot.width() * c.clamp(0.0, 1.0);
+            let xs = sc.pos.iter().zip(sc.order).filter(|(_, o)| (**o - c).abs() < 0.03).map(|(q, _)| q.x).next().unwrap_or(x);
+            p.vline(xs, sc.rect.y_range(), Stroke::new(1.0, with_alpha(SYN, 0.5 * timeline)));
+            radial(p, pos2(xs, sc.plot.center().y), vec2(60.0, sc.plot.height() * 0.6), with_alpha(SYN, 0.08 * timeline));
+            let born: Vec<usize> = (0..sc.ids.len()).filter(|i| c - sc.order[*i] > 0.0 && c - sc.order[*i] < 0.03).collect();
+            for i in &born {
+                let e = (c - sc.order[*i]) / 0.03;
+                p.circle_stroke(sc.pos[*i], 4.0 + 30.0 * e, Stroke::new(2.0 * (1.0 - e), with_alpha(sc.color[*i], 0.9 * (1.0 - e))));
+            }
+            let n_born = sc.order.iter().filter(|o| **o <= c).count();
+            let newest = (0..sc.ids.len()).filter(|i| sc.order[*i] <= c).max_by(|a, b| sc.order[*a].total_cmp(&sc.order[*b]));
+            let name = newest.and_then(|i| lib.resonator(sc.ids[i])).map(|r| loc(&r.name).to_string()).unwrap_or_default();
+            let g = p.layout_no_wrap(super::plural(n_born, "estrela", "estrelas"), FontId::new(FS_PAGE, theme::display()), STAR);
+            p.galley(pos2(sc.plot.center().x - g.size().x / 2.0, sc.rect.top() + 90.0), g, with_alpha(STAR, timeline));
+            if !name.is_empty() {
+                p.text(pos2(sc.plot.center().x, sc.rect.top() + 132.0), Align2::CENTER_TOP, format!("a mais nova: {name}"), FontId::proportional(FS_BODY), with_alpha(MUTED, timeline));
+            }
+        }
+        if (sc.t - t0) as f32 > BANG_S + 2.0 {
+            fs.bang = None;
+        } else {
+            busy = true;
         }
     }
     if busy {
