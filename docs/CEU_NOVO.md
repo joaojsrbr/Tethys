@@ -343,6 +343,13 @@ Cada uma termina com o app funcionando, um commit e a medição no F3.
    - **Passam também as estrelas-guia** de cada constelação, depois de quem tem um motivo: só com os protagonistas o rodízio repetiria logo.
    - **Vale em qualquer arranjo,** e o gesto que acorda devolve a câmera, a data e o foco.
 
+**Depois das etapas, a pedido (2026-12-24).** O que vale hoje está no [SKY.md](SKY.md):
+
+- **Elementos e Linha do tempo voltaram ao desenho de antes.** Os climas e o túnel saíram.
+- **A Galáxia foi refeita do zero.** No lugar dos anéis, uma espiral com um braço de gás por elemento. Escolher alguém não tira ninguém do lugar: fios de luz ligam quem joga junto.
+- **O aro ficou menor, com o ícone da ficha.** De dentro do sistema, quem voa até a ficha é a arte de corpo.
+- **Constelações se escolhe só no seletor de cima,** e o Céu vivo passou a contar notícias.
+
 ## Decisões que dependem de você
 
 Se aprovar sem comentar, sigo com o que está escrito. As que mais mudam o app:

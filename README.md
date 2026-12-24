@@ -24,7 +24,7 @@ scripts/         atalhos Node: dev (recompila ao salvar), cargo, release, guias 
 
 - **Céu do Tethys** (Início): cada Resonator é uma estrela.
   - Arranjos Céu, Linha do tempo, Elementos e Convocações.
-  - **Galáxia** (tecla O): todos os Resonators em anéis de Fibonacci em volta do buraco negro, com gravidade que dá para pegar.
+  - **Galáxia** (tecla O): todos os Resonators numa espiral em volta do buraco negro, um braço de gás por elemento, com gravidade que dá para pegar.
   - Constelações por facção, com o emblema do jogo, e camadas de relação (equipe, armas, farm, mesma build).
   - Zoom do céu até o sistema de cada pessoa, máquina do tempo, céu em profundidade, minijogos e descanso.
   - Ver [docs/SKY.md](docs/SKY.md).

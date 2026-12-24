@@ -696,8 +696,8 @@ impl SkyState {
     /// e constelações embaralhariam a leitura. Em Elementos os grupos já são os elementos, então
     /// constelações (por região) cruzariam o céu inteiro.
     ///
-    /// Na Galáxia a posição é o peso da lente, e escolher alguém já traz os parceiros para os anéis
-    /// de dentro: teia, constelações e as relações da estrela em foco repetiriam isso em linhas.
+    /// Na Galáxia a posição é o elemento e o peso da lente, e escolher alguém já acende os fios até quem
+    /// joga junto: teia, constelações e as relações da estrela em foco seriam linhas por cima deles.
     fn available(&self, l: Layer) -> bool {
         if self.in_galaxy() {
             return matches!(l, Layer::Ambience | Layer::Meteors | Layer::Horizon | Layer::Fog | Layer::Trend | Layer::Favorites | Layer::Mine);

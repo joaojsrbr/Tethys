@@ -4,25 +4,14 @@ O Início do app (`crates/tethys-app/src/views/sky.rs`, com os módulos em `view
 
 ## Arranjos (teclas 1–4)
 
-- **Céu**: o arranjo de sinergia, em dois desenhos. Em **constelações**, quem anda junto nos guias fica perto. Na **Galáxia** (tecla O), todos orbitam o buraco negro em anéis de Fibonacci (seção abaixo).
-- **Tempo** (`tunnel.rs`): um túnel de anéis, um por versão do jogo, com quem estreou nela.
-- **Elementos** (`climate.rs`): seis climas em volta do buraco negro.
+- **Céu**: o arranjo de sinergia, em dois desenhos. Em **constelações**, quem anda junto nos guias fica perto. Na **Galáxia** (tecla O), todos ficam em volta do buraco negro, um braço por elemento (seção abaixo).
+- **Linha do tempo**: uma faixa por elemento, com as estrelas na ordem da fonte, que aproxima o lançamento.
+- **Elementos**: um aglomerado por elemento, em espiral do primeiro (centro) ao mais recente (borda), com a nebulosa dele atrás.
 - **Convocações** (`summit.rs`): cada 5★ que você tirou sobe do chão, na ordem em que veio.
 
-Os três últimos dizem o lugar de cada estrela (`Spot`), e a troca é uma viagem (`Look::between`), em `stage.rs`: o rosto se apaga, a estrela atravessa o céu como luz e vira rosto de novo ao chegar. Trocar no meio da viagem continua de onde cada uma está. Cada arranjo tem a sua gravidade, e nenhuma vaza para outro.
+Convocações diz o lugar de cada estrela (`Spot`), e ir e voltar dela é uma viagem (`Look::between`), em `stage.rs`: o rosto se apaga, a estrela atravessa o céu como luz e vira rosto de novo ao chegar. Cada arranjo tem a sua gravidade, e nenhuma vaza para outro.
 
-### Tempo
-
-- **Hoje fica na frente** e o passado ao fundo. A roda ou o arrasto anda no túnel; parado, ele encosta na versão mais perto. Clicar no número de um anel vai até ele.
-- **A régua** (`chrono.rs`, abaixo) está sempre à vista e é a mesma viagem em datas: mexer num move o outro.
-- **As datas são só as da agenda.** 4★, Rover, o banner padrão e os de colaboração ficam no último anel, "Sem data". Quem chegou e a agenda ainda não trouxe fica no primeiro, "Chegando". Nada é deduzido da ordem da fonte.
-- **O número da versão** dá lugar ao rosto que passa por cima dele.
-
-### Elementos
-
-- **No meio de cada clima** fica quem aparece em mais guias; os outros vão para fora, nessa ordem.
-- **O clima é um corpo só:** arrastar alguém leva todos, e os outros climas dão passagem. Com Ctrl, vai só a estrela.
-- **O tempo que faz** atrás do grupo é o do elemento (poeira na GPU). O nome embaixo leva a câmera até ele.
+A Linha do tempo chegou a ser um túnel e Elementos chegou a ter climas; os dois voltaram ao desenho de antes a pedido. O eixo da linha desvia do mini-mapa.
 
 ### Convocações
 
@@ -47,7 +36,7 @@ Na Galáxia, a lente também decide quem fica perto do centro.
 
 **As camadas** continuam todas no painel ao lado das lentes, e a sua troca vale por cima do conjunto (`flips`). Ligar o céu parado, por exemplo, sobrevive à troca de lente. As escolhas ficam salvas entre sessões (`SkyPrefs`), e as preferências antigas são convertidas ao abrir.
 
-- **Do céu:** Constelações, Céu vivo, Buraco negro e Órbitas.
+- **Do céu:** Céu vivo, Buraco negro e Órbitas. Constelações não está no painel: ela se escolhe no seletor "Constelações · Galáxia", e só ali.
 - **De todos:** Sinergia, Banners, Em alta, Névoa, Meteoros, Favoritos e Meus times.
 - **De quem está em foco:** Equipe, Outros times, Armas, Mesma build, Farm em comum e Cinturão.
 
@@ -136,7 +125,7 @@ Ficam em `views/sky/feats.rs`. Os dados são lidos uma vez por entrada na tela, 
 | Cinturão (camada) | Planos de farm marcados × materiais específicos (usados por até 1/3 dos Resonators) | Cinturão de asteroides no espaço do céu, com os materiais como asteroides grandes e um selo com quantos planos os gastam. Luas giram em volta de quem os gasta. O mouse num material liga ele a todos que o usam e abre um cartão |
 | Em alta (camada) | Guias com time por Resonator, um retrato por sync (`sky_trend`) | Chevrons e "+N guias" contra o sync anterior. Precisa de dois syncs |
 | Poço dos desejos | `sky_wishes`, a agenda, o pity do banner tipo 1 e o planejador (`convene_plan`) | Veredito por desejo: cobre o pior caso, chega ao pity máximo, faltam N, esperando reprise, sem data. Não projeta renda futura |
-| Big Bang | A agenda dos banners | No menu do céu: abre o Tempo e percorre as versões, da primeira até hoje, em cerca de 20 s |
+| Big Bang | A ordem da fonte | No menu do céu: na Linha do tempo, as estrelas nascem nessa ordem, que aproxima o lançamento |
 | Laço | Shift+arrastar | 2–3 estrelas viram um time em Equipes (`Action::NewTeam`). O principal é quem tem os outros mais citados nos próprios guias |
 | Estrela binária | "Comparar" no painel e clique na outra estrela | Elemento, arma, guias, quanto um leva o outro, materiais e armas em comum, se você tem |
 | Cartão do céu | `request_screenshot` recortado no céu | PNG sem os controles: no desktop via diálogo de salvar, na web via download |
@@ -149,7 +138,7 @@ Cada um fica num arquivo em `views/sky/`. Tudo sai de dados reais: guias, roster
 | Recurso | Arquivo · atalho | O que faz |
 |---|---|---|
 | Astrolábio | `astrolabe.rs` · A | Os parceiros da estrela em foco voam até um anel em volta dela. Os dois escolhidos descem ao anel de dentro (trio em luz), e o arco mede a afinidade contra o melhor trio. "Salvar em Equipes" cria o time; ao fechar, as estrelas voltam |
-| Galáxia | `fib.rs`, `fib_view.rs`, `fib_paint.rs` · O | O outro desenho do Céu: todos em volta do buraco negro, por peso (seção abaixo) |
+| Galáxia | `fib.rs`, `gas.rs`, `fib_view.rs`, `fib_paint.rs` · O | O outro desenho do Céu: um braço por elemento em volta do buraco negro, por peso (seção abaixo) |
 | Gravidade das constelações | `gravity.rs` | Cada constelação é um corpo só. Arrastar uma estrela leva a constelação inteira: o puxão corre pelas linhas e a figura nunca se deforma mais de 8%. Quanto mais estrelas, mais pesada. As vizinhas abrem caminho inteiras, e quem joga junto se inclina na direção dela. Com Ctrl, vai só a estrela. Novatos caem do alto. Parado, nada roda |
 | Máquina do tempo | `chrono.rs` · P | Uma régua embaixo do céu leva tudo para uma data (seção abaixo). O `meta.rs` virou fonte dela: um retrato por sync (`sky_meta_hist`), sem régua própria |
 | Descanso | `rest.rs` · C | O céu sem controles, indo de pessoa em pessoa (seção abaixo) |
@@ -160,7 +149,7 @@ Rótulos que não podem sumir (o ranking ◆ #1–#5 da sinergia e a estrela em 
 
 ## Máquina do tempo (`chrono.rs`)
 
-Uma régua só, embaixo do céu. No Tempo e em Convocações ela está sempre à vista; nos outros arranjos, abre pelo menu do céu ou pela tecla P. Ela junta quatro fontes com data, todas reais:
+Uma régua só, embaixo do céu. Em Convocações ela está sempre à vista; nos outros arranjos, abre pelo menu do céu ou pela tecla P. Ela junta quatro fontes com data, todas reais:
 
 - **Banners:** a agenda do Convene (`Schedule`). Cada banner é uma faixa na cor do elemento, mais viva enquanto aberto na data. O 1º banner de um 5★ é a chegada dele (`Line::arrival`).
 - **Seus tiros:** o histórico de convocações (`feats::Data::pulls_at`), como densidade por semana. O 1º tiro de cada personagem (`first_pull`) diz desde quando você o tinha.
@@ -179,7 +168,7 @@ Interação:
 - arrastar a régua; ▶ toca do começo até hoje em cerca de 20 s;
 - clicar numa faixa pula para o início do banner;
 - ← → pulam de evento em evento (banners, retratos), menos dentro de um sistema;
-- Esc ou ✕ fecha e o céu volta para hoje. No Tempo e em Convocações, Esc solta primeiro quem está em foco.
+- Esc ou ✕ fecha e o céu volta para hoje. Em Convocações, Esc solta primeiro quem está em foco.
 
 **Sem agenda nem histórico,** a régua diz o que baixar. Com "Reduzir movimento", não há clarão nem animação de entrada.
 
@@ -188,9 +177,20 @@ Interação:
 Parado por 2 minutos, o Céu se apresenta sozinho. Os controles somem, a câmera vai até alguém, o aro se abre e embaixo aparecem o nome e por que essa pessoa está ali. Cada uma fica 11 s. Também começa pelo menu do céu ou pela tecla C.
 
 - **Quem aparece** (`cast::parade`): primeiro quem tem um motivo (os mesmos do protagonista, abaixo) e depois a estrela-guia de cada constelação. Cada pessoa passa uma vez por volta.
-- **Em cada arranjo, do jeito dele:** no Tempo a câmera anda da versão de hoje para trás; em Convocações passa por quem subiu, na ordem; na Galáxia ela fica parada e todos seguem em órbita.
+- **Em cada arranjo, do jeito dele:** na Linha do tempo a câmera vai de quem chegou por último para trás; em Convocações passa por quem subiu, na ordem; na Galáxia ela fica parada e todos seguem em órbita.
 - **Acaba** com uma tecla, um toque, a roda ou um movimento de mouse de verdade. A câmera, a data e o foco voltam a ser os de antes, e o gesto só acorda o céu: não escolhe estrela, não dá zoom e não vira atalho. Tocar em quem está no aro fica com essa pessoa.
 - **Não começa sozinho** com "Reduzir movimento", com a janela fora de foco ou com algo aberto (detalhes, menu, busca, minijogo, sistema de alguém). Fora de foco, ele pausa.
+
+## Céu vivo (`ambience.rs`)
+
+O que se mexe sem você pedir, sempre por um motivo. Os motivos vêm de `cast::news`.
+
+- **Aurora:** as cores dos elementos de quem está em banner agora.
+- **Cintilar:** quem tem novidade para você, até você ver. As novidades: chegou na conta, está nos desejos e em banner, estreia, em banner, banner marcado ("Banner marcado para dd/mm"), ganhou guias desde o último sync.
+- **Estrela cadente:** com o céu parado por 4 s (`STILL`) e nada aberto, cai em alguém à vista e escreve o motivo por 5,5 s. A próxima espera 12 s. Primeiro as novidades, depois a chegada mais recente e as estrelas-guia (na Galáxia não há guias, então elas ficam de fora).
+- **Uma vez só:** cada pessoa é contada uma vez por sessão, e quem você escolheu já conta como visto. Acabaram as notícias, o céu sossega.
+- **Na notícia:** com o mouse em cima ela espera; o clique abre o aro da pessoa.
+- **Nunca por cima de quem lê:** um braço da Galáxia aceso cala as notícias. Noutra data e em Convocações não há nenhuma.
 
 ## As três alturas (`heights.rs`)
 
@@ -209,7 +209,7 @@ A roda do mouse atravessa o Céu inteiro: céu, constelação e pessoa. As três
 
 ## Zoom infinito (`system.rs`, `rings.rs`)
 
-A câmera vai até 64× (`MAX_ZOOM`). Não há tela nova: a pessoa fica no meio, de corpo inteiro (`cast::Stand`), e a vida dela gira em volta em anéis deitados, que passam por trás e pela frente. As regras estão em `system.rs`, e o desenho em `rings.rs`. O sistema fica no meio da tela, com um véu escuro em volta.
+A câmera vai até 32× (`MAX_ZOOM`). Não há tela nova: a pessoa fica no meio, de corpo inteiro (`cast::Stand`), e a vida dela fica em volta, em anéis deitados que passam por trás e pela frente. As regras estão em `system.rs`, e o desenho em `rings.rs`. O sistema fica no meio da tela, com um véu escuro em volta.
 
 - **Qual estrela:** a partir de 6× (`PRELOCK`), a escolhida é a selecionada, se estiver no quadro, ou a mais perto do mouse. De 8× (`ENTER`) a 12× (`FULL`) o sistema se monta. Nesse intervalo:
   - a estrela fica presa, mesmo que saia do quadro;
@@ -222,12 +222,12 @@ A câmera vai até 64× (`MAX_ZOOM`). Não há tela nova: a pessoa fica no meio,
   4. armas recomendadas (até 3);
   5. Time 1 (`team.slots`, com a espessura da ligação = `presence / guides`);
   6. cinturão: `belt()`, que soma por item a ascensão e `skill_costs`.
-- **Escala:** as medidas são em `u`, 4% da altura do quadro a 8×, e crescem com o zoom.
+- **Lugares:** cada coisa tem o seu, com o nome embaixo (`SPAN`): o kit dos dois lados, armas à esquerda, time à direita, materiais por fora. No celular, tudo em leque abaixo do rosto (`SLIM_SPAN`).
+- **Escala:** as medidas são em `u`, 4% da altura do quadro a 8×, e crescem com o zoom até 20× (`NEAR`), onde o kit ainda cabe inteiro. Mais que isso, os anéis sairiam todos pelas bordas.
 - **Cartão:** clicar num planeta ou num nó, ou usar ← → nos planetas, abre o cartão com o texto `Rich` e os multiplicadores na régua de nível. Cruzar 28× abre sozinho o planeta mais perto do mouse.
   - O cartão entra em `st.blocked`, para o clique nele não cair no céu.
-  - A habilidade aberta vem para a frente, de um lado ou do outro, e o cartão abre desse lado.
-- **De perto,** entre 16× e 28× (`THIN`), a figura clareia e dá lugar aos planetas.
-- **Giro:** os anéis giram devagar, vizinhos em sentidos contrários, e passam mais tempo na frente do que atrás (`LEAN`). Param com o mouse em cima de algo, com um cartão aberto ou com "Reduzir movimento". Quem passa pelo nome quase se apaga.
+- **De perto,** entre 16× e 28× (`THIN`), a figura recua e dá lugar aos planetas.
+- **Profundidade:** nada gira. Os anéis se inclinam um pouco com o mouse, e quem está na frente anda mais (`DEEP`).
 - **Esc:** em dois passos. O primeiro fecha o cartão; o segundo volta à câmera guardada antes de 6× (`back`).
 - **Sem asset na web:** `Store::has_asset` decide entre o ícone e as iniciais.
 
@@ -244,16 +244,16 @@ A câmera vai até 64× (`MAX_ZOOM`). Não há tela nova: a pessoa fica no meio,
 
 ## Quem está em cena (`cast.rs`, `figure.rs`, `gpu/dust.rs`)
 
-Quem está em cena mora na própria estrela: o aro dela se abre e a arte do jogo sai de dentro, com a cabeça e os ombros para fora. As vizinhas dão espaço (`apart`). `cast.rs` decide quem está em cena, `figure.rs` pinta a arte dentro do aro e cuida do voo até a ficha, e `gpu/dust.rs` tem os shaders da poeira dos emblemas, dos climas e da Galáxia.
+Quem está em cena mora na própria estrela: o aro dela se abre com o mesmo retrato redondo da ficha. As vizinhas dão espaço (`apart`). `cast.rs` decide quem está em cena, `figure.rs` pinta o retrato e cuida do voo até a ficha, e `gpu/dust.rs` tem o shader da poeira dos emblemas.
 
 - **Em foco:** quem você selecionou. **Na constelação em cena:** quem está sob o mouse.
 - **Protagonista:** sem ninguém em foco, o Céu escolhe alguém a cada visita (`choose`), pelo primeiro motivo com alguém: chegou na sua conta, está nos seus desejos e em banner, estreia, em banner, a última ficha aberta, a chegada mais recente. A legenda diz qual foi. Empate muda a cada visita. Qualquer gesto fora do aro o fecha.
 - **O aro é um dado:** os seis pedaços são a sequência, acesos até onde você tem.
 - **Ninguém fica em cena sem você pedir:** soltar alguém, sair do sistema ou voltar da ficha fecha o aro pelo mesmo caminho por onde ele se abriu, e a estrela responde com uma onda.
 - **O tempo é do aro:** cada um guarda o quanto já se abriu, e não a hora em que começou. Um quadro lento o atrasa em vez de fazê-lo pular, e trocar no meio continua de onde está.
-- **Até a ficha:** o ícone redondo sai do aro (`depart`) e pousa no avatar da página (`land`, `seat`). O avatar é o próprio ícone que voa. Ao voltar, ele encolhe até a estrela.
+- **Até a ficha:** o ícone redondo sai do aro (`depart`) e pousa no avatar da página (`land`, `seat`). O avatar é o próprio ícone que voa. Ao voltar, ele encolhe até a estrela. De dentro do sistema, quem voa é a arte de corpo, até a arte grande à direita da ficha, e volta pelo mesmo caminho.
+- **A roda no aro** (ou na legenda dele) entra sempre no sistema dessa pessoa.
 - **Desligar:** "Personagem na estrela", no menu do céu. Fica o retrato pequeno, com o nome.
-- **Na Galáxia,** as 16 mais pesadas (8 no celular) juntam poeira do elemento e deixam rastro no anel.
 
 ## Pintura na GPU e custo
 
@@ -278,20 +278,34 @@ Quem está em cena mora na própria estrela: o aro dela se abre e a arte do jogo
 - **O Céu não é o gargalo.** No mesmo build dev, a tela Novidades (só texto) custa igual (18 ms). O resto do quadro é a base do egui: texto, layout e tesselação. Em release, isso fica em cerca de 2 ms.
 - **Decisão:** reescrever estrelas e linhas na GPU não foi feito, porque não pagaria o trabalho. Antes de otimizar, meça com o F3.
 
-## Galáxia (`fib.rs`, `fib_view.rs`, `fib_paint.rs`)
+### Medição de 2026-12-24 (web, release, 1440×900, parado)
 
-O segundo desenho do Céu: seletor "Constelações · Galáxia" ao lado das lentes, ou tecla O. A escolha fica salva (`galaxy`) e vale só no Céu. As três partes não se misturam: `fib.rs` faz a conta (anéis, gravidade, ondas, câmera) e não sabe desenhar; `fib_paint.rs` só desenha; `fib_view.rs` liga os gestos, a entrada, a saída e o resto do app.
+| Arranjo | CPU/quadro total | Céu (`canvas`) |
+|---|---|---|
+| Céu, constelações | 2,1 ms | 0,8 ms |
+| Galáxia | 2,9 ms (máx 4,1) | 1,2 ms |
+| Convocações | 1,5 ms | 0,3 ms |
 
-- **Peso:** guias oficiais com time de cada Resonator; empate por raridade e depois lançamento. Sem guias na biblioteca, vale raridade e lançamento, e o rodapé diz qual está valendo.
-- **Anéis:** 2, 3, 5, 8, 13, 21 e 34 lugares (o de 55 abre depois de 86 estrelas). As voltas por ciclo são a mesma sequência ao contrário, então a cada 8 minutos tudo volta ao ponto de partida. Dentro do anel, o espaço é o ângulo áureo.
-- **O trilho manda:** cada estrela tem um lugar fixo, e a gravidade só mexe no desvio em volta dele. Se alguém sai, sobe uma por anel; as outras não se mexem.
-- **Em foco:** a escolhida e os parceiros dela (`Synergy.edges`) trocam de lugar com quem ocupa os anéis de dentro.
+A meta do `canvas` é 1,5 ms.
+
+## Galáxia (`fib.rs`, `gas.rs`, `fib_view.rs`, `fib_paint.rs`)
+
+O segundo desenho do Céu: seletor "Constelações · Galáxia" ao lado das lentes, ou tecla O. A escolha fica salva (`galaxy`) e vale só no Céu. As partes não se misturam: `fib.rs` faz a conta (braços, gravidade, ondas, câmera) e não sabe desenhar; `gas.rs` faz a nuvem dos braços; `fib_paint.rs` só desenha; `fib_view.rs` liga os gestos, a entrada, a saída e o resto do app.
+
+- **Braços:** um por elemento, todos na mesma curva, a espiral áurea (cresce φ a cada quarto de volta). O nome do elemento e quantos há nele vão escritos na curva.
+- **Peso:** o da lente. Em Times, os guias oficiais com time de cada Resonator; empate por raridade e depois lançamento. Quanto mais peso, mais perto do centro e maior o retrato. Sem guias na biblioteca, vale raridade e lançamento, e o rodapé diz qual está valendo.
+- **O trilho manda:** cada estrela tem um lugar no braço, e a gravidade só mexe no desvio em volta dele.
+- **Em foco, ninguém sai do lugar.** Fios de luz ligam a escolhida a quem joga com ela (`Synergy.edges`), mais grossos quanto mais guias em comum; os principais mostram "N guias". Com o mouse em cima, os fios já aparecem.
+- **Um braço aceso:** o mouse no nome acende o elemento, com todos os nomes dele; o clique fixa (`Hand.pin`), e outro clique, escolher alguém ou Esc solta.
+- **Gás:** uma imagem em tons de cinza, sorteada uma vez, algumas linhas por quadro. Cada braço é uma fita de malha com a cor do elemento, então o gás se curva com as ondas e encolhe com o puxão sem custar quase nada.
+- **Giro:** a galáxia inteira, uma volta a cada 15 minutos (`TOUR`). Ela espera com o mouse em alguém ou no nome de um braço.
 - **Câmera:** em perspectiva, em repouso a 52°. De carona numa estrela, ela anda **presa** a ela, e só a diferença na troca vira viagem. Uma mola perseguindo a estrela a perdia de vista no zoom de perto. As distâncias ficam no plano da galáxia; a tela só entra na projeção (`View`).
 - **Gestos:** o alvo é decidido quando o botão desce, porque a galáxia gira e meio segundo depois já é outra estrela que está ali.
 
   | Alvo | Clique | Arrastar ou segurar | Roda | Duplo clique |
   |---|---|---|---|---|
-  | Estrela | traz os parceiros | puxa e arremessa; no buraco negro, entra | vai até o sistema dela | abre a ficha |
+  | Estrela | liga os fios de quem joga com ela | puxa e arremessa; no buraco negro, entra | aproxima; com ela escolhida, vai até o sistema dela | abre a ficha |
+  | Nome de um braço | fixa o elemento aceso | gira | zoom | — |
   | Buraco negro | minijogos | segurar puxa a galáxia | atravessa até as constelações | devolve todas |
   | Ponto do disco | devolve | gira | zoom | — |
   | Vazio | solta o foco | gira e inclina | zoom | enquadra |
@@ -300,7 +314,7 @@ O segundo desenho do Céu: seletor "Constelações · Galáxia" ao lado das lent
 - **Entrada e saída:** o quadro das constelações é desenhado por baixo enquanto a noite da Galáxia não cobre tudo (`Under`). A entrada inteira toca uma vez por dia (`galaxy_day`). Na volta, a câmera e as constelações estão como estavam.
 - **Camadas:** Céu vivo, Meteoros, Banners, Névoa, Em alta, Favoritos e Meus times. As outras repetiriam em linhas o que a posição já diz.
 - **Reduzir movimento:** sem entrada, órbita, ondas ou mergulho. Clicar e arrastar continuam valendo.
-- **Celular:** câmera de cima, com rosto só nos três anéis de dentro até você aproximar.
+- **Celular:** câmera de cima, com rosto só nos 14 de mais peso (`SMALL_FACES`) até você aproximar.
 
 ### Teste com o Céu inteiro (`palco.rs`)
 

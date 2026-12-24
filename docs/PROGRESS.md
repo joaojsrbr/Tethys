@@ -12,7 +12,7 @@ sincronizada das fontes e guardada localmente.
 
 | Área | Tela | Doc |
 |---|---|---|
-| Início | **Céu do Tethys**: quatro arranjos (Céu, Linha do tempo, Elementos, Convocações), a **Galáxia** (anéis de Fibonacci em volta do buraco negro), quatro lentes e camadas de relação, constelações por facção, zoom do céu até o sistema de cada pessoa, máquina do tempo, céu em profundidade, minijogos e descanso | [SKY.md](SKY.md) |
+| Início | **Céu do Tethys**: quatro arranjos (Céu, Linha do tempo, Elementos, Convocações), a **Galáxia** (espiral em volta do buraco negro, um braço por elemento), quatro lentes e camadas de relação, constelações por facção, zoom do céu até o sistema de cada pessoa, máquina do tempo, céu em profundidade, minijogos e descanso | [SKY.md](SKY.md) |
 | Arquivo | Resonators (catálogo e ficha completa), Armas, Echoes e Sonatas, Inimigos | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Planejamento | **Builds** (sistema de ecos do jogo, metas do guia), **Equipes** (times com quem você tem), Plano de farm | — |
 | Conta | **Convene e pity** (histórico importado do jogo, planejador), exportar e importar a conta | [CONVENE.md](CONVENE.md) |

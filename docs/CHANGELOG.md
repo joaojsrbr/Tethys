@@ -7,33 +7,36 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Adicionado
-- **O aro na estrela:** escolher alguém abre um aro na própria estrela, e a arte do jogo aparece dentro dele, com a cabeça passando da borda. As vizinhas abrem espaço. Dá para desligar em "Personagem na estrela", no menu do Céu.
+- **Galáxia refeita do zero:** agora é uma espiral de verdade, com um braço de gás para cada elemento e o nome dele escrito na curva.
+  - **O lugar diz algo:** quem pesa mais na lente escolhida fica maior e mais perto do buraco negro, dentro do braço do próprio elemento.
+  - **Escolher alguém não tira ninguém do lugar:** fios de luz ligam a pessoa a quem joga com ela nos guias. Mais grosso, mais guias em comum.
+  - **O nome do braço** acende o elemento inteiro com o mouse em cima. Um clique o deixa aceso; outro, ou Esc, solta.
+  - Buraco negro, puxão, arremesso e mergulho continuam. A galáxia gira mais devagar e espera quando você aponta para alguém.
+- **O aro na estrela:** escolher alguém abre um aro na própria estrela, com o mesmo ícone da ficha. As vizinhas abrem espaço. Dá para desligar em "Personagem na estrela", no menu do Céu.
 - **Protagonista do Céu:** ao abrir o app, o aro já mostra alguém e diz por quê: chegou na sua conta, está nos seus desejos e em banner, estreia, está em banner agora, é a última ficha que você abriu ou a chegada mais recente. Clicar abre a ficha, e qualquer gesto no céu fecha o aro.
-- **O ícone voa do Céu à ficha:** ao abrir a ficha, o ícone redondo da pessoa vai da estrela até o lugar dele na página. Ao voltar, faz o caminho contrário, e o aro se fecha sozinho.
+- **O ícone voa do Céu à ficha:** ao abrir a ficha, o ícone redondo da pessoa vai da estrela até o lugar dele na página. Ao voltar, faz o caminho contrário, e o aro se fecha sozinho. De dentro do sistema de alguém, quem voa é a arte de corpo inteiro, até a arte grande à direita da ficha.
+- **Céu vivo com notícias:** quem tem novidade para você (chegou na conta, está em banner, tem banner marcado, ganhou guias) cintila. Com o céu parado, uma estrela cadente cai em alguém e diz por quê. Cada notícia aparece uma vez, e clicar nela abre o aro. A aurora tem a cor de quem está em banner.
 - **Quatro lentes no Céu:** Times (quem joga junto), Meus (o que você tem), Agora (banners e quem subiu) e Preparo (materiais e builds). Cada uma responde em uma frase, sobre quem está em foco ou sobre o céu todo. Na Galáxia, a lente também decide quem fica perto do centro.
 - **Nível em volta da pessoa:** no zoom de perto, o anel de fora é uma régua do nível 1 ao máximo. Arrastando, os atributos mudam e os materiais mostram quanto cada um pede até lá. Um botão leva a meta para o plano de farm.
 - **Três alturas no Céu:** a roda do mouse vai do céu inteiro a uma constelação e dela a uma pessoa. A constelação tem cena própria: o emblema em poeira no fundo e todos com o rosto e o nome. Girar com força leva direto à pessoa.
-- **A pessoa no meio do sistema:** de perto, a arte de corpo inteiro fica no centro, e sequência, habilidades, armas, time e materiais chegam em órbita e giram em volta dela, por trás e pela frente. "Voltar ao céu" fica no alto, à esquerda.
-- **Galáxia:** quem pesa mais nos guias junta poeira do próprio elemento e deixa um rastro no anel.
-- **Tempo:** a linha do tempo virou um túnel, com um anel por versão do jogo e quem estreou em cada uma. Hoje fica na frente, e a roda do mouse leva ao passado. A régua embaixo acompanha a viagem, e o ▶ toca do primeiro banner até hoje.
-- **Elementos:** cada elemento virou um clima, com cristais caindo, brasas subindo, raios ou redemoinho atrás do grupo. Quem aparece em mais guias fica no meio.
+- **A pessoa no meio do sistema:** de perto, a arte de corpo inteiro fica no centro, e tudo tem lugar certo e nome: habilidades e sequência dos dois lados, armas à esquerda, time à direita, materiais por fora. A profundidade segue o mouse. No celular, tudo se abre em leque abaixo do rosto. "Voltar ao céu" fica no alto, à esquerda.
 - **Convocações:** cada 5★ que você tirou sobe do chão, na ordem em que veio. Quanto menos tiros custou, mais alto fica. O 50/50 perdido se liga ao garantido que veio depois, e o ▶ refaz tudo tiro a tiro. Sem histórico importado, a tela diz como importar.
-- **Troca de arranjo:** cada pessoa vira luz, atravessa o céu e volta a ter rosto quando chega.
+- **Ir e voltar de Convocações:** cada pessoa vira luz, atravessa o céu e volta a ter rosto quando chega.
 - **Descanso:** depois de 2 minutos parado, os controles somem e o Céu vai de pessoa em pessoa, dizendo por que cada uma está ali. Vale em todos os arranjos e no celular. Um gesto devolve a câmera, a data e quem estava em foco. Também abre pelo menu do Céu ou com a tecla **C**.
 
 ### Mudado
 - **Controles do Céu:** o trilho da direita e o Observatório da barra lateral saíram. Lentes e camadas ficam no alto, e o resto (passeio, máquina do tempo, minijogos, imagem, descanso) num menu só, ao lado da busca. Com o mouse parado, os controles se recolhem.
-- **Camadas:** continuam todas lá, agora reunidas num painel. A lente escolhe um conjunto, e você troca o que quiser.
+- **Camadas:** continuam todas lá, agora reunidas num painel. A lente escolhe um conjunto, e você troca o que quiser. "Constelações" saiu do painel, porque já se escolhe no seletor de cima.
 - **Mini-mapa:** fica no canto e desce quando a barra lateral abre. O botão de fechar a barra fica dentro dela.
 - **Rostos no Céu:** de longe, só a estrela-guia de cada constelação tem rosto. Com o mouse numa constelação, todos aparecem.
 - **Foco no Céu:** o cartão pequeno e o efeito de invocação saíram. **M** abre os detalhes completos.
-- **Arrastar em Elementos:** o clima vai inteiro, e os outros abrem passagem.
-- **Esc no Tempo e em Convocações:** primeiro solta quem está em foco, depois volta para hoje.
+- **Zoom do Céu:** vai até 3200%, com o kit inteiro à vista. Antes ia até 6400%, e no fim só sobrava uma tela vazia.
+- **Esc em Convocações:** primeiro solta quem está em foco, depois volta para hoje.
 - **Cartão da habilidade:** abre ao lado do planeta, e contas longas de dano descem para a linha de baixo em vez de cobrir o nome.
 
 ### Removido
 - **Céu dividido:** a lente Meus responde à mesma pergunta.
-- **Linha do tempo plana e espiral das Convocações:** deram lugar aos arranjos novos. O Big Bang continua no menu e agora toca no túnel do Tempo.
+- **Espiral das Convocações:** deu lugar ao arranjo novo.
 - **Modo cinema:** virou o Descanso.
 
 ### Corrigido
