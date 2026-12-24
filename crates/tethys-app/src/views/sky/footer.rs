@@ -27,6 +27,13 @@ pub(super) fn footer(ui: &mut egui::Ui, p: &egui::Painter, st: &mut SkyState, re
         } else {
             vec![("roda", "mais perto ou mais longe"), ("arraste", "leva a constelação"), ("Esc", "céu inteiro"), ("?", "atalhos")]
         }
+    } else if st.mode == Mode::Timeline && st.zoom_t <= 1.001 && !st.hints_pin && hovered.is_none() {
+        // No túnel a roda e o arrasto são do tempo.
+        if theme::compact(ui.ctx()) {
+            vec![("arraste", "anda no tempo"), ("toque", "escolhe"), ("toque duplo", "abre a ficha")]
+        } else {
+            vec![("roda", "anda no tempo"), ("← →", "banner a banner"), ("P", "volta para hoje"), ("?", "atalhos")]
+        }
     } else if theme::compact(ui.ctx()) {
         // Celular: gestos de toque (teclas e roda não existem lá).
         vec![("pinça", "zoom"), ("arraste", "mover"), ("toque duplo", "abre a ficha")]

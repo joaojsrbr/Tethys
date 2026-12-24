@@ -45,6 +45,8 @@ impl Palco {
         let _ = std::fs::remove_dir_all(&own);
         std::fs::create_dir_all(&own).unwrap();
         std::fs::copy(dir.join("tethys.db"), own.join("tethys.db")).unwrap();
+        // A agenda já no lugar: baixada no meio do teste, ela refazia o céu no meio de um gesto.
+        std::fs::copy(dir.join("banners.json"), own.join("banners.json")).expect("a cópia da pasta de dados leva a agenda junto");
         let ctx = egui::Context::default();
         theme::apply(&ctx);
         let store = Store::load(own.clone());
@@ -251,17 +253,164 @@ fn palco_gesto_rapido_pega_a_estrela_e_nao_o_ceu() {
     assert_eq!(p.st.swallowed, [id], "com Ctrl, só a estrela");
     p.run(2.0);
     assert!((p.st.pan - pan).length() < 1.0, "o céu não anda junto: {:?}", p.st.pan - pan);
-    // Fora das constelações, uma estrela de cada vez.
-    p.st.switch_mode(Mode::Elements, p.now);
-    p.run(3.0);
-    let (id, _) = p.member(n - 3);
-    p.flick(p.at(id), p.hole());
-    assert!(p.st.swallowed.contains(&id), "em Elementos, a estrela entra");
     // Puxar o vazio continua andando com o céu, desde o primeiro quadro.
-    p.run(2.0);
     let (pan, void) = (p.st.pan, p.plot().left_top() + vec2(4.0, 4.0));
     p.flick(void, void + vec2(90.0, 40.0));
     assert!((p.st.pan - pan - vec2(90.0, 40.0)).length() < 12.0, "o céu anda com a mão: {:?}", p.st.pan - pan);
+}
+
+/// Em Elementos o corpo é o clima: ele entra inteiro no buraco negro (com Ctrl, só a estrela), e o que
+/// entrou ali não apaga nenhuma constelação, nem o contrário.
+#[test]
+#[ignore]
+fn palco_em_elementos_o_clima_vai_inteiro_e_nada_vaza() {
+    let mut p = Palco::new(1440.0, 900.0);
+    let n = p.st.graph.as_ref().unwrap().groups.len();
+    let (id, group) = p.member(n - 1);
+    p.drag(p.at(id), p.hole());
+    p.run(1.5);
+    p.key(Key::Num3);
+    p.run(3.0);
+    assert!(p.st.mode == Mode::Elements && p.st.chrono.is_none());
+    let lib = p.store.library.clone().unwrap();
+    let mates = |id: u32| lib.resonators.iter().filter(|r| r.element_id == lib.resonator(id).unwrap().element_id).map(|r| r.id).collect::<Vec<_>>();
+    let seen = |p: &Palco, ids: &[u32]| ids.iter().filter(|id| p.st.last_look.get(id).is_some_and(|l| l.a > 0.5) && p.hole().distance(p.at(**id)) > 90.0).count();
+    let crew = mates(id);
+    assert_eq!(seen(&p, &crew), crew.len(), "a constelação engolida no Céu está inteira aqui");
+    p.drag(p.at(id), p.hole());
+    p.run(3.0);
+    let climate = loc(&lib.elements.iter().find(|e| e.id == lib.resonator(id).unwrap().element_id).unwrap().name).to_string();
+    assert_eq!(p.st.eaten, [group.clone(), climate], "o clima entra inteiro");
+    assert_eq!(seen(&p, &crew), 0);
+    // Com Ctrl, só a estrela.
+    let one = lib.resonators.iter().find(|r| !crew.contains(&r.id)).unwrap().id;
+    let from = p.at(one);
+    p.hold(Modifiers::COMMAND | Modifiers::CTRL);
+    p.drag(from, p.hole());
+    p.hold(Modifiers::NONE);
+    p.run(2.0);
+    assert_eq!(p.st.swallowed, [one]);
+    // Duplo clique no buraco devolve o que é daqui, e só isso.
+    p.mouse(p.hole());
+    p.run(0.3);
+    p.click(p.hole(), 2);
+    p.run(3.0);
+    assert_eq!((p.st.eaten.clone(), p.st.swallowed.len()), (vec![group], 0));
+    assert_eq!(seen(&p, &crew), crew.len(), "o clima voltou");
+    p.key(Key::Num1);
+    p.run(3.0);
+    assert_eq!(p.st.eaten.len(), 1, "no Céu, a constelação continua lá dentro");
+}
+
+/// O Tempo abre em hoje; a roda anda no passado versão a versão e a régua vai junto; arrastar anda
+/// também, e não leva ninguém; Esc volta para hoje.
+#[test]
+#[ignore]
+fn palco_o_tempo_abre_em_hoje_e_a_roda_anda_no_passado() {
+    for (w, h) in [(1440.0, 900.0), (390.0, 844.0)] {
+        let mut p = Palco::new(w, h);
+        p.key(Key::Num2);
+        p.run(3.0);
+        assert!(p.st.chrono.is_some_and(|c| c.is_today()) && p.st.past().is_none(), "{w}: abre em hoje");
+        let home = p.st.walk.at;
+        let mid = p.plot().center() + vec2(8.0, 30.0);
+        let zoom = p.st.zoom_t;
+        p.mouse(mid);
+        for _ in 0..4 {
+            p.wheel(1.0);
+            p.run(0.1);
+        }
+        p.run(2.0);
+        assert!(p.st.walk.at >= home + 1.0 && p.st.walk.at.fract() == 0.0, "{w}: encosta num anel do passado: {} e era {home} ({mid:?}, {:?}, coberto por {:?}, {:?})", p.st.walk.at, p.st.walk, p.st.blocked, p.st.chrono);
+        assert_eq!(p.st.zoom_t, zoom, "a roda anda, não aproxima");
+        let past = p.st.past().expect("a régua foi junto");
+        let at = p.st.walk.at;
+        p.drag(mid, mid + vec2(0.0, 160.0));
+        p.run(2.0);
+        assert!(p.st.walk.at > at && p.st.past().unwrap() < past, "{w}: arrastar anda mais fundo: {} {at}", p.st.walk.at);
+        assert!(p.st.eaten.is_empty() && p.st.swallowed.is_empty() && p.st.grav.hold.is_none());
+        p.mouse(pos2(-1.0, -1.0));
+        p.key(Key::Escape);
+        p.run(2.5);
+        assert!(p.st.past().is_none() && p.st.walk.at == home, "{w}: Esc volta para hoje: {} {home}", p.st.walk.at);
+        // Quem está na frente se escolhe com um clique, sem mexer na data.
+        let lib = p.store.library.clone().unwrap();
+        let front = lib.resonators.iter().map(|r| r.id).filter(|id| p.st.last_look.get(id).is_some_and(|l| l.a > 0.9)).max_by(|a, b| p.st.last_look[a].r.total_cmp(&p.st.last_look[b].r)).unwrap();
+        p.click(p.at(front), 1);
+        p.run(1.0);
+        assert!(p.st.sel == Some(front) && p.st.past().is_none(), "{w}: {:?}", p.st.sel);
+        // Andar para longe solta quem ficou para trás. No passado, Esc solta a pessoa antes da data.
+        // (Numa tela estreita a legenda dela cobre parte do quadro.)
+        let void = (0..40).map(|k| p.plot().center() + Vec2::angled(k as f32 * 2.4) * (k as f32 * 5.0)).find(|q| p.st.cast.over(*q).is_none() && !p.st.blocked.iter().any(|b| b.expand(4.0).contains(*q)) && p.at(front).distance(*q) > 60.0).unwrap();
+        p.mouse(void);
+        for _ in 0..8 {
+            p.wheel(1.0);
+            p.run(0.1);
+        }
+        p.run(2.0);
+        assert_eq!(p.st.sel, None, "{w}: ficou para trás");
+        let near = lib.resonators.iter().map(|r| r.id).filter(|id| p.st.last_look.get(id).is_some_and(|l| l.a > 0.9)).max_by(|a, b| p.st.last_look[a].r.total_cmp(&p.st.last_look[b].r)).unwrap();
+        p.click(p.at(near), 1);
+        p.run(1.0);
+        assert_eq!(p.st.sel, Some(near));
+        p.key(Key::Escape);
+        p.run(0.5);
+        assert!(p.st.sel.is_none() && p.st.past().is_some(), "{w}: Esc solta primeiro a pessoa");
+        // De volta ao Céu, a data não fica para trás.
+        p.wheel(3.0);
+        p.key(Key::Num1);
+        p.run(2.0);
+        assert!(p.st.chrono.is_none() && p.st.past().is_none());
+    }
+}
+
+/// Convocações sem histórico importado: ninguém sobe, todos ficam no chão e o botão leva a importar.
+#[test]
+#[ignore]
+fn palco_convocacoes_sem_historico_dizem_o_que_fazer() {
+    for (w, h) in [(1440.0, 900.0), (390.0, 844.0)] {
+        let mut p = Palco::new(w, h);
+        p.key(Key::Num4);
+        p.run(3.0);
+        let all = p.all();
+        let screen = Rect::from_min_size(Pos2::ZERO, p.size);
+        assert_eq!(all.len(), p.store.library.as_ref().unwrap().resonators.len());
+        assert!(all.iter().all(|(_, q)| screen.contains(*q) && q.y > h * 0.5), "{w}: todos no chão");
+        for (i, (a, x)) in all.iter().enumerate() {
+            for (b, y) in &all[i + 1..] {
+                assert!(x.distance(*y) > 12.0, "{w}: {a} e {b} no mesmo lugar");
+            }
+        }
+        let (id, q) = all[0];
+        p.click(q, 1);
+        p.run(1.0);
+        assert_eq!(p.st.sel, Some(id));
+        p.drag(p.at(id), p.plot().center());
+        p.run(1.0);
+        assert!(p.st.eaten.is_empty() && p.st.swallowed.is_empty(), "aqui ninguém atrai ninguém");
+    }
+}
+
+/// Ir e voltar entre os arranjos no meio do voo, com "Reduzir movimento" ou não: ninguém se perde.
+#[test]
+#[ignore]
+fn palco_trocar_de_arranjo_no_meio_do_voo() {
+    let mut p = Palco::new(1440.0, 900.0);
+    let before = p.all();
+    for still in [false, true] {
+        p.still(still);
+        for wait in [0.02, 0.3, 0.9] {
+            for key in [Key::Num2, Key::Num4, Key::Num3, Key::Num1, Key::Num4, Key::Num2, Key::Num1] {
+                p.key(key);
+                p.run(wait);
+                assert!(p.all().iter().all(|(_, q)| q.is_finite()));
+            }
+        }
+        p.run(3.0);
+        let after: HashMap<u32, Pos2> = p.all().into_iter().collect();
+        let far = before.iter().map(|(id, q)| after.get(id).map_or(f32::INFINITY, |a| a.distance(*q))).fold(0.0, f32::max);
+        assert!(far < 60.0, "o Céu é o mesmo na volta: {far}");
+    }
 }
 
 #[test]

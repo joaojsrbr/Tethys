@@ -46,13 +46,14 @@ fn rows(st: &SkyState, d: &feats::Data, compact: bool) -> Vec<Option<Row>> {
     out.push(row(Do::Details, icon::PANEL_LEFT_OPEN, "Detalhes", "Relações, times e materiais de quem está em cena", Some("M"), st.details));
     if plain {
         out.push(row(Do::Tour, icon::COMPASS, "Passeio guiado", "De constelação em constelação, seis segundos em cada", Some("T"), st.tour.is_some()));
-        out.push(row(Do::Time, icon::HISTORY, "Máquina do tempo", "Leva o céu para uma data: quem já tinha chegado, os banners abertos e a sua conta naquele dia", Some("P"), st.chrono.is_some()));
+        // Onde a régua já faz parte do arranjo, não há o que abrir.
+        if !st.mode.dated() {
+            out.push(row(Do::Time, icon::HISTORY, "Máquina do tempo", "Leva o céu para uma data: quem já tinha chegado, os banners abertos e a sua conta naquele dia", Some("P"), st.chrono.is_some()));
+        }
+        out.push(row(Do::BigBang, icon::PLAY, "Big Bang", "O jogo desde o primeiro banner, versão por versão, em vinte segundos", None, st.mode == Mode::Timeline && st.chrono.is_some_and(|c| c.playing)));
     }
     if !d.meteors.is_empty() {
         out.push(row(Do::Replay, icon::SPARKLES, "Reviver convocações", "Um meteoro por 5★ sua, na ordem em que vieram", None, st.feats.replay.is_some()));
-    }
-    if st.mode == Mode::Timeline {
-        out.push(row(Do::BigBang, icon::SPARKLES, "Big Bang", "As estrelas nascem na ordem da fonte, que aproxima o lançamento", None, st.feats.bang.is_some()));
     }
     out.push(None);
     out.push(row(Do::Quiz, icon::GAMEPAD, "Quem é essa estrela?", "Dez silhuetas para reconhecer", None, false));
@@ -150,7 +151,13 @@ fn run(ctx: &egui::Context, lib: &Library, st: &mut SkyState, area: Rect, a: Do,
             st.look_through(Lens::Mine, now);
             st.feats.replay = if st.feats.replay.is_some() { None } else { Some(now) };
         }
-        Do::BigBang => st.feats.bang = if st.feats.bang.is_some() { None } else { Some(now) },
+        // Na Linha do tempo, tocando do começo (a régua para no primeiro dia que ela conhece).
+        Do::BigBang if st.mode == Mode::Timeline && st.chrono.is_some_and(|c| c.playing) => st.go_today(),
+        Do::BigBang => {
+            st.switch_mode(Mode::Timeline, now);
+            st.fit();
+            st.chrono = Some(chrono::Chrono { t: 0.0, playing: true });
+        }
         Do::Quiz => st.game = Some(games::Game::new(games::Kind::Quiz, area.right_top() + vec2(-40.0, 60.0), now, lib)),
         Do::Orbit => st.game = Some(games::Game::new(games::Kind::Orbit, area.right_top() + vec2(-40.0, 60.0), now, lib)),
         Do::Card => st.feats.poster = Some((now, false)),

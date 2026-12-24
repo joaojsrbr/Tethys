@@ -23,7 +23,7 @@ fn mode_key(m: Mode) -> &'static str {
         Mode::Synergy => "ceu",
         Mode::Timeline => "linha",
         Mode::Elements => "elementos",
-        Mode::Galaxy => "convocacoes",
+        Mode::Summit => "convocacoes",
     }
 }
 
@@ -39,9 +39,10 @@ pub(super) fn encode(st: &SkyState) -> String {
         let on: Vec<String> = Layer::ALL.into_iter().filter(|l| st.lens.shows(*l) != (st.flips & layers::bit(*l) != 0)).map(|l| (l as usize).to_string()).collect();
         s.push_str(&format!("&camadas={}", on.join(".")));
     }
-    // Máquina do tempo aberta: o céu da data (campo no fim; links antigos continuam valendo).
-    if let Some(c) = st.chrono {
-        let (y, m, d) = super::chrono::ymd(c.t as i64);
+    // Máquina do tempo aberta: o céu da data (campo no fim; links antigos continuam valendo). Nos
+    // arranjos que já têm régua, hoje não precisa ser dito.
+    if let Some(t) = st.past() {
+        let (y, m, d) = super::chrono::ymd(t);
         s.push_str(&format!("&data={y:04}-{m:02}-{d:02}"));
     }
     s
@@ -89,7 +90,7 @@ pub(super) fn parse(h: &str) -> Option<Wanted> {
                     "ceu" | "galaxia" => Some(Mode::Synergy),
                     "linha" => Some(Mode::Timeline),
                     "elementos" => Some(Mode::Elements),
-                    "convocacoes" => Some(Mode::Galaxy),
+                    "convocacoes" => Some(Mode::Summit),
                     _ => None,
                 }
             }

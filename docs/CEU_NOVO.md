@@ -301,7 +301,7 @@ Regras para todas:
 | Personagem sem arte de corpo (1 dos 63 hoje) | O retrato, formado do mesmo jeito |
 | Sem histórico de convocações | Convocações e a lente Meus dizem o que importar. O protagonista usa os outros motivos |
 | Sem agenda de banners, ou agenda vencida | A lente Agora diz até quando a agenda vai. O motivo "em banner" não é usado |
-| 4★ e Rover no Tempo | Ficam no começo do corredor, com o aviso "sem data de chegada" que já existe |
+| 4★ e Rover no Tempo | Ficam no último anel, "Sem data", que explica o motivo |
 | Sem guias (comum na web) | O peso vem da raridade e do lançamento, e a legenda diz isso |
 | Lente sem dado para pesar | O céu mantém os pesos de antes e a lente diz o que falta |
 | Biblioteca vazia | Só a poeira e o botão de baixar os dados |
@@ -334,7 +334,11 @@ Cada uma termina com o app funcionando, um commit e a medição no F3.
    - **O que voa até a ficha é o ícone redondo,** e não a arte de corpo inteiro. Na volta, o aro se fecha.
    - **O sistema ganhou a régua de nível,** que mostra atributos e materiais e leva a meta para o plano de farm.
    - O menu ☰ da proposta é o botão de ajustes ao lado da busca.
-5. **Os arranjos.** Climas, corredor do tempo e Convocações, cada um com a sua gravidade, e a troca entre eles.
+5. **Feita. Os arranjos.** Climas, corredor do tempo e Convocações, cada um com a sua gravidade, e a troca entre eles. O que mudou em relação à proposta:
+   - **No Tempo, hoje fica na frente** e o passado ao fundo: a primeira coisa que se vê é a versão de agora. Cada versão é um anel, com quem estreou nela.
+   - **A régua fica sempre à vista no Tempo,** porque é ela que diz a data. Andar no túnel move a régua, e mexer nela anda no túnel.
+   - **4★, Rover e os demais sem banner datado têm o anel "Sem data",** no fim do túnel. Quem acabou de chegar e a agenda ainda não trouxe fica no primeiro, "Chegando".
+   - **Em Convocações, cópias e armas 5★ também sobem,** e a primeira de cada banner aparece como um mínimo ("12+"): o histórico não diz quando a conta dela começou.
 6. **O descanso e o celular.** Rodízio de protagonistas, toque, `SKY.md` atualizado e código antigo removido.
 
 ## Decisões que dependem de você

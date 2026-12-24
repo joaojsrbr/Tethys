@@ -82,8 +82,8 @@ fn unavailable(st: &SkyState) -> &'static str {
     match st.mode {
         _ if st.in_galaxy() => "Na Galáxia a posição já é o peso, e escolher alguém traz os parceiros para os anéis de dentro.",
         Mode::Elements => "Em Elementos os grupos já são os elementos.",
-        Mode::Galaxy => "Em Convocações a posição é a ordem em que cada estrela veio.",
-        _ => "Na Linha do tempo a posição das estrelas já é a ordem de chegada.",
+        Mode::Summit => "Em Convocações a posição já diz quando cada estrela veio e quanto custou.",
+        _ => "Na Linha do tempo a posição já é a versão em que cada estrela chegou.",
     }
 }
 

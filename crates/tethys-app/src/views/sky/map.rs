@@ -38,8 +38,9 @@ fn place(area: Rect, aspect: f32, menu: f32) -> Rect {
 /// Desenha o mapa e devolve o espaço dele. `k` = quanto os controles estão à vista.
 pub(super) fn show(ui: &mut egui::Ui, lib: &Library, st: &mut SkyState, area: Rect, k: f32, t: f64) -> Option<Rect> {
     let ctx = ui.ctx().clone();
-    // De perto o mapa não diz nada: some enquanto o sistema de alguém toma a tela.
-    let on = st.map_on && !theme::compact(&ctx) && st.sys.w < 0.5 && area.height() > 480.0;
+    // De perto o mapa não diz nada: some enquanto o sistema de alguém toma a tela. Onde a régua do tempo
+    // já é o mapa do arranjo, também.
+    let on = st.map_on && !st.mode.dated() && !theme::compact(&ctx) && st.sys.w < 0.5 && area.height() > 480.0;
     let open = ctx.animate_bool_with_time(egui::Id::unique("sky_map_open"), on, if theme::reduced(&ctx) { 0.0 } else { crate::motion::SETTLE });
     if open <= 0.0 {
         return None;

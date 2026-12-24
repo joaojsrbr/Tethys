@@ -5,11 +5,34 @@ O Início do app (`crates/tethys-app/src/views/sky.rs`, com os módulos em `view
 ## Arranjos (teclas 1–4)
 
 - **Céu**: o arranjo de sinergia, em dois desenhos. Em **constelações**, quem anda junto nos guias fica perto. Na **Galáxia** (tecla O), todos orbitam o buraco negro em anéis de Fibonacci (seção abaixo).
-- **Linha do tempo**: as estrelas em ordem de lançamento.
-- **Elementos**: um aglomerado por elemento.
-- **Convocações**: a sua galáxia de tiros (ver Instrumentos e modos).
+- **Tempo** (`tunnel.rs`): um túnel de anéis, um por versão do jogo, com quem estreou nela.
+- **Elementos** (`climate.rs`): seis climas em volta do buraco negro.
+- **Convocações** (`summit.rs`): cada 5★ que você tirou sobe do chão, na ordem em que veio.
 
-As camadas valem em todos os arranjos. Só as **Órbitas** dependem do Céu e de Elementos. Em Convocações, Sinergia, Constelações, Buraco negro e Cinturão ficam de fora: a posição é o tiro, e essas camadas cruzariam os braços.
+Os três últimos dizem o lugar de cada estrela (`Spot`), e a troca é uma viagem (`Look::between`), em `stage.rs`: o rosto se apaga, a estrela atravessa o céu como luz e vira rosto de novo ao chegar. Trocar no meio da viagem continua de onde cada uma está. Cada arranjo tem a sua gravidade, e nenhuma vaza para outro.
+
+### Tempo
+
+- **Hoje fica na frente** e o passado ao fundo. A roda ou o arrasto anda no túnel; parado, ele encosta na versão mais perto. Clicar no número de um anel vai até ele.
+- **A régua** (`chrono.rs`, abaixo) está sempre à vista e é a mesma viagem em datas: mexer num move o outro.
+- **As datas são só as da agenda.** 4★, Rover, o banner padrão e os de colaboração ficam no último anel, "Sem data". Quem chegou e a agenda ainda não trouxe fica no primeiro, "Chegando". Nada é deduzido da ordem da fonte.
+- **O número da versão** dá lugar ao rosto que passa por cima dele.
+
+### Elementos
+
+- **No meio de cada clima** fica quem aparece em mais guias; os outros vão para fora, nessa ordem.
+- **O clima é um corpo só:** arrastar alguém leva todos, e os outros climas dão passagem. Com Ctrl, vai só a estrela.
+- **O tempo que faz** atrás do grupo é o do elemento (poeira na GPU). O nome embaixo leva a câmera até ele.
+
+### Convocações
+
+- **A altura é o custo:** quanto menos tiros, mais alto. O número é quanto custou, e a linha pontilhada é a sua média.
+- **A primeira de cada banner** não tem começo conhecido no histórico. Ela mostra o mínimo ("12+"), numa coluna tracejada, e não entra na média.
+- **50/50 perdido** se liga ao garantido que veio depois.
+- **Quem sobe:** a primeira cópia de um Resonator é a própria estrela dele; cópias e armas sobem com o ícone. No chão ficam os 4★ e, apagado, quem ainda não veio.
+- **Sem histórico,** ninguém sobe, e o quadro leva à importação.
+
+As camadas valem em todos os arranjos, menos as que desenham o que a posição já diz ou que dependem do lugar das constelações: o painel mostra quais não valem ali.
 
 ## Camadas
 

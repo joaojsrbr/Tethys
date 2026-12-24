@@ -337,10 +337,15 @@ pub(super) fn update(ui: &egui::Ui, cx: &Ctx, lib: &Library, st: &mut SkyState, 
     let sure = st.sys.id.filter(|_| st.sys.w > 0.0).or(st.sel.filter(|id| scene < 0.5 || kin(*id)));
     let passing = st.alt.who.filter(|_| scene > 0.0 && sure.is_none());
     // Quem está no buraco negro, ou apagado pelo filtro, não abre aro nenhum.
-    let there = |id: &u32| !st.absent.contains(id) && !st.swallowed.contains(id) && lib.resonator(*id).is_some_and(|r| !st.hidden.contains(&r.element_id) && (st.rarity == 0 || r.rarity == st.rarity));
+    // Nem quem o arranjo apagou (no fundo do túnel, ou que ainda não subiu): um aro que ninguém vê ainda
+    // empurraria as vizinhas.
+    let seen = |id: &u32| st.mode == Mode::Synergy || st.last_look.get(id).is_none_or(|l| l.a > 0.25);
+    let there = |id: &u32| seen(id) && !st.absent.contains(id) && !st.swallowed.contains(id) && lib.resonator(*id).is_some_and(|r| !st.hidden.contains(&r.element_id) && (st.rarity == 0 || r.rarity == st.rarity));
     // Com as estrelas viajando para a Galáxia (ou de volta), o aro espera cada uma chegar.
     let trip = matches!(st.fib.stage, fib::Stage::In(..) | fib::Stage::Out(..));
-    let want = sure.or(passing).or(st.cast.lead()).filter(|id| st.cast.on && !trip && there(id));
+    // Em Convocações o quadro é da sua conta: ninguém abre nele sem você escolher.
+    let lead = st.cast.lead().filter(|_| st.mode != Mode::Summit || st.in_galaxy());
+    let want = sure.or(passing).or(lead).filter(|id| st.cast.on && !trip && there(id));
     let firm = f32::from(passing.is_none());
     // Quem só está de passagem se abre com a roda; os outros, com o tempo.
     let top = if passing.is_some() { st.alt.dust() } else { 1.0 };
@@ -653,7 +658,9 @@ fn legend(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, r: 
                 Mark::Have(Some(s)) => format!(" · você tem, S{s}"),
                 Mark::Have(None) => " · você tem".into(),
             };
-            format!("{el} · {}★{home}{have}", r.rarity)
+            // Em Convocações, o que se quer saber é o quanto custou.
+            let cost = (st.mode == Mode::Summit && !st.in_galaxy()).then(|| summit::cached(ui.ctx(), cx, lib)).and_then(|s| s.all.iter().find(|c| c.first && c.id == Some(r.id)).map(summit::story));
+            cost.unwrap_or_else(|| format!("{el} · {}★{home}{have}", r.rarity))
         }
     };
     let name = p.layout_no_wrap(loc(&r.name).to_owned(), FontId::new(22.0, theme::display()), STAR);

@@ -15,6 +15,10 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 - **Três alturas no Céu:** a roda do mouse vai do céu inteiro a uma constelação e dela a uma pessoa. A constelação tem cena própria: o emblema em poeira no fundo e todos com o rosto e o nome. Girar com força leva direto à pessoa.
 - **A pessoa no meio do sistema:** de perto, a arte de corpo inteiro fica no centro, e sequência, habilidades, armas, time e materiais chegam em órbita e giram em volta dela, por trás e pela frente. "Voltar ao céu" fica no alto, à esquerda.
 - **Galáxia:** quem pesa mais nos guias junta poeira do próprio elemento e deixa um rastro no anel.
+- **Tempo:** a linha do tempo virou um túnel, com um anel por versão do jogo e quem estreou em cada uma. Hoje fica na frente, e a roda do mouse leva ao passado. A régua embaixo acompanha a viagem, e o ▶ toca do primeiro banner até hoje.
+- **Elementos:** cada elemento virou um clima, com cristais caindo, brasas subindo, raios ou redemoinho atrás do grupo. Quem aparece em mais guias fica no meio.
+- **Convocações:** cada 5★ que você tirou sobe do chão, na ordem em que veio. Quanto menos tiros custou, mais alto fica. O 50/50 perdido se liga ao garantido que veio depois, e o ▶ refaz tudo tiro a tiro. Sem histórico importado, a tela diz como importar.
+- **Troca de arranjo:** cada pessoa vira luz, atravessa o céu e volta a ter rosto quando chega.
 
 ### Mudado
 - **Controles do Céu:** o trilho da direita e o Observatório da barra lateral saíram. Lentes e camadas ficam no alto, e o resto (passeio, máquina do tempo, minijogos, imagem, cinema) num menu só, ao lado da busca. Com o mouse parado, os controles se recolhem.
@@ -22,10 +26,13 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 - **Mini-mapa:** fica no canto e desce quando a barra lateral abre. O botão de fechar a barra fica dentro dela.
 - **Rostos no Céu:** de longe, só a estrela-guia de cada constelação tem rosto. Com o mouse numa constelação, todos aparecem.
 - **Foco no Céu:** o cartão pequeno e o efeito de invocação saíram. **M** abre os detalhes completos.
+- **Arrastar em Elementos:** o clima vai inteiro, e os outros abrem passagem.
+- **Esc no Tempo e em Convocações:** primeiro solta quem está em foco, depois volta para hoje.
 - **Cartão da habilidade:** abre ao lado do planeta, e contas longas de dano descem para a linha de baixo em vez de cobrir o nome.
 
 ### Removido
 - **Céu dividido:** a lente Meus responde à mesma pergunta.
+- **Big Bang e a espiral das Convocações:** o ▶ do Tempo e o arranjo novo de Convocações ficaram no lugar.
 
 ### Corrigido
 - O cinema não aparece mais por cima da barra lateral aberta.

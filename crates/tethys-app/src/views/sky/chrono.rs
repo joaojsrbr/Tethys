@@ -38,6 +38,17 @@ pub(super) struct Chrono {
     pub playing: bool,
 }
 
+impl Chrono {
+    pub fn today() -> Self {
+        Self { t: crate::views::convene::now_unix() as f64, playing: false }
+    }
+
+    /// Parada em hoje? (com um dia de folga: a linha do tempo é montada ao entrar na tela)
+    pub fn is_today(&self) -> bool {
+        !self.playing && self.t >= (crate::views::convene::now_unix() - DAY) as f64
+    }
+}
+
 /// Uma faixa de banner na régua.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Band {
@@ -182,7 +193,7 @@ pub(super) fn ymd(unix: i64) -> (i64, i64, i64) {
     (yoe + era * 400 + i64::from(m <= 2), m, d)
 }
 
-fn date_txt(unix: i64) -> String {
+pub(super) fn date_txt(unix: i64) -> String {
     let (y, m, d) = ymd(unix);
     format!("{d:02}/{m:02}/{y}")
 }
@@ -191,7 +202,9 @@ const MONTHS: [&str; 12] = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ag
 
 /// Teclas com a régua aberta: ← → pulam de evento em evento. Devolve se usou alguma.
 pub(super) fn keys(ui: &egui::Ui, st: &mut SkyState, l: &Line) -> bool {
-    let Some(c) = st.chrono.as_mut() else { return false };
+    // Onde a régua é do arranjo, com alguém escolhido as setas passam de pessoa em pessoa.
+    let taken = st.mode.dated() && st.sel.is_some();
+    let Some(c) = st.chrono.as_mut().filter(|_| !taken) else { return false };
     if !l.has_data() || ui.ctx().text_edit_focused() || st.sys.w > 0.5 {
         return false;
     }
@@ -227,7 +240,10 @@ pub(super) fn births(p: &egui::Painter, l: &Line, t: i64, sc: &feats::Scene) {
 /// A régua, embaixo e no centro. Devolve o retângulo ocupado.
 pub(super) fn panel(ui: &mut egui::Ui, st: &mut SkyState, lib: &Library, l: &Line, area: Rect) -> Option<Rect> {
     let reduced = theme::reduced(ui.ctx());
-    let k = if reduced { if st.chrono.is_some() { 1.0 } else { 0.0 } } else { ui.ctx().animate_bool_with_time(egui::Id::unique("sky_chrono_k"), st.chrono.is_some(), crate::motion::SETTLE) };
+    let mode = st.mode;
+    // Em Convocações a régua é a da conta: sem histórico não há o que tocar.
+    let on = st.chrono.is_some() && st.sys.w < 0.5 && (mode != Mode::Summit || !l.pulls.is_empty());
+    let k = if reduced { if on { 1.0 } else { 0.0 } } else { ui.ctx().animate_bool_with_time(egui::Id::unique("sky_chrono_k"), on, crate::motion::SETTLE) };
     let last_id = egui::Id::unique("sky_chrono_last");
     if let Some(c) = st.chrono {
         ui.ctx().data_mut(|d| d.insert_temp(last_id, c));
@@ -235,7 +251,7 @@ pub(super) fn panel(ui: &mut egui::Ui, st: &mut SkyState, lib: &Library, l: &Lin
     if k <= 0.001 {
         return None;
     }
-    let live = st.chrono.is_some();
+    let live = on;
     let mut ghost = ui.ctx().data(|d| d.get_temp::<Chrono>(last_id)).unwrap_or(Chrono { t: l.t1 as f64, playing: false });
     let c = st.chrono.as_mut().unwrap_or(&mut ghost);
     let e = ease_out(k);
@@ -249,16 +265,27 @@ pub(super) fn panel(ui: &mut egui::Ui, st: &mut SkyState, lib: &Library, l: &Lin
     p.multiply_opacity(e);
     p.rect(r, 14.0, with_alpha(theme::hex_color("#0B0D14").unwrap_or(BASE), 0.93), Stroke::new(1.0, with_alpha(LINE_STRONG, 0.8)), egui::StrokeKind::Inside);
     let x = r.left() + 16.0;
-    p.text(pos2(x, r.top() + 14.0), Align2::LEFT_CENTER, "MÁQUINA DO TEMPO", FontId::new(FS_LABEL - 1.0, theme::strong()), FAINT);
-    // Fechar (volta para hoje).
-    let cb = Rect::from_center_size(pos2(r.right() - 18.0, r.top() + 14.0), Vec2::splat(20.0));
-    let cresp = ui.interact(cb, egui::Id::unique("sky_chrono_close"), Sense::click());
-    let ch = ui.ctx().animate_bool_with_time(cresp.id, cresp.hovered(), crate::motion::QUICK);
-    p.circle_filled(cb.center(), 10.0, with_alpha(STAR, 0.04 + 0.1 * ch));
-    theme::paint_icon(&p, cb.center(), theme::icon::X, FS_LABEL - 1.0, mix(MUTED, STAR, ch));
-    if action_tip(cresp, "Voltar para hoje", Some("Esc")).clicked() && live {
-        st.chrono = None;
-        return Some(r);
+    let small = r.width() < 440.0;
+    if !small {
+        let title = match mode {
+            Mode::Timeline => "Versões do jogo",
+            Mode::Summit => "Suas convocações",
+            _ => "Máquina do tempo",
+        };
+        p.text(pos2(x, r.top() + 14.0), Align2::LEFT_CENTER, title, FontId::new(FS_LABEL, theme::strong()), MUTED);
+    }
+    // Fechar (volta para hoje). Onde a régua é do arranjo ela não fecha: só há o que desfazer longe de hoje.
+    let closes = !mode.dated() || !c.is_today();
+    if closes {
+        let cb = Rect::from_center_size(pos2(r.right() - 18.0, r.top() + 14.0), Vec2::splat(20.0));
+        let cresp = ui.interact(cb, egui::Id::unique("sky_chrono_close"), Sense::click());
+        let ch = ui.ctx().animate_bool_with_time(cresp.id, cresp.hovered(), crate::motion::QUICK);
+        p.circle_filled(cb.center(), 10.0, with_alpha(STAR, 0.04 + 0.1 * ch));
+        theme::paint_icon(&p, cb.center(), theme::icon::X, FS_LABEL - 1.0, mix(MUTED, STAR, ch));
+        if action_tip(cresp, "Voltar para hoje", Some("Esc")).clicked() && live {
+            st.go_today();
+            return Some(r);
+        }
     }
     if k < 1.0 {
         ui.ctx().request_repaint();
@@ -267,7 +294,9 @@ pub(super) fn panel(ui: &mut egui::Ui, st: &mut SkyState, lib: &Library, l: &Lin
         p.text(pos2(x, r.top() + 48.0), Align2::LEFT_CENTER, "Sem datas para voltar: baixe a agenda de banners (Convocações) ou importe o histórico.", FontId::proportional(FS_LABEL), MUTED);
         return Some(r);
     }
-    let (t0, t1) = (l.t0 as f64, l.t1 as f64);
+    // A régua da conta começa no primeiro tiro dela.
+    let start = if mode == Mode::Summit { l.pulls.first().copied().unwrap_or(l.t0).clamp(l.t0, l.t1 - DAY) } else { l.t0 };
+    let (t0, t1) = (start as f64, l.t1 as f64);
     c.t = c.t.clamp(t0, t1);
     if c.playing {
         c.t += dt * (t1 - t0) / PLAY_S;
@@ -279,15 +308,18 @@ pub(super) fn panel(ui: &mut egui::Ui, st: &mut SkyState, lib: &Library, l: &Lin
     }
     let t = c.t as i64;
     // Data e o resumo do céu naquele dia.
-    let born = lib.resonators.len() - absent(l, t).len();
-    let mut head = format!("{}  ·  {} no céu", date_txt(t), super::plural(born, "estrela", "estrelas"));
-    if !l.first_pull.is_empty() {
-        head.push_str(&format!("  ·  você tinha {}", l.first_pull.values().filter(|a| **a <= t).count()));
+    let day = if t >= l.t1 - DAY { "hoje".to_string() } else { date_txt(t) };
+    let had = l.first_pull.values().filter(|a| **a <= t).count();
+    let mut head = if mode == Mode::Summit {
+        format!("{day}  ·  {}", super::plural(l.pulls.iter().filter(|a| **a <= t).count(), "tiro", "tiros"))
+    } else {
+        format!("{day}  ·  {} no céu", super::plural(lib.resonators.len() - absent(l, t).len(), "estrela", "estrelas"))
+    };
+    if had > 0 && !small {
+        head.push_str(&format!("  ·  você tinha {had}"));
     }
-    if t >= l.t1 - DAY {
-        head.push_str("  ·  hoje");
-    }
-    p.text(pos2(r.right() - 36.0, r.top() + 14.0), Align2::RIGHT_CENTER, head, FontId::monospace(FS_LABEL - 1.0), TEXT);
+    let hx = if small { x } else { r.right() - if closes { 36.0 } else { 20.0 } };
+    p.text(pos2(hx, r.top() + 14.0), if small { Align2::LEFT_CENTER } else { Align2::RIGHT_CENTER }, head, FontId::proportional(FS_LABEL), TEXT);
     // ▶ / ❚❚
     let b = Rect::from_center_size(pos2(x + 14.0, r.top() + 50.0), Vec2::splat(28.0));
     let bresp = ui.interact(b, egui::Id::unique("sky_chrono_play"), Sense::click());
@@ -306,14 +338,14 @@ pub(super) fn panel(ui: &mut egui::Ui, st: &mut SkyState, lib: &Library, l: &Lin
     let tresp = ui.interact(track.expand2(vec2(6.0, 6.0)), egui::Id::unique("sky_chrono_track"), Sense::click_and_drag());
     let ptr = tresp.hover_pos();
     // Meses: um traço por mês, o nome nos que cabem.
-    let (mut y, mut m, _) = ymd(l.t0);
+    let (mut y, mut m, _) = ymd(start);
     let mut last_lbl = f32::MIN;
     loop {
         let ts = feats::civil_days(y, m, 1) * DAY;
         if ts > l.t1 {
             break;
         }
-        if ts >= l.t0 {
+        if ts >= start {
             let qx = xs(ts);
             p.vline(qx, track.top() + 20.0..=track.bottom(), Stroke::new(1.0, with_alpha(LINE, 0.8)));
             if qx - last_lbl > 34.0 {
@@ -332,7 +364,7 @@ pub(super) fn panel(ui: &mut egui::Ui, st: &mut SkyState, lib: &Library, l: &Lin
     let lane = track.top()..=track.top() + 12.0;
     let mut band_hit: Option<&Band> = None;
     for bd in &l.bands {
-        let (a, z) = (xs(bd.start.max(l.t0)), xs(bd.end.min(l.t1)));
+        let (a, z) = (xs(bd.start.max(start)), xs(bd.end.min(l.t1)));
         if z <= a {
             continue;
         }
@@ -363,7 +395,7 @@ pub(super) fn panel(ui: &mut egui::Ui, st: &mut SkyState, lib: &Library, l: &Lin
         }
     }
     // Retratos do meta.
-    for s in &l.shots {
+    for s in l.shots.iter().filter(|s| **s >= start) {
         let q = pos2(xs(*s), track.top() + 17.0);
         p.add(egui::Shape::convex_polygon(vec![q + vec2(0.0, -3.0), q + vec2(3.0, 0.0), q + vec2(0.0, 3.0), q + vec2(-3.0, 0.0)], with_alpha(SYN, if *s <= t { 0.9 } else { 0.35 }), Stroke::NONE));
     }
@@ -375,7 +407,7 @@ pub(super) fn panel(ui: &mut egui::Ui, st: &mut SkyState, lib: &Library, l: &Lin
     // Clique numa faixa pula para o começo dela; no resto do trilho, arrastar move a data.
     if tresp.clicked() {
         if let Some(bd) = band_hit {
-            c.t = bd.start.max(l.t0) as f64;
+            c.t = bd.start.max(start) as f64;
             c.playing = false;
         }
     }

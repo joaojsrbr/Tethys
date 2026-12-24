@@ -25,7 +25,7 @@ pub(super) fn quiet(ui: &egui::Ui, st: &SkyState, area: Rect, now: f64) -> f32 {
         || st.details
         || st.sugg_open
         || !st.query.is_empty()
-        || st.chrono.is_some()
+        || st.past().is_some()
         || st.tour.is_some()
         || st.game.is_some()
         || st.astro.is_some()
