@@ -147,7 +147,7 @@ fn echo_filters(ui: &mut egui::Ui, cx: &Ctx, env: &Env, d: &Draft, sh: &mut Shee
 
 /// Uma grade de ecos. Devolve o escolhido.
 #[allow(clippy::too_many_arguments)]
-fn echo_grid(ui: &mut egui::Ui, cx: &Ctx, env: &Env, d: &Draft, i: usize, list: &[&Echo], guide_echo: Option<u32>, free: Option<i64>, keys: &mut ListKeys) -> Option<u32> {
+fn echo_grid(ui: &mut egui::Ui, grid: &str, cx: &Ctx, env: &Env, d: &Draft, i: usize, list: &[&Echo], guide_echo: Option<u32>, free: Option<i64>, keys: &mut ListKeys) -> Option<u32> {
     let w = fill_width(ui.available_width(), 136.0, S2);
     let mut out = None;
     ui.horizontal_wrapped(|ui| {
@@ -160,8 +160,9 @@ fn echo_grid(ui: &mut egui::Ui, cx: &Ctx, env: &Env, d: &Draft, i: usize, list: 
             // Arte + nome + linha de classe/sonatas, com a mesma margem em cima e embaixo.
             let side = (w - 20.0).min(118.0);
             let (rect, _) = ui.allocate_exact_size(vec2(w, 10.0 + side + 8.0 + 26.0 + 19.0), Sense::hover());
-            // Id da grade + eco: o mesmo eco aparece em "Sugeridos" e no grupo do custo dele.
-            let resp = ui.interact(rect, ui.scope_id().with(("builds_tile", e.id)), Sense::click());
+            // Id da grade + eco: o mesmo eco aparece em "Sugeridos" e no grupo do custo dele, e as
+            // duas grades dividem o `scope_id`. Com id repetido, só o último recebe o clique.
+            let resp = ui.interact(rect, ui.scope_id().with(("builds_tile", grid, e.id)), Sense::click());
             keys.item(ui, e.id, &resp);
             if !ui.is_rect_visible(rect) {
                 continue;
@@ -232,13 +233,13 @@ fn echo_results(ui: &mut egui::Ui, cx: &Ctx, st: &mut BuildsState, env: &Env, d:
         if !sug.is_empty() {
             let aside = piece.and_then(|s| env.lib.sonata(s)).map_or(String::new(), |s| format!("o do guia e os de {} no custo {planned}", loc(&s.name)));
             group_label(ui, "Sugeridos para esta peça", &aside);
-            pick = pick.or(echo_grid(ui, cx, env, d, i, &sug, guide_echo, free, keys));
+            pick = pick.or(echo_grid(ui, "sugeridos", cx, env, d, i, &sug, guide_echo, free, keys));
         }
         for c in [4u8, 3, 1] {
             let mut v: Vec<&Echo> = env.pool.iter().copied().filter(|e| draft::echo_cost(e) == c).collect();
             sort(&mut v);
             group_label(ui, &format!("Custo {c}"), &plural(v.len(), "eco", "ecos"));
-            pick = pick.or(echo_grid(ui, cx, env, d, i, &v, guide_echo, free, keys));
+            pick = pick.or(echo_grid(ui, "todos", cx, env, d, i, &v, guide_echo, free, keys));
         }
     } else {
         let mut v: Vec<&Echo> = env.pool.iter().copied().filter(|e| echo_matches(env, sh, e)).collect();
@@ -249,7 +250,7 @@ fn echo_results(ui: &mut egui::Ui, cx: &Ctx, st: &mut BuildsState, env: &Env, d:
             sh.cost = None;
             sh.sonata = None;
         }
-        pick = echo_grid(ui, cx, env, d, i, &v, guide_echo, free, keys);
+        pick = echo_grid(ui, "todos", cx, env, d, i, &v, guide_echo, free, keys);
     }
     match pick {
         Some(id) => {
