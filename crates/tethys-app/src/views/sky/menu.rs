@@ -21,7 +21,7 @@ enum Do {
     Orbit,
     Card,
     Link,
-    Cinema,
+    Rest,
     Keys,
 }
 
@@ -64,10 +64,8 @@ fn rows(st: &SkyState, d: &feats::Data, compact: bool) -> Vec<Option<Row>> {
     if cfg!(target_arch = "wasm32") {
         out.push(row(Do::Link, icon::LINK, "Copiar link", "Arranjo, lente e quem está em foco", None, false));
     }
+    out.push(row(Do::Rest, icon::CLAPPERBOARD, "Descanso", "O céu sem controles, indo de pessoa em pessoa. Começa sozinho depois de dois minutos parado", Some("C"), false));
     if !compact {
-        if plain {
-            out.push(row(Do::Cinema, icon::CLAPPERBOARD, "Cinema", "O céu sem controles. Começa sozinho depois de dois minutos parado", Some("C"), false));
-        }
         out.push(row(Do::Keys, icon::KEYBOARD, "Atalhos no rodapé", "A lista inteira de teclas", Some("?"), st.hints_pin));
     }
     out
@@ -165,7 +163,7 @@ fn run(ctx: &egui::Context, lib: &Library, st: &mut SkyState, area: Rect, a: Do,
             ctx.copy_text(link::url(st));
             st.feats.toast = Some(("Link do céu copiado".into(), now));
         }
-        Do::Cinema => cinema::start(st, now, false),
+        Do::Rest => rest::start(st, now, false),
         Do::Keys => st.hints_pin = !st.hints_pin,
     }
 }

@@ -1,13 +1,13 @@
 //! A poeira do Céu na GPU, em dois desenhos:
 //!
-//! - **Figura** ([`figure`]): cada grão lê um ponto de uma imagem e viaja da estrela até o lugar dele
-//!   nela, do jeito do elemento. No fim a imagem de verdade aparece por baixo, e a borda dela continua
-//!   se desfazendo, para o corte da arte não se notar.
-//! - **Enxame** ([`swarm`]): poeira solta em volta de pontos do céu (rastros, climas, trocas).
+//! - **Emblema** ([`emblems`]): cada grão lê um ponto do emblema de uma região e viaja da estrela-guia até
+//!   o lugar dele, onde fica cintilando.
+//! - **Enxame** ([`swarm`]): poeira solta em volta de pontos do céu, do jeito de cada elemento (os climas,
+//!   os rastros da Galáxia).
 //!
 //! A placa calcula cada grão sozinha a partir do número dele: nada é guardado entre os quadros, e o
 //! processador só manda uma dúzia de números. Se o shader não compilar, só a poeira some (`ready()`
-//! vira falso e quem chama mostra a imagem com uma transição simples).
+//! vira falso, e o emblema fica no desenho de sempre).
 
 use super::{bytes, compile, log_err, rgba};
 use eframe::egui_glow;
@@ -61,29 +61,19 @@ impl Kind {
     }
 }
 
-/// Uma imagem feita de poeira.
+/// Um emblema feito de poeira.
 #[derive(Clone, Copy)]
-pub struct Figure {
+pub struct Emblem {
     pub texture: egui::TextureId,
     /// Onde a imagem inteira cai, em pontos.
     pub rect: Rect,
     /// De onde a poeira sai e para onde ela volta.
     pub star: Pos2,
     pub color: Color32,
-    pub kind: Kind,
-    /// 0 = tudo na estrela; 1 = a imagem formada.
+    /// 0 = tudo na estrela; 1 = o emblema formado.
     pub k: f32,
     pub alpha: f32,
-    /// Quanto da borda se desfaz (1 = bordas em poeira; 0 = a imagem crua, até o corte).
-    pub soft: f32,
-    /// Quanto da largura a borda da esquerda leva para se acender (0–1).
-    pub left: f32,
-    /// Onde a cena acaba embaixo: a altura em que nada mais aparece e quanto antes começa a sumir.
-    pub floor: Option<(f32, f32)>,
-    /// Verdadeiro: a imagem é só um contorno (emblemas); os grãos ficam na cor, miúdos e cintilando, e
-    /// a imagem em si nunca aparece. Falso: arte colorida.
-    pub stencil: bool,
-    /// Giro da imagem em volta do meio (rad); só com `stencil`.
+    /// Giro da imagem em volta do meio (rad).
     pub turn: f32,
     /// Grãos da imagem inteira.
     pub grains: u32,
@@ -101,12 +91,12 @@ pub struct Host {
     pub kind: Kind,
 }
 
-/// As figuras, para `painter.add`, numa chamada só. `rect` é a área da tela em que podem aparecer.
-pub fn figures(rect: Rect, all: Vec<Figure>) -> egui::Shape {
+/// Os emblemas, para `painter.add`, numa chamada só. `rect` é a área da tela em que podem aparecer.
+pub fn emblems(rect: Rect, all: Vec<Emblem>) -> egui::Shape {
     shape(rect, move |d, gl, painter| {
         for f in &all {
             if let Some(tex) = painter.texture(f.texture) {
-                unsafe { d.figure(gl, rect, f, tex) }
+                unsafe { d.emblem(gl, rect, f, tex) }
             }
         }
     })
@@ -146,8 +136,7 @@ fn shape(rect: Rect, f: impl Fn(&Dust, &glow::Context, &egui_glow::Painter) + Se
 }
 
 struct Dust {
-    grains: glow::Program,
-    image: glow::Program,
+    emblem: glow::Program,
     swarm: glow::Program,
     vao: glow::VertexArray,
     quad: glow::Buffer,
@@ -160,8 +149,8 @@ float rnd(uint n) { return float(mixed(n) >> 8u) / 16777216.0; }
 const float PI = 3.14159265;
 ";
 
-/// Grãos da imagem. `u_edge` = 1 desenha só os que se soltam da borda da imagem já formada.
-const GRAIN_VS: &str = "
+/// Os grãos do emblema.
+const EMBLEM_VS: &str = "
 ATTR vec2 a_corner;
 VARY vec2 v_c;
 VARY vec4 v_col;
@@ -169,134 +158,40 @@ VARY float v_cut;
 uniform sampler2D u_tex;
 uniform vec4 u_rect;
 uniform vec2 u_star;
-uniform vec3 u_el;
+uniform vec3 u_ink;
 uniform vec2 u_grid;
+uniform vec2 u_turn;
 uniform float u_k;
 uniform float u_t;
-uniform float u_image;
 uniform float u_alpha;
-uniform float u_kind;
-uniform float u_edge;
-uniform float u_stencil;
-uniform vec2 u_turn;
-uniform vec2 u_floor;
 void main() {
     uint n = uint(gl_InstanceID);
     float f = float(gl_InstanceID);
     float a = rnd(n), b = rnd(n + 1000003u), c = rnd(n + 2000029u);
-    int kind = int(u_kind + 0.5);
     vec2 size = u_rect.zw;
-    vec2 uv;
-    if (u_edge > 0.5) {
-        // Metade embaixo, o resto dos lados: onde a arte acaba.
-        uv = c < 0.55 ? vec2(0.12 + 0.76 * a, 0.70 + 0.26 * b) : vec2(c < 0.775 ? 0.03 + 0.16 * a : 0.81 + 0.16 * a, 0.22 + 0.62 * b);
-    } else {
-        vec2 cell = vec2(mod(f, u_grid.x), floor(f / u_grid.x));
-        uv = (cell + 0.5 + (vec2(a, b) - 0.5) * 1.3) / u_grid;
-    }
+    vec2 cell = vec2(mod(f, u_grid.x), floor(f / u_grid.x));
+    vec2 uv = (cell + 0.5 + (vec2(a, b) - 0.5) * 1.3) / u_grid;
     vec4 px = textureLod(u_tex, uv, 0.0);
     v_c = a_corner;
-    v_cut = kind == 1 ? 1.0 : 0.0;
+    v_cut = 0.0;
     if (px.a < 0.05) { v_col = vec4(0.0); gl_Position = vec4(2.0, 2.0, 0.0, 1.0); return; }
-    vec3 ink = px.rgb / px.a;
-    float lum = dot(ink, vec3(0.3, 0.59, 0.11));
-    vec2 dst = u_rect.xy + uv * size;
-    vec2 mid = u_rect.xy + vec2(0.5, 0.45) * size;
-    if (u_stencil > 0.5) {
-        vec2 o = (uv - 0.5) * size;
-        dst = u_rect.xy + 0.5 * size + vec2(u_turn.x * o.x - u_turn.y * o.y, u_turn.y * o.x + u_turn.x * o.y);
-    }
+    vec2 o = (uv - 0.5) * size;
+    vec2 dst = u_rect.xy + 0.5 * size + vec2(u_turn.x * o.x - u_turn.y * o.y, u_turn.y * o.x + u_turn.x * o.y);
 
-    // Ordem de chegada: cada elemento monta a figura por um lado.
-    float turn = 1.0 - uv.y;
-    if (kind == 1) { turn = 1.0 - uv.y; }
-    else if (kind == 3) { turn = rnd(uint(floor(uv.x * 9.0)) + 31u * uint(floor(uv.y * 13.0)) + 77u); }
-    else if (kind == 4) { turn = 1.0 - uv.y * 0.8; }
-    else if (kind == 5) { turn = uv.y; }
-    else if (kind == 6) { turn = 1.0 - clamp(length((uv - vec2(0.5, 0.45)) * vec2(1.6, 1.2)), 0.0, 1.0); }
-    float e = clamp((u_k - turn * 0.34 - c * 0.24) / 0.42, 0.0, 1.0);
-    float live = u_edge > 0.5 ? 1.0 : smoothstep(0.0, 0.12, e);
+    // O emblema se monta de baixo para cima.
+    float e = clamp((u_k - (1.0 - uv.y) * 0.34 - c * 0.24) / 0.42, 0.0, 1.0);
+    float al = smoothstep(0.0, 0.12, e) * smoothstep(0.05, 0.4, px.a) * u_alpha;
     e = e * e * (3.0 - 2.0 * e);
-    float air = sin(e * PI);
     vec2 src = u_star + (vec2(a, c) - 0.5) * 26.0;
     vec2 way = dst - src;
-    vec2 p = mix(src, dst, e);
-    vec2 axis = vec2(1.0, 0.0);
-    vec2 grow = vec2(1.0);
-    float hot = 0.0;
-    if (kind == 1) {
-        p += vec2(sin(u_t * 0.9 + f * 0.7) * 26.0, -size.y * (0.30 + 0.45 * b)) * air;
-        float r = c * PI + (1.0 - e) * (2.0 + 3.0 * a) + u_t * 0.3 * a;
-        axis = vec2(cos(r), sin(r));
-        grow = vec2(1.0 + 0.6 * air, 1.0);
-    } else if (kind == 2) {
-        p += vec2(sin(u_t * 2.1 + f) * 22.0 * (0.3 + a), size.y * (0.22 + 0.36 * b)) * air;
-        hot = air * (0.5 + 0.5 * sin(u_t * 9.0 + f * 1.7));
-        axis = vec2(0.0, 1.0);
-        grow = vec2(1.0 + 1.2 * air, 1.0);
-    } else if (kind == 3) {
-        float hops = 5.0;
-        float q = e * hops;
-        float hop = (floor(q) + smoothstep(0.55, 1.0, fract(q))) / hops;
-        vec2 side = normalize(vec2(-way.y, way.x) + 0.001);
-        float kick = rnd(uint(floor(q)) * 7919u + uint(floor(turn * 97.0)) * 104729u) - 0.5;
-        p = mix(src, dst, hop) + side * kick * length(way) * 0.42 * sin(hop * PI);
-        hot = air * step(0.55, fract(q));
-        axis = normalize(way + 0.001);
-        grow = vec2(1.0 + 5.0 * hot, 1.0);
-    } else if (kind == 4) {
-        float th = (1.0 - e) * (5.0 + 3.0 * c) + a * 0.6;
-        p = mix(mix(src, mid, smoothstep(0.0, 0.5, e)), dst, e) + vec2(cos(th), sin(th) * 0.34) * size.x * (0.35 + 0.35 * b) * air;
-        axis = normalize(vec2(-sin(th), cos(th) * 0.34));
-        grow = vec2(1.0 + 1.6 * air, 1.0);
-    } else if (kind == 5) {
-        axis = normalize(way + 0.001);
-        grow = vec2(1.0 + 13.0 * air * (0.35 + 0.65 * c), 1.0);
-        hot = air * 0.7;
-    } else if (kind == 6) {
-        vec2 out_ = normalize(dst - mid + (vec2(a, b) - 0.5) * 30.0 + 0.001);
-        vec2 ring = mid + (out_ + vec2(-out_.y, out_.x) * 0.55 * (1.0 - e)) * size.x * (0.62 + 0.25 * c);
-        p = mix(mix(src, ring, smoothstep(0.0, 0.45, e)), dst, smoothstep(0.35, 1.0, e));
-        axis = normalize(dst - ring + 0.001);
-        grow = vec2(1.0 + 2.2 * air, 1.0);
-    } else {
-        p += vec2(-way.y, way.x) * 0.16 * air * (b - 0.3);
-    }
+    vec2 p = mix(src, dst, e) + vec2(-way.y, way.x) * 0.16 * sin(e * PI) * (b - 0.3);
     p += vec2(sin(u_t * 0.7 + f * 0.13), cos(u_t * 0.6 + f * 0.21)) * (0.35 + 1.6 * (1.0 - e));
 
-    float look = smoothstep(0.45, 1.0, e);
-    float al = live;
-    if (u_edge > 0.5) {
-        // Solta-se da borda, no sentido do elemento, e renasce.
-        float ph = fract(u_t * (0.10 + 0.10 * a) + b * 7.0);
-        vec2 away = vec2(uv.x - 0.5, 0.25);
-        if (kind == 1) { away = vec2(0.10 * sin(u_t + f), 1.0); }
-        else if (kind == 2) { away = vec2(0.18 * sin(u_t * 1.7 + f), -1.0); }
-        else if (kind == 3) { ph = floor(ph * 6.0) / 6.0; away = vec2(a - 0.5, c - 0.5) * 1.6; hot = 0.6; }
-        else if (kind == 4) { float th = u_t * 0.6 + f; away = vec2(cos(th), 0.4 * sin(th)); }
-        else if (kind == 5) { away = normalize(uv - vec2(0.5, 0.45)); axis = away; grow = vec2(4.0, 1.0); }
-        else if (kind == 6) { ph = 1.0 - ph; away = normalize(uv - vec2(0.5, 0.45)); }
-        p = dst + away * ph * size.y * 0.085;
-        al = sin(ph * PI) * smoothstep(0.55, 1.0, u_k) * (0.35 + 0.5 * c);
-        look = 0.35;
-    } else {
-        al *= mix(1.0, step(0.985, c) * 0.5, u_image);
-    }
-    vec3 col = mix(u_el * (0.55 + 0.6 * c), u_stencil > 0.5 ? u_el : ink * 1.12 + 0.02, look);
-    col = mix(col, vec3(1.0), hot * 0.55);
-    al *= smoothstep(0.05, 0.4, px.a) * u_alpha * (1.0 - smoothstep(u_floor.x - u_floor.y, u_floor.x, p.y));
-    float cover = u_stencil > 0.5 || u_edge > 0.5 ? 0.0 : look * 0.85;
-    v_col = vec4(col * al, al * cover);
-    float s = size.y / u_grid.y * (0.62 + 0.42 * lum) * mix(0.75, 1.0, e);
-    if (u_edge > 0.5) { s = 0.7 + 1.1 * c * c; }
-    if (u_stencil > 0.5) {
-        // Emblema: grãos miúdos, cada um cintilando no seu ritmo; uns poucos brilham mais.
-        s = 0.55 + 0.9 * c * c * c;
-        v_col *= 0.45 + 0.55 * sin(u_t * (0.8 + 1.7 * a) + f) + 0.9 * step(0.97, b);
-        v_col = max(v_col, vec4(0.0));
-    }
-    vec2 q = axis * a_corner.x * s * grow.x + vec2(-axis.y, axis.x) * a_corner.y * s * grow.y;
-    gl_Position = to_ndc(p + q);
+    // Grãos miúdos, cada um cintilando no seu ritmo; uns poucos brilham mais.
+    vec3 col = mix(u_ink * (0.55 + 0.6 * c), u_ink, smoothstep(0.45, 1.0, e));
+    float shine = 0.45 + 0.55 * sin(u_t * (0.8 + 1.7 * a) + f) + 0.9 * step(0.97, b);
+    v_col = vec4(col * al * max(shine, 0.0), 0.0);
+    gl_Position = to_ndc(p + a_corner * (0.55 + 0.9 * c * c * c));
 }
 ";
 
@@ -310,46 +205,6 @@ void main() {
     float k = 1.0 - smoothstep(0.55, 1.0, d);
     if (k <= 0.0) { discard; }
     o_color = v_col * k;
-}
-";
-
-const IMAGE_VS: &str = "
-ATTR vec2 a_corner;
-VARY vec2 v_uv;
-VARY float v_y;
-uniform vec4 u_rect;
-void main() {
-    v_uv = a_corner * 0.5 + 0.5;
-    v_y = u_rect.y + v_uv.y * u_rect.w;
-    gl_Position = to_ndc(u_rect.xy + v_uv * u_rect.zw);
-}
-";
-
-/// A imagem de verdade: aparece por um ruído fino, como poeira que assenta, e se desfaz embaixo e dos
-/// lados.
-const IMAGE_FS: &str = "
-VARY vec2 v_uv;
-VARY float v_y;
-uniform float u_left;
-uniform vec2 u_floor;
-uniform sampler2D u_tex;
-uniform float u_show;
-uniform float u_alpha;
-uniform float u_soft;
-float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-float noise(vec2 p) {
-    vec2 i = floor(p); vec2 f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
-}
-void main() {
-    vec4 c = texture(u_tex, v_uv);
-    float n = noise(v_uv * vec2(46.0, 63.0)) * 0.6 + noise(v_uv * vec2(150.0, 206.0)) * 0.4;
-    float w = (n - 0.5) * 0.16;
-    float fade = (1.0 - smoothstep(0.74, 0.98, v_uv.y + w)) * smoothstep(0.0, u_left, v_uv.x + w * 0.5) * (1.0 - smoothstep(0.90, 1.0, v_uv.x + w * 0.5)) * smoothstep(0.0, 0.035, v_uv.y);
-    float show = smoothstep(n * 0.7, n * 0.7 + 0.3, u_show);
-    float k = mix(1.0, fade, u_soft) * show * u_alpha * (1.0 - smoothstep(u_floor.x - u_floor.y, u_floor.x, v_y));
-    o_color = c * k;
 }
 ";
 
@@ -446,15 +301,14 @@ impl Dust {
                 return Err(format!("GLSL antigo ({v:?})"));
             }
             let vs = |s: &str| format!("{RANDOM}{s}");
-            let grains = compile(gl, v, &vs(GRAIN_VS), GRAIN_FS, &["a_corner"])?;
-            let image = compile(gl, v, IMAGE_VS, IMAGE_FS, &["a_corner"])?;
+            let emblem = compile(gl, v, &vs(EMBLEM_VS), GRAIN_FS, &["a_corner"])?;
             let swarm = compile(gl, v, &vs(SWARM_VS), GRAIN_FS, &["a_corner"])?;
             let vao = gl.create_vertex_array()?;
             let quad = gl.create_buffer()?;
             gl.bind_buffer(glow::ARRAY_BUFFER, Some(quad));
             gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, &bytes(&[-1.0, -1.0, 1.0, -1.0, -1.0, 1.0, 1.0, 1.0]), glow::STATIC_DRAW);
             gl.bind_buffer(glow::ARRAY_BUFFER, None);
-            Ok(Self { grains, image, swarm, vao, quad })
+            Ok(Self { emblem, swarm, vao, quad })
         }
     }
 
@@ -478,52 +332,26 @@ impl Dust {
         }
     }
 
-    unsafe fn figure(&self, gl: &glow::Context, rect: Rect, f: &Figure, tex: glow::Texture) {
-        // A imagem só entra quando os grãos já estão quase todos no lugar.
-        let show = if f.stencil { 0.0 } else { ((f.k - 0.70) / 0.30).clamp(0.0, 1.0) };
+    unsafe fn emblem(&self, gl: &glow::Context, rect: Rect, f: &Emblem, tex: glow::Texture) {
         let [r, g, b, _] = rgba(f.color.to_opaque());
+        let rows = (f.grains.max(64) as f32 * f.rect.height() / f.rect.width().max(1.0)).sqrt().max(1.0).round();
+        let cols = (f.grains as f32 / rows).max(1.0).round();
         unsafe {
+            let p = self.emblem;
             gl.active_texture(glow::TEXTURE0);
             gl.bind_texture(glow::TEXTURE_2D, Some(tex));
-            let common = |p: glow::Program| {
-                let at = |n: &str| gl.get_uniform_location(p, n);
-                gl.uniform_1_i32(at("u_tex").as_ref(), 0);
-                gl.uniform_4_f32(at("u_rect").as_ref(), f.rect.min.x, f.rect.min.y, f.rect.width(), f.rect.height());
-                gl.uniform_3_f32(at("u_el").as_ref(), r, g, b);
-                one(gl, p, "u_alpha", f.alpha);
-                one(gl, p, "u_stencil", f32::from(f.stencil));
-                let (end, span) = f.floor.unwrap_or((1e7, 1.0));
-                two(gl, p, "u_floor", Vec2::new(end, span.max(1.0)));
-            };
-            if show > 0.0 {
-                self.begin(gl, self.image, rect);
-                common(self.image);
-                one(gl, self.image, "u_show", show);
-                one(gl, self.image, "u_soft", f.soft);
-                one(gl, self.image, "u_left", f.left.max(0.01));
-                gl.draw_arrays(glow::TRIANGLE_STRIP, 0, 4);
-            }
-            self.begin(gl, self.grains, rect);
-            common(self.grains);
-            let p = self.grains;
-            let rows = (f.grains.max(64) as f32 * f.rect.height() / f.rect.width().max(1.0)).sqrt().max(1.0).round();
-            let cols = (f.grains as f32 / rows).max(1.0).round();
+            self.begin(gl, p, rect);
+            let at = |n: &str| gl.get_uniform_location(p, n);
+            gl.uniform_1_i32(at("u_tex").as_ref(), 0);
+            gl.uniform_4_f32(at("u_rect").as_ref(), f.rect.min.x, f.rect.min.y, f.rect.width(), f.rect.height());
+            gl.uniform_3_f32(at("u_ink").as_ref(), r, g, b);
+            two(gl, p, "u_star", f.star.to_vec2());
             two(gl, p, "u_grid", Vec2::new(cols, rows));
             two(gl, p, "u_turn", Vec2::angled(f.turn));
-            two(gl, p, "u_star", f.star.to_vec2());
             one(gl, p, "u_k", f.k);
             one(gl, p, "u_t", f.t);
-            one(gl, p, "u_image", show * show);
-            one(gl, p, "u_kind", f.kind as u8 as f32);
-            one(gl, p, "u_edge", 0.0);
-            if show < 1.0 {
-                gl.draw_arrays_instanced(glow::TRIANGLE_STRIP, 0, 4, (cols * rows) as i32);
-            }
-            if f.k > 0.55 && f.soft > 0.0 {
-                one(gl, p, "u_edge", 1.0);
-                one(gl, p, "u_alpha", f.alpha * f.soft);
-                gl.draw_arrays_instanced(glow::TRIANGLE_STRIP, 0, 4, (f.grains / 14).clamp(300, 2600) as i32);
-            }
+            one(gl, p, "u_alpha", f.alpha);
+            gl.draw_arrays_instanced(glow::TRIANGLE_STRIP, 0, 4, (cols * rows) as i32);
             self.end(gl);
         }
     }

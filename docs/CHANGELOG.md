@@ -19,9 +19,10 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 - **Elementos:** cada elemento virou um clima, com cristais caindo, brasas subindo, raios ou redemoinho atrás do grupo. Quem aparece em mais guias fica no meio.
 - **Convocações:** cada 5★ que você tirou sobe do chão, na ordem em que veio. Quanto menos tiros custou, mais alto fica. O 50/50 perdido se liga ao garantido que veio depois, e o ▶ refaz tudo tiro a tiro. Sem histórico importado, a tela diz como importar.
 - **Troca de arranjo:** cada pessoa vira luz, atravessa o céu e volta a ter rosto quando chega.
+- **Descanso:** depois de 2 minutos parado, os controles somem e o Céu vai de pessoa em pessoa, dizendo por que cada uma está ali. Vale em todos os arranjos e no celular. Um gesto devolve a câmera, a data e quem estava em foco. Também abre pelo menu do Céu ou com a tecla **C**.
 
 ### Mudado
-- **Controles do Céu:** o trilho da direita e o Observatório da barra lateral saíram. Lentes e camadas ficam no alto, e o resto (passeio, máquina do tempo, minijogos, imagem, cinema) num menu só, ao lado da busca. Com o mouse parado, os controles se recolhem.
+- **Controles do Céu:** o trilho da direita e o Observatório da barra lateral saíram. Lentes e camadas ficam no alto, e o resto (passeio, máquina do tempo, minijogos, imagem, descanso) num menu só, ao lado da busca. Com o mouse parado, os controles se recolhem.
 - **Camadas:** continuam todas lá, agora reunidas num painel. A lente escolhe um conjunto, e você troca o que quiser.
 - **Mini-mapa:** fica no canto e desce quando a barra lateral abre. O botão de fechar a barra fica dentro dela.
 - **Rostos no Céu:** de longe, só a estrela-guia de cada constelação tem rosto. Com o mouse numa constelação, todos aparecem.
@@ -32,10 +33,12 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ### Removido
 - **Céu dividido:** a lente Meus responde à mesma pergunta.
-- **Big Bang e a espiral das Convocações:** o ▶ do Tempo e o arranjo novo de Convocações ficaram no lugar.
+- **Linha do tempo plana e espiral das Convocações:** deram lugar aos arranjos novos. O Big Bang continua no menu e agora toca no túnel do Tempo.
+- **Modo cinema:** virou o Descanso.
 
 ### Corrigido
-- O cinema não aparece mais por cima da barra lateral aberta.
+- O céu não entra mais em descanso com a barra lateral aberta.
+- A etiqueta da estrela cadente não cobre mais os outros nomes do Céu.
 
 ---
 

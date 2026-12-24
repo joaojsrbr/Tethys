@@ -14,6 +14,8 @@
 //! Ninguém fica em cena sem você pedir: soltar alguém, sair do sistema dele ou voltar da ficha fecha o aro
 //! pelo mesmo caminho por onde ele se abriu, e a estrela responde com uma onda.
 //!
+//! No descanso (`rest`) os protagonistas se alternam sozinhos ([`parade`]), num aro maior e sem botões.
+//!
 //! Desligado no menu do Céu, ninguém sai da estrela: fica o retrato pequeno, com o nome.
 //!
 //! Cada aro guarda o quanto já se abriu, e não a hora em que começou: um quadro lento o atrasa em vez de
@@ -55,10 +57,13 @@ pub(super) enum Why {
     Banner(Option<i64>),
     Recent,
     Newest,
+    /// Só no descanso: a estrela-guia de uma constelação, e quem subiu em Convocações.
+    Guide(usize),
+    Climbed,
 }
 
 impl Why {
-    fn text(self) -> String {
+    fn text(self, graph: Option<&Synergy>) -> String {
         let until = |e: Option<i64>| e.map(|e| format!(" até {}", feats::ddmm(e))).unwrap_or_default();
         match self {
             Why::Arrived => "Chegou na sua conta desde a última visita".into(),
@@ -67,6 +72,8 @@ impl Why {
             Why::Banner(e) => format!("Em banner agora{}", until(e)),
             Why::Recent => "A última ficha que você abriu".into(),
             Why::Newest => "A chegada mais recente da biblioteca".into(),
+            Why::Guide(g) => graph.and_then(|x| x.groups.get(g)).map_or_else(String::new, |x| format!("Estrela-guia de {} · {}", x.2, super::plural(x.1.len(), "estrela", "estrelas"))),
+            Why::Climbed => "Veio das suas convocações".into(),
         }
     }
 }
@@ -108,6 +115,60 @@ fn motives(cx: &Ctx, lib: &Library, st: &SkyState, d: &feats::Data, debut: &[u32
         recent: cx.recent.iter().copied().find(known),
         newest: lib.resonators.iter().max_by_key(|r| r.source_order).map(|r| r.id),
     }
+}
+
+/// O que a agenda e a sua conta dizem agora, e quem estreia.
+fn facts(ctx: &egui::Context, cx: &Ctx, lib: &Library) -> (Arc<feats::Data>, Arc<chrono::Line>, Vec<u32>) {
+    let d = feats::data(ctx, cx, lib);
+    let tl = chrono::line(ctx, cx, lib, &d, &meta::history(ctx, cx, lib));
+    let debut = tl.debut(&lib.resonators.iter().map(|r| (r.id, r.source_order, r.rarity)).collect::<Vec<_>>());
+    (d, tl, debut)
+}
+
+/// Todos os que têm um motivo, na ordem em que eles valem, cada um uma vez só.
+fn everyone(m: &Motives) -> Vec<(u32, Why)> {
+    let mut all: Vec<(u32, Why)> = m.arrived.iter().map(|id| (*id, Why::Arrived)).collect();
+    all.extend(m.wished.iter().map(|(id, e)| (*id, Why::Wished(*e))));
+    all.extend(m.debut.iter().map(|id| (*id, Why::Debut)));
+    all.extend(m.banner.iter().map(|(id, e)| (*id, Why::Banner(*e))));
+    all.extend(m.recent.map(|id| (id, Why::Recent)));
+    all.extend(m.newest.map(|id| (id, Why::Newest)));
+    once(all)
+}
+
+/// Cada pessoa uma vez, pelo primeiro motivo dela.
+fn once(mut all: Vec<(u32, Why)>) -> Vec<(u32, Why)> {
+    let mut seen = std::collections::HashSet::new();
+    all.retain(|x| seen.insert(x.0));
+    all
+}
+
+/// Quem se alterna no descanso (`rest`): quem tem um motivo e, depois, a estrela-guia de cada constelação.
+/// No Tempo, da versão de hoje para trás; em Convocações, quem subiu, na ordem em que veio. Só entra quem
+/// está à vista.
+pub(super) fn parade(ctx: &egui::Context, cx: &Ctx, lib: &Library, st: &SkyState) -> Vec<(u32, Why)> {
+    let (d, tl, debut) = facts(ctx, cx, lib);
+    let groups = st.graph.as_ref().map(|g| g.groups.as_slice()).unwrap_or_default();
+    let mode = if st.in_galaxy() { Mode::Synergy } else { st.mode };
+    let mut all = if mode == Mode::Summit {
+        summit::cached(ctx, cx, lib).all.iter().filter(|c| c.first).filter_map(|c| Some((c.id?, Why::Climbed))).collect()
+    } else {
+        let mut v = everyone(&motives(cx, lib, st, &d, &debut));
+        v.extend(groups.iter().enumerate().map(|(g, x)| (x.0, Why::Guide(g))));
+        once(v)
+    };
+    let eaten = |id: u32| groups.iter().any(|x| st.eaten.contains(&x.2) && x.1.contains(&id));
+    all.retain(|(id, _)| there(lib, st, *id) && !eaten(*id));
+    if mode == Mode::Timeline {
+        let rings = tunnel::cached(ctx, &tl, lib);
+        all.sort_by_key(|x| rings.of(x.0).unwrap_or(usize::MAX));
+    }
+    all
+}
+
+/// No céu de agora: não está no buraco negro, nem apagado por um filtro, nem ainda por chegar.
+fn there(lib: &Library, st: &SkyState, id: u32) -> bool {
+    !st.absent.contains(&id) && !st.swallowed.contains(&id) && lib.resonator(id).is_some_and(|r| !st.hidden.contains(&r.element_id) && (st.rarity == 0 || r.rarity == st.rarity))
 }
 
 // ---------------------------------------------------------------------------
@@ -241,6 +302,10 @@ impl Cast {
     pub fn lead(&self) -> Option<u32> {
         self.lead.map(|l| l.0)
     }
+    /// O descanso diz quem é a pessoa da vez (ou que a de agora volta para a estrela).
+    pub fn star(&mut self, who: Option<(u32, Why)>) {
+        self.lead = who;
+    }
     /// Os aros abertos: o de quem está em cena e o que está se fechando.
     pub fn ports(&self) -> impl Iterator<Item = Port> + '_ {
         self.now.iter().chain(&self.old).filter(|f| f.k > 0.0).map(|f| Port { id: f.look.id, r: f.r, room: f.firm * figure::smooth(f.k / 0.6) })
@@ -308,11 +373,9 @@ pub(super) fn update(ui: &egui::Ui, cx: &Ctx, lib: &Library, st: &mut SkyState, 
 
     // --- O protagonista desta visita ---
     let mut first = None;
-    if st.cast.choosing {
+    if st.cast.choosing && st.rest.is_none() {
         st.cast.choosing = false;
-        let d = feats::data(ctx, cx, lib);
-        let tl = chrono::line(ctx, cx, lib, &d, &meta::history(ctx, cx, lib));
-        let debut = tl.debut(&lib.resonators.iter().map(|r| (r.id, r.source_order, r.rarity)).collect::<Vec<_>>());
+        let (d, _, debut) = facts(ctx, cx, lib);
         st.cast.lead = choose(&motives(cx, lib, st, &d, &debut), st.cast.visit).filter(|_| st.cast.on);
         let today = (crate::views::convene::now_unix() / 86_400) as u32;
         let long = st.cast.day != today || st.cast.lead.is_some_and(|l| l.1 == Why::Arrived);
@@ -335,22 +398,28 @@ pub(super) fn update(ui: &egui::Ui, cx: &Ctx, lib: &Library, st: &mut SkyState, 
     let scene = st.alt.w;
     let kin = |id: u32| st.alt.g.zip(st.graph.as_ref()).is_some_and(|(g, gr)| gr.groups.get(g).is_some_and(|x| x.1.contains(&id)));
     let sure = st.sys.id.filter(|_| st.sys.w > 0.0).or(st.sel.filter(|id| scene < 0.5 || kin(*id)));
-    let passing = st.alt.who.filter(|_| scene > 0.0 && sure.is_none());
+    // No descanso o mouse não conta: a vez é de quem ele escolheu.
+    let resting = st.rest.is_some();
+    let passing = st.alt.who.filter(|_| scene > 0.0 && sure.is_none() && !resting);
     // Quem está no buraco negro, ou apagado pelo filtro, não abre aro nenhum.
     // Nem quem o arranjo apagou (no fundo do túnel, ou que ainda não subiu): um aro que ninguém vê ainda
     // empurraria as vizinhas.
     let seen = |id: &u32| st.mode == Mode::Synergy || st.last_look.get(id).is_none_or(|l| l.a > 0.25);
-    let there = |id: &u32| seen(id) && !st.absent.contains(id) && !st.swallowed.contains(id) && lib.resonator(*id).is_some_and(|r| !st.hidden.contains(&r.element_id) && (st.rarity == 0 || r.rarity == st.rarity));
     // Com as estrelas viajando para a Galáxia (ou de volta), o aro espera cada uma chegar.
     let trip = matches!(st.fib.stage, fib::Stage::In(..) | fib::Stage::Out(..));
-    // Em Convocações o quadro é da sua conta: ninguém abre nele sem você escolher.
-    let lead = st.cast.lead().filter(|_| st.mode != Mode::Summit || st.in_galaxy());
-    let want = sure.or(passing).or(lead).filter(|id| st.cast.on && !trip && there(id));
+    // Em Convocações o quadro é da sua conta: ninguém abre nele sem você escolher (no descanso, só quem
+    // subiu).
+    let summit = st.mode == Mode::Summit && !st.in_galaxy();
+    let lead = st.cast.lead().filter(|_| !summit || resting);
+    let want = sure.or(passing).or(lead).filter(|id| st.cast.on && !trip && seen(id) && there(lib, st, *id));
     let firm = f32::from(passing.is_none());
     // Quem só está de passagem se abre com a roda; os outros, com o tempo.
     let top = if passing.is_some() { st.alt.dust() } else { 1.0 };
     let side = area.size().min_elem();
-    st.cast.full = (side * 0.085).clamp(46.0, 92.0) * (1.0 + 0.15 * scene);
+    // No descanso o aro cresce: é para ser visto de longe. (Em Convocações ele cobriria as colunas do lado.)
+    let far = ctx.animate_bool_with_time(egui::Id::unique("sky_rest_ring"), resting && !summit, if reduced { 0.0 } else { 0.9 });
+    let usual = (side * 0.085).clamp(46.0, 92.0) * (1.0 + 0.15 * scene);
+    st.cast.full = usual * (1.0 + 0.4 * figure::smooth(far));
     let new = |look: Look, k: f32, dur: f32| Fig { look, k, up: k, dur, firm, face: 12.0, r: 12.0, at: None, why: None };
     if let Some((id, from)) = st.cast.home.take() {
         // De volta para dentro do sistema: a pessoa já está de pé nele.
@@ -366,7 +435,7 @@ pub(super) fn update(ui: &egui::Ui, cx: &Ctx, lib: &Library, st: &mut SkyState, 
     if st.cast.id() != want {
         let leaving = st.cast.now.take();
         let again = st.cast.old.take_if(|o| Some(o.look.id) == want);
-        st.cast.now = again.or_else(|| want.and_then(look).map(|look| new(look, 0.0, first.unwrap_or(OPEN))));
+        st.cast.now = again.or_else(|| want.and_then(look).map(|look| new(look, 0.0, first.unwrap_or(if resting { OPEN_LONG } else { OPEN }))));
         if let Some(f) = leaving.filter(|f| f.k > 0.0) {
             st.cast.soft = want.is_none() && f.firm > 0.5;
             st.cast.old = Some(f);
@@ -418,7 +487,9 @@ pub(super) fn update(ui: &egui::Ui, cx: &Ctx, lib: &Library, st: &mut SkyState, 
     }
     for f in st.cast.now.iter_mut().chain(&mut st.cast.old) {
         // De passagem, o aro é pouco maior que o retrato: as outras continuam no lugar.
-        let to = egui::lerp(f.face * 1.35..=st.cast.full, figure::smooth(f.firm));
+        // Perto da borda do quadro ele não cresce além do tamanho de sempre.
+        let room = f.at.or_else(|| handoff::star_at(ctx, f.look.id)).map_or(f32::INFINITY, |q| (q.x - area.left()).min(area.right() - q.x) - 16.0);
+        let to = egui::lerp(f.face * 1.35..=st.cast.full.min(room.max(usual)), figure::smooth(f.firm));
         let e = if reduced { 1.0 } else { spring(f.k / 0.55) };
         f.r = (f.face + (to - f.face) * e).max(1.0);
     }
@@ -613,12 +684,13 @@ pub(super) fn draw(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyS
     }
     fly_home(ui, cx, lib, st, now);
     let painted = std::mem::take(&mut st.cast.painted);
+    let resting = st.rest.is_some();
     let Some(f) = st.cast.now.as_mut() else {
         // Ninguém fica em cena: a legenda some com o aro dela.
         let o = st.cast.old.as_ref().filter(|o| st.cast.soft && !bare && st.sys.w <= 0.0 && o.firm > 0.5);
         if let Some((o, at)) = o.and_then(|o| Some((o.clone(), o.at?))) {
             if let Some(r) = lib.resonator(o.look.id) {
-                legend(ui, cx, lib, st, r, o.look.color, at, o.r, area, figure::smooth((o.k - 0.45) / 0.55), now, o.why, false);
+                legend(ui, cx, lib, st, r, o.look.color, at, o.r, area, figure::smooth((o.k - 0.45) / 0.55), now, o.why, if resting { Plate::Rest } else { Plate::Closing });
             }
         }
         return None;
@@ -636,20 +708,31 @@ pub(super) fn draw(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyS
     let a = figure::smooth((f.k - 0.55) / 0.45) * (f.firm * 2.0 - 1.0) * (1.0 - figure::smooth(st.sys.w / 0.3));
     let why = f.why;
     let r_ = lib.resonator(id)?;
-    let plate = legend(ui, cx, lib, st, r_, col, at, r, area, a, now, why, true);
+    let plate = legend(ui, cx, lib, st, r_, col, at, r, area, a, now, why, if resting { Plate::Rest } else { Plate::Live });
     st.cast.plate = Some(plate);
     Some(plate)
 }
 
-/// Junto do aro: o nome, por que ela está ali (ou de onde é e se você tem) e o que dá para fazer. `live` =
-/// responde ao mouse (a de um aro que se fecha só some).
+/// Como a legenda aparece: com os botões; a de um aro que se fecha, que só some; e a do descanso, maior e
+/// sem botões.
+#[derive(Clone, Copy, PartialEq)]
+enum Plate {
+    Live,
+    Closing,
+    Rest,
+}
+
+/// Junto do aro: o nome, por que ela está ali (ou de onde é e se você tem) e o que dá para fazer.
 #[allow(clippy::too_many_arguments)]
-fn legend(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, r: &Resonator, col: Color32, at: Pos2, ring: f32, area: Rect, a: f32, now: f64, why: Option<Why>, live: bool) -> Rect {
+fn legend(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, r: &Resonator, col: Color32, at: Pos2, ring: f32, area: Rect, a: f32, now: f64, why: Option<Why>, how: Plate) -> Rect {
     let compact = theme::compact(ui.ctx());
     let p = ui.painter_at(area);
-    let what = match why {
-        Some(why) => why.text(),
-        None => {
+    // Em Convocações, o que se quer saber é o quanto custou.
+    let cost = (st.mode == Mode::Summit && !st.in_galaxy()).then(|| summit::cached(ui.ctx(), cx, lib)).and_then(|s| s.all.iter().find(|c| c.first && c.id == Some(r.id)).map(summit::story));
+    let what = match (cost, why) {
+        (Some(cost), _) => cost,
+        (None, Some(why)) => why.text(st.graph.as_deref()),
+        (None, None) => {
             let el = element(lib, r.element_id).map(|e| loc(&e.name)).unwrap_or("—");
             let home = st.graph.as_ref().and_then(|g| g.groups.iter().find(|x| x.1.contains(&r.id))).map(|x| format!(" · {}", x.2)).unwrap_or_default();
             let have = match mark(ui, cx, lib, r.id) {
@@ -658,15 +741,14 @@ fn legend(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, r: 
                 Mark::Have(Some(s)) => format!(" · você tem, S{s}"),
                 Mark::Have(None) => " · você tem".into(),
             };
-            // Em Convocações, o que se quer saber é o quanto custou.
-            let cost = (st.mode == Mode::Summit && !st.in_galaxy()).then(|| summit::cached(ui.ctx(), cx, lib)).and_then(|s| s.all.iter().find(|c| c.first && c.id == Some(r.id)).map(summit::story));
-            cost.unwrap_or_else(|| format!("{el} · {}★{home}{have}", r.rarity))
+            format!("{el} · {}★{home}{have}", r.rarity)
         }
     };
-    let name = p.layout_no_wrap(loc(&r.name).to_owned(), FontId::new(22.0, theme::display()), STAR);
-    let sub = p.layout_no_wrap(what, FontId::proportional(FS_LABEL), mix(TEXT, col, 0.35));
-    let (bh, gap) = (if compact { 36.0 } else { 28.0 }, 6.0);
-    let labels = [("Abrir ficha", 98.0), ("Detalhes", 78.0)];
+    let rest = how == Plate::Rest;
+    let name = p.layout_no_wrap(loc(&r.name).to_owned(), FontId::new(if rest { 34.0 } else { 22.0 }, theme::display()), STAR);
+    let sub = p.layout_no_wrap(what, FontId::proportional(if rest { FS_BODY } else { FS_LABEL }), mix(TEXT, col, 0.35));
+    let (bh, gap) = (if rest { 0.0 } else if compact { 36.0 } else { 28.0 }, 6.0);
+    let labels: &[(&str, f32)] = if rest { &[] } else { &[("Abrir ficha", 98.0), ("Detalhes", 78.0)] };
     let bw: f32 = labels.iter().map(|l| l.1).sum::<f32>() + gap;
     let size = vec2(name.size().x.max(sub.size().x).max(bw) + 16.0, name.size().y + sub.size().y + bh + 14.0);
     // Embaixo do aro; sem espaço ali, do lado que tiver; numa tela estreita, em cima da cabeça.
@@ -686,14 +768,14 @@ fn legend(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, r: 
         return plate;
     }
     // Um clique entre os botões não é um clique no céu.
-    let sense = if live { Sense::click() } else { Sense::hover() };
+    let sense = if how == Plate::Live { Sense::click() } else { Sense::hover() };
     ui.interact(plate, egui::Id::unique("sky_plate_body"), sense);
     radial(&p, plate.center(), size * vec2(0.72, 0.85), with_alpha(theme::hex_color("#05070E").unwrap_or(BASE), 0.86 * a));
     let y = plate.top() + 6.0 * (1.0 - a);
     p.galley_with_override_text_color(pos2(x - name.size().x / 2.0, y), name.clone(), with_alpha(STAR, a));
     p.galley_with_override_text_color(pos2(x - sub.size().x / 2.0, y + name.size().y), sub, with_alpha(mix(TEXT, col, 0.35), a));
     let mut bx = x - bw / 2.0;
-    for (j, (label, w)) in labels.into_iter().enumerate() {
+    for (j, (label, w)) in labels.iter().copied().enumerate() {
         let b = Rect::from_min_size(pos2(bx, plate.bottom() - bh), vec2(w, bh));
         bx += w + gap;
         let resp = ui.interact(b, egui::Id::unique(("sky_plate", j)), sense);
@@ -754,9 +836,17 @@ mod tests {
     }
 
     #[test]
+    fn no_descanso_cada_um_passa_uma_vez_pelo_primeiro_motivo() {
+        let ids: Vec<u32> = everyone(&all()).iter().map(|x| x.0).collect();
+        assert_eq!(ids, [1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(everyone(&all())[2].1, Why::Wished(Some(0)), "quem está nos desejos e em banner entra pelo desejo");
+        assert!(everyone(&Motives::default()).is_empty());
+    }
+
+    #[test]
     fn o_motivo_diz_ate_quando() {
-        assert_eq!(Why::Banner(Some(0)).text(), "Em banner agora até 01/01");
-        assert_eq!(Why::Banner(None).text(), "Em banner agora");
+        assert_eq!(Why::Banner(Some(0)).text(None), "Em banner agora até 01/01");
+        assert_eq!(Why::Banner(None).text(None), "Em banner agora");
     }
 
     #[test]

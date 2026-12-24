@@ -16,8 +16,8 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     let now = t_now as f32;
     let dt = ui.input(|i| i.stable_dt).min(0.05);
     let graph = st.graph.clone().expect("grafo montado em show");
-    // Minijogo aberto: o céu segue vivo embaixo, mas não reage ao mouse.
-    let ptr_raw = ui.input(|i| i.pointer.hover_pos()).filter(|q| rect.contains(*q) && st.game.is_none() && !asleep);
+    // Minijogo aberto, ou o céu descansando: ele segue vivo embaixo, mas não reage ao mouse.
+    let ptr_raw = ui.input(|i| i.pointer.hover_pos()).filter(|q| rect.contains(*q) && st.game.is_none() && st.rest.is_none() && !asleep);
     let ptr = ptr_raw.filter(|q| !st.blocked.iter().any(|b| b.contains(*q)));
 
     let mut laps = crate::perf::Laps::start();
@@ -291,7 +291,9 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     if st.follow.is_some() {
         st.fling = Vec2::ZERO;
     }
-    let a = if reduced { 1.0 } else { 1.0 - (-dt * 11.0).exp() };
+    // Descansando, a viagem é para ser vista.
+    let pace = if st.rest.is_some() { 2.6 } else { 11.0 };
+    let a = if reduced { 1.0 } else { 1.0 - (-dt * pace).exp() };
     st.zoom += (st.zoom_t - st.zoom) * a;
     st.pan += (st.pan_t - st.pan) * a;
     let moving = (st.zoom - st.zoom_t).abs() > 0.002 || (st.pan - st.pan_t).length() > 0.3;
@@ -842,6 +844,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     }
     st.last_look = stars.iter().zip(&faces).map(|(s, f)| (s.r.id, stage::Look { face: f.0, r: f.1, a: s.here })).collect();
     // Nada de rostos empilhados, e as linhas e o emblema leem o lugar final de cada um.
+    let mut boxes = None;
     if !discs.is_empty() {
         let free: Vec<usize> = (0..stars.len()).filter(|i| visible(&stars[*i]) && !in_hole.contains(i) && calm[*i] > 0.0).collect();
         let half: Vec<Vec2> = (0..stars.len())
@@ -852,6 +855,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
             })
             .collect();
         spread(&mut screen, &free, &half, &calm);
+        boxes = Some((free, half));
     }
     // --- Quem está em cena abre o aro da estrela (ver `cast`): as vizinhas dão lugar ---
     let ports: Vec<(usize, cast::Port)> = st.cast.ports().filter_map(|x| Some((idx_of(x.id)?, x))).collect();
@@ -861,6 +865,11 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
         for i in (0..stars.len()).filter(|i| i != o && !in_hole.contains(i)) {
             screen[i] = cast::apart(screen[i], at, *port);
         }
+    }
+    // Dar lugar aperta quem já estava perto da borda: as vizinhas se afastam de novo entre si.
+    if let Some((mut free, half)) = boxes.filter(|_| ports.iter().any(|x| x.1.room > 0.0)) {
+        free.retain(|i| ports.iter().all(|x| x.0 != *i || x.1.room <= 0.0));
+        spread(&mut screen, &free, &half, &calm);
     }
     let port_r = |i: usize| ports.iter().filter(|x| x.0 == i).map(|x| x.1.r).fold(0.0, f32::max);
     // Zoom infinito: qual estrela vira sistema (a selecionada, a de antes ou a mais perto do mouse).
@@ -1105,9 +1114,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     }
     milky_way(ui, &p, rect, pan, now, reduced, w_amb);
     // No túnel ela cairia em quem não se vê; em Convocações, em cima dos números.
-    if !st.mode.dated() {
-        meteor(ui, &p, st, rect, t_now, reduced, w_amb, &stars, &screen, idx_of);
-    }
+    let fallen = if st.mode.dated() { None } else { meteor(ui, &p, st, rect, t_now, reduced, w_amb, &stars, &screen, idx_of) };
     // --- O que cada arranjo desenha atrás das estrelas (no sistema de alguém, recua com o céu) ---
     let back = 1.0 - 0.94 * w_sys;
     let color_of = |id: u32| idx_of(id).map_or(STAR, |i| stars[i].color);
@@ -1182,7 +1189,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     }
     let eye = |i: usize, f: f32| own_eye(i, f).max(port_r(i));
     let reach = |i: usize, f: f32| 22.0f32.max(eye(i, f) + 2.0);
-    let mut dusty: Vec<dust::Figure> = vec![];
+    let mut dusty: Vec<dust::Emblem> = vec![];
     let dusty_slot = p.add(egui::Shape::Noop);
     if w_con > 0.01 {
         for (g, (hub, members, _)) in graph.groups.iter().enumerate() {
@@ -1222,18 +1229,13 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
                     paint_figure(ui.ctx(), &p, &f.logo, tex, fit, with_alpha(mix(col, STAR, 0.3), base * a), 1.0);
                     if let Some(texture) = grain {
                         let side = Vec2::splat(fit.side());
-                        dusty.push(dust::Figure {
+                        dusty.push(dust::Emblem {
                             texture,
                             rect: Rect::from_center_size(fit.map(vec2(0.5, 0.5)), side),
                             star: idx_of(*hub).map_or(c, |i| screen[i]),
                             color: mix(col, STAR, 0.35),
-                            kind: dust::Kind::Plain,
                             k,
                             alpha: a * k.sqrt() * 0.62,
-                            soft: 0.0,
-                            left: 0.0,
-                            floor: None,
-                            stencil: true,
                             turn: fit.angle(),
                             grains: (side.x * side.x * 0.055).clamp(1200.0, 16_000.0) as u32,
                             t: now,
@@ -1372,7 +1374,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     st.bones = bones_cache;
     if !dusty.is_empty() {
         crate::motion::ambient(ui.ctx(), 33);
-        p.set(dusty_slot, dust::figures(rect, dusty));
+        p.set(dusty_slot, dust::emblems(rect, dusty));
     }
     // Os climas de Elementos: o tempo que faz em cada um, e o nome embaixo.
     let mut climate_boxes: Vec<Rect> = vec![];
@@ -1406,7 +1408,8 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
         climate::weather(&p, rect, &now_all, w_el * back, now, reduced);
         // Os nomes chegam depois das estrelas.
         let named = smooth((w_el - 0.6) / 0.4) * back;
-        let (hit, boxes) = climate::names(ui, &p, cx.store, &now_all, named, st.mode == Mode::Elements && w_sys < 0.5);
+        let discs: Vec<(Pos2, f32)> = if ports.is_empty() { vec![] } else { (0..stars.len()).filter(|i| visible(&stars[*i]) && !in_hole.contains(i)).map(|i| (screen[i], faces[i].1.max(port_r(i)))).collect() };
+        let (hit, boxes) = climate::names(ui, &p, cx.store, &now_all, &discs, named, st.mode == Mode::Elements && w_sys < 0.5);
         climate_boxes = boxes;
         if let Some(k) = hit {
             (st.zoom_t, st.pan_t) = climates.frame(k, plot);
@@ -2145,6 +2148,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     // Nomes das constelações em arco: nenhum rótulo de estrela por cima deles.
     taken.extend(arc_boxes.iter().copied());
     taken.extend(climate_boxes);
+    taken.extend(fallen);
     let rad_of = |i: usize| eye(i, shown[i].1);
     // Estrelas novas. No disco do buraco negro a etiqueta não cabe (várias se empilhavam nele):
     // volta quando a estrela voltar.
@@ -2266,7 +2270,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
             done.push(i);
         }
     }
-    if w_web > 0.6 && !explicit && !searching {
+    if w_web > 0.6 && !explicit && !searching && st.rest.is_none() {
         // Os 5 mais centrais (PageRank), com a posição no ranking.
         let mut hubs: Vec<(&u32, &usize)> = graph.place.iter().collect();
         hubs.sort_by_key(|h| *h.1);

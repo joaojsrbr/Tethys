@@ -36,7 +36,10 @@ pub(super) fn quiet(ui: &egui::Ui, st: &SkyState, area: Rect, now: f64) -> f32 {
         || st.feats.picking.is_some()
         || ui.memory(|m| m.focused().is_some())
         || mouse.is_none_or(|q| !area.contains(q) || st.blocked.iter().any(|b| b.contains(q)));
-    let left = QUIET - (now - st.idle_t);
+    // Descansando, nada fica à vista.
+    let rest = st.rest.is_some();
+    let left = if rest { 0.0 } else { QUIET - (now - st.idle_t) };
+    let busy = busy && !rest;
     if !busy && left > 0.0 {
         ctx.request_repaint_after(std::time::Duration::from_secs_f64(left + 0.02));
     }

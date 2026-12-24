@@ -126,8 +126,9 @@ pub(super) fn weather(p: &egui::Painter, rect: Rect, all: &[Now], k: f32, t: f32
     }
 }
 
-/// O nome de cada clima, embaixo dele. Devolve o clicado e o espaço que os nomes tomam.
-pub(super) fn names(ui: &egui::Ui, p: &egui::Painter, store: &Store, all: &[Now], k: f32, live: bool) -> (Option<usize>, Vec<Rect>) {
+/// O nome de cada clima, embaixo dele. Some enquanto um dos `discs` (o aro de quem está em cena e as
+/// vizinhas que ele empurrou) passa por cima. Devolve o clicado e o espaço que os nomes tomam.
+pub(super) fn names(ui: &egui::Ui, p: &egui::Painter, store: &Store, all: &[Now], discs: &[(Pos2, f32)], k: f32, live: bool) -> (Option<usize>, Vec<Rect>) {
     let (mut hit, mut taken) = (None, vec![]);
     if k <= 0.02 {
         return (hit, taken);
@@ -141,7 +142,9 @@ pub(super) fn names(ui: &egui::Ui, p: &egui::Painter, store: &Store, all: &[Now]
         let count = p.layout_no_wrap(c.count.to_string(), FontId::proportional(FS_LABEL), Color32::PLACEHOLDER);
         let (nw, cw, iw) = (name.size().x, count.size().x, if c.icon.is_some() { 22.0 } else { 0.0 });
         let r = Rect::from_center_size(pos2(c.at.x, c.at.y + c.r + 6.0 + 12.0), vec2(iw + nw + 7.0 + cw, 24.0));
-        if !p.clip_rect().intersects(r) {
+        let gap = discs.iter().map(|(at, disc)| r.distance_to_pos(*at) - disc).fold(f32::INFINITY, f32::min);
+        let a = a * smooth((gap + 2.0) / 8.0);
+        if a <= 0.02 || !p.clip_rect().intersects(r) {
             continue;
         }
         let (y, x) = (r.center().y, r.left());

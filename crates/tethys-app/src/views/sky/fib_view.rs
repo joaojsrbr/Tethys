@@ -102,7 +102,7 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
     // --- Mão, teclas e física ---
     let resp = on.then(|| ui.interact(area, ui.make_persistent_id("sky_galaxy"), Sense::click_and_drag()));
     let free = st.fib.stage == Stage::On && st.game.is_none();
-    let ptr = ui.input(|i| i.pointer.hover_pos()).filter(|q| free && area.contains(*q) && !st.blocked.iter().any(|b| b.contains(*q)));
+    let ptr = ui.input(|i| i.pointer.hover_pos()).filter(|q| free && st.rest.is_none() && area.contains(*q) && !st.blocked.iter().any(|b| b.contains(*q)));
     let mut over = Over::Void;
     match &resp {
         Some(resp) if free => {

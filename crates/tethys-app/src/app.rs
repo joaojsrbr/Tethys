@@ -2237,11 +2237,11 @@ impl eframe::App for TethysApp {
             });
             });
         });
-        if on_sky && !compact && !views::sky::cinema::active(&ctx) {
+        if on_sky && !compact && !views::sky::rest::active(&ctx) {
             self.sky_chrome(&ctx, central.response.rect, &st, menu_k);
         } else {
-            // O cinema toma a tela toda: a barra se fecha com ele.
-            if on_sky && views::sky::cinema::active(&ctx) {
+            // O céu descansando toma a tela toda: a barra se fecha com ele.
+            if on_sky && views::sky::rest::active(&ctx) {
                 self.sky_menu = false;
             }
             // Celular: o menu está no cabeçalho do app.

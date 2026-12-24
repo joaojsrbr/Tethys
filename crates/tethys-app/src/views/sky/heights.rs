@@ -234,6 +234,11 @@ impl Heights {
         }
     }
 
+    /// A viagem até uma constelação acaba aqui: a câmera vai para outro lugar.
+    pub fn halt(&mut self) {
+        (self.go, self.going) = (None, false);
+    }
+
     /// Quanto a cena será da constelação quando a câmera chegar ao zoom `z`: de volta ao céu inteiro, o
     /// alvo dela não segue mais ninguém.
     pub fn bound(&self, z: f32) -> f32 {

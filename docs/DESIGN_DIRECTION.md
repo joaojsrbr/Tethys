@@ -50,7 +50,7 @@ Embutida no executável (`assets/fonts`, SIL OFL 1.1):
 
 - **Inter** Regular e SemiBold (`theme::strong()`) para a interface e os títulos.
 - **JetBrains Mono** para números, IDs e multiplicadores.
-- **Newsreader** (`theme::serif()`) só na lore, nas histórias e nos nomes do modo cinema.
+- **Newsreader** (`theme::serif()`) só na lore e nas histórias.
 
 Escala: `FS_LABEL` 12 · `FS_CONTROL` 13 · `FS_BODY` 14 · `FS_PANEL_TITLE` 16 · `FS_READOUT` 20 ·
 `FS_PAGE` 28.

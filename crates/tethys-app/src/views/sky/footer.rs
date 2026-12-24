@@ -67,7 +67,7 @@ pub(super) fn footer(ui: &mut egui::Ui, p: &egui::Painter, st: &mut SkyState, re
                 ("N", "mini-mapa"),
                 ("Enter", "abre a ficha"),
                 ("M", "detalhes"),
-                ("C", "cinema"),
+                ("C", "descanso"),
                 ("A", "monta um trio"),
                 ("P", "máquina do tempo"),
                 ("F3", "desempenho"),

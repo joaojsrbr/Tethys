@@ -166,6 +166,17 @@ impl Palco {
         }
     }
 
+    /// Um dedo: chega e aperta no mesmo quadro, e some ao soltar.
+    fn tap(&mut self, q: Pos2) {
+        self.ptr = q;
+        self.queue.push(Event::PointerMoved(q));
+        self.button(PointerButton::Primary, true);
+        self.run(0.08);
+        self.button(PointerButton::Primary, false);
+        self.queue.push(Event::PointerGone);
+        self.frame();
+    }
+
     fn wheel(&mut self, lines: f32) {
         self.queue.push(Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: vec2(0.0, lines), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel, modifiers: self.mods });
         self.frame();
@@ -388,6 +399,103 @@ fn palco_convocacoes_sem_historico_dizem_o_que_fazer() {
         p.drag(p.at(id), p.plot().center());
         p.run(1.0);
         assert!(p.st.eaten.is_empty() && p.st.swallowed.is_empty(), "aqui ninguém atrai ninguém");
+    }
+}
+
+/// Parado, o céu descansa sozinho em qualquer arranjo: cada pessoa aparece inteira no quadro, uma de cada
+/// vez, e o primeiro gesto devolve a câmera e a data de antes.
+#[test]
+#[ignore]
+fn palco_parado_o_ceu_descansa_e_volta_como_estava() {
+    descansa(&[(1440.0, 900.0), (390.0, 844.0)], &[Key::Num1, Key::O]);
+}
+
+#[test]
+#[ignore]
+fn palco_parado_no_tempo_ele_descansa_e_a_data_volta() {
+    descansa(&[(1440.0, 900.0), (390.0, 844.0)], &[Key::Num2]);
+}
+
+#[test]
+#[ignore]
+fn palco_parado_em_elementos_e_convocacoes_ele_descansa() {
+    descansa(&[(1440.0, 900.0), (390.0, 844.0)], &[Key::Num3, Key::Num4]);
+}
+
+fn descansa(sizes: &[(f32, f32)], keys: &[Key]) {
+    for &(w, h) in sizes {
+        for &key in keys {
+            let mut p = Palco::new(w, h);
+            p.key(key);
+            p.run(4.0);
+            let tag = format!("{w} {key:?}");
+            let (mode, zoom, pan, walk) = (p.st.mode, p.st.zoom_t, p.st.pan_t, p.st.walk.at);
+            // Lendo os detalhes de alguém, ele não começa.
+            p.st.details = true;
+            p.st.idle_t = p.now - 300.0;
+            p.run(0.2);
+            assert!(p.st.rest.is_none(), "{tag}");
+            p.st.details = false;
+            p.st.idle_t = p.now - 119.5;
+            p.run(0.2);
+            assert!(p.st.rest.is_none(), "{tag}: ainda não");
+            p.run(0.6);
+            assert!(p.st.rest.is_some(), "{tag}: dois minutos parado");
+            let mut seen = vec![];
+            for _ in 0..5 {
+                p.run(6.0);
+                if key == Key::Num4 {
+                    // Sem histórico, ninguém subiu: só o céu, sem controles.
+                    assert_eq!(p.st.cast.id(), None);
+                    p.run(5.0);
+                    continue;
+                }
+                let id = p.st.cast.id().unwrap_or_else(|| panic!("{tag}: alguém em cena depois de {seen:?}"));
+                assert_eq!(p.st.cast.lead(), Some(id));
+                let port = p.st.cast.ports().find(|x| x.id == id).unwrap();
+                let view = Rect::from_min_size(Pos2::ZERO, p.size);
+                assert!(view.contains_rect(Rect::from_center_size(p.at(id), Vec2::splat(port.r * 2.0))), "{tag}: o aro de {id} cabe no quadro ({:?}, raio {})", p.at(id), port.r);
+                assert!(!seen.contains(&id), "{tag}: cada um uma vez");
+                seen.push(id);
+                p.run(5.0);
+            }
+            assert!(p.st.rest.is_some());
+            // Uma tremida não acorda; uma tecla acorda, e não vira atalho. No celular, o toque que acorda
+            // cai numa estrela e não a escolhe; a rolagem que acorda não vira zoom.
+            if key == Key::Num2 {
+                p.key(Key::Num3);
+            } else if w < 700.0 && key != Key::Num4 {
+                let lead = p.st.cast.lead();
+                let ids: Vec<u32> = p.store.library.as_ref().unwrap().resonators.iter().map(|r| r.id).collect();
+                let view = Rect::from_min_size(Pos2::ZERO, p.size).shrink(40.0);
+                let q = ids.iter().filter(|id| Some(**id) != lead).filter_map(|id| handoff::star_at(&p.ctx, *id)).find(|q| view.contains(*q) && p.st.cast.over(*q).is_none()).expect("uma estrela fora do aro");
+                p.tap(q);
+            } else if key == Key::Num3 {
+                p.mouse(pos2(200.0, 300.0));
+                p.wheel(6.0);
+            } else {
+                p.mouse(pos2(200.0, 300.0));
+                p.mouse(pos2(204.0, 300.0));
+                p.run(0.2);
+                p.slide(pos2(300.0, 380.0));
+            }
+            assert!(p.st.rest.is_none(), "{tag}: acordou");
+            p.run(3.0);
+            assert_eq!(p.st.mode, mode, "{tag}");
+            assert!(p.st.past().is_none() && p.st.walk.at == walk, "{tag}: a data de antes: {} {walk}", p.st.walk.at);
+            assert!((p.st.zoom_t - zoom).abs() < 1e-3 && (p.st.pan_t - pan).length() < 1.0, "{tag}: a câmera de antes: {} {:?}, era {zoom} {pan:?}", p.st.zoom_t, p.st.pan_t);
+            assert!((p.st.zoom - zoom).abs() < 0.02, "{tag}");
+            assert_eq!((p.st.sel, p.st.cast.lead()), (None, None), "{tag}: ninguém fica em cena sem pedir");
+            // Tocar em quem está no aro acorda o céu e fica com essa pessoa.
+            if key == Key::Num1 {
+                p.key(Key::C);
+                p.run(6.0);
+                let id = p.st.cast.lead().expect("alguém no aro");
+                p.tap(p.at(id));
+                p.run(1.0);
+                assert_eq!((p.st.rest.is_none(), p.st.sel), (true, Some(id)), "{tag}");
+            }
+        }
     }
 }
 

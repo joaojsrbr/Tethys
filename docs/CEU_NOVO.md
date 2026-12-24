@@ -1,6 +1,6 @@
 # O novo Céu do Tethys
 
-> **O andamento está em [Etapas](#etapas).** O que já está no app, e como funciona de fato, está em [SKY.md](SKY.md). O que ainda não foi feito continua como proposta.
+> **As seis etapas estão no app.** Como ele funciona de fato está em [SKY.md](SKY.md). O texto abaixo é a proposta original, e o que mudou no caminho está em [Etapas](#etapas).
 > Substitui a proposta da Maré, que só tratava das convocações. Esta trata do Céu inteiro: a ideia e a animação.
 > A Galáxia, com a gravidade e a câmera novas, está nas partes 5, 6 e 7.
 
@@ -339,7 +339,9 @@ Cada uma termina com o app funcionando, um commit e a medição no F3.
    - **A régua fica sempre à vista no Tempo,** porque é ela que diz a data. Andar no túnel move a régua, e mexer nela anda no túnel.
    - **4★, Rover e os demais sem banner datado têm o anel "Sem data",** no fim do túnel. Quem acabou de chegar e a agenda ainda não trouxe fica no primeiro, "Chegando".
    - **Em Convocações, cópias e armas 5★ também sobem,** e a primeira de cada banner aparece como um mínimo ("12+"): o histórico não diz quando a conta dela começou.
-6. **O descanso e o celular.** Rodízio de protagonistas, toque, `SKY.md` atualizado e código antigo removido.
+6. **Feita. O descanso e o celular.** Rodízio de protagonistas, toque, `SKY.md` atualizado e código antigo removido. O que mudou em relação à proposta:
+   - **Passam também as estrelas-guia** de cada constelação, depois de quem tem um motivo: só com os protagonistas o rodízio repetiria logo.
+   - **Vale em qualquer arranjo,** e o gesto que acorda devolve a câmera, a data e o foco.
 
 ## Decisões que dependem de você
 

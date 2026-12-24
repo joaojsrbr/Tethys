@@ -26,7 +26,7 @@ scripts/         atalhos Node: dev (recompila ao salvar), cargo, release, guias 
   - Arranjos Céu, Linha do tempo, Elementos e Convocações.
   - **Galáxia** (tecla O): todos os Resonators em anéis de Fibonacci em volta do buraco negro, com gravidade que dá para pegar.
   - Constelações por facção, com o emblema do jogo, e camadas de relação (equipe, armas, farm, mesma build).
-  - Zoom até o sistema da estrela, máquina do tempo, céu em profundidade, minijogos e modo cinema.
+  - Zoom do céu até o sistema de cada pessoa, máquina do tempo, céu em profundidade, minijogos e descanso.
   - Ver [docs/SKY.md](docs/SKY.md).
 - **Resonators**: catálogo com filtros e uma ficha completa (atributos por nível, habilidades, cadeia, armas, times, perfil, Mesa de farm).
 - **Builds**: a build de cada Resonator com o sistema de ecos do jogo, a partir da build do guia mais curtido, com as metas de atributo.

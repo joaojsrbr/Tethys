@@ -58,13 +58,16 @@ pub(super) fn milky_way(ui: &egui::Ui, p: &egui::Painter, rect: Rect, pan: Vec2,
     }
 }
 
+/// Devolve o lugar da etiqueta, para os outros rótulos darem espaço.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn meteor(ui: &egui::Ui, p: &egui::Painter, st: &mut SkyState, rect: Rect, t_now: f64, reduced: bool, w_amb: f32, stars: &[Star], screen: &[Pos2], idx_of: impl Fn(u32) -> Option<usize>) {
+pub(super) fn meteor(ui: &egui::Ui, p: &egui::Painter, st: &mut SkyState, rect: Rect, t_now: f64, reduced: bool, w_amb: f32, stars: &[Star], screen: &[Pos2], idx_of: impl Fn(u32) -> Option<usize>) -> Option<Rect> {
+    let mut tag = None;
     // Estrela cadente (Céu vivo): de tempos em tempos um meteoro cruza o céu e cai numa estrela
     // de verdade; ela acende e mostra quem é. Uma forma de topar com alguém que você não abre há
     // tempos. Só com o céu em repouso (nada selecionado).
     if w_amb > 0.9 && !reduced && (st.sel.is_none() || st.meteor.is_some()) {
-        if st.meteor.is_none() && t_now > st.next_meteor {
+        // No descanso é o aro que apresenta as pessoas, uma de cada vez.
+        if st.meteor.is_none() && t_now > st.next_meteor && st.rest.is_none() {
             let mut rg = Rng::new((t_now * 1000.0) as u64);
             let cand: Vec<usize> = stars.iter().enumerate().filter(|(i, s)| !st.hidden.contains(&s.r.element_id) && !st.absent.contains(&s.r.id) && rect.shrink(60.0).contains(screen[*i])).map(|(i, _)| i).collect();
             if !cand.is_empty() {
@@ -100,6 +103,7 @@ pub(super) fn meteor(ui: &egui::Ui, p: &egui::Painter, st: &mut SkyState, rect: 
                         let br = Rect::from_center_size(pos2(to.x, to.y + 26.0), g.size() + vec2(16.0, 8.0));
                         p.rect(br, 10.0, with_alpha(theme::hex_color("#0B0D14").unwrap_or(BASE), 0.85 * la), Stroke::new(1.0, with_alpha(col, 0.6 * la)), egui::StrokeKind::Inside);
                         p.galley(br.min + vec2(8.0, 4.0), g, STAR);
+                        tag = Some(br);
                     }
                     ui.ctx().request_repaint();
                 }
@@ -107,4 +111,5 @@ pub(super) fn meteor(ui: &egui::Ui, p: &egui::Painter, st: &mut SkyState, rect: 
             }
         }
     }
+    tag
 }

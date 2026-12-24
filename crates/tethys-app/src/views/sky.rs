@@ -34,7 +34,6 @@ mod astrolabe;
 mod canvas;
 mod cast;
 mod chrono;
-pub mod cinema;
 mod climate;
 mod depth;
 mod draw;
@@ -59,6 +58,7 @@ mod meta;
 mod palco;
 mod pieces;
 mod relations;
+pub mod rest;
 mod rings;
 mod stage;
 mod summit;
@@ -473,10 +473,12 @@ pub struct SkyState {
     fling: Vec2,
     /// Último fragmento escrito na URL (web): outro diferente na barra é um link colado.
     link_last: String,
-    /// Modo cinema rodando (ver `cinema.rs`).
-    cinema: Option<cinema::Cinema>,
-    /// Último gesto no céu (para o cinema ligar sozinho).
+    /// O céu descansando (ver `rest.rs`).
+    rest: Option<rest::Rest>,
+    /// Último gesto no céu (para ele descansar sozinho).
     idle_t: f64,
+    /// A rolagem que acordou o céu ainda desacelera: ela não vira zoom.
+    woke: bool,
     /// A gravidade das constelações, cada uma um corpo só (ver `gravity.rs`).
     grav: gravity::Gravity,
     /// Constelações inteiras dentro do buraco negro, pelo nome (quem entrou só, em `swallowed`).
@@ -624,8 +626,9 @@ impl Default for SkyState {
             hole_burst: None,
             fling: Vec2::ZERO,
             link_last: String::new(),
-            cinema: None,
+            rest: None,
             idle_t: 0.0,
+            woke: false,
             grav: gravity::Gravity::default(),
             eaten: vec![],
             galaxy: false,
@@ -951,16 +954,19 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
     if st.graph.is_none() {
         st.graph = Some(Arc::new(build_synergy(cx.store, &lib)));
     }
-    link::sync(st, now);
+    // Descansando, o céu passeia sozinho: o endereço fica no que você estava vendo.
+    if st.rest.is_none() {
+        link::sync(st, now);
+    }
     if st.mode.dated() && st.chrono.is_none() {
         st.chrono = Some(chrono::Chrono::today());
     }
     let reduced = theme::reduced(ui.ctx());
-    // Ao entrar no céu o relógio do "parado" recomeça (o cinema não liga logo ao voltar).
+    // Ao entrar no céu o relógio do "parado" recomeça (ele não descansa logo ao voltar).
     if st.entered != st.last_entered {
         st.idle_t = now;
     }
-    cinema::update(ui, st, now, reduced);
+    rest::update(ui, cx, &lib, st, now, reduced);
     let area = ui.max_rect();
     ui.allocate_rect(area, Sense::hover());
 
@@ -991,8 +997,8 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
                 if i.key_pressed(egui::Key::I) || i.key_pressed(egui::Key::M) {
                     st.details = !st.details;
                 }
-                if i.key_pressed(egui::Key::C) && st.cinema.is_none() {
-                    cinema::start(st, i.time, false);
+                if i.key_pressed(egui::Key::C) {
+                    rest::start(st, i.time, false);
                 }
                 if i.key_pressed(egui::Key::A) {
                     lens::toggle_trio(st, i.time);
@@ -1108,8 +1114,7 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
     }
 
     let (focus, why) = crate::perf::span("céu · canvas (total)", || fib_view::frame(ui, cx, &lib, st, area, plot, &matches));
-    let bare = st.feats.poster.is_some() || st.cinema.is_some();
-    let plate = crate::perf::span("céu · figura", || cast::draw(ui, cx, &lib, st, area, now, bare));
+    let plate = crate::perf::span("céu · figura", || cast::draw(ui, cx, &lib, st, area, now, st.feats.poster.is_some()));
 
     st.blocked.clear();
     st.blocked.extend(ui.ctx().data(|d| d.get_temp::<Rect>(egui::Id::unique(crate::sidebar::DOCK_RECT))).filter(|r| area.intersects(*r)));
@@ -1126,13 +1131,15 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
     if feats::poster(ui, st, &fd, area, super::teams::saved(ui.ctx()).len()) {
         return;
     }
-    // Cinema: nada de controles; só o céu, as barras e o título.
-    if st.cinema.is_some() {
-        cinema::overlay(ui, &lib, st, now);
-        return;
-    }
     let mut laps = crate::perf::Laps::start();
     let shown = quiet(ui, st, area, now);
+    // Descansando, os controles se apagam e somem: só o céu e quem está em cena.
+    rest::overlay(ui, st, area, now);
+    let gone = ui.ctx().animate_bool_with_time(egui::Id::unique("sky_rest_k"), st.rest.is_some(), if reduced { 0.0 } else { 0.4 });
+    if gone >= 1.0 {
+        return;
+    }
+    ui.multiply_opacity(1.0 - gone);
     let under = hud(ui, cx, &lib, st, &fd, area, &matches, shown, now);
     let mapped = map::show(ui, &lib, st, area, shown, now);
     st.blocked.extend(mapped);
