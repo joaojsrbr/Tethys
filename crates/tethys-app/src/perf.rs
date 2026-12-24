@@ -340,7 +340,7 @@ fn memory_mb() -> Option<f32> {
     // SAFETY: `c` é um PROCESS_MEMORY_COUNTERS_EX válido, com `cb` = tamanho dele; o handle do
     // próprio processo é um pseudo-handle que não precisa ser fechado.
     let ok = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut c, c.cb) };
-    (ok != 0).then(|| c.private_usage as f32 / 1_048_576.0)
+    (ok != 0).then_some(c.private_usage as f32 / 1_048_576.0)
 }
 
 #[cfg(not(any(windows, target_arch = "wasm32")))]
