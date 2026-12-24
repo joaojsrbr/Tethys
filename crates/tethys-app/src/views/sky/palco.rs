@@ -887,6 +887,47 @@ fn palco_o_toque_vai_ate_a_constelacao() {
     p.run(2.0);
 }
 
+#[test]
+#[ignore]
+fn palco_rolar_no_aro_entra_no_sistema_dessa_pessoa() {
+    for (w, h) in [(1440.0, 900.0), (390.0, 844.0)] {
+        let mut p = Palco::new(w, h);
+        // Gente de constelações diferentes, e quem não está em nenhuma.
+        let graph = p.st.graph.clone().unwrap();
+        let alone = p.all().into_iter().map(|x| x.0).filter(|id| !graph.groups.iter().any(|g| g.1.contains(id))).take(2);
+        let ids: Vec<u32> = graph.groups.iter().filter_map(|g| g.1.last().copied()).step_by(2).chain(alone).collect();
+        let mut tried = 0;
+        for id in ids {
+            // Escolhida pela busca ou pelas setas: no celular, a estrela pode estar embaixo de um rótulo.
+            p.st.select(Some(id), p.now);
+            p.run(1.5);
+            assert_eq!(p.st.cast.id(), Some(id), "{w}: o aro de {id}");
+            // Fora do quadro ou embaixo de um painel, a roda não é do céu.
+            let q = p.at(id);
+            if !Rect::from_min_size(Pos2::ZERO, p.size).contains(q) || p.st.blocked.iter().any(|b| b.contains(q)) {
+                continue;
+            }
+            tried += 1;
+            // A mão rola em duas vezes, sem mexer o mouse.
+            p.mouse(p.at(id));
+            for _ in 0..2 {
+                for _ in 0..30 {
+                    p.wheel(3.0);
+                    p.run(0.03);
+                }
+                p.run(1.2);
+            }
+            assert_eq!((p.st.sys.id, p.st.sys.w > 0.9), (Some(id), true), "{w}: o sistema de {id}, zoom {}, mouse {:?}", p.st.zoom, p.ptr);
+            p.key(Key::Num0);
+            p.run(2.0);
+            p.key(Key::Escape);
+            p.run(2.0);
+            assert!(p.st.sys.w <= 0.0, "{w}: de volta ao céu, zoom {}", p.st.zoom);
+        }
+        assert!(tried >= 4, "{w}: só {tried}");
+    }
+}
+
 /// Zoom até o sistema da estrela em foco, ir a outra de lá de dentro, abrir a ficha e voltar.
 #[test]
 #[ignore]

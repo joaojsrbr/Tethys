@@ -209,12 +209,12 @@ fn setting(ui: &mut egui::Ui, label: &str, h: f32, add: impl FnOnce(&mut egui::U
     });
 }
 
-/// A pessoa em foco sai de dentro da estrela dela, ou fica no retrato pequeno.
+/// Quem está em foco abre um aro (e, de perto, aparece de corpo inteiro), ou fica no retrato pequeno.
 fn figure(ui: &mut egui::Ui, st: &mut SkyState) {
-    setting(ui, "Personagem na estrela", 30.0, |ui| {
+    setting(ui, "Aro em quem está em foco", 30.0, |ui| {
         switch(ui, &mut st.cast.on);
     });
-    let what = if st.cast.on { "Quem está em foco sai de dentro do próprio aro." } else { "Quem está em foco fica no retrato pequeno, parado." };
+    let what = if st.cast.on { "O aro mostra a sequência; de perto, a pessoa aparece de corpo inteiro." } else { "Quem está em foco fica no retrato pequeno, também de perto." };
     ui.label(RichText::new(what).size(FS_LABEL).color(MUTED));
 }
 

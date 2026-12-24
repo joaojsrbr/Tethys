@@ -122,11 +122,6 @@ impl Dial {
         (self.k >= 1.0 && self.spot(l).distance(q) < 11.0).then(|| snap(l, &self.caps, self.top))
     }
 
-    /// A mão está na alça: os anéis esperam.
-    pub fn held(&self) -> bool {
-        self.held
-    }
-
     /// Quanto cada item pede até o nível escolhido. `None` = ninguém mexeu na régua.
     pub fn need(&self, d: &ResonatorDetail) -> Option<HashMap<u32, u32>> {
         self.live.then(|| needs(d, self.from.min(self.level), self.level))

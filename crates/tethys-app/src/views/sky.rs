@@ -920,7 +920,7 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
             st.details = false;
             st.enter_t = -100.0;
         }
-        st.cast.enter(cx.came_from.map(|id| (id, crate::figure::seated(ui.ctx(), id))));
+        st.cast.enter(cx.came_from.map(|id| cast::Home { id, icon: crate::figure::seated(ui.ctx(), id), art: crate::figure::seated_art(ui.ctx(), id) }));
     }
     st.last_t = now;
     // Carimbo dos caches: o da entrada, menos durante a volta de uma ficha (aí fica o anterior,
@@ -1327,7 +1327,8 @@ fn search(lib: &Library, query: &str, graph: Option<&Synergy>) -> Vec<u32> {
     scored.into_iter().map(|x| x.2).collect()
 }
 
-/// Abre a ficha. O ícone de quem está no aro voa até o avatar da página (`app.rs`, `figure::depart`).
+/// Abre a ficha. Do aro, o ícone voa até o avatar da página; do sistema, a arte de corpo até a dela
+/// (`app.rs`, `figure::depart`).
 fn open_sheet(st: &mut SkyState, cx: &mut Ctx, id: u32, now: f64) {
     st.select(Some(id), now);
     cx.actions.push(Action::Go(View::Resonator(id)));

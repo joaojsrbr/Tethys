@@ -574,8 +574,7 @@ fn hands(ui: &egui::Ui, st: &mut SkyState, resp: &egui::Response, area: Rect, pt
 
 /// Setas: de estrela em estrela pelo peso (← →) ou de anel em anel (↑ ↓). No sistema, são dele.
 fn keys(ui: &egui::Ui, cx: &mut Ctx, st: &mut SkyState, t: f64) {
-    let skills = st.sys.id.and_then(|id| cx.store.detail(id)).map_or(0, |d| d.skills.len());
-    if let Some(id) = system::keys(ui, &mut st.sys, skills) {
+    if let Some(id) = system::keys(ui, &mut st.sys, cx.store) {
         open_sheet(st, cx, id, t);
     }
     let Some(id) = st.sel.filter(|_| st.sys.w < 0.5 && !ui.ctx().text_edit_focused()) else { return };

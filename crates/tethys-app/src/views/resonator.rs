@@ -491,9 +491,20 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
     {
         let cw = (hero.width() * 0.42).min(560.0);
         // O personagem fica "na frente": anda ao contrário do banner, um pouco mais.
-        let cr = Rect::from_min_size(pos2(hero.right() - cw + 80.0 * (1.0 - art_in), hero.top() - shift * 0.6), vec2(cw, HERO_MAX + 40.0)).translate(par * 6.0);
+        let home = Rect::from_min_size(pos2(hero.right() - cw, hero.top() - shift * 0.6), vec2(cw, HERO_MAX + 40.0)).translate(par * 6.0);
+        const FOCUS: Vec2 = Vec2::new(0.5, 0.12);
         if let Some(c) = d.and_then(|d| d.art.card.as_deref()) {
-            paint_cover_faded(ui, &cx.store.asset_uri(c), cr, hero, vec2(0.5, 0.12), with_alpha(Color32::WHITE, t * art_in), 0.4);
+            let look = crate::figure::look(cx.store, &lib, r).filter(|l| l.body);
+            let seat = look.as_ref().map(|l| crate::figure::Frame::cover(l, home, hero, FOCUS, 0.4));
+            // Veio de dentro do sistema dela, no Céu: a arte já está a caminho, e pousa aqui (quando ela
+            // chega, a entrada de sempre já acabou).
+            let flown = look.as_ref().zip(seat).and_then(|(l, f)| crate::figure::land_art(ui.ctx(), l, f));
+            let (cr, a) = flown.map_or((home.translate(vec2(80.0 * (1.0 - art_in), 0.0)), art_in), |a| (home, a));
+            paint_cover_faded(ui, &cx.store.asset_uri(c), cr, hero, FOCUS, with_alpha(Color32::WHITE, t * a), 0.4);
+            // A volta ao Céu sai daqui, se ela ainda está à vista.
+            if let Some(f) = seat.filter(|_| t > 0.6) {
+                crate::figure::seat_art(ui.ctx(), id, f);
+            }
         }
     }
     // Entrada: uma faixa de luz na cor do elemento atravessa o hero uma vez.

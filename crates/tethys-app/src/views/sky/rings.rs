@@ -1,11 +1,15 @@
 //! A terceira altura do Céu: a pessoa no meio, de corpo inteiro, e a vida dela em volta, em anéis
 //! deitados que passam por trás e pela frente dela.
 //!
-//! De dentro para fora: sequência (S1–S6, sempre à frente), habilidades, armas recomendadas, Time 1 e
-//! materiais. As regras (o que cada anel tem, zoom, teclas e cartão) estão em `system`; aqui fica o
-//! desenho e o que o mouse encontra.
+//! De dentro para fora: sequência (S1–S6), habilidades, armas recomendadas, Time 1 e materiais. Cada coisa
+//! tem lugar certo, com o nome embaixo, e o mesmo para todo mundo: os corpos ficam dos dois lados da
+//! pessoa ([`Plane::beside`]), nunca em cima dela; numa tela em pé, em leque abaixo do rosto. O que se mexe é a profundidade: com o mouse, quem está na
+//! frente anda mais do que quem está atrás.
+//!
+//! As regras (o que cada anel tem, zoom, teclas e cartão) estão em `system`; aqui fica o desenho e o que o
+//! mouse encontra.
 
-use super::system::{belt, card, glyph, initials, ring_k, tag, weight, Arrival, Hit, Pick, Sys, CARD_ZOOM, ENTER, FULL, LAND};
+use super::system::{belt, card, glyph, initials, ring_k, short, sides, tag, weight, Arrival, Hit, Pick, Sys, CARD_ZOOM, ENTER, FULL, LAND};
 use super::*;
 use tethys_sync::model::ResonatorDetail;
 
@@ -18,44 +22,64 @@ const TEAM: usize = 3;
 const BELT: usize = 4;
 /// Quanto os anéis estão deitados (altura ÷ largura).
 const FLAT: f32 = 0.42;
-/// Quem gira passa mais tempo na frente, onde se lê, do que atrás da pessoa.
-const LEAN: f32 = 0.45;
-/// Giro de cada anel que gira (rad/s): vizinhos em sentidos contrários.
-const SPIN: [f32; 5] = [0.0, 0.05, -0.036, 0.026, -0.018];
-/// Onde para o planeta aberto: na frente, de um lado ou do outro (o cartão abre desse lado).
-const FRONT: [f32; 2] = [0.61, PI - 0.61];
-/// Zoom em que a figura começa a dar lugar aos planetas, e quanto dela sobra no fim.
+/// De que altura a que altura cada anel é ocupado, dos dois lados (rad; 0 = na horizontal, para baixo é a
+/// frente). No meio fica a pessoa e, embaixo dela, o nome.
+const SPAN: [(f32, f32); 5] = [(0.02, 0.80), (-0.74, 0.84), (-0.36, 0.46), (-0.34, 0.24), (-0.46, 0.80)];
+/// Numa tela em pé não há lugar dos lados: tudo passa na frente da pessoa, em leque, abaixo do rosto. As
+/// armas e o time dividem o mesmo anel, cada um do seu lado.
+const SLIM: f32 = 0.7;
+const SLIM_RINGS: [f32; 5] = [4.8, 7.4, 10.4, 10.4, 12.9];
+const SLIM_SPAN: [(f32, f32); 5] = [(0.35, 1.33), (-0.12, 1.36), (0.30, 1.20), (0.45, 1.10), (0.25, 1.38)];
+/// A partir do pouso a figura cresce só mais este tanto: mais perto, quem cresce são os planetas, e ela
+/// recua (de um zoom ao outro) até sobrar esta parte.
+const SWELL: f32 = 1.2;
 const THIN: (f32, f32) = (16.0, 28.0);
-const LEFT: f32 = 0.35;
+const LEFT: f32 = 0.30;
+/// Raio máximo de um planeta (pt): dali em diante o ícone não tem mais o que mostrar.
+const BIGGEST: f32 = 56.0;
+/// Quanto quem está bem na frente anda com o mouse (unidades do sistema).
+const DEEP: Vec2 = vec2(0.42, 0.20);
 
-/// O plano dos anéis: centro, unidade e o quanto ele se estreita numa tela em pé.
+/// O plano dos anéis: centro, unidade, o quanto ele se estreita numa tela em pé e o quanto o mouse o
+/// inclina.
 #[derive(Clone, Copy)]
 struct Plane {
     at: Pos2,
     u: f32,
     wide: f32,
     tall: f32,
+    lean: Vec2,
 }
 
 impl Plane {
     /// O lugar no anel de raio `r` (unidades), e a profundidade: 1 = bem na frente, -1 = bem atrás.
     fn at(&self, r: f32, a: f32) -> (Pos2, f32) {
         let (s, c) = a.sin_cos();
-        (self.at + vec2(c * r * self.u * self.wide, s * r * self.u * FLAT * self.tall), s)
+        let near = -self.lean * DEEP * (s * r / RINGS[BELT] * self.u);
+        (self.at + vec2(c * r * self.u * self.wide, s * r * self.u * FLAT * self.tall) + near, s)
+    }
+    fn slim(&self) -> bool {
+        self.wide < SLIM
+    }
+    /// O raio do anel `ring` nesta tela.
+    fn ring(&self, ring: usize) -> f32 {
+        (if self.slim() { SLIM_RINGS } else { RINGS })[ring]
+    }
+    /// O ângulo de quem é o `i` de `n`, de cima para baixo, num dos lados do anel `ring`.
+    fn beside(&self, ring: usize, left: bool, i: usize, n: usize) -> f32 {
+        let (mut from, to) = (if self.slim() { SLIM_SPAN } else { SPAN })[ring];
+        if self.slim() && ring == SKILLS {
+            // O leque se enche de baixo para cima: com poucas, ninguém fica solto no alto.
+            from = from.max(to - 0.37 * n.saturating_sub(1) as f32);
+        }
+        let a = egui::lerp(from..=to, if n > 1 { i as f32 / (n - 1) as f32 } else { 0.5 });
+        if left { PI - a } else { a }
     }
 }
 
-/// Ângulo na tela de quem está em `a` no anel (ver [`LEAN`]), e o caminho de volta.
-fn lean(a: f32) -> f32 {
-    a + LEAN * a.cos()
-}
-fn unlean(to: f32) -> f32 {
-    (0..24).fold(to, |a, _| to - LEAN * a.cos())
-}
-
-/// Volta mais curta de `a` até `b`.
-fn turn(a: f32, b: f32) -> f32 {
-    (b - a + PI).rem_euclid(TAU) - PI
+/// Unidade do sistema no zoom 1: 4% do quadro a 8×.
+pub(super) fn unit(rect: Rect) -> f32 {
+    (rect.height() - 192.0).max(200.0) * 0.04 / ENTER
 }
 
 /// Um corpo num anel.
@@ -107,9 +131,10 @@ fn body(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, s: &m
     let slate = theme::hex_color("#10131C").unwrap_or(CONTROL);
 
     let compact = theme::compact(ui.ctx());
-    // Unidade do sistema: cresce com o zoom (é zoom de verdade), 4% do quadro a 8×.
-    let unit = (rect.height() - 192.0).max(200.0) * 0.04 / ENTER;
+    // A unidade cresce com o zoom (é zoom de verdade); a da pessoa, só até um pouco depois do pouso.
+    let unit = unit(rect);
     let u = unit * zoom;
+    let body_u = unit * zoom.min(LAND * SWELL);
     // Numa tela em pé os anéis se fecham dos lados e se abrem para cima e para baixo.
     let wide = ((rect.width() * 0.5 - 26.0) / (ascent::TRACK * unit * FULL)).clamp(0.2, 1.0);
     // Embaixo da régua de nível vêm o nome, os atributos e o botão do plano: a altura desse bloco.
@@ -125,14 +150,14 @@ fn body(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, s: &m
     let mid = pos2(if st.details { plot.center().x } else { rect.center().x }, (top + cast::OVER * rest + rect.bottom() - foot - under(rest)) / 2.0);
     s.shift = (mid - plot.center()) * smooth(w * 1.4);
     let at = star + s.shift;
-    let plane = Plane { at, u, wide, tall };
+    let plane = Plane { at, u, wide, tall, lean: st.cast.lean() * smooth((w - 0.6) / 0.4) };
     let ring = |k: usize| ring_k(w, k);
     // Mais perto que o pouso, quem conta são os planetas: o nome, a régua e os atributos dão lugar.
     let calm = 1.0 - smooth((zoom - LAND - 0.8) / 4.0);
 
     // Véu: o céu inteiro se apaga (sobra um resto das estrelas), e a cor da pessoa fica atrás dela.
     p.rect_filled(rect, 0.0, with_alpha(night, 0.93 * smooth(w * 1.3)));
-    radial(&p, at - vec2(0.0, u), vec2(9.0, 8.4) * u, with_alpha(col, 0.13 * w));
+    radial(&p, at - vec2(0.0, body_u), vec2(9.0, 8.4) * body_u, with_alpha(col, 0.16 * w));
 
     // --- Quem está em cada anel, e onde ---
     let empty = std::sync::Arc::new(ResonatorDetail::default());
@@ -141,16 +166,9 @@ fn body(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, s: &m
     let need = dial.as_ref().and_then(|x| x.need(d));
     let weapons: Vec<_> = d.recommended_weapons.iter().filter_map(|x| lib.weapon(*x)).take(3).collect();
     let mates: Vec<_> = d.team.iter().flat_map(|t| &t.slots).filter_map(|x| lib.resonator(x.main)).collect();
-    let mats: Vec<_> = belt(d).into_iter().take(if wide < 0.7 { 11 } else { 16 }).collect();
-    // O planeta aberto vem para a frente e espera ali.
-    if let Some(Pick::Skill(j)) = s.pick.filter(|_| !d.skills.is_empty()) {
-        let here = (j as f32 + 0.5) / d.skills.len() as f32 * TAU + s.spin[SKILLS];
-        let go = FRONT.iter().map(|f| turn(here, unlean(*f))).min_by(|a, b| a.abs().total_cmp(&b.abs())).unwrap_or(0.0);
-        s.spin[SKILLS] += go * if reduced { 1.0 } else { 1.0 - (-dt * 5.0).exp() };
-        if go.abs() > 0.002 {
-            ui.ctx().request_repaint();
-        }
-    }
+    let mats: Vec<_> = belt(d).into_iter().take(if plane.slim() { 10 } else { 16 }).collect();
+    // Em leque os corpos são um pouco menores, para caberem lado a lado.
+    let fit = if plane.slim() { 0.85 } else { 1.0 };
     let mut bodies: Vec<Body> = vec![];
     let mut place = |ring: usize, size: f32, i: usize, n: usize, a: f32, hit: Hit| {
         // A sequência é o anel 1 na ordem de chegada; o 0 é a própria pessoa.
@@ -159,7 +177,7 @@ fn body(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, s: &m
         if kw <= 0.0 || came <= 0.0 {
             return;
         }
-        let full = RINGS[ring] * (0.6 + 0.4 * kw);
+        let full = plane.ring(ring) * (0.6 + 0.4 * kw);
         // Os colegas vêm da estrela de cada um (ou da beira da tela, se ela ficou para trás); os outros
         // saem do centro em espiral. A sequência e os materiais acendem no próprio lugar.
         let home = if let Hit::Mate(x) = hit { handoff::star_at(ui.ctx(), x) } else { None };
@@ -173,7 +191,7 @@ fn body(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, s: &m
                     let bow = (q - from).rot90() * 0.18 * (PI * e).sin();
                     (from.lerp(q, e) + bow, depth)
                 }
-                (SKILLS | WEAPONS | TEAM, _) => plane.at(full * e, a - SPIN[ring].signum() * 2.4 * (1.0 - e).powi(2)),
+                (SKILLS | WEAPONS | TEAM, _) => plane.at(full * e, a + a.cos().signum() * 1.9 * (1.0 - e).powi(2)),
                 _ => (q, depth),
             }
         };
@@ -181,32 +199,37 @@ fn body(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, s: &m
         let path = if came < 1.0 && matches!(ring, SKILLS | WEAPONS | TEAM) { (0..=10).map(|j| at((came - 0.022 * j as f32).max(0.0)).0).collect() } else { vec![] };
         // Quem acende no lugar passa um pouco do tamanho e volta.
         let pop = if came < 1.0 && path.is_empty() { smooth(came * 1.6) * (1.0 + 0.5 * (PI * came).sin()) } else { 0.4 + 0.6 * smooth(came) };
-        bodies.push(Body { hit, i, ring, at: q, depth, r: size * u * (1.0 + 0.13 * depth) * (0.5 + 0.5 * kw) * pop, k: kw * smooth(came * 1.8), path });
+        bodies.push(Body { hit, i, ring, at: q, depth, r: (size * fit * u).min(BIGGEST) * (1.0 + 0.13 * depth) * (0.5 + 0.5 * kw) * pop, k: kw * smooth(came * 1.8), path });
     };
-    let around = |ring: usize, i: usize, n: usize| lean((i as f32 + 0.5) / n.max(1) as f32 * TAU + s.spin[ring]);
+    // A sequência desce pela esquerda e sobe pela direita, passando na frente da pessoa.
     let nodes = d.chain.len();
+    let half = nodes.div_ceil(2);
+    let node = |i: usize| if i < half { plane.beside(CHAIN, true, i, half) } else { plane.beside(CHAIN, false, nodes - 1 - i, nodes - half) };
     for i in 0..nodes {
-        let x = if nodes > 1 { i as f32 / (nodes - 1) as f32 } else { 0.5 };
-        place(CHAIN, 0.30, i, nodes, egui::lerp(PI * 0.89..=PI * 0.11, x), Hit::Chain(i));
+        place(CHAIN, 0.30, i, nodes, node(i), Hit::Chain(i));
     }
-    for i in 0..d.skills.len() {
-        place(SKILLS, 0.45, i, d.skills.len(), around(SKILLS, i, d.skills.len()), Hit::Skill(i));
+    let (fight, quiet) = sides(d);
+    for (left, list) in [(true, &fight), (false, &quiet)] {
+        for (n, i) in list.iter().enumerate() {
+            place(SKILLS, 0.42, *i, d.skills.len(), plane.beside(SKILLS, left, n, list.len()), Hit::Skill(*i));
+        }
     }
     for (i, x) in weapons.iter().enumerate() {
-        place(WEAPONS, if i == 0 { 0.46 } else { 0.38 }, i, weapons.len(), around(WEAPONS, i, weapons.len()), Hit::Weapon(x.id));
+        place(WEAPONS, 0.46, i, weapons.len(), plane.beside(WEAPONS, true, i, weapons.len()), Hit::Weapon(x.id));
     }
     for (i, x) in mates.iter().enumerate() {
-        place(TEAM, 0.50, i, mates.len(), around(TEAM, i, mates.len()), Hit::Mate(x.id));
+        place(TEAM, 0.56, i, mates.len(), plane.beside(TEAM, false, i, mates.len()), Hit::Mate(x.id));
     }
+    // Os materiais, do mais raro ao mais comum, alternando os lados.
     for (i, x) in mats.iter().enumerate() {
-        place(BELT, 0.25, i, mats.len(), around(BELT, i, mats.len()), Hit::Item(x.id));
+        place(BELT, 0.25, i, mats.len(), plane.beside(BELT, i % 2 == 0, i / 2, mats.len().div_ceil(2)), Hit::Item(x.id));
     }
     bodies.sort_by(|a, b| a.depth.total_cmp(&b.depth));
 
     // --- O que o mouse encontra: de frente para trás; atrás da pessoa, nada ---
     let alpha = egui::lerp(1.0..=LEFT, smooth((zoom - THIN.0) / (THIN.1 - THIN.0)));
-    let orbit = RINGS[CHAIN] * u * vec2(plane.wide, FLAT * plane.tall);
-    let stand = cast::Stand { at, u, orbit, w, alpha };
+    let orbit = plane.ring(CHAIN) * u * vec2(plane.wide, FLAT * plane.tall);
+    let stand = cast::Stand { at, u: body_u, orbit, w, alpha };
     let over = ptr.and_then(|m| {
         let on = |b: &&Body| m.distance(b.at) <= (b.r * 1.15).max(if compact { 16.0 } else { 10.0 });
         let covered = stand.covers(m);
@@ -224,9 +247,22 @@ fn body(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, s: &m
 
     let have = |i: usize| ro.sequence(id).is_some_and(|sq| d.chain[i].index <= sq);
     let pick = s.pick;
+    // O nome de cada um, embaixo dele; em leque não cabe, e o toque o diz.
+    let named = if plane.slim() { 0.0 } else { smooth((u - 28.0) / 6.0) * smooth((zoom / LAND - 0.8) / 0.15) * smooth((s.born - Arrival::DONE * 0.6) / 0.5) };
+    // Atrás, a luz é menor.
+    let light = |b: &Body| b.k * egui::lerp(0.7..=1.0, (b.depth + 0.8).clamp(0.0, 1.0)) * clear(b);
+    let name = |b: &Body| {
+        let text = match b.ring {
+            SKILLS => short(&d.skills[b.i].kind),
+            WEAPONS => loc(&weapons[b.i].name),
+            TEAM => loc(&mates[b.i].name),
+            _ => return,
+        };
+        let on = over == Some(b.hit) || (b.ring == SKILLS && pick == Some(Pick::Skill(b.i)));
+        canvas::soft_text(&p, b.at + vec2(0.0, b.r + 4.0), text, FontId::proportional(FS_LABEL), if on { STAR } else { TEXT }, light(b) * named, 104.0);
+    };
     let paint = |ui: &egui::Ui, b: &Body| {
-        // Atrás, a luz é menor.
-        let a = b.k * egui::lerp(0.42..=1.0, (b.depth * 0.8 + 0.8).clamp(0.0, 1.0)) * clear(b);
+        let a = light(b);
         let hot = over == Some(b.hit);
         // Chegando, cada um deixa o rastro do caminho que fez.
         tail(&p, &b.path, b.r * 0.55, mix(col, STAR, 0.35), 0.55 * b.k);
@@ -247,7 +283,6 @@ fn body(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, s: &m
             }
             SKILLS => {
                 let (sk, open) = (&d.skills[b.i], pick == Some(Pick::Skill(b.i)));
-                radial(&p, b.at, Vec2::splat(b.r * 2.4), with_alpha(col, 0.16 * a));
                 disc(slate, if open { STAR } else { with_alpha(col, 0.85) }, if open { 2.0 } else { 1.2 });
                 let mark = initials(&sk.kind);
                 glyph(ui, cx.store, sk.icon.as_deref(), square(1.35), with_alpha(mix(STAR, col, 0.25), a), if mark.is_empty() { "✦" } else { &mark }, false);
@@ -297,18 +332,24 @@ fn body(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, s: &m
     let stocked = [nodes > 0, !d.skills.is_empty(), !weapons.is_empty(), !mates.is_empty(), !mats.is_empty()];
     // Metade de um anel: a de trás é mais fraca, e as duas se encontram sem emenda nos lados.
     let line = |front: bool| {
-        for (j, r) in RINGS.iter().enumerate() {
-            let (k, open) = (ring(j + 1), arrival.orbit(j));
-            if k <= 0.0 || open <= 0.0 || !stocked[j] {
+        for (j, stocked) in stocked.iter().enumerate() {
+            let (r, k, open) = (plane.ring(j), ring(j + 1), arrival.orbit(j));
+            if k <= 0.0 || open <= 0.0 || !stocked {
                 continue;
             }
             // Abrindo, a órbita sai do aro da pessoa, acesa, e se apaga ao chegar no lugar.
-            let r = egui::lerp(RINGS[CHAIN]..=*r, open) * (0.6 + 0.4 * k);
+            let r = egui::lerp(plane.ring(CHAIN)..=r, open) * (0.6 + 0.4 * k);
             let c = if j == CHAIN { col } else { mix(STAR, col, 1.0 - open) };
             let a = if front { 0.17 } else { 0.08 } + 0.5 * (1.0 - open);
             let pts: Vec<Pos2> = (0..=40).map(|n| plane.at(r, if front { 0.0 } else { PI } + n as f32 / 40.0 * PI).0).collect();
             p.add(egui::Shape::line(pts, Stroke::new(1.0 + 0.8 * (1.0 - open), with_alpha(c, k * a))));
         }
+    };
+    // A sequência que você tem acende a órbita, do primeiro nó ao último seu.
+    let owned = (0..nodes).filter(|i| have(*i)).count();
+    let path = || -> Vec<Pos2> {
+        let (from, to) = (node(0), node(owned - 1));
+        (0..=36).map(|n| plane.at(plane.ring(CHAIN) * (0.6 + 0.4 * ring(1)), egui::lerp(from..=to, n as f32 / 36.0)).0).collect()
     };
 
     // --- Atrás, a pessoa, na frente ---
@@ -319,7 +360,7 @@ fn body(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, s: &m
     let k0 = ring(0);
     if !cast::stand(ui, &p, cx, lib, st, id, stand) {
         // Sem a figura (desligada no menu, ou a arte ainda chegando): o retrato.
-        let r0 = u * 1.5 * (0.6 + 0.4 * k0);
+        let r0 = body_u * 1.5 * (0.6 + 0.4 * k0);
         let face = detail.as_ref().and_then(|d| d.art.portrait.clone()).filter(|i| cx.store.has_asset(i)).or_else(|| r.icon.clone());
         p.circle_filled(at, r0 + 3.0, with_alpha(night, k0));
         if let Some(icon) = face.as_deref() {
@@ -328,11 +369,23 @@ fn body(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, s: &m
         p.circle_stroke(at, r0, Stroke::new(1.6, with_alpha(col, 0.9 * k0)));
     }
     line(true);
+    if owned > 1 {
+        p.add(egui::Shape::line(path(), Stroke::new(2.4, with_alpha(mix(col, STAR, 0.4), 0.85 * ring(1) * smooth((s.born - 0.5) / 0.6)))));
+    }
     if let Some(x) = &dial {
         x.draw(ui, &p, s, col, ring(5) * calm, dt);
     }
     for b in bodies.iter().filter(|b| b.depth >= 0.0) {
         paint(ui, b);
+    }
+    // Os nomes por cima de todo mundo; e o de cada anel, escrito na órbita, logo depois do primeiro dele.
+    if named > 0.0 {
+        bodies.iter().for_each(name);
+        for (j, left, text) in [(SKILLS, true, "Habilidades"), (WEAPONS, true, "Armas"), (TEAM, false, "Time 1"), (BELT, true, "Materiais")] {
+            if let Some(b) = bodies.iter().filter(|b| b.ring == j && (b.at.x < at.x) == left).min_by(|a, b| a.at.y.total_cmp(&b.at.y)) {
+                orbit_name(&p, plane, plane.ring(j) * (0.6 + 0.4 * ring(j + 1)), plane.beside(j, left, 0, 2), left, b.r + 12.0, text, with_alpha(MUTED, 0.9 * named * b.k));
+            }
+        }
     }
 
     // --- Nome e situação, embaixo dos anéis ---
@@ -349,14 +402,6 @@ fn body(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, s: &m
     let status = p.text(pos2(at.x, title.bottom() + 1.0), Align2::CENTER_TOP, status, FontId::proportional(FS_LABEL), with_alpha(MUTED, kn));
     if let Some(b) = dial.as_ref().and_then(|x| x.sheet(ui, cx, d, pos2(at.x, status.bottom() + 3.0), col, ring(5) * calm)) {
         st.blocked.push(b);
-    }
-
-    // --- O giro: para com o mouse em cima de algo (dá para clicar) e com um cartão aberto ---
-    if !reduced && s.pick.is_none() && over.is_none_or(|h| h == Hit::Center) && !dial.as_ref().is_some_and(|x| x.held()) {
-        for (a, v) in s.spin.iter_mut().zip(SPIN) {
-            *a = (*a + v * dt) % TAU;
-        }
-        crate::motion::ambient(ui.ctx(), 33);
     }
 
     // Mergulho num planeta: passar de 28× abre o cartão do mais perto do mouse.
@@ -432,6 +477,28 @@ fn tail(p: &egui::Painter, path: &[Pos2], half: f32, col: Color32, a: f32) {
     p.add(m);
 }
 
+/// O nome de um anel, letra a letra ao longo da órbita, por fora dela. Lê-se da esquerda para a direita:
+/// do lado esquerdo começa em `a`, do direito termina ali (com a folga `gap`, em pt).
+#[allow(clippy::too_many_arguments)]
+fn orbit_name(p: &egui::Painter, plane: Plane, r: f32, a: f32, left: bool, gap: f32, text: &str, col: Color32) {
+    let font = FontId::proportional(FS_LABEL);
+    let glyphs: Vec<_> = text.chars().map(|c| p.layout_no_wrap(c.to_string(), font.clone(), col)).collect();
+    let track = 1.5;
+    let long: f32 = glyphs.iter().map(|g| g.size().x + track).sum();
+    // Quanto se anda na órbita, em ângulo, para andar `px` na tela. A elipse não tem passo igual.
+    let walk = |a: f32, px: f32| (0..8).fold(a, |a, _| a + px / 8.0 / ((plane.at(r, a + 0.01).0 - plane.at(r, a - 0.01).0).length() / 0.02).max(1.0));
+    let mut a = if left { walk(a, gap) } else { walk(a, -(gap + long)) };
+    for g in glyphs {
+        let (next, half) = (walk(a, g.size().x + track), walk(a, g.size().x / 2.0));
+        let (q, dir) = (plane.at(r, half).0, (plane.at(r, half + 0.01).0 - plane.at(r, half - 0.01).0).normalized());
+        // Para fora da órbita é para cima, na metade de trás.
+        let mid = q + vec2(dir.y, -dir.x) * (font.size * 0.5 + 3.0);
+        let corner = mid - dir * g.size().x / 2.0 - vec2(-dir.y, dir.x) * g.size().y / 2.0;
+        p.add(egui::epaint::TextShape::new(corner, g, col).with_angle(dir.angle()));
+        a = next;
+    }
+}
+
 /// Em quantos guias com time o colega aparece, e de quantos.
 fn cites(t: &tethys_sync::model::TeamRec, id: u32) -> (u32, u32) {
     (t.presence.iter().find(|x| x.0 == id).map_or(0, |x| x.1), t.guides)
@@ -442,7 +509,7 @@ mod tests {
     use super::*;
 
     fn plane(wide: f32) -> Plane {
-        Plane { at: pos2(700.0, 480.0), u: 42.0, wide, tall: 1.0 + (1.0 - wide) * 0.6 }
+        Plane { at: pos2(700.0, 480.0), u: 42.0, wide, tall: 1.0 + (1.0 - wide) * 0.6, lean: Vec2::ZERO }
     }
 
     #[test]
@@ -462,18 +529,55 @@ mod tests {
     }
 
     #[test]
-    fn a_frente_dura_mais_que_as_costas() {
-        let front = (0..360).filter(|n| lean((*n as f32).to_radians()).sin() > 0.0).count();
-        assert!(front > 200, "de 360 lugares, {front} estão à frente");
-        for a in [-3.0f32, -1.0, 0.2, 0.61, 1.5, 2.53] {
-            assert!((lean(unlean(a)) - a).abs() < 1e-3);
+    fn cada_corpo_tem_o_seu_lugar_ao_lado_da_pessoa() {
+        let p = plane(1.0);
+        // O caso mais cheio da biblioteca: 6 nós, 5 habilidades de cada lado, 3 armas, 2 colegas.
+        let mut all: Vec<(Pos2, f32)> = vec![];
+        let mut put = |ring: usize, left: bool, n: usize, r: f32| all.extend((0..n).map(|i| (p.at(p.ring(ring), p.beside(ring, left, i, n)).0, r * p.u)));
+        for left in [true, false] {
+            put(CHAIN, left, 3, 0.30);
+            put(SKILLS, left, 5, 0.42);
+            put(BELT, left, 8, 0.25);
+        }
+        put(WEAPONS, true, 3, 0.46);
+        put(TEAM, false, 2, 0.56);
+        for (i, (a, ra)) in all.iter().enumerate() {
+            assert!((a.x - p.at.x).abs() - ra > 3.4 * p.u, "{i}: em cima da pessoa, em {a:?}");
+            for (b, rb) in &all[i + 1..] {
+                assert!(a.distance(*b) > ra + rb + 4.0, "{a:?} e {b:?} se tocam");
+            }
+        }
+        // De cima para baixo, nos dois lados.
+        assert!(p.beside(SKILLS, false, 0, 5).sin() < p.beside(SKILLS, false, 4, 5).sin() && p.beside(SKILLS, true, 0, 5).sin() < p.beside(SKILLS, true, 4, 5).sin());
+    }
+
+    #[test]
+    fn numa_tela_em_pe_tudo_cabe_em_leque_na_frente_da_pessoa() {
+        // As medidas de um celular de 390×844 no pouso.
+        let p = Plane { at: pos2(195.0, 450.0), u: 38.0, wide: 0.33, tall: 0.79, lean: Vec2::ZERO };
+        let mut all: Vec<(Pos2, f32)> = vec![];
+        let mut put = |ring: usize, left: bool, n: usize, r: f32| {
+            all.extend((0..n).map(|i| p.at(p.ring(ring), p.beside(ring, left, i, n))).map(|(q, depth)| (q, r * 0.85 * p.u * (1.0 + 0.13 * depth))));
+        };
+        for left in [true, false] {
+            put(CHAIN, left, 3, 0.30);
+            put(SKILLS, left, 5, 0.42);
+            put(BELT, left, 5, 0.25);
+        }
+        put(WEAPONS, true, 3, 0.46);
+        put(TEAM, false, 2, 0.56);
+        for (i, (a, ra)) in all.iter().enumerate() {
+            assert!(a.x - ra > 6.0 && a.x + ra < 384.0 && a.y > p.at.y - 20.0, "{a:?} fora do leque");
+            for (b, rb) in &all[i + 1..] {
+                assert!(a.distance(*b) > ra + rb, "{a:?} e {b:?} se tocam: {} < {}", a.distance(*b), ra + rb);
+            }
         }
     }
 
     #[test]
-    fn a_volta_mais_curta() {
-        assert!((turn(0.1, TAU - 0.1) + 0.2).abs() < 1e-4);
-        assert!((turn(TAU - 0.1, 0.1) - 0.2).abs() < 1e-4);
-        assert!((turn(1.0, 2.0) - 1.0).abs() < 1e-6);
+    fn com_o_mouse_a_frente_anda_mais_que_o_fundo() {
+        let (still, moved) = (plane(1.0), Plane { lean: vec2(1.0, 0.0), ..plane(1.0) });
+        let walk = |a: f32| moved.at(13.3, a).0.x - still.at(13.3, a).0.x;
+        assert!(walk(FRAC_PI_2) < -10.0 && walk(-FRAC_PI_2) > 10.0 && walk(0.0).abs() < 0.01);
     }
 }

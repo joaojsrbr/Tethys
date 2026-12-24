@@ -6,10 +6,11 @@
 //!
 //! - **Centro:** a figura de corpo inteiro (`cast`), com os anéis passando por trás e pela frente.
 //! - **Anel de sequência:** S1–S6 (`chain`), acesos até a sequência que você tem pelo histórico.
-//! - **Planetas de habilidade:** `skills`, um por habilidade, na ordem da fonte.
-//! - **Armas:** `recommended_weapons` (até 3, a maior é a mais recomendada).
-//! - **Time:** as vagas do Time 1 dos guias; o aro do colega se completa conforme os guias que o
-//!   citam (`presence`).
+//! - **Planetas de habilidade:** `skills`; à esquerda o que se usa na luta, à direita entrada, saída e
+//!   inerentes ([`sides`]).
+//! - **Armas**, à esquerda: `recommended_weapons` (até 3, a de cima é a mais recomendada).
+//! - **Time**, à direita: as vagas do Time 1 dos guias; o aro do colega se completa conforme os guias que
+//!   o citam (`presence`).
 //! - **Cinturão de materiais:** os itens de ascensão e de habilidade, com quanto custa cada um.
 //! - **Régua de nível:** a órbita de fora, que se arrasta do 1 ao máximo (`ascent`).
 //!
@@ -85,8 +86,6 @@ pub(super) struct Sys {
     pub(super) pick: Option<Pick>,
     /// Nível da habilidade no cartão (1 = primeiro).
     pub(super) level: usize,
-    /// Giro de cada anel (para quando o mouse está em cima, para dar para clicar).
-    pub(super) spin: [f32; 5],
     /// Do meio do quadro das estrelas ao meio do sistema na tela.
     pub(super) shift: Vec2,
     /// Câmera antes de entrar (zoom e pan), para o Esc voltar exatamente lá.
@@ -186,6 +185,19 @@ pub(super) fn belt(d: &ResonatorDetail) -> Vec<Mat> {
     out
 }
 
+/// As habilidades dos dois lados da pessoa, de cima para baixo: à esquerda o que se usa na luta (ataque,
+/// habilidade, circuito, liberação); à direita entrada, saída e as inerentes.
+pub(super) fn sides(d: &ResonatorDetail) -> (Vec<usize>, Vec<usize>) {
+    let quiet = |k: &str| ["Intro", "Outro", "Inerente"].iter().any(|w| k.contains(w));
+    (0..d.skills.len()).partition(|i| !quiet(&d.skills[*i].kind))
+}
+
+/// O tipo da habilidade como se fala dele ("Liberação de Ressonância" → "Liberação").
+pub(super) fn short(kind: &str) -> &str {
+    let k = kind.strip_suffix(" de Ressonância").or(kind.strip_suffix(" Ressonante")).unwrap_or(kind);
+    k.strip_prefix("Habilidade ").unwrap_or(k)
+}
+
 /// Zoom a partir do qual a estrela do mergulho já é escolhida (antes do sistema aparecer): a
 /// mais perto do mouse fica presa, e o sistema nasce nela mesmo que ela saia do quadro. Mais longe que
 /// isso, quem está em cena é a constelação (`heights`).
@@ -203,12 +215,14 @@ pub(super) fn choose(sel: Option<u32>, cur: Option<u32>, visible: &[(u32, Pos2)]
     visible.iter().min_by(|a, b| a.1.distance(at).total_cmp(&b.1.distance(at))).map(|x| x.0)
 }
 
-/// Teclas do sistema aberto: ← → trocam de planeta, ↑ ↓ andam na régua de nível, Enter abre a ficha.
-/// Devolve o id a abrir.
-pub(super) fn keys(ui: &egui::Ui, s: &mut Sys, n_skills: usize) -> Option<u32> {
+/// Teclas do sistema aberto: ← → trocam de planeta, na ordem em que eles aparecem, ↑ ↓ andam na régua de
+/// nível, Enter abre a ficha. Devolve o id a abrir.
+pub(super) fn keys(ui: &egui::Ui, s: &mut Sys, store: &Store) -> Option<u32> {
     if s.w < 0.5 || ui.ctx().text_edit_focused() {
         return None;
     }
+    let order: Vec<usize> = s.id.and_then(|id| store.detail(id)).map(|d| sides(&d)).map(|(a, b)| a.into_iter().chain(b).collect()).unwrap_or_default();
+    let n_skills = order.len();
     let (up, down) = ui.input_mut(|i| (i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp), i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown)));
     s.step = i8::from(up) - i8::from(down);
     let (left, right, enter) = ui.input_mut(|i| {
@@ -219,12 +233,9 @@ pub(super) fn keys(ui: &egui::Ui, s: &mut Sys, n_skills: usize) -> Option<u32> {
         )
     });
     if left || right {
-        let cur = match s.pick {
-            Some(Pick::Skill(k)) => k as i32,
-            _ => if right { -1 } else { 0 },
-        };
-        let n = n_skills as i32;
-        s.pick = Some(Pick::Skill((cur + if right { 1 } else { -1 }).rem_euclid(n) as usize));
+        let here = if let Some(Pick::Skill(k)) = s.pick { order.iter().position(|x| *x == k) } else { None };
+        let cur = here.map_or(if right { -1 } else { 0 }, |x| x as i32);
+        s.pick = Some(Pick::Skill(order[(cur + if right { 1 } else { -1 }).rem_euclid(n_skills as i32) as usize]));
     }
     enter.then_some(s.id).flatten()
 }
@@ -414,6 +425,15 @@ mod tests {
         assert!(z > LAND, "a próxima passa");
         assert!(l.step(z, z / 1.5, 2.1) < LAND, "para fora nada segura");
         assert_eq!(l.step(9.0, 10.0, 3.0), 10.0);
+    }
+
+    #[test]
+    fn cada_habilidade_tem_um_lado_e_um_nome_curto() {
+        use tethys_sync::model::Skill;
+        let kinds = ["ATQ Normal", "Habilidade de Ressonância", "Liberação de Ressonância", "Habilidade Inerente", "Habilidade Intro", "Circuito Ressonante", "Habilidade Outro", "Ruptura de Sintonia"];
+        assert_eq!(kinds.map(short), ["ATQ Normal", "Habilidade", "Liberação", "Inerente", "Intro", "Circuito", "Outro", "Ruptura de Sintonia"]);
+        let d = ResonatorDetail { skills: kinds.iter().map(|k| Skill { kind: k.to_string(), name: String::new(), description: Default::default(), icon: None, attributes: vec![], cost: vec![] }).collect(), ..Default::default() };
+        assert_eq!(sides(&d), (vec![0, 1, 2, 5, 7], vec![3, 4, 6]));
     }
 
     #[test]

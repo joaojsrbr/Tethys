@@ -75,6 +75,9 @@ pub(super) struct Heights {
     /// Quem estava sob o mouse quando a roda começou no Céu, e o último passo dela: numa rolada só, é
     /// nessa pessoa que ela chega, mesmo que a constelação a tire de baixo do mouse no caminho.
     dive: Option<(u32, f64)>,
+    /// O mouse está no aro de alguém, ou a rolada mira alguém: a constelação dessa pessoa (ou nenhuma, se
+    /// ela não é de uma), e não a que estiver mais perto do mouse.
+    pub held: Option<Option<usize>>,
     /// O Céu está com as constelações (nos outros arranjos a câmera é livre), e algo ainda muda.
     awake: bool,
     changing: bool,
@@ -155,6 +158,8 @@ impl Heights {
         self.going &= !still && self.g.is_some();
         let pick = if self.going {
             self.g
+        } else if let Some(own) = self.held.filter(|_| self.w <= 0.0) {
+            own.filter(|g| disc(*g).is_some())
         } else if self.w <= 0.0 {
             // Longe: a que está debaixo do mouse, ou bem perto dele.
             match ptr {
@@ -310,12 +315,11 @@ impl Heights {
 
     /// Um passo da roda para perto, com `over` sob o mouse. No Céu, a mira é quem está ali; depois, a
     /// mesma até a roda parar por um instante (aí quem está em cena é a constelação, e vale quem está
-    /// debaixo do mouse agora).
-    pub fn plunge(&mut self, over: Option<u32>, now: f64) {
+    /// debaixo do mouse agora). `ring` = de quem é o aro sob o mouse: esse vale sempre.
+    pub fn plunge(&mut self, ring: Option<u32>, over: Option<u32>, now: f64) {
         self.dive = match self.dive.filter(|d| now - d.1 < STROKE) {
             Some((id, _)) => Some((id, now)),
-            None if self.w < 0.1 => over.map(|id| (id, now)),
-            None => None,
+            None => ring.or(over.filter(|_| self.w < 0.1)).map(|id| (id, now)),
         };
     }
     /// A mira da rolada em andamento (dura até a câmera alcançar a roda).
@@ -454,13 +458,27 @@ mod tests {
     #[test]
     fn a_rolada_chega_em_quem_estava_sob_o_mouse() {
         let mut h = Heights::default();
-        h.plunge(Some(5), 1.0);
+        h.plunge(None, Some(5), 1.0);
         h.w = 1.0;
-        h.plunge(Some(8), 1.1);
+        h.plunge(None, Some(8), 1.1);
         assert_eq!(h.mark(1.2), Some(5), "numa rolada só, a mira é a do começo");
         // Parou na constelação e rolou de novo: vale quem está ali agora.
-        h.plunge(Some(8), 2.0);
+        h.plunge(None, Some(8), 2.0);
         assert_eq!(h.mark(2.0), None);
+        // No aro de alguém, é nessa pessoa, de qualquer altura.
+        h.plunge(Some(3), Some(8), 3.0);
+        assert_eq!(h.mark(3.1), Some(3));
+    }
+
+    #[test]
+    fn com_o_mouse_no_aro_de_alguem_a_cena_e_a_dela() {
+        let (mut h, c) = ready();
+        let q = c.c0 + vec2(-300.0, -120.0) * c.zoom + c.pan;
+        for (held, want) in [(None, Some(0)), (Some(Some(1)), Some(1)), (Some(None), None)] {
+            h.held = held;
+            h.step(&sky(c), c, 700.0, Some(q), None, true, 0.05, false);
+            assert_eq!(h.g, want);
+        }
     }
 
     #[test]

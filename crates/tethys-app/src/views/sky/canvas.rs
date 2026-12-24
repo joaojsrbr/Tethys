@@ -31,7 +31,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     // --- Câmera: zoom suave em volta do cursor, arrasto, voo até uma estrela ---
     let c0 = plot.center();
     let z_min = st.min_zoom();
-    if let Some(q) = ptr {
+    if let Some(q) = ptr.or(ptr_raw.filter(|q| st.cast.near(*q).is_some())) {
         let (dy, cmd) = ui.input(|i| (i.smooth_scroll_delta.y, i.modifiers.command));
         if dy.abs() > 0.0 && !cmd {
             // Enquanto o sistema se monta (8×–12×), o zoom mira a estrela dele (já no meio), não o
@@ -42,7 +42,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
             if z1 > st.zoom_t {
                 let away = |u: &Pos2| (c0 + (plot.min + u.to_vec2() * plot.size() - c0) * st.zoom + st.pan).distance(q);
                 let over = st.last_u.iter().map(|(id, u)| (*id, away(u))).filter(|x| x.1 < 30.0).min_by(|a, b| a.1.total_cmp(&b.1)).map(|x| x.0);
-                st.alt.plunge(over, t_now);
+                st.alt.plunge(st.cast.near(q), over, t_now);
             }
             st.pan_t = st.alt.aim(st.zoom_t, z1, st.pan_t, q - c0);
             st.zoom_t = z1;
@@ -56,6 +56,9 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     if (zd - 1.0).abs() > 1e-4 && !cmd && st.game.is_none() && !asleep {
         if let Some(q) = pinch_at.or(ptr).filter(|q| rect.contains(*q)) {
             let z1 = st.land.step(st.zoom_t, (st.zoom_t * zd).clamp(z_min, system::MAX_ZOOM), t_now);
+            if z1 > st.zoom_t {
+                st.alt.plunge(st.cast.near(q), None, t_now);
+            }
             st.pan_t = st.alt.aim(st.zoom_t, z1, st.pan_t, q - st.sys.shift - c0);
             st.zoom_t = z1;
             st.follow = None;
@@ -128,8 +131,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     if st.zoom_t < system::PRELOCK && settled {
         st.sys.back = Some((st.zoom_t, st.pan_t));
     }
-    let n_skills = st.sys.id.and_then(|id| cx.store.detail(id)).map_or(0, |d| d.skills.len());
-    if let Some(id) = system::keys(ui, &mut st.sys, n_skills) {
+    if let Some(id) = system::keys(ui, &mut st.sys, cx.store) {
         open_sheet(st, cx, id, t_now);
     }
     laps.lap("céu · câmera");
@@ -771,6 +773,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     let side = plot.size().min_elem().max(1.0);
     let cam = heights::Cam { c0, zoom, pan };
     let hand = st.grav.hold.is_some() || st.grav.busy();
+    st.alt.held = st.alt.mark(t_now).or(pinch_at.or(ptr_raw).and_then(|q| st.cast.near(q))).map(|id| set_of.get(&id).copied());
     st.alt.step(&discs, cam, side, pinch_at.or(ptr).filter(|_| !panning), st.sel.and_then(|id| set_of.get(&id).copied()), still && !hand, dt, reduced);
     st.alt.tick(t_now);
     if !scenic {
@@ -868,8 +871,8 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
         let at = ptr.unwrap_or(c0);
         // Antes do sistema: a mais perto do mouse, trocando livremente; num trecho vazio, fica a
         // última. Com o sistema aparecendo: presa.
-        // Quem a rolada mirou desde o Céu, se ninguém está escolhido.
-        let mark = st.alt.mark(t_now).filter(|_| st.sel.is_none());
+        // Quem a rolada mirou desde o Céu: a pessoa do aro, ou qualquer uma se ninguém está escolhido.
+        let mark = st.alt.mark(t_now).filter(|m| st.sel.is_none_or(|s| s == *m));
         let id = if w_sys > 0.0 { system::choose(st.sel, st.sys.id, &cands, exists, at) } else { system::choose(st.sel, mark, &cands, exists, at).or(st.sys.id.filter(|id| exists(*id))) };
         if id != st.sys.id {
             st.sys.pick = None;
