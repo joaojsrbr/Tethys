@@ -27,6 +27,8 @@ const MINI_W: f32 = 104.0;
 /// Astrite por tiro (Lustrous/Radiant Tide).
 const ASTRITE: u32 = 160;
 const TRACK_COLS: usize = 40;
+/// Abaixo desta largura (celular), o texto do hero usa a tela toda e quebra.
+const HERO_NARROW: f32 = 560.0;
 const fn hex(rgb: u32) -> Color32 {
     Color32::from_rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
 }
@@ -391,7 +393,7 @@ impl Account {
 
 fn load(dir: &Path) -> anyhow::Result<Vec<Arc<Account>>> {
     // Sem banco ainda: nada guardado (não cria o arquivo só por abrir a tela).
-    if !tethys_sync::db::db_path(dir).is_file() {
+    if !tethys_sync::http::db_exists(&tethys_sync::db::db_path(dir)) {
         return Ok(vec![]);
     }
     let conn = convene::open(dir)?;
@@ -1145,6 +1147,12 @@ fn paint_hero(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, st: &Import
     theme::gradient(&p, Rect::from_min_max(hero.min, pos2(hero.right(), hero.top() + 72.0)), with_alpha(BASE, 0.85), with_alpha(BASE, 0.0), false);
     p.line_segment([hero.left_bottom(), hero.right_bottom()], Stroke::new(1.0, LINE));
 
+    // Tela estreita: a arte fica atrás do texto inteiro, e um véu segura a leitura.
+    let narrow = w < HERO_NARROW;
+    if narrow {
+        p.rect_filled(hero, 0.0, with_alpha(BASE, 0.50));
+    }
+
     // O conteúdo aberto some antes da metade do recolhimento e a linha recolhida só entra
     // depois (t < 0,35): as duas nunca aparecem sobrepostas.
     let ta = ((t - 0.45) / 0.55).clamp(0.0, 1.0);
@@ -1162,14 +1170,19 @@ fn paint_hero(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, st: &Import
         let col = |c: Color32| with_alpha(c, a * c.a() as f32 / 255.0);
         let eyebrow = format!("PITY AGORA  ·  CONTA {}  ·  {}", convene::mask_id(&acc.profile.player_id), acc.profile.region.to_uppercase());
         text(&p, pos2(x0, y0), Align2::LEFT_TOP, &eyebrow, FontId::proportional(11.0), col(FAINT));
+        let room = hero.right() - S5 - x0;
         let sub = format!("{} · {} desde a última 5★", fs.pool.name, tiros(fs.pity5));
-        text(&p, pos2(x0, y0 + 22.0), Align2::LEFT_TOP, &sub, FontId::proportional(FS_CONTROL), col(MUTED));
-        let big = p.layout_no_wrap(pity_label(fs), mono(104.0), col(STAR));
-        let big_r = Rect::from_min_size(pos2(x0 - 4.0, y0 + 44.0), big.size());
+        // No celular o botão Atualizar ocupa a primeira linha: o texto quebra em vez de sair da tela.
+        let sub = p.layout(sub, FontId::proportional(FS_CONTROL), col(MUTED), room);
+        let sub_at = pos2(x0, y0 + if narrow { 36.0 } else { 22.0 });
+        let sub_end = sub_at.y + sub.size().y;
+        p.galley(sub_at, sub, col(MUTED));
+        let big = p.layout_no_wrap(pity_label(fs), mono(if narrow { 76.0 } else { 104.0 }), col(STAR));
+        let big_r = Rect::from_min_size(pos2(x0 - 4.0, if narrow { sub_end + 2.0 } else { y0 + 44.0 }), big.size());
         p.galley(big_r.min, big, col(STAR));
         let of = text(&p, pos2(big_r.right() + 8.0, big_r.bottom() - 14.0), Align2::LEFT_BOTTOM, &format!("/ {}", fs.pool.hard_pity), mono(26.0), col(FAINT));
         let sx = of.right() + 18.0;
-        let mut sy = big_r.top() + 18.0;
+        let mut sy = big_r.top() + if narrow { 10.0 } else { 18.0 };
         if let Some((label, c, tinted)) = pool_chip(fs) {
             let label = if fs.next == NextFive::Guaranteed { "Garantido: a próxima 5★ é a do destaque".to_string() } else { label };
             let r = chip_at(&p, pos2(sx, sy), &label, col(c), tinted);
@@ -1177,11 +1190,13 @@ fn paint_hero(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, st: &Import
         }
         let left = fs.pool.hard_pity.saturating_sub(fs.pity5);
         let hint = format!("No máximo mais {} · {} Astrite", tiros(left), fmt_thousands((left * ASTRITE) as u64));
-        let r = text(&p, pos2(sx, sy), Align2::LEFT_TOP, &hint, FontId::proportional(FS_LABEL), col(MUTED));
+        let hint = p.layout(hint, FontId::proportional(FS_LABEL), col(MUTED), hero.right() - S5 - sx);
+        let r = Rect::from_min_size(pos2(sx, sy), hint.size());
+        p.galley(r.min, hint, col(MUTED));
         text(&p, pos2(sx, r.bottom() + 6.0), Align2::LEFT_TOP, &format!("4★ em {} / {}", fs.pity4, convene::PITY4), mono(FS_LABEL), col(rarity_color(4)));
 
         // Trilha: um quadrado por tiro desde a última 5★, até o pity máximo.
-        let tw = (w * 0.52).min(760.0);
+        let tw = if narrow { room } else { (w * 0.52).min(760.0) };
         let gap = 3.0;
         let cell = (tw - gap * (TRACK_COLS as f32 - 1.0)) / TRACK_COLS as f32;
         let ty = big_r.bottom() + 20.0;

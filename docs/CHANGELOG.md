@@ -57,6 +57,7 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 - **Modo cinema:** virou o Descanso.
 
 ### Corrigido
+- **Convene na web:** o histórico importado aparece na tela. Antes, ela pedia a importação de novo.
 - **Ecos sugeridos em Builds:** clicar num eco de "Sugeridos para esta peça" voltou a colocá-lo no encaixe. Antes, só a lista completa respondia.
 - O céu não entra mais em descanso com a barra lateral aberta.
 - **Na web,** o ▶ da régua parava sozinho depois de uns segundos: o navegador recusava tantas trocas de endereço. Agora ele toca até hoje.
@@ -65,6 +66,7 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
   - A ficha do Resonator não passa mais da largura da tela: níveis, habilidades, times e nós cabem na coluna.
   - O palco de Equipes não sobrepõe mais nomes, porcentagens e números.
   - O resumo do Plano de farm mostra os números inteiros, dois por linha.
+  - O topo do Convene quebra o texto na largura da tela, e a trilha de tiros usa a linha inteira.
 
 ---
 
