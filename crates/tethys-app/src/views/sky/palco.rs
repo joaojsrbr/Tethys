@@ -24,21 +24,32 @@ struct Palco {
     actions: Vec<Action>,
     entered: f64,
     came_from: Option<u32>,
+    /// Por último: a pasta só pode sair depois que a biblioteca fecha os arquivos dela.
+    _own: Own,
+}
+
+/// A pasta de dados deste palco, apagada no fim do teste.
+struct Own(std::path::PathBuf);
+
+impl Drop for Own {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 impl Palco {
     fn new(w: f32, h: f32) -> Self {
         let dir = std::env::var_os("TETHYS_PALCO").map(std::path::PathBuf::from).expect("TETHYS_PALCO = cópia da pasta de dados");
         // Preferências novas a cada teste: a conta é só deste palco.
-        let own = std::env::temp_dir().join(format!("tethys-palco-{:?}", std::thread::current().id()).replace(['(', ')'], ""));
+        let own = std::env::temp_dir().join(format!("tethys-palco-{}-{:?}", std::process::id(), std::thread::current().id()).replace(['(', ')'], ""));
         let _ = std::fs::remove_dir_all(&own);
         std::fs::create_dir_all(&own).unwrap();
         std::fs::copy(dir.join("tethys.db"), own.join("tethys.db")).unwrap();
         let ctx = egui::Context::default();
         theme::apply(&ctx);
-        let store = Store::load(own);
+        let store = Store::load(own.clone());
         assert!(store.library.is_some(), "sem biblioteca: {:?}", store.error);
-        let mut p = Self { ctx, store, st: SkyState::default(), size: vec2(w, h), now: 1.0, mods: Modifiers::NONE, ptr: pos2(-1.0, -1.0), queue: vec![], favorites: Default::default(), farm: Default::default(), actions: vec![], entered: 1.0, came_from: None };
+        let mut p = Self { ctx, store, st: SkyState::default(), size: vec2(w, h), now: 1.0, mods: Modifiers::NONE, ptr: pos2(-1.0, -1.0), queue: vec![], favorites: Default::default(), farm: Default::default(), actions: vec![], entered: 1.0, came_from: None, _own: Own(own) };
         p.st.layers = std::array::from_fn(|k| matches!(Layer::ALL[k], Layer::Constellations | Layer::BlackHole));
         p.run(3.0);
         // O primeiro gesto dispensa o protagonista, e o mapa toma de volta o lugar dele.
@@ -196,12 +207,6 @@ impl Palco {
     fn member(&self, g: usize) -> (u32, String) {
         let gr = self.st.graph.as_ref().unwrap();
         (gr.groups[g].0, gr.groups[g].2.clone())
-    }
-}
-
-impl Drop for Palco {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.store.data_dir);
     }
 }
 
@@ -465,6 +470,139 @@ fn palco_a_figura_vai_a_ficha_e_volta() {
     p.run(2.0);
     assert!(p.st.sel.is_none() && p.st.cast.id().is_none());
     assert!((p.plot().width() - wide).abs() < 4.0, "sem ninguém, o mapa volta a ser inteiro");
+}
+
+/// As três alturas, só com a roda: o céu, a constelação com a figura ao lado, a pessoa no meio do
+/// sistema dela; e a volta até o céu de antes.
+#[test]
+#[ignore]
+fn palco_a_roda_desce_as_tres_alturas_e_volta() {
+    for (w, h) in [(1440.0, 900.0), (390.0, 844.0)] {
+        for g in [0, 2, 6] {
+            let mut p = Palco::new(w, h);
+            let screen = Rect::from_min_size(Pos2::ZERO, p.size);
+            let (cam, wide) = ((p.st.zoom, p.st.pan), p.plot());
+            let guide = p.member(g).0;
+            let crew = p.st.graph.as_ref().unwrap().groups[g].1.clone();
+            // O mouse acende a constelação, e ninguém está ao lado ainda.
+            p.mouse(p.at(guide));
+            p.run(0.8);
+            assert!(p.st.alt.lit(g) > 0.95 && p.st.alt.w == 0.0 && p.st.cast.id().is_none(), "{w} {g}: {}", p.st.alt.lit(g));
+            // Rolando devagar, a figura se forma devagar: para no meio e ela fica no meio.
+            let down = |p: &mut Palco, done: &dyn Fn(&Palco) -> bool| {
+                for _ in 0..90 {
+                    if done(p) {
+                        return;
+                    }
+                    p.wheel(1.0);
+                    p.run(0.12);
+                }
+                panic!("{w} {g}: a roda não chegou lá: zoom {} cena {} sistema {}", p.st.zoom_t, p.st.alt.w, p.st.sys.w);
+            };
+            down(&mut p, &|p| p.st.alt.w > 0.5);
+            p.run(1.5);
+            let k = p.st.alt.dust();
+            assert!(k > 0.2 && k < 0.98, "{w} {g}: parou em {k}");
+            assert_eq!(p.st.cast.id(), Some(guide), "{w} {g}: sem ninguém escolhido, a estrela-guia (cena {:?} {}, ao lado {:?})", p.st.alt.g, p.st.alt.w, p.st.alt.who);
+            down(&mut p, &|p| p.st.alt.w > 0.99);
+            p.run(2.0);
+            assert_eq!((p.st.alt.g, p.st.sel), (Some(g), None));
+            let at: Vec<Pos2> = crew.iter().map(|id| p.at(*id)).collect();
+            assert!(at.iter().all(|q| screen.shrink(16.0).contains(*q)), "{w} {g}: alguém fora da tela {at:?}");
+            for (i, a) in at.iter().enumerate() {
+                for b in &at[i + 1..] {
+                    assert!(a.distance(*b) > 34.0, "{w} {g}: retratos em cima um do outro, a {} (quadro {:?})", a.distance(*b), p.plot());
+                }
+            }
+            let mid = Rect::from_points(&at).center();
+            assert!(mid.distance(p.plot().center()) < 70.0, "{w} {g}: ela fica no meio do quadro: {:?}", mid - p.plot().center());
+            // Atravessar não troca a figura; parar em alguém, sim. (Ao chegar, quem está ao lado é a guia,
+            // ou quem ficou debaixo do mouse.)
+            let first = p.st.cast.id().unwrap();
+            let other = *crew.iter().filter(|id| **id != first && !p.st.cast.covers(p.at(**id)) && !p.st.blocked.iter().any(|b| b.contains(p.at(**id)))).max_by(|a, b| p.at(**a).distance(mid).total_cmp(&p.at(**b).distance(mid))).unwrap();
+            p.mouse(p.at(other));
+            p.run(0.05);
+            assert_eq!(p.st.cast.id(), Some(first));
+            p.run(1.2);
+            assert_eq!(p.st.cast.id(), Some(other), "{w} {g}: {:?} entre {:?}, coberto por {:?}", p.at(other), p.plot(), p.st.blocked);
+            // Mais perto, essa pessoa vira o sistema, no meio da tela.
+            down(&mut p, &|p| p.st.sys.w >= 1.0);
+            p.run(1.5);
+            assert_eq!((p.st.sys.id, p.st.cast.id()), (Some(other), Some(other)), "{w} {g}");
+            let pose = crate::figure::seated(&p.ctx, other).expect("a figura está no meio");
+            assert!((pose.rect.center().x - screen.center().x).abs() < 30.0 && (pose.star.y - screen.center().y).abs() < 90.0, "{w} {g}: {:?} {:?}", pose.rect, pose.star);
+            // Esc volta à constelação, e de novo ao céu inteiro, como estava.
+            p.mouse(pos2(-1.0, -1.0));
+            p.key(Key::Escape);
+            p.run(3.0);
+            assert!(p.st.sys.w == 0.0 && p.st.alt.scene(g) > 0.95, "{w} {g}: sistema {} cena {}", p.st.sys.w, p.st.alt.scene(g));
+            p.key(Key::Escape);
+            p.run(3.0);
+            assert!(p.st.alt.w == 0.0 && p.st.cast.id().is_none());
+            assert!((p.st.zoom - cam.0).abs() < 0.02 && (p.st.pan - cam.1).length() < 6.0, "{w} {g}: {:?} e era {cam:?}", (p.st.zoom, p.st.pan));
+            assert!((p.plot().size() - wide.size()).length() < 6.0, "o mapa volta a ser inteiro");
+        }
+    }
+}
+
+/// Uma rolada forte em cima de alguém, do céu inteiro até o sistema: é essa pessoa que chega ao meio.
+#[test]
+#[ignore]
+fn palco_uma_rolada_so_chega_em_quem_estava_sob_o_mouse() {
+    let mut p = Palco::new(1440.0, 900.0);
+    let gr = p.st.graph.clone().unwrap();
+    for id in [gr.groups[0].1[3], gr.groups[1].1[2], gr.groups[2].1[1]] {
+        let cam = (p.st.zoom, p.st.pan);
+        p.mouse(p.at(id));
+        p.run(0.5);
+        while p.st.zoom_t < 13.0 {
+            p.wheel(1.0);
+            p.run(0.05);
+        }
+        p.run(2.0);
+        assert_eq!((p.st.sys.id, p.st.sys.w > 0.9), (Some(id), true), "zoom {}", p.st.zoom);
+        p.mouse(pos2(-1.0, -1.0));
+        p.key(Key::Escape);
+        p.run(2.0);
+        p.key(Key::Escape);
+        p.run(3.0);
+        assert!((p.st.zoom - cam.0).abs() < 0.02 && (p.st.pan - cam.1).length() < 6.0, "{:?} e era {cam:?}", (p.st.zoom, p.st.pan));
+    }
+}
+
+/// O toque no vazio de uma constelação a traz para perto; dois enquadram o céu; e, com uma em cena,
+/// escolher alguém de outra leva até ela.
+#[test]
+#[ignore]
+fn palco_o_toque_vai_ate_a_constelacao() {
+    let mut p = Palco::new(1440.0, 900.0);
+    let gr = p.st.graph.clone().unwrap();
+    // Um ponto dentro da constelação `g`, longe das estrelas dela.
+    let void = |p: &Palco, g: usize| {
+        let at: Vec<Pos2> = gr.groups[g].1.iter().map(|id| p.at(*id)).collect();
+        let c = Rect::from_points(&at).center();
+        let near = |q: Pos2| p.all().iter().map(|(_, a)| a.distance(q)).fold(f32::INFINITY, f32::min);
+        (0..60).map(|k| c + Vec2::angled(k as f32 * 2.4) * (k as f32 * 1.2)).find(|q| near(*q) > 34.0).expect("um vazio na constelação")
+    };
+    let q = void(&p, 0);
+    p.click(q, 2);
+    p.run(1.5);
+    assert_eq!(p.st.alt.w, 0.0, "dois toques enquadram o céu");
+    p.click(q, 1);
+    p.run(2.5);
+    assert!(p.st.alt.scene(0) > 0.95 && p.st.sel.is_none(), "um toque vai até ela: {}", p.st.alt.scene(0));
+    // A busca (ou o clique) em alguém de outra constelação leva até ela, com a figura de quem foi pedido.
+    let id = gr.groups[1].1[1];
+    p.st.select(Some(id), p.now);
+    p.st.fly = Some(id);
+    p.run(3.0);
+    assert!(p.st.alt.scene(1) > 0.95 && p.st.alt.scene(0) < 0.05 && p.st.cast.id() == Some(id));
+    // Outro arranjo não é cena de ninguém, e a volta também não quebra.
+    p.key(Key::Num2);
+    p.run(2.0);
+    assert!(p.st.alt.w == 0.0 && p.st.alt.g.is_none());
+    p.key(Key::Num1);
+    p.run(2.0);
 }
 
 /// Zoom até o sistema da estrela em foco, ir a outra de lá de dentro, abrir a ficha e voltar.

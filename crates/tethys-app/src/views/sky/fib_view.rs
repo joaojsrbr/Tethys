@@ -165,16 +165,11 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
     let (alive, fog) = (k[Layer::Ambience as usize], k[Layer::Fog as usize]);
     let k = k.map(|w| w * w_on);
     let v = st.fib.view();
-    let mut spots = paint::spots(&st.fib, &v);
+    let spots = paint::spots(&st.fib, &v);
     let (hole, h) = paint::hole_at(&st.fib, &v, st.zoom);
     let (hover, focus) = (st.fib.hover, st.fib.focus);
     let zoom = st.fib.zoom();
     let sys = if on { st.sys.w } else { 0.0 };
-    // No sistema, a estrela fica do tamanho do retrato do centro dele.
-    if let Some(f) = focus.filter(|_| sys > 0.0) {
-        let r0 = quad.height() * 0.04 * zoom / system::ENTER * 0.72;
-        spots[f].r = egui::lerp(spots[f].r..=r0 * 0.9, smooth(sys / 0.2));
-    }
     let searching = !st.query.trim().is_empty();
     let (favs, mine) = (st.on(Layer::Favorites), st.on(Layer::Mine));
     let region = |id: u32| graph.as_ref().and_then(|g| g.groups.iter().position(|x| x.1.contains(&id)));
@@ -300,7 +295,7 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
     let hit = match deep {
         Some(f) => {
             st.sys.id = Some(st.fib.orbs[f].m.id);
-            system::draw(ui, cx, lib, st, spots[f].at, area, quad, zoom, ptr, dt, reduced)
+            rings::draw(ui, cx, lib, st, spots[f].at, area, quad, zoom, ptr, dt, reduced)
         }
         None => {
             st.sys = system::Sys::default();

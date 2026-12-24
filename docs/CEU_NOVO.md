@@ -1,6 +1,6 @@
 # O novo Céu do Tethys
 
-> **A etapa 1 está no app** (2026-12-23): a Galáxia e a gravidade em conjunto. O que ela faz de fato está em [SKY.md](SKY.md). As etapas 2 a 6 continuam como proposta.
+> **O andamento está em [Etapas](#etapas).** O que já está no app, e como funciona de fato, está em [SKY.md](SKY.md). O que ainda não foi feito continua como proposta.
 > Substitui a proposta da Maré, que só tratava das convocações. Esta trata do Céu inteiro: a ideia e a animação.
 > A Galáxia, com a gravidade e a câmera novas, está nas partes 5, 6 e 7.
 
@@ -327,7 +327,7 @@ Cada uma termina com o app funcionando, um commit e a medição no F3.
 
 1. **Feita. A Galáxia e a gravidade em conjunto.** Na Galáxia: entrada, anéis, gravidade, ondas, buraco negro e câmera, com o peso vindo dos guias e de quem está em foco. Nas Constelações: a gravidade move a constelação inteira, e o buraco negro a engole inteira. O resto do Céu ficou como estava.
 2. **Feita. A poeira e o protagonista.** Abertura, foco, abrir a ficha e voltar. Na Galáxia, a poeira se junta em quem pesa e deixa o rastro do elemento.
-3. **As três alturas.** A cena da constelação e a personagem no centro do zoom infinito.
+3. **Feita. As três alturas.** A cena da constelação e a personagem no centro do zoom infinito.
 4. **As lentes e a limpeza.** As 17 camadas viram 4, cada lente passa a mudar os pesos da Galáxia, e o trilho e o Observatório saem.
 5. **Os arranjos.** Climas, corredor do tempo e Convocações, cada um com a sua gravidade, e a troca entre eles.
 6. **O descanso e o celular.** Rodízio de protagonistas, toque, `SKY.md` atualizado e código antigo removido.

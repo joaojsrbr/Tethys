@@ -2,11 +2,13 @@
 //! se desfazendo:
 //!
 //! - **em foco:** quem você selecionou;
+//! - **na constelação em cena:** quem está sob o mouse, ou a estrela-guia. A poeira acompanha a roda;
 //! - **protagonista:** sem ninguém em foco, quem o Céu escolheu nesta visita, e por quê ([`choose`]).
 //!   Qualquer gesto fora da figura o devolve ao céu.
 //!
-//! A figura fica à direita (no celular, embaixo) e o mapa abre espaço para ela. Clicar nela, ou
-//! Enter, abre a ficha: a mesma figura voa até a arte da página, e volta de lá.
+//! A figura fica à direita (no celular, embaixo) e o mapa abre espaço para ela. Chegando ao sistema de
+//! alguém (`system`), ela vem para o meio, com os anéis em volta. Clicar nela, ou Enter, abre a ficha:
+//! a mesma figura voa até a arte da página, e volta de lá.
 //!
 //! Cada figura guarda o quanto já se formou, e não a hora em que começou: um quadro lento atrasa a
 //! poeira em vez de fazê-la pular, e trocar de ideia no meio continua de onde ela está.
@@ -24,6 +26,10 @@ const UNDO: f32 = 0.45;
 const LINGER: f32 = 0.35;
 /// Tamanho da arte de corpo inteiro (px), de onde sai a proporção do lugar dela.
 const ART: Vec2 = vec2(524.0, 720.0);
+/// No meio do sistema: altura da figura (unidades do sistema) e em que altura dela passa o plano dos
+/// anéis (fração, de cima para baixo).
+const TALL: f32 = 13.0;
+const WAIST: f32 = 0.56;
 
 // ---------------------------------------------------------------------------
 // O protagonista
@@ -107,9 +113,29 @@ struct Fig {
     /// 0 = poeira na estrela; 1 = formada.
     k: f32,
     dur: f32,
-    star: Option<Pos2>,
+    /// Onde a figura e a estrela dela estavam no último quadro (de onde ela se desfaz).
+    last: Option<Pose>,
     /// Voltando da ficha: onde a arte estava lá e há quanto tempo voa.
     back: Option<(Pose, f32)>,
+}
+
+/// A pessoa no meio do sistema dela: o centro dos anéis, a unidade deles, quanto o sistema já se
+/// montou e quanto da figura se vê (de muito perto ela dá lugar aos planetas).
+#[derive(Clone, Copy)]
+pub(super) struct Stand {
+    pub at: Pos2,
+    pub u: f32,
+    pub w: f32,
+    pub alpha: f32,
+}
+
+impl Stand {
+    /// A silhueta: onde o clique é na pessoa, e o que passa atrás dela não se vê.
+    pub fn covers(&self, q: Pos2) -> bool {
+        let c = self.at - vec2(0.0, (WAIST - 0.5) * TALL * self.u);
+        let d = (q - c) / vec2(TALL * 0.17 * self.u, TALL * 0.46 * self.u);
+        self.alpha > 0.5 && d.x.abs().powi(3) + d.y.abs().powi(3) < 1.0
+    }
 }
 
 #[derive(Clone, Default)]
@@ -127,6 +153,13 @@ pub(super) struct Cast {
     room: f32,
     since: f32,
     filled: bool,
+    /// Quanto a cena era de uma constelação no último quadro (`heights`).
+    scene: f32,
+    /// O espaço que o mapa cede de fato (0–1), e se ele está parado por causa do sistema.
+    space: f32,
+    held: bool,
+    /// A figura já foi desenhada neste quadro (no meio do sistema, entre os anéis).
+    painted: bool,
     /// Onde a figura e a legenda responderam ao mouse no último quadro.
     body: Option<Rect>,
     plate: Option<Rect>,
@@ -202,11 +235,18 @@ pub(super) fn update(ui: &egui::Ui, cx: &Ctx, lib: &Library, st: &mut SkyState, 
     }
 
     // --- Quem deveria estar em cena ---
-    let want = st.sel.or(st.cast.lead()).filter(|_| !hidden);
+    // No sistema, a pessoa do meio; na constelação, quem você escolheu nela ou quem está sob o mouse.
+    let scene = st.alt.w;
+    let kin = |id: u32| st.alt.g.zip(st.graph.as_ref()).is_some_and(|(g, gr)| gr.groups.get(g).is_some_and(|x| x.1.contains(&id)));
+    let sure = st.sys.id.filter(|_| st.sys.w > 0.0).or(st.sel.filter(|id| scene < 0.5 || kin(*id)));
+    let passing = st.alt.who.filter(|_| scene > 0.0 && sure.is_none());
+    let want = sure.or(passing).or(st.cast.lead()).filter(|_| !hidden);
+    // Quem só está de passagem se forma com a roda; os outros, com o tempo.
+    let top = if passing.is_some() { st.alt.dust() } else { 1.0 };
     if let Some((id, pose)) = st.cast.home.take() {
         if want == Some(id) {
             let k = if pose.is_some() { 1.0 } else { 0.0 };
-            st.cast.now = look(id).map(|look| Fig { look, k, dur: FORM, star: None, back: pose.map(|p| (p, 0.0)) });
+            st.cast.now = look(id).map(|look| Fig { look, k, dur: FORM, last: None, back: pose.map(|p| (p, 0.0)) });
             st.cast.room = 1.0;
         }
     }
@@ -215,7 +255,7 @@ pub(super) fn update(ui: &egui::Ui, cx: &Ctx, lib: &Library, st: &mut SkyState, 
         let again = st.cast.old.take_if(|o| Some(o.look.id) == want);
         st.cast.now = again.or_else(|| {
             let (k, dur) = first.unwrap_or((0.0, FORM));
-            want.and_then(look).map(|look| Fig { look, k, dur, star: None, back: None })
+            want.and_then(look).map(|look| Fig { look, k, dur, last: None, back: None })
         });
         if leaving.as_ref().is_some_and(|f| f.k > 0.0) {
             st.cast.old = leaving;
@@ -229,11 +269,14 @@ pub(super) fn update(ui: &egui::Ui, cx: &Ctx, lib: &Library, st: &mut SkyState, 
     // --- O tempo da poeira ---
     let fast = if reduced { 0.15 } else { f32::INFINITY };
     if let Some(f) = st.cast.now.as_mut() {
-        if f.k < 1.0 {
+        if f.k < top {
             // Sem a imagem não há o que formar: a poeira espera por ela.
             if figure::ready(ctx, &f.look) {
-                f.k = (f.k + dt / f.dur.min(fast)).min(1.0);
+                f.k = (f.k + dt / f.dur.min(fast)).min(top);
             }
+            ctx.request_repaint();
+        } else if f.k > top {
+            f.k = (f.k - dt / UNDO.min(fast)).max(top);
             ctx.request_repaint();
         }
         if let Some((_, run)) = &mut f.back {
@@ -250,7 +293,14 @@ pub(super) fn update(ui: &egui::Ui, cx: &Ctx, lib: &Library, st: &mut SkyState, 
     }
 
     // --- O espaço dela no mapa ---
-    let filled = st.cast.now.is_some();
+    // Com uma constelação em cena, o espaço abre e fecha com a roda. Se a cena acaba de repente (outro
+    // arranjo), ele fecha aos poucos.
+    if st.cast.scene - scene > 0.3 {
+        st.cast.room = st.cast.room.max(st.cast.scene);
+        st.cast.since = 0.0;
+    }
+    st.cast.scene = scene;
+    let filled = st.cast.now.is_some() && (st.sel.is_some() || st.cast.lead.is_some());
     st.cast.since = if filled == st.cast.filled { st.cast.since + dt } else { 0.0 };
     st.cast.filled = filled;
     let open = f32::from(filled);
@@ -265,7 +315,20 @@ pub(super) fn update(ui: &egui::Ui, cx: &Ctx, lib: &Library, st: &mut SkyState, 
         }
         ctx.request_repaint();
     }
-    stage(ctx, area).1 * st.cast.room
+    // Os detalhes tomam o lugar da figura (o mapa abre espaço para eles por conta própria).
+    let away = if reduced { f32::from(hidden) } else { ctx.animate_bool_with_time(egui::Id::unique("sky_cast_hidden"), hidden, 0.32) };
+    let goal = st.cast.room.max(scene * (1.0 - away));
+    // No sistema a figura está no meio, e o quadro do mapa não muda: de tão perto, qualquer ajuste dele
+    // jogaria a câmera longe. Na saída, ele se acerta aos poucos.
+    if st.sys.w > 0.0 {
+        st.cast.held = true;
+    } else if st.cast.held && !reduced && (goal - st.cast.space).abs() > 0.005 {
+        st.cast.space += (goal - st.cast.space) * (1.0 - (-dt * 6.0).exp());
+        ctx.request_repaint();
+    } else {
+        (st.cast.held, st.cast.space) = (false, goal);
+    }
+    stage(ctx, area).1 * st.cast.space
 }
 
 /// Um gesto fora da figura: o protagonista volta para o céu.
@@ -285,37 +348,27 @@ pub(super) fn draw(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyS
     let t = now as f32;
     let (slot, _) = stage(&ctx, area);
     let p = ui.painter_at(area);
-    let at = |f: &mut Fig| {
-        let star = handoff::star_at(&ctx, f.look.id).or(f.star).unwrap_or(slot.center());
-        f.star = Some(star);
-        Pose { rect: f.look.fit(slot), star, k: f.k, alpha: 1.0, floor: None, left: figure::LEFT_SKY }
-    };
-    if let Some(o) = st.cast.old.as_mut() {
-        let pose = at(o);
-        figure::paint(&p, area, &o.look, &pose, t);
+    if let Some((o, last)) = st.cast.old.as_ref().and_then(|o| Some((o, o.last?))) {
+        let star = handoff::star_at(&ctx, o.look.id).unwrap_or(last.star);
+        figure::paint(&p, area, &o.look, &Pose { star, k: o.k.min(last.k), ..last }, t);
+    }
+    if !std::mem::take(&mut st.cast.painted) {
+        figure_now(&p, st, area, None, t);
     }
     st.cast.body = None;
     st.cast.plate = None;
-    let f = st.cast.now.as_mut()?;
-    let mut pose = at(f);
-    if let Some((from, run)) = f.back {
-        match figure::back(&ctx, &from, &pose, run) {
-            Some(q) => pose = q,
-            None => f.back = None,
-        }
-    }
-    figure::paint(&p, area, &f.look, &pose, t);
-    figure::seat(&ctx, f.look.id, pose);
+    let f = st.cast.now.as_ref()?;
     let (look, k, flying) = (f.look.clone(), f.k, f.back.is_some());
     // Formada, ela continua se desfazendo devagar pela borda.
     if !theme::reduced(&ctx) {
         crate::motion::ambient(&ctx, 33);
     }
-    if bare {
+    // No sistema, o nome e o que fazer estão junto dos anéis.
+    if bare || st.sys.w > 0.3 {
         return None;
     }
     let r = lib.resonator(look.id)?;
-    let shown = if flying { 0.0 } else { figure::smooth((k - 0.35) / 0.4) };
+    let shown = if flying { 0.0 } else { figure::smooth((k - 0.35) / 0.4) } * (1.0 - figure::smooth(st.sys.w / 0.3));
     let plate = legend(ui, cx, lib, st, r, &look, slot, area, shown, now);
     let body = Rect::from_min_max(pos2(slot.left() + slot.width() * 0.2, slot.top() + slot.height() * 0.1), pos2(slot.right() - slot.width() * 0.2, plate.top() - 6.0));
     if k > 0.6 && st.game.is_none() && st.sys.w < 0.1 {
@@ -330,6 +383,36 @@ pub(super) fn draw(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyS
     }
     st.cast.plate = Some(plate);
     Some(plate)
+}
+
+/// Desenha a figura em cena no lugar dela neste quadro. O sistema chama isto entre a metade de trás e a
+/// da frente dos anéis (`stand`), e aí ela não é desenhada de novo por cima.
+pub(super) fn figure_now(p: &egui::Painter, st: &mut SkyState, area: Rect, stand: Option<Stand>, t: f32) -> bool {
+    let ctx = p.ctx().clone();
+    let (slot, _) = stage(&ctx, area);
+    st.cast.painted |= stand.is_some();
+    let Some(f) = st.cast.now.as_mut() else { return false };
+    let star = handoff::star_at(&ctx, f.look.id).or(f.last.map(|l| l.star)).unwrap_or(slot.center());
+    let mut pose = Pose { rect: f.look.fit(slot), star, k: f.k, alpha: 1.0, floor: None, left: figure::LEFT_SKY };
+    if let Some(s) = stand {
+        // Do lado do mapa para o meio dos anéis.
+        let size = ART * (TALL * s.u / ART.y);
+        let mid = f.look.fit(Rect::from_min_size(s.at - vec2(size.x * 0.5, size.y * WAIST), size));
+        let e = figure::smooth(s.w * 1.4);
+        pose.rect = Rect::from_min_max(pose.rect.min.lerp(mid.min, e), pose.rect.max.lerp(mid.max, e));
+        (pose.star, pose.alpha) = (s.at, s.alpha);
+    }
+    if let Some((from, run)) = f.back {
+        match figure::back(&ctx, &from, &pose, run) {
+            Some(q) => pose = q,
+            None => f.back = None,
+        }
+    }
+    f.last = Some(pose);
+    let ready = figure::ready(&ctx, &f.look);
+    figure::paint(p, area, &f.look, &pose, t);
+    figure::seat(&ctx, f.look.id, pose);
+    ready
 }
 
 /// Aos pés da figura: o nome, por que ela está ali (ou de onde é) e o que dá para fazer.
@@ -348,7 +431,8 @@ fn legend(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, r: 
         Some((_, why)) => why.text(),
         None => {
             let el = element(lib, r.element_id).map(|e| loc(&e.name)).unwrap_or("—");
-            let home = st.graph.as_ref().and_then(|g| g.groups.iter().find(|x| x.1.contains(&r.id)).map(|x| format!(" · {}", x.2))).unwrap_or_default();
+            let home = st.graph.as_ref().and_then(|g| g.groups.iter().find(|x| x.1.contains(&r.id)));
+            let home = home.map(|x| format!(" · {}{}", if x.0 == r.id { "estrela-guia de " } else { "" }, x.2)).unwrap_or_default();
             format!("{el} · {}★{home}", r.rarity)
         }
     };

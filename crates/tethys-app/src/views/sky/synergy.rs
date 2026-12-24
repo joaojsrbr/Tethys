@@ -241,17 +241,29 @@ pub(super) fn paint_figure(ctx: &egui::Context, p: &egui::Painter, logo: &str, t
     p.circle_filled(e, 2.2, with_alpha(ink, 0.8));
 }
 
+/// Raio do arco do nome em volta de `c`: o de base, ou o que passa por fora dos retratos no caminho (a
+/// até ~50° de `up`, o alto do emblema). Quem está mais de lado conta menos: girando, o arco não salta.
+fn arc_radius(c: Pos2, base: f32, up: f32, clear: &[(Pos2, f32)]) -> f32 {
+    clear.iter().fold(base, |r, (q, pr)| {
+        let d = *q - c;
+        let off = (d.angle() - up).sin().atan2((d.angle() - up).cos()).abs();
+        let k = smooth((0.95 - off) / 0.25);
+        r.max(base + (d.length() + pr + 14.0 - base).max(0.0) * k)
+    })
+}
+
 /// Nome da região em arco por cima da figura, letra a letra e espaçado, como nas cartas celestes
 /// antigas. Gira junto com o emblema e fica sempre de pé (lê da esquerda para a direita).
-/// Devolve as caixas das letras: os rótulos das estrelas desviam delas.
-pub(super) fn paint_arc_name(p: &egui::Painter, fit: Fit, name: &str, col: Color32) -> Vec<Rect> {
+/// Devolve as caixas das letras: os rótulos das estrelas desviam delas. `clear` = lugar e raio dos
+/// retratos: o arco sobe o que for preciso para passar por cima dos que estão no caminho dele.
+pub(super) fn paint_arc_name(p: &egui::Painter, fit: Fit, name: &str, col: Color32, clear: &[(Pos2, f32)]) -> Vec<Rect> {
     let mut boxes = vec![];
     let side = fit.side();
     if side < 70.0 || col.a() == 0 {
         return boxes;
     }
     let c = fit.map(vec2(0.5, 0.5));
-    let r = side * 0.56 + 8.0;
+    let r = arc_radius(c, side * 0.56 + 8.0, fit.angle() - FRAC_PI_2, clear);
     let font = FontId::new((side * 0.055).clamp(9.0, 13.0), theme::strong());
     let glyphs: Vec<std::sync::Arc<egui::Galley>> = name.to_uppercase().chars().map(|ch| p.layout_no_wrap(ch.to_string(), font.clone(), col)).collect();
     let track = font.size * 0.45;

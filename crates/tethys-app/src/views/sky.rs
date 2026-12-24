@@ -44,6 +44,7 @@ mod footer;
 mod galaxy;
 mod games;
 mod gravity;
+mod heights;
 mod hud;
 mod inspector;
 pub mod link;
@@ -52,6 +53,7 @@ mod meta;
 mod palco;
 mod pieces;
 mod relations;
+mod rings;
 mod split;
 mod synergy;
 mod system;
@@ -498,6 +500,8 @@ pub struct SkyState {
     depth: depth::Depth,
     /// Arrasto com o botão direito: começou agora (para distinguir de um clique que nivela).
     tilt_drag: bool,
+    /// As três alturas: qual constelação está em cena, e quanto (ver `heights`).
+    alt: heights::Heights,
     /// Zoom infinito: o sistema da estrela (ver `system`).
     sys: system::Sys,
     sel: Option<u32>,
@@ -654,6 +658,7 @@ impl Default for SkyState {
             pan_t: Vec2::ZERO,
             depth: depth::Depth::default(),
             tilt_drag: false,
+            alt: heights::Heights::default(),
             sys: system::Sys::default(),
             sel: None,
             layers: [true, true, true, true, true, true, true, false, false, false, true, true, false, false, false, false, false],
@@ -800,7 +805,7 @@ impl SkyState {
             return;
         }
         let z1 = (self.zoom_t * f).clamp(0.5, system::MAX_ZOOM);
-        self.pan_t *= z1 / self.zoom_t;
+        self.pan_t = self.alt.aim(self.zoom_t, z1, self.pan_t, Vec2::ZERO);
         self.zoom_t = z1;
     }
 }
@@ -1103,6 +1108,9 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
             st.route = None;
         } else if st.sel.is_none() && st.in_galaxy() {
             st.fib.settle();
+        } else if st.sel.is_none() && st.alt.w > 0.1 {
+            // Da constelação, de volta ao céu inteiro.
+            st.fit();
         } else if st.sel.is_none() && st.depth.tilt_t > 0.0 {
             st.depth.tilt_t = 0.0;
         } else {
@@ -1138,6 +1146,9 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
     // estrelas passam por baixo dele.
     let left = if compact { area.left() + 20.0 } else { obs.map(|r| r.right() + 32.0).unwrap_or(area.left() + 56.0).max(area.left() + 56.0) };
     let top = area.top() + egui::lerp(76.0..=128.0, ease_out(hk_raw));
+    // Celular: os controles empilham, e o céu começa embaixo do último (a busca).
+    let search_at = ui.ctx().data(|d| d.get_temp::<Rect>(egui::Id::unique("sky_search_rect"))).filter(|_| compact && st.cinema.is_none());
+    let top = search_at.map_or(top, |r| r.bottom() - 6.0);
     let (rm, bm) = if compact { (20.0, 140.0_f32.max(room)) } else { (64.0_f32.max(reserve), 64.0) };
     let mut plot = Rect::from_min_max(pos2(left, top), pos2(area.right() - rm, area.bottom() - bm));
     if plot.width() < 120.0 || plot.height() < 120.0 {

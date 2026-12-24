@@ -80,8 +80,11 @@ pub struct Figure {
     pub left: f32,
     /// Onde a cena acaba embaixo: a altura em que nada mais aparece e quanto antes começa a sumir.
     pub floor: Option<(f32, f32)>,
-    /// Verdadeiro: a imagem é só um contorno, pintado na cor (emblemas). Falso: arte colorida.
+    /// Verdadeiro: a imagem é só um contorno (emblemas); os grãos ficam na cor, miúdos e cintilando, e
+    /// a imagem em si nunca aparece. Falso: arte colorida.
     pub stencil: bool,
+    /// Giro da imagem em volta do meio (rad); só com `stencil`.
+    pub turn: f32,
     /// Grãos da imagem inteira.
     pub grains: u32,
     pub t: f32,
@@ -100,9 +103,16 @@ pub struct Host {
 
 /// A figura, para `painter.add`. `rect` é a área da tela em que ela pode aparecer.
 pub fn figure(rect: Rect, f: Figure) -> egui::Shape {
+    figures(rect, vec![f])
+}
+
+/// Várias figuras numa chamada só.
+pub fn figures(rect: Rect, all: Vec<Figure>) -> egui::Shape {
     shape(rect, move |d, gl, painter| {
-        if let Some(tex) = painter.texture(f.texture) {
-            unsafe { d.figure(gl, rect, &f, tex) }
+        for f in &all {
+            if let Some(tex) = painter.texture(f.texture) {
+                unsafe { d.figure(gl, rect, f, tex) }
+            }
         }
     })
 }
@@ -173,6 +183,7 @@ uniform float u_alpha;
 uniform float u_kind;
 uniform float u_edge;
 uniform float u_stencil;
+uniform vec2 u_turn;
 uniform vec2 u_floor;
 void main() {
     uint n = uint(gl_InstanceID);
@@ -196,6 +207,10 @@ void main() {
     float lum = dot(ink, vec3(0.3, 0.59, 0.11));
     vec2 dst = u_rect.xy + uv * size;
     vec2 mid = u_rect.xy + vec2(0.5, 0.45) * size;
+    if (u_stencil > 0.5) {
+        vec2 o = (uv - 0.5) * size;
+        dst = u_rect.xy + 0.5 * size + vec2(u_turn.x * o.x - u_turn.y * o.y, u_turn.y * o.x + u_turn.x * o.y);
+    }
 
     // Ordem de chegada: cada elemento monta a figura por um lado.
     float turn = 1.0 - uv.y;
@@ -279,6 +294,12 @@ void main() {
     v_col = vec4(col * al, al * cover);
     float s = size.y / u_grid.y * (0.62 + 0.42 * lum) * mix(0.75, 1.0, e);
     if (u_edge > 0.5) { s = 0.7 + 1.1 * c * c; }
+    if (u_stencil > 0.5) {
+        // Emblema: grãos miúdos, cada um cintilando no seu ritmo; uns poucos brilham mais.
+        s = 0.55 + 0.9 * c * c * c;
+        v_col *= 0.45 + 0.55 * sin(u_t * (0.8 + 1.7 * a) + f) + 0.9 * step(0.97, b);
+        v_col = max(v_col, vec4(0.0));
+    }
     vec2 q = axis * a_corner.x * s * grow.x + vec2(-axis.y, axis.x) * a_corner.y * s * grow.y;
     gl_Position = to_ndc(p + q);
 }
@@ -320,8 +341,6 @@ uniform sampler2D u_tex;
 uniform float u_show;
 uniform float u_alpha;
 uniform float u_soft;
-uniform float u_stencil;
-uniform vec3 u_el;
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float noise(vec2 p) {
     vec2 i = floor(p); vec2 f = fract(p);
@@ -335,7 +354,6 @@ void main() {
     float fade = (1.0 - smoothstep(0.74, 0.98, v_uv.y + w)) * smoothstep(0.0, u_left, v_uv.x + w * 0.5) * (1.0 - smoothstep(0.90, 1.0, v_uv.x + w * 0.5)) * smoothstep(0.0, 0.035, v_uv.y);
     float show = smoothstep(n * 0.7, n * 0.7 + 0.3, u_show);
     float k = mix(1.0, fade, u_soft) * show * u_alpha * (1.0 - smoothstep(u_floor.x - u_floor.y, u_floor.x, v_y));
-    if (u_stencil > 0.5) { c = vec4(u_el * c.a, 0.0); }
     o_color = c * k;
 }
 ";
@@ -467,7 +485,7 @@ impl Dust {
 
     unsafe fn figure(&self, gl: &glow::Context, rect: Rect, f: &Figure, tex: glow::Texture) {
         // A imagem só entra quando os grãos já estão quase todos no lugar.
-        let show = ((f.k - 0.70) / 0.30).clamp(0.0, 1.0);
+        let show = if f.stencil { 0.0 } else { ((f.k - 0.70) / 0.30).clamp(0.0, 1.0) };
         let [r, g, b, _] = rgba(f.color.to_opaque());
         unsafe {
             gl.active_texture(glow::TEXTURE0);
@@ -496,6 +514,7 @@ impl Dust {
             let rows = (f.grains.max(64) as f32 * f.rect.height() / f.rect.width().max(1.0)).sqrt().max(1.0).round();
             let cols = (f.grains as f32 / rows).max(1.0).round();
             two(gl, p, "u_grid", Vec2::new(cols, rows));
+            two(gl, p, "u_turn", Vec2::angled(f.turn));
             two(gl, p, "u_star", f.star.to_vec2());
             one(gl, p, "u_k", f.k);
             one(gl, p, "u_t", f.t);

@@ -11,8 +11,11 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 - **A figura de quem está em foco:** clicar numa estrela reúne poeira na cor do elemento e forma a arte do jogo ao lado, sem cobrir o mapa, que abre espaço para ela.
 - **Uma arte só do Céu à ficha:** ao abrir a ficha, a mesma figura voa até o lugar dela na página, e volta para a estrela quando você sai.
 - **Galáxia:** quem pesa mais nos guias junta poeira do próprio elemento e deixa um rastro no anel.
+- **Três alturas no Céu:** a roda do mouse vai do céu inteiro a uma constelação e dela a uma pessoa. A constelação tem cena própria: o emblema em poeira no fundo, todos com o rosto e o nome, e a figura de quem está sob o mouse ao lado. Girar com força leva direto à pessoa.
+- **A pessoa no meio do sistema:** de perto, a arte de corpo inteiro fica no centro, e sequência, habilidades, armas, time e materiais giram em volta dela, por trás e pela frente.
 
 ### Mudado
+- **Rostos no Céu:** de longe, só a estrela-guia de cada constelação tem rosto. Com o mouse numa constelação, todos aparecem.
 - **Foco no Céu:** o cartão pequeno e o efeito de invocação saíram. A figura e a legenda dela ocupam esse lugar, e **M** abre os detalhes completos.
 
 ---

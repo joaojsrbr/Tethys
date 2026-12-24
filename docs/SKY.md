@@ -148,17 +148,32 @@ Interação:
 
 **Sem agenda nem histórico,** a régua diz o que baixar. Com "Reduzir movimento", não há clarão nem animação de entrada.
 
-## Zoom infinito (`system.rs`)
+## As três alturas (`heights.rs`)
 
-A câmera vai até 64× (`MAX_ZOOM`). Não há tela nova: o sistema é desenhado em volta da estrela, na mesma câmera, por cima do céu (com um véu escuro em volta).
+A roda do mouse atravessa o Céu inteiro: céu, constelação e pessoa. As três são a mesma câmera, e o quanto cada uma aparece sai do zoom, não de um relógio. Parar no meio deixa a cena no meio.
 
-- **Qual estrela:** a partir de 4× (`PRELOCK`), a escolhida é a selecionada, se estiver no quadro, ou a mais perto do mouse. De 8× (`ENTER`) a 12× (`FULL`) o sistema se monta. Nesse intervalo:
+- **Céu:** só a estrela-guia de cada constelação tem rosto. Com o mouse numa constelação, o emblema dela acende e todos mostram o rosto.
+- **Constelação:** a partir de 1,12× (`START`), a que está sob o mouse entra em cena. O emblema toma o fundo em poeira, cada membro vira retrato com o nome embaixo e as outras recuam para as bordas. O zoom em que ela está inteira sai do tamanho dela (`LEAST`–`MOST`).
+  - Cada pessoa tem uma casa do tamanho do rosto e do nome (`cell`), e quem se cobre se empurra até caber.
+  - O buraco negro, a plaquinha com a contagem e as pontes somem enquanto ela está em cena.
+  - Passar o mouse em alguém por 0,16 s (`DWELL`) forma a figura ao lado (`cast`).
+  - Clicar no nome de uma constelação, ou no vazio perto dela, vai direto para cá.
+- **Pessoa:** mais perto que isso começa o zoom infinito, abaixo.
+- **Uma rolada só:** quem gira a roda com força vai do céu até a pessoa que estava sob o mouse quando o gesto começou (`plunge`, `mark`), mesmo que as estrelas se afastem no caminho.
+- **Voltar:** rolar para fora desmonta na ordem inversa, e Esc sobe um degrau por vez.
+- **Reduzir movimento:** as mesmas três cenas, sem a poeira viajando.
+
+## Zoom infinito (`system.rs`, `rings.rs`)
+
+A câmera vai até 64× (`MAX_ZOOM`). Não há tela nova: a pessoa fica no meio, de corpo inteiro (`cast::Stand`), e a vida dela gira em volta em anéis deitados, que passam por trás e pela frente. As regras estão em `system.rs`, e o desenho em `rings.rs`. O sistema fica no meio da tela, com um véu escuro em volta.
+
+- **Qual estrela:** a partir de 6× (`PRELOCK`), a escolhida é a selecionada, se estiver no quadro, ou a mais perto do mouse. De 8× (`ENTER`) a 12× (`FULL`) o sistema se monta. Nesse intervalo:
   - a estrela fica presa, mesmo que saia do quadro;
   - a câmera a traz para o meio uma vez;
   - o zoom da roda mira o meio, não o mouse.
 - **Anéis:** cada anel tem o seu atraso, `ring_k`. De dentro para fora, todos tirados da ficha (`ResonatorDetail`) e do roster:
-  1. retrato;
-  2. S1–S6 (`chain`, acesos até `roster.sequence`);
+  1. a figura (sem arte de corpo inteiro ou sem GPU, o retrato);
+  2. S1–S6 (`chain`, acesos até `roster.sequence`), sempre à frente;
   3. habilidades (`skills`);
   4. armas recomendadas (até 3);
   5. Time 1 (`team.slots`, com a espessura da ligação = `presence / guides`);
@@ -166,8 +181,10 @@ A câmera vai até 64× (`MAX_ZOOM`). Não há tela nova: o sistema é desenhado
 - **Escala:** as medidas são em `u`, 4% da altura do quadro a 8×, e crescem com o zoom.
 - **Cartão:** clicar num planeta ou num nó, ou usar ← → nos planetas, abre o cartão com o texto `Rich` e os multiplicadores na régua de nível. Cruzar 28× abre sozinho o planeta mais perto do mouse.
   - O cartão entra em `st.blocked`, para o clique nele não cair no céu.
-- **Giro:** as órbitas giram devagar. Param com o mouse em cima de algo, com um cartão aberto ou com "Reduzir movimento".
-- **Esc:** em dois passos. O primeiro fecha o cartão; o segundo volta à câmera guardada antes de 4× (`back`).
+  - A habilidade aberta vem para a frente, de um lado ou do outro, e o cartão abre desse lado.
+- **De perto,** entre 16× e 28× (`THIN`), a figura clareia e dá lugar aos planetas.
+- **Giro:** os anéis giram devagar, vizinhos em sentidos contrários, e passam mais tempo na frente do que atrás (`LEAN`). Param com o mouse em cima de algo, com um cartão aberto ou com "Reduzir movimento". Quem passa pelo nome quase se apaga.
+- **Esc:** em dois passos. O primeiro fecha o cartão; o segundo volta à câmera guardada antes de 6× (`back`).
 - **Sem asset na web:** `Store::has_asset` decide entre o ícone e as iniciais.
 
 ## Céu em profundidade (`depth.rs`)

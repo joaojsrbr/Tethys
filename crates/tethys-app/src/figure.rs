@@ -105,7 +105,7 @@ pub fn paint(p: &Painter, clip: Rect, look: &Look, pose: &Pose, t: f32) {
         return plain(&p.with_clip_rect(clip), texture, pose);
     }
     let grains = (pose.rect.height() / 720.0).clamp(0.35, 1.3) * grains(ctx, pose.k > 0.02 && pose.k < 0.98);
-    p.add(dust::figure(clip, dust::Figure { texture, rect: pose.rect, star: pose.star, color: look.color, kind: look.kind, k: pose.k, alpha: pose.alpha, soft: 1.0, left: pose.left, floor: pose.floor, stencil: false, grains: grains as u32, t }));
+    p.add(dust::figure(clip, dust::Figure { texture, rect: pose.rect, star: pose.star, color: look.color, kind: look.kind, k: pose.k, alpha: pose.alpha, soft: 1.0, left: pose.left, floor: pose.floor, stencil: false, turn: 0.0, grains: grains as u32, t }));
 }
 
 /// Sem poeira: a imagem numa malha, sumindo nas bordas como no shader.
