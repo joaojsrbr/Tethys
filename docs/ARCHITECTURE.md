@@ -10,11 +10,36 @@
                                      tethys-cli (sem interface)
 ```
 
+## Pastas do repositório
+
+```
+crates/
+  tethys-sync/   motor único de sincronização (fontes → pasta do app). Biblioteca.
+  tethys-app/    o app (egui/eframe): tethys.exe no Windows e WebAssembly na web
+  tethys-input/  o painel de botões da Rotação ao vivo. Binário à parte: tethys-input.exe
+  tethys-cli/    sincronização sem interface. Binário: tethys-sync.exe
+  tethys-worker/ Web Worker da versão web (faz a rede fora da página)
+assets/          bloom.css: tokens antigos, usados só pelos protótipos HTML
+data/samples/    amostras pequenas das fontes, para testes e documentação do formato
+docs/            direção de design, fontes de dados, arquitetura, céu, web, build
+installer/       tethys.iss: instalador (Inno Setup 6)
+prototype/       demonstrações visuais em HTML (não fazem parte do produto)
+scripts/         atalhos Node: dev (recompila ao salvar), cargo, release, guias da web
+```
+
+O `PROMPT.md` da raiz é o briefing original, guardado como histórico. O design dele foi substituído pelo Bloom 8.
+
+## Princípio: nada estático
+
+O app **não embute dado do jogo**. Tudo vem do motor de sincronização, que grava na pasta do app.
+
+A única exceção são quatro emblemas de facção (`crates/tethys-app/assets/emblems`: Fractiverso, Colaboração, Mengzhou e Nova Federação) que a fonte não traz ou traz errados. A fonte entrega um logo genérico para eles.
+
 ## `tethys-sync`
 - `source.rs`: trait `Source`. Cada fonte devolve um `Batch` (entidades normalizadas + `AssetRequest{url, path}`).
 - `encore.rs`: primeira fonte (Resonators, detalhes com custos, armas). `encore_more.rs`: materiais (inclui sempre os de EXP, tipos 11 e 12), Echoes + Sonatas e inimigos.
 - `nanoka.rs`: fonte **complementar** (liga/desliga em Configurações → Fontes de dados; `SyncOptions.sources`). Usa a versão `live` do manifesto e só preenche campos vazios: `recommended_weapons` e `level_exp` da ficha e `Item.exp` das poções/núcleos. Se falhar, vira aviso e o sync segue com a Encore.
-- `kuro_guides.rs`: fonte complementar com as equipes recomendadas dos guias oficiais da Kuro (`ResonatorDetail.team`). Guarda o time do guia mais curtido e, em `TeamRec.second`, o do guia mais curtido com outros titulares. Os `mayRoleGbId` publicados viram `Batch.id_aliases`, e `lib.rs` canoniza ids de variantes (ex.: Rover) antes de juntar. Também liga/desliga e também é tolerante a falha.
+- `kuro_guides.rs`: fonte complementar com todos os guias da plataforma oficial da Kuro (`ResonatorDetail.guides`, do mais curtido ao menos) e a equipe recomendada (`ResonatorDetail.team`). Para a equipe, guarda o time do guia mais curtido e, em `TeamRec.second`, o do guia mais curtido com outros titulares. Os `mayRoleGbId` publicados viram `Batch.id_aliases`, e `lib.rs` canoniza ids de variantes (ex.: Rover) antes de juntar. Também liga/desliga e também é tolerante a falha.
 - `echo_tables.rs`: fonte complementar com as tabelas do cliente do jogo (dump público `BinData`). Dá o sistema de ecos dourados da tela Builds: atributos principais por custo, sub-atributos com os valores fixos e os níveis. Também liga/desliga ("Tabelas do jogo").
 - `convene.rs`: histórico de convocações da conta. Acha a URL no log do jogo, busca na API oficial e **soma** ao que já está no `conta.db`. Também faz o pity, o 50/50 e a agenda de banners (`Schedule`, do tide-tracker, em cache no `banners.json`).
 - `update.rs`: o manifesto `latest.json`, a comparação de versões e o download conferido (tamanho e sha256). A troca dos arquivos fica no app (`updater.rs`).
@@ -105,6 +130,8 @@ O app e o overlay conversam só por arquivos em `<dados>/overlay/` (`tethys-sync
 - `scripts/web-guides.js`: cópia dos guias da Kuro para a versão web, que não pode buscá-los direto (sem CORS). Ver [WEB.md](WEB.md).
 
 ## Pasta do app
+Fica em `data\`, ao lado do executável, na versão portátil, ou em `%LOCALAPPDATA%\Tethys` na instalada. `TETHYS_DATA_DIR` troca o lugar.
+
 ```
 tethys.db      cache da biblioteca (listas, fichas, imagens); recriável por sync
 conta.db       seu: histórico de convocações + preferências (user_kv)
@@ -113,6 +140,8 @@ raw/           respostas brutas das fontes (.gz, só a última de cada) + index.
 banners.json   calendário de banners em cache
 app.ron        estado da janela e do egui + Persisted (recentes, filtros; cópia de reserva dos favoritos e planos)
 ```
+
+Na sincronização seguinte, uma imagem que já está na pasta e bate com o manifesto não é baixada de novo. Os Resonators adicionados ou removidos entre duas sincronizações ficam registrados no manifesto.
 
 ## Decisões
 - **Registro em JSON por linha** nas tabelas da biblioteca (em vez de colunas): a biblioteca inteira cabe em memória e é lida de uma vez, e as fichas (~80 KB cada) são lidas por id. Ninguém consulta por campo, então colunas só aumentariam as migrações. Fica assim enquanto nenhuma tela precisar filtrar no banco.

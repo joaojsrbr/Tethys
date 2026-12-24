@@ -14,6 +14,29 @@ O TETHYS compila com o `cargo` puro. Os scripts em `scripts/` são atalhos em No
 | `npm run release:patch` / `release:minor` | sobe a versão (0.1.0 → 0.1.1 / 0.2.0) e faz o release |
 | `npm run release -- --skip-checks` | pula clippy e testes (só para testar o empacotamento) |
 | `npm run release -- --channel beta` | grava outro canal no manifesto (padrão: `stable`) |
+| `npm run dev:release` | o `npm run dev`, em release |
+| `npm run sync` | sincroniza sem interface; `npm run sync -- --force-assets` baixa todas as imagens de novo |
+
+Sem o Node:
+
+```powershell
+cargo run -p tethys-app                    # abre o app (sincroniza sozinho na 1ª vez)
+cargo run -p tethys-cli                    # sincroniza sem interface
+cargo run -p tethys-cli -- --force-assets  # baixa todas as imagens de novo
+cargo test --workspace
+cargo clippy --workspace
+```
+
+### Modo dev
+
+- O app roda de uma cópia do executável (`target/dev-run/`). Assim o `cargo` compila com o app aberto, sem "Acesso negado".
+- O app antigo fica na tela durante a compilação e só é trocado se ela der certo. Ele é fechado normalmente, então a tela, a barra e os filtros são salvos.
+- No terminal, `r` + Enter recompila e reabre. `q` + Enter ou Ctrl+C sai.
+- A pasta de dados é a `data/app` do repositório, que o git ignora. `TETHYS_DATA_DIR` troca.
+- O que vier depois de `--` vai para o app: `npm run dev -- --view resonator:1512`.
+- `scripts/cargo.js` acha o `cargo` sem passar pelo `cmd.exe` e, se preciso, usa `%USERPROFILE%\.cargo\bin`. Uma entrada quebrada no PATH, como uma pasta com aspas sobrando, não derruba o `npm run`.
+
+`--view` abre direto numa tela: `sky`, `catalog`, `weapons`, `echoes`, `monsters`, `farm`, `news`, `sources`, `settings`, `resonator:<id>`, `weapon:<id>` ou `echo:<id>`.
 
 ## O que `scripts/release.js` faz
 

@@ -1,107 +1,58 @@
-# TETHYS — Arquivo da Black Shores
+# TETHYS
 
-Biblioteca universal de **Wuthering Waves** para Windows e para o navegador, escrita em **Rust**. O TETHYS é o "Tethys System" do jogo: um arquivo que sincroniza dados e assets de fontes oficiais ou comunitárias e guarda tudo localmente, para consulta offline.
+Um arquivo de Wuthering Waves, com cada Resonator, arma, eco e inimigo do jogo. Roda no Windows e no navegador, em português.
 
-> Projeto de fã, sem afiliação com a Kuro Games. Wuthering Waves e seus materiais pertencem à Kuro Games.
+[![O Céu do Tethys vira galáxia, o zoom entra em Jinhsi, a ficha mostra os guias da comunidade e a build é montada em Builds](docs/media/tethys.webp)](docs/media/tethys.mp4)
 
-## Monorepo
+**[Baixar para Windows](https://github.com/joaojsrbr/Tethys/releases/latest)** · **[Abrir na web](https://joaojsrbr.github.io/Tethys/)** · [O que mudou](docs/CHANGELOG.md)
 
-```
-crates/
-  tethys-sync/   motor único de sincronização (fontes → pasta do app). Biblioteca.
-  tethys-app/    o app (egui/eframe): tethys.exe no Windows e WebAssembly na web
-  tethys-cli/    sincronização sem interface. Binário: tethys-sync.exe
-  tethys-worker/ Web Worker da versão web (faz a rede fora da página)
-assets/          bloom.css — tokens antigos, usados só pelos protótipos HTML
-data/samples/    amostras pequenas das fontes, para testes e documentação do formato
-docs/            direção de design, fontes de dados, arquitetura, céu, web, build
-installer/       tethys.iss — instalador (Inno Setup 6)
-prototype/       demonstrações visuais em HTML (não fazem parte do produto)
-scripts/         atalhos Node: dev (recompila ao salvar), cargo, release, guias da web
-```
+## Instalar
 
-## O que tem
+Em [Releases](https://github.com/joaojsrbr/Tethys/releases/latest) há dois arquivos:
 
-- **Céu do Tethys** (Início): cada Resonator é uma estrela.
-  - Arranjos Céu, Linha do tempo, Elementos e Convocações.
-  - **Galáxia** (tecla O): todos os Resonators numa espiral em volta do buraco negro, um braço de gás por elemento, com gravidade que dá para pegar.
-  - Constelações por facção, com o emblema do jogo, e camadas de relação (equipe, armas, farm, mesma build).
-  - Zoom do céu até o sistema de cada pessoa, máquina do tempo, céu em profundidade, minijogos e descanso.
-  - Ver [docs/SKY.md](docs/SKY.md).
-- **Resonators**: catálogo com filtros e uma ficha completa (atributos por nível, habilidades, cadeia, armas, times, perfil, Mesa de farm).
-- **Builds**: a build de cada Resonator com o sistema de ecos do jogo, a partir da build do guia mais curtido, com as metas de atributo.
-- **Equipes**: times com quem você tem, a partir dos guias da comunidade.
-- **Convene e pity**: o histórico importado do jogo, o pity de cada banner e o planejador. Ver [docs/CONVENE.md](docs/CONVENE.md).
-- **Rotação ao vivo** (só no Windows): os botões que você aperta e quem está em campo, por cima do jogo, com o histórico das lutas e uma rotação alvo.
-- **Armas, Echoes e Sonatas, Inimigos, Plano de farm, Novidades, Fontes de dados, Configurações.**
-- **Atualização automática** no Windows, e a mesma interface **na web**, que funciona também no celular. Ver [docs/WEB.md](docs/WEB.md).
+- **`-setup.exe`** instala só para você, sem pedir administrador.
+- **`-portable.zip`** roda de qualquer pasta e guarda os dados ao lado do programa.
 
-## Princípio: nada estático
+O executável não é assinado, então o Windows pode mostrar um aviso na primeira vez. Nos dois casos, o app avisa quando sai uma versão nova e se atualiza com um clique.
 
-O app **não embute dado do jogo**. Tudo vem do motor de sincronização, que grava na **pasta do app**: `data\` ao lado do executável na versão portátil, ou `%LOCALAPPDATA%\Tethys` na instalada.
+Na primeira abertura, o app baixa a biblioteca. Depois disso, ela abre sem internet.
 
-A única exceção são quatro emblemas de facção (`crates/tethys-app/assets/emblems`: Fractiverso, Colaboração, Mengzhou e Nova Federação) que a fonte não traz ou traz errados. A fonte entrega um logo genérico para eles.
+## O que dá para fazer
 
-```
-tethys.db       banco SQLite local (dados normalizados, fichas e assets deduplicados por sha256)
-conta.db        seus dados: convocações, favoritos, planos de farm, preferências e recordes
-backups/        cópias do conta.db (as 10 últimas, uma antes de cada importação)
-app.ron         estado da interface (tela, filtros, tamanho), com cópia de reserva dos favoritos e planos
-banners.json    agenda de banners em cache
-raw/…           respostas brutas das fontes, comprimidas (.gz), e o índice para reconstruir sem rede
-```
+- **Ver quem joga com quem.** No Céu do Tethys, cada Resonator é uma estrela. As linhas entre elas vêm dos times dos guias. O zoom vai do mapa inteiro até as habilidades de uma pessoa.
+- **Escolher um guia.** A ficha de cada Resonator traz os guias da plataforma oficial da Kuro, mais de 500 no total. O mais curtido vem selecionado. Trocar de guia troca o time, os ecos, as armas e a ordem das habilidades.
+- **Montar a build.** Builds parte do guia e segue o sistema do jogo: custo, sonata, atributo principal, sub-atributos e nível. Ela mostra quanto falta para a meta do guia.
+- **Montar o time.** Equipes monta times com quem você tem, a partir dos mesmos guias.
+- **Contar o pity.** O app lê o histórico de convocações do jogo, soma o que já tinha guardado e calcula o pity de cada banner.
+- **Planejar o farm.** Marque o nível de agora e o que você quer. O plano soma os materiais que faltam.
+- **Rever a rotação.** Só no Windows: um painel sobre o jogo mostra os botões que você aperta, grava a luta e compara com uma rotação alvo.
 
-Na sincronização seguinte, um asset que já está na pasta e bate com o manifesto **não é baixado de novo**. As novidades entre sincronizações (Resonators adicionados ou removidos) ficam registradas no manifesto.
+## De onde vêm os dados
 
-## Comandos
+O app não traz dado do jogo embutido. Ele sincroniza de fontes públicas e guarda tudo no seu computador. Quando uma fonte não tem a informação, a tela diz isso em vez de estimar.
+
+A lista de fontes está em [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md). Favoritos, planos e convocações ficam num arquivo separado, o `conta.db`. Ele fica na sua máquina, e você pode apagar a biblioteca sem perder nada dele.
+
+## Compilar
+
+Você precisa do Rust. O Node é opcional e só serve para os atalhos.
 
 ```powershell
-cargo run -p tethys-app                    # abre o app (sincroniza sozinho na 1ª vez)
-cargo run -p tethys-cli                    # sincroniza sem interface
-cargo run -p tethys-cli -- --force-assets  # baixa todos os assets de novo
-cargo test --workspace
-cargo clippy --workspace
+cargo run -p tethys-app
 ```
 
-### Modo dev (`npm run dev`)
-
-```powershell
-npm run dev                              # compila, abre o app e recompila a cada arquivo salvo
-npm run dev -- --view resonator:1512     # argumentos depois de "--" vão para o app
-npm run dev:release                      # o mesmo, em release
-npm run check                            # clippy do workspace
-npm test                                 # testes do workspace
-npm run build                            # tethys.exe em release
-npm run sync                             # sincroniza sem interface (npm run sync -- --force-assets)
-npm run release                          # clippy -D warnings + testes + build + zip + latest.json em dist/
-npm run release:patch                    # sobe a versão (patch) e faz o release
-```
-
-O release e o manifesto de auto-update estão em [docs/BUILD.md](docs/BUILD.md). A versão vem só de `[workspace.package]` no `Cargo.toml`.
-
-Só precisa do Node (não há dependências npm). Os scripts chamam o cargo por
-`scripts/cargo.js`, que acha o executável sem passar pelo `cmd.exe` (cai para
-`%USERPROFILE%\.cargo\bin`). Assim uma entrada quebrada no PATH do Windows, como uma pasta
-com aspas sobrando, não derruba o `npm run`. O app roda de uma cópia do executável
-(`target/dev-run/`), então o `cargo` compila com o app aberto, sem "Acesso negado". O app
-antigo fica na tela durante a compilação e só é trocado se compilar; ao reiniciar, ele é
-fechado normalmente, então o estado (tela, barra, filtros) é salvo. No terminal: `r` + Enter
-recompila e reabre; `q` + Enter (ou Ctrl+C) sai. Por padrão usa `data/app` do repositório.
-
-Para desenvolvimento:
-- `TETHYS_DATA_DIR` troca a pasta do app (ex.: `data/app`, que é ignorada pelo git).
-- `tethys.exe --view sky | catalog | weapons | echoes | monsters | farm | news | sources | settings | resonator:<id> | weapon:<id> | echo:<id>` abre direto numa tela.
+Com o Node, `npm run dev` recompila e reabre o app a cada arquivo salvo. Os outros comandos estão em [docs/BUILD.md](docs/BUILD.md), e a versão web em [docs/WEB.md](docs/WEB.md).
 
 ## Documentação
 
-- [Estado do projeto e o que falta](docs/PROGRESS.md)
-- [Direção visual (Bloom 8)](docs/DESIGN_DIRECTION.md)
-- [Padrão de acabamento (checklist obrigatório de UI)](docs/DESIGN_QUALITY.md)
-- [Arquitetura](docs/ARCHITECTURE.md)
-- [Fontes de dados](docs/DATA_SOURCES.md)
-- [Céu do Tethys](docs/SKY.md)
-- [Convene e pity](docs/CONVENE.md)
-- [Versão web](docs/WEB.md)
-- [Build e release](docs/BUILD.md) · [Plano do auto-update](docs/AUTO_UPDATE_PLAN.md)
-- [Changelog](docs/CHANGELOG.md)
-- [Briefing original](PROMPT.md) (histórico; o design dele foi substituído pelo Bloom 8)
+| Para | Leia |
+|---|---|
+| entender o código | [Arquitetura](docs/ARCHITECTURE.md) |
+| compilar e publicar | [Build e release](docs/BUILD.md) |
+| mexer no Céu | [Céu do Tethys](docs/SKY.md) |
+| mexer na interface | [Direção visual](docs/DESIGN_DIRECTION.md) e [padrão de acabamento](docs/DESIGN_QUALITY.md) |
+| saber o que falta | [Estado do projeto](docs/PROGRESS.md) |
+
+## Aviso
+
+Projeto de fã, sem afiliação com a Kuro Games. Wuthering Waves e seus materiais pertencem à Kuro Games.
