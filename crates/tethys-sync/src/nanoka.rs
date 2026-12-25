@@ -4,6 +4,7 @@
 //! e ids que a Encore não tem:
 //! - `recommend.weapon` de cada Resonator: as armas que o próprio jogo recomenda;
 //! - `level_exp`: EXP de cada nível para o próximo;
+//! - `skill_trees[].skill.damage`: elemento, atributo, tipo e taxa inteira de cada dano;
 //! - quanto EXP cada poção/núcleo dá (lido do texto do item: "Provides 20,000 Resonator EXP.").
 //!
 //! Usa a versão `live` do manifesto (a do jogo publicado), nunca a `latest`, que pode ser de
@@ -60,6 +61,33 @@ fn u32s(v: &Value) -> Vec<u32> {
     v.as_array().map(|a| a.iter().filter_map(|x| x.as_u64()).map(|x| x as u32).collect()).unwrap_or_default()
 }
 
+/// Os danos de um Resonator, na ordem da tabela do jogo. Um dano repetido em dois nós da árvore
+/// (Resonators com dois modos) entra uma vez.
+pub fn damage_rows(d: &Value) -> Vec<DamageRow> {
+    let mut out: Vec<DamageRow> = vec![];
+    for node in d["skill_trees"].as_object().into_iter().flat_map(|o| o.values()) {
+        let skill = &node["skill"];
+        let kind = skill["type"].as_str().unwrap_or_default();
+        for (id, x) in skill["damage"].as_object().into_iter().flatten() {
+            let (Ok(id), Some(ty)) = (id.parse::<u64>(), x["type"].as_u64()) else { continue };
+            let rate = u32s(&x["rate_lv"]);
+            if rate.is_empty() || out.iter().any(|r| r.id == id) {
+                continue;
+            }
+            out.push(DamageRow {
+                id,
+                skill: kind.into(),
+                element: x["element"].as_u64().unwrap_or(0) as u32,
+                stat: x["related_property"].as_str().unwrap_or_default().into(),
+                kind: ty as u8,
+                rate,
+            });
+        }
+    }
+    out.sort_by_key(|r| r.id);
+    out
+}
+
 impl Source for Nanoka {
     fn info(&self, _langs: &[String]) -> SourceInfo {
         SourceInfo {
@@ -86,7 +114,7 @@ impl Source for Nanoka {
         let failed = Mutex::new(vec![]);
         crate::http::par_for_each(ids, 8, |id| {
             match self.get(http, &format!("/ww/{v}/{LANG}/character/{id}.json"), &format!("raw/nanoka/character/{id}.json"), raw_sink) {
-                Ok(d) => extras.lock().unwrap().push(ResonatorExtra { id, recommended_weapons: u32s(&d["recommend"]["weapon"]), level_exp: u32s(&d["level_exp"]), ..Default::default() }),
+                Ok(d) => extras.lock().unwrap().push(ResonatorExtra { id, recommended_weapons: u32s(&d["recommend"]["weapon"]), level_exp: u32s(&d["level_exp"]), damage: damage_rows(&d), ..Default::default() }),
                 Err(e) => failed.lock().unwrap().push(format!("nanoka {id}: {e:#}")),
             }
         });
@@ -118,7 +146,20 @@ impl Source for Nanoka {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_exp;
+    use super::{damage_rows, parse_exp};
+
+    #[test]
+    fn danos_da_ficha() {
+        let d = serde_json::json!({"skill_trees": {
+            "2": {"skill": {"type": "Resonance Skill", "damage": {"20": {"element": 1, "related_property": "DEF", "type": 4, "rate_lv": [7249, 7843]}}}},
+            "1": {"skill": {"type": "Normal Attack", "damage": {"10": {"element": 1, "related_property": "ATK", "type": 0, "rate_lv": [2720]}, "11": {"type": 0, "rate_lv": []}}}},
+            "9": {"skill": null},
+            "7": {"skill": {"type": "Resonance Skill", "damage": {"20": {"element": 1, "related_property": "DEF", "type": 4, "rate_lv": [7249, 7843]}}}}
+        }});
+        let r = damage_rows(&d);
+        assert_eq!(r.iter().map(|x| (x.id, x.kind, x.stat.as_str(), x.rate.len())).collect::<Vec<_>>(), [(10, 0, "ATK", 1), (20, 4, "DEF", 2)]);
+        assert_eq!(r[1].skill, "Resonance Skill");
+    }
 
     #[test]
     fn exp_from_text() {

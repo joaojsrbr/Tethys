@@ -422,6 +422,7 @@ impl Encore {
             team: None,
             build: None,
             guides: vec![],
+            damage: vec![],
         }
     }
 }

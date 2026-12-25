@@ -21,7 +21,9 @@ use std::path::{Path, PathBuf};
 
 pub const DB_FILE: &str = "tethys.db";
 /// Versão do esquema (`PRAGMA user_version`).
-const SCHEMA_VERSION: i64 = 1;
+///
+/// 2: tipo de cada dano (`ResonatorDetail::damage`) e sequências dos guias (`GuideBuild::combos`).
+const SCHEMA_VERSION: i64 = 2;
 
 /// Tabelas de entidades da lista (registro + ordem da fonte).
 const LIST_TABLES: [&str; 8] = ["element", "weapon_type", "resonator", "weapon", "item", "echo", "sonata", "monster"];

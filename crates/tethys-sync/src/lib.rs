@@ -502,6 +502,9 @@ pub fn collect(
             if d.guides.is_empty() {
                 d.guides = x.guides;
             }
+            if d.damage.is_empty() {
+                d.damage = x.damage;
+            }
         }
     }
     for (id, exp) in item_exp {

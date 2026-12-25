@@ -1,0 +1,15 @@
+[package]
+name = "tethys-calc"
+description = "TETHYS — a conta de dano do jogo: atributos, golpes, bônus lidos dos textos, rotação e sugestões. Só contas, sem interface."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+tethys-sync.workspace = true
+serde.workspace = true
+# Leitura dos bônus nos textos do jogo. A versão "lite" pesa pouco no pacote da web.
+regex-lite = "0.1"
+
+[dev-dependencies]
+serde_json.workspace = true

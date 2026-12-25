@@ -246,6 +246,26 @@ pub struct ResonatorDetail {
     /// deste campo: só `team` e `build`.
     #[serde(default)]
     pub guides: Vec<GuideBuild>,
+    /// Cada dano da tabela do jogo: elemento, atributo, tipo e taxa inteira por nível (Nanoka,
+    /// `skill_trees[].skill.damage`). Vazio sem essa fonte.
+    #[serde(default)]
+    pub damage: Vec<DamageRow>,
+}
+
+/// Um dano da tabela do jogo. A ficha mostra o mesmo golpe como texto ("24.44%*2"), sem dizer com
+/// que atributo ele escala nem que bônus vale para ele; é isto que diz.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct DamageRow {
+    pub id: u64,
+    /// Habilidade de onde sai, em inglês (`"Normal Attack"`).
+    pub skill: String,
+    pub element: u32,
+    /// Atributo de que escala: `ATK`, `HP`, `DEF` ou outro nome da fonte.
+    pub stat: String,
+    /// Tipo do dano no jogo (0 básico, 1 pesado, 2 liberação, 3 intro, 4 habilidade, 5 eco, 6 outro…).
+    pub kind: u8,
+    /// Taxa por nível em décimos de milésimo (2444 = 24,44%).
+    pub rate: Vec<u32>,
 }
 
 /// Equipe de um Resonator segundo os guias da plataforma oficial da Kuro.
@@ -668,6 +688,47 @@ pub struct GuideBuild {
     pub targets: Vec<StatTarget>,
     /// Ordem de subida das habilidades.
     pub skills: Vec<SkillStep>,
+    /// As sequências de golpes que o guia ensina (`role.texts[].skillDisplay`).
+    #[serde(default)]
+    pub combos: Vec<Combo>,
+}
+
+/// Uma sequência de golpes de um guia, já sem o idioma dele.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct Combo {
+    /// Nome que o guia dá quando traz mais de uma, no idioma dele ("Support Combo").
+    #[serde(default)]
+    pub name: Option<String>,
+    pub steps: Vec<ComboStep>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ComboStep {
+    pub act: ComboAct,
+    /// O guia pede a versão aprimorada.
+    #[serde(default)]
+    pub enhanced: bool,
+    /// O guia pede para segurar o botão.
+    #[serde(default)]
+    pub hold: bool,
+    pub n: u32,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum ComboAct {
+    Intro,
+    Basic,
+    Heavy,
+    Plunge,
+    Skill,
+    Liberation,
+    Echo,
+    Outro,
+    /// Resposta ao Uníssono.
+    Union,
+    Jump,
+    Dodge,
 }
 
 impl GuideBuild {
