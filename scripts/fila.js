@@ -95,7 +95,7 @@ async function principal() {
     const versao = arquivo && versaoDe(Buffer.from(arquivo.content, 'base64').toString('utf8'));
     const publica = !!versao && !(await api(`/git/ref/tags/v${versao}`));
     const frase = {
-      vez: publica ? `Pode aceitar. Publica a versão ${versao}` : 'Pode aceitar. Não publica versão',
+      vez: `É a vez deste. Com tudo verde, aceite: ${publica ? `publica a versão ${versao}` : 'não publica versão'}`,
       espera: `Espere o #${por}`,
       rascunho: 'Rascunho, ainda não está pronto',
     }[situacao];

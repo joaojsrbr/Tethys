@@ -131,7 +131,7 @@ O `fila.yml` roda o `scripts/fila.js` sempre que um PR abre, muda ou fecha:
 
 | Etiqueta | Quer dizer |
 |---|---|
-| `aceitar agora` | é a vez deste, e só um PR tem essa etiqueta |
+| `aceitar agora` | é a vez deste, assim que o CI ficar verde; só um PR tem essa etiqueta |
 | `esperar` | outro vem antes; o status `Vez`, junto do botão de merge, diz qual |
 | `publica versão` | aceitar cria a tag e o Release |
 
