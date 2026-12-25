@@ -12,6 +12,8 @@ mod gpu;
 mod motion;
 mod perf;
 mod roster;
+mod scene;
+mod shutter;
 mod sidebar;
 mod sync_ctl;
 mod route;

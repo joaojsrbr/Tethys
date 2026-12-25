@@ -33,6 +33,16 @@ pub fn ease_in_out(t: f32) -> f32 {
     if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 }
 }
 
+/// Uma pessoa indo do Céu para a ficha, ou voltando: a cena, a arte, o ícone e a foto da tela
+/// que sai usam a mesma duração (s) e a mesma curva ([`glide`]), então andam como uma coisa só.
+pub const HERO: f32 = 0.62;
+
+/// A curva de [`HERO`]: responde logo ao clique e pousa devagar.
+pub fn glide(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0).powf(0.62);
+    t * t * (3.0 - 2.0 * t)
+}
+
 /// Progresso linear (0 a 1) de uma animação que começou em `t0`; pede repintura enquanto anda.
 pub fn progress(ctx: &egui::Context, t0: f64, dur: f32) -> f32 {
     if dur <= 0.0 {
@@ -220,7 +230,8 @@ impl Grid {
         let last = std::mem::take(&mut mem.cur);
         if mem.pass == 0 || mem.pass + 1 < pass {
             // A grade não estava na tela: abriu agora.
-            mem.mount_t0 = now;
+            // Voltando de uma ficha, a grade já está lá por baixo dela.
+            mem.mount_t0 = if crate::shutter::busy(ctx) { now - 60.0 } else { now };
             mem.change_t0 = f64::MIN;
             mem.from.clear();
             mem.key = key;

@@ -477,7 +477,6 @@ struct Persisted {
     monsters: MonstersState,
     reduce_motion: bool,
     ui_scale: Option<f32>,
-    background: crate::backdrop::BgSettings,
     farm: views::farm::Plans,
     sync_sources: tethys_sync::SourceSet,
     /// Última versão do app aberta (a tela Novidades abre sozinha quando ela muda).
@@ -553,9 +552,6 @@ pub struct TethysApp {
     scale_t0: f64,
     /// Escala automática em uso e a largura física (px) em que foi medida.
     auto: (f32, f32),
-    /// Fundo escolhido em Configurações e o motor que o desenha.
-    bg: crate::backdrop::BgSettings,
-    bg_engine: crate::backdrop::Engine,
     /// Planos da Mesa de farm (salvos no conta.db).
     farm: views::farm::Plans,
     /// Últimos favoritos e planos gravados no conta.db (para gravar só quando mudam).
@@ -805,6 +801,7 @@ impl TethysApp {
         let _ = std::fs::create_dir_all(&data_dir);
         let store = Store::load(data_dir);
         crate::assets::install(&cc.egui_ctx, &store.data_dir);
+        crate::scene::init(&store.data_dir);
         // Favoritos e planos de farm moram no conta.db; os que ainda estavam no app.ron entram lá
         // na primeira abertura.
         crate::user::init(&cc.egui_ctx, &store.data_dir);
@@ -868,8 +865,6 @@ impl TethysApp {
             view_dir: 0.0,
             side_t0: -10.0,
             reduce_motion: p.reduce_motion,
-            bg: p.background.clone(),
-            bg_engine: Default::default(),
             saved_farm: farm.clone(),
             farm,
             sync_sources: p.sync_sources,
@@ -935,6 +930,9 @@ impl TethysApp {
             self.recent.retain(|r| *r != id);
             self.recent.insert(0, id);
             self.recent.truncate(5);
+            if v != self.view {
+                self.page.open_top();
+            }
         }
         if v != self.view {
             let prev = self.transition_view(v);
@@ -998,6 +996,7 @@ impl TethysApp {
                     self.sources = SourcesState::new(&self.store.data_dir);
                     // URIs são o conteúdo (sha256): texturas iguais seguem válidas na pasta nova.
                     crate::assets::refresh(ctx, &self.store.data_dir);
+                    crate::scene::init(&self.store.data_dir);
                     // Favoritos e planos são da conta desta pasta; pasta sem eles herda os atuais.
                     crate::user::init(ctx, &self.store.data_dir);
                     self.favorites = crate::user::get_or_seed(ctx, KEY_FAVORITES, std::mem::take(&mut self.favorites));
@@ -2056,6 +2055,7 @@ impl eframe::App for TethysApp {
         }
         whole.lap("início do quadro");
         crate::assets::gc(&ctx);
+        crate::scene::gc(frame);
         whole.lap("imagens (fila)");
         crate::perf::trim_when_away(&ctx);
         if self.sync.take_finished().is_some() {
@@ -2140,35 +2140,12 @@ impl eframe::App for TethysApp {
         whole.lap("barra lateral");
         self.header(ui);
         whole.lap("cabeçalho");
-        let tint = match &self.view {
-            View::Resonator(id) => self
-                .store
-                .library
-                .as_ref()
-                .and_then(|l| l.resonator(*id).map(|r| element_color(&views::element_key(l, r))))
-                .unwrap_or(VIOLET),
-            // A cor vem do conteúdo da tela.
-            View::Weapon(id) => self.store.library.as_ref().and_then(|l| l.weapon(*id)).map(|w| theme::rarity_gradient(w.rarity).0).unwrap_or(SKY),
-            View::Echo(id) => self
-                .store
-                .library
-                .as_ref()
-                .and_then(|l| l.echo(*id).and_then(|e| e.element_id).and_then(|x| views::element(l, x)).map(|e| element_color(&e.key)))
-                .unwrap_or(VIOLET),
-            View::Home | View::Weapons | View::Sky => SKY,
-            View::Monsters => ROSE,
-            _ => VIOLET,
-        };
-        let tint = {
-            // Troca de cor suave entre telas.
-            let c = ui.ctx();
-            let ch = |n: &str, v: u8| c.animate_value_with_time(egui::Id::unique(("tint", n)), v as f32, 0.5).round() as u8;
-            Color32::from_rgb(ch("r", tint.r()), ch("g", tint.g()), ch("b", tint.b()))
-        };
         // Transição entre abas: a tela nova entra 16 px de baixo se o item está abaixo do atual na
         // barra lateral, de cima se está acima (240 ms, ease-out; opacidade nos primeiros 160 ms).
-        // Página de detalhe entra só com fade: quem mostra a direção é o voo do card.
+        // Página de detalhe entra só com fade.
         let now = ctx.input(|i| i.time);
+        // O que sobra da janela para a tela, sem a barra lateral e o cabeçalho.
+        let page_area = ui.available_rect_before_wrap();
         if self.shown_view.as_ref() != Some(&self.view) {
             self.view_dir = match &self.shown_view {
                 Some(old) if !is_detail(&self.view) && !is_sky(&self.view) && !is_sky(old) => (nav_order(&self.view) - nav_order(old)).signum(),
@@ -2179,12 +2156,40 @@ impl eframe::App for TethysApp {
             match &self.shown_view {
                 Some(old) if is_sky(old) && self.view == View::Catalog => start(&ctx, Dir::ToGrid, self.reduce_motion),
                 Some(View::Catalog) if is_sky(&self.view) => start(&ctx, Dir::ToSky, self.reduce_motion),
-                // Céu → ficha por qualquer caminho (figura, busca, Enter, recentes): o ícone sai do aro,
-                // ou da estrela, e pousa no avatar da ficha.
+                // Céu → ficha por qualquer caminho (figura, busca, Enter, recentes): do mapa, o ícone sai do
+                // aro, ou da estrela, e pousa no avatar da ficha. De dentro do sistema quem liga as duas
+                // telas é a pessoa inteira, e o avatar só aparece no lugar dele.
                 Some(old) if is_sky(old) => {
                     if let View::Resonator(id) = self.view {
-                        crate::figure::depart(&ctx, id, views::sky::handoff::star_at(&ctx, id));
+                        let star = views::sky::handoff::star_at(&ctx, id);
+                        let ring = crate::figure::seated(&ctx, id);
+                        let inside = self.sky_view.inside() == Some(id);
+                        crate::figure::depart(&ctx, id, star, inside);
+                        if inside {
+                            // De dentro do sistema, a cena continua e o que está em volta sai com a câmera.
+                            crate::shutter::fade(&ctx, id);
+                        } else if let Some(q) = ring.map(|r| r.center()).or(star) {
+                            // Do mapa, a página se abre em volta da estrela.
+                            use crate::shutter::{around, open, Hole};
+                            let r = ring.map_or(12.0, |r| r.width() / 2.0);
+                            open(&ctx, id, Hole::disc(q, r, 6.0), around(page_area, q), 1.35);
+                            crate::scene::seat(&ctx, id, crate::scene::Shot::full(page_area, q, page_area.height() * 0.6));
+                        }
                     }
+                }
+                // Grade ↔ ficha: a tela que sai escurece e a outra acende. O card é uma arte parada e a ficha
+                // é uma cena que se move: nada viaja de uma para a outra.
+                Some(View::Catalog) => {
+                    if let View::Resonator(id) = self.view {
+                        crate::shutter::through(&ctx, id);
+                    }
+                }
+                Some(View::Resonator(id)) if self.view == View::Catalog => {
+                    crate::shutter::through(&ctx, *id);
+                }
+                // Ficha → Céu: a página se fecha na estrela.
+                Some(View::Resonator(id)) if is_sky(&self.view) => {
+                    crate::shutter::fade(&ctx, *id);
                 }
                 _ => {}
             }
@@ -2196,18 +2201,13 @@ impl eframe::App for TethysApp {
         } else {
             (crate::motion::progress(&ctx, self.view_t0, crate::motion::SETTLE), crate::motion::progress(&ctx, self.view_t0, 0.16))
         };
-        let enter = crate::motion::ease_out(fade);
+        crate::shutter::page(&ctx, page_area);
+        // Com a foto da tela anterior por cima, a nova já está inteira por baixo.
+        let enter = if crate::shutter::busy(&ctx) { 1.0 } else { crate::motion::ease_out(fade) };
         let slide = self.view_dir * 16.0 * (1.0 - crate::motion::ease_out(k));
-        // Semente do fundo: identifica a tela (cada página tem a sua figura).
-        let seed = {
-            use std::hash::{Hash, Hasher};
-            let mut h = std::collections::hash_map::DefaultHasher::new();
-            format!("{:?}", self.view).hash(&mut h);
-            h.finish()
-        };
         let central = egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
-            let area = ui.max_rect();
-            crate::perf::span("fundo", || self.bg_engine.paint(ui, area, &self.bg, seed, tint, self.reduce_motion));
+            // O fundo do app é liso: quem dá cena à tela é a arte de cada página.
+            ui.painter().rect_filled(ui.max_rect(), 0.0, BASE);
             let rect = ui.max_rect().translate(egui::vec2(0.0, slide));
             let mut cx = Ctx { store: &self.store, favorites: &self.favorites, recent: &self.recent, sync: &st, actions: &mut self.actions, farm: &mut self.farm, entered: self.view_t0, came_from: match self.came_from { Some(View::Resonator(id)) => Some(id), _ => None } };
             ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
@@ -2224,7 +2224,7 @@ impl eframe::App for TethysApp {
                 View::Sources => views::sources::show(ui, &mut cx, &mut self.sources),
                 View::Settings => {
                     let upd = views::settings::UpdateInfo { status: self.updater.status(), kind: self.updater.kind_label(), auto: self.update_auto, notice: self.updater.notice().map(str::to_owned), error: self.update_error.clone() };
-                    views::settings::show(ui, &mut cx, &mut self.bg, self.reduce_motion, &mut self.sync_sources, &upd)
+                    views::settings::show(ui, &mut cx, self.reduce_motion, &mut self.sync_sources, &upd)
                 }
                 View::Farm => views::farm::show_plan(ui, &mut cx),
                 View::News => views::news::show(ui, &mut cx, &mut self.news),
@@ -2251,6 +2251,7 @@ impl eframe::App for TethysApp {
             views::sky::link::leave();
         }
         whole.lap("tela + fundo");
+        crate::shutter::paint(&ctx);
         views::sky::handoff::paint(&ctx);
         if compact {
             self.drawer_overlay(&ctx, &st, on_sky);
@@ -2267,6 +2268,14 @@ impl eframe::App for TethysApp {
         self.route.listen(&ctx);
         self.sync_route();
         self.apply_actions(&ctx);
+        // Uma ficha vai abrir ou fechar no próximo quadro: a passagem precisa da foto deste.
+        if let Some(old) = self.shown_view.as_ref().filter(|old| **old != self.view) {
+            let ends = |v: &View| is_sky(v) || *v == View::Catalog;
+            let page = |v: &View| matches!(v, View::Resonator(_));
+            if page(old) && ends(&self.view) || ends(old) && page(&self.view) {
+                crate::shutter::take(&ctx);
+            }
+        }
         // Fichas que faltam, depois da tela pronta e com orçamento curto (não pesa no quadro).
         if self.store.warm_details(std::time::Duration::from_millis(if cfg!(target_arch = "wasm32") { 6 } else { 4 })) {
             ctx.request_repaint();
@@ -2305,7 +2314,6 @@ impl eframe::App for TethysApp {
             monsters: self.monsters.clone(),
             reduce_motion: self.reduce_motion,
             ui_scale: Some(self.ui_scale),
-            background: self.bg.clone(),
             farm: self.farm.clone(),
             sync_sources: self.sync_sources,
             news_seen: Some(env!("CARGO_PKG_VERSION").to_string()),
@@ -2469,5 +2477,31 @@ mod data_dir_tests {
         assert_eq!(persisted_data_dir_to_save(Path::new(r"D:\projetos\TETHYS\data\app"), def, true), None);
         let custom = Path::new(r"E:\minha-biblioteca-tethys");
         assert_eq!(persisted_data_dir_to_save(custom, def, false), Some(custom.to_path_buf()));
+    }
+
+    #[derive(Default)]
+    struct Drawer(std::collections::HashMap<String, String>);
+    impl eframe::Storage for Drawer {
+        fn get_string(&self, key: &str) -> Option<String> {
+            self.0.get(key).cloned()
+        }
+        fn set_string(&mut self, key: &str, value: String) {
+            self.0.insert(key.to_owned(), value);
+        }
+        fn remove_string(&mut self, key: &str) {
+            self.0.remove(key);
+        }
+        fn flush(&mut self) {}
+    }
+
+    #[test]
+    fn as_preferencias_com_o_fundo_antigo_ainda_abrem() {
+        let mut drawer = Drawer::default();
+        eframe::set_value(&mut drawer, STORAGE_KEY, &Persisted { reduce_motion: true, favorites: [1503].into(), ..Default::default() });
+        // Até a 0.3.0 o fundo escolhido ficava guardado junto.
+        let old = drawer.0[STORAGE_KEY].replacen('(', "(background:(mode:Meridian,intensity:0.65,sky_home:true,tone:Modulation),", 1);
+        drawer.0.insert(STORAGE_KEY.to_owned(), old);
+        let p: Persisted = eframe::get_value(&drawer, STORAGE_KEY).expect("as preferências antigas abrem");
+        assert!(p.reduce_motion && p.favorites.contains(&1503));
     }
 }

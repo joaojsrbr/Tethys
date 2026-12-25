@@ -589,7 +589,7 @@ pub fn page(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut WeaponPage, id: u32) {
                             }
                         }
                         ui.add_space(S2);
-                        super::resonator::growth_chart(ui, &d.stats[page.stat_sel], level, max_level, top);
+                        super::resonator::growth_chart(ui, &d.stats[page.stat_sel], level, max_level, top, 1.0);
                         ui.add_space(extra);
                     });
                 },

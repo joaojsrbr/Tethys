@@ -1,0 +1,8 @@
+[package]
+name = "tethys-scene"
+description = "TETHYS — lê as cenas animadas do convene (esqueleto, malhas e recorte) e calcula os triângulos de cada instante."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]

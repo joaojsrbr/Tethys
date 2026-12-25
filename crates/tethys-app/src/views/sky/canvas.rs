@@ -880,6 +880,10 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
             st.sys.u_prev = None;
         }
         st.sys.id = id;
+        // A cena de quem você escolheu começa a vir antes do pouso.
+        if let Some(id) = id.filter(|id| st.sel == Some(*id)) {
+            crate::scene::presence(ui.ctx(), id);
+        }
         match id.and_then(idx_of).filter(|_| w_sys > 0.0) {
             Some(i) => {
                 // Posição da estrela sem a câmera; o pan-alvo vale no zoom-alvo (no meio do gesto,

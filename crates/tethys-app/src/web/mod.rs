@@ -25,6 +25,8 @@ extern "C" {
     #[wasm_bindgen(catch)]
     async fn pick_file_tail(max: f64, accept: &str) -> Result<JsValue, JsValue>;
     fn download_bytes(name: &str, bytes: &[u8]);
+    #[wasm_bindgen(catch)]
+    async fn scene_load(base: &str, max_side: u32) -> Result<JsValue, JsValue>;
     async fn fetch_library(url: &str) -> JsValue;
     fn page_ready();
     fn page_error(msg: &str);
@@ -43,6 +45,14 @@ fn js_err(e: JsValue) -> anyhow::Error {
 pub async fn fetch(url: &str) -> anyhow::Result<Vec<u8>> {
     let v = fetch_bytes(url).await.map_err(js_err)?;
     Ok(js_sys::Uint8Array::new(&v).to_vec())
+}
+
+/// Uma cena do convene, do cache do navegador ou da rede: esqueleto, mapa do recorte e folha de imagem
+/// (cor já multiplicada pela opacidade, lado maior até `max_side`).
+pub async fn scene_files(base: &str, max_side: u32) -> anyhow::Result<(Vec<u8>, String, web_sys::ImageBitmap)> {
+    let v = js_sys::Array::from(&scene_load(base, max_side).await.map_err(js_err)?);
+    let bitmap = v.get(2).dyn_into().map_err(js_err)?;
+    Ok((js_sys::Uint8Array::new(&v.get(0)).to_vec(), v.get(1).as_string().unwrap_or_default(), bitmap))
 }
 
 /// Seletor de arquivo do navegador: (nome, últimos `max` bytes), ou `None` se cancelar.

@@ -9,18 +9,17 @@
 
 use crate::app::Store;
 use crate::assets::{self, Fit};
-use crate::motion::ease_in_out;
+use crate::motion::{glide, HERO};
+use crate::shutter::{self, between};
 use crate::theme::{self, element_color, with_alpha};
 use crate::views::element_key;
 use egui::{pos2, vec2, Color32, Id, Painter, Pos2, Rect, Vec2};
 use tethys_sync::model::{Library, Resonator};
 
-/// Quanto o ícone leva do Céu até a ficha, e de volta (s).
-const GO: f32 = 0.62;
-const BACK: f32 = 0.62;
-/// O mesmo para a arte de corpo, e quanto a página leva para assumir a dela depois do pouso.
-pub const ART: f32 = 0.72;
-const HAND: f32 = 0.18;
+/// Onde fica o rosto na arte de corpo e o raio dele (frações da altura).
+pub const HEAD: (f32, f32) = (0.16, 0.12);
+/// Quanto a página leva para assumir a arte dela depois do pouso (s).
+pub const HAND: f32 = 0.18;
 /// Fração da volta em que ele já está em cima da estrela.
 const NEAR: f32 = 0.86;
 /// Quanto dura a onda do pouso (s).
@@ -102,8 +101,14 @@ impl Frame {
     }
     /// A caminho de `to`, com `e` de 0 a 1.
     pub fn towards(self, to: Self, e: f32) -> Self {
-        let mix = |a: Rect, b: Rect| Rect::from_min_max(a.min.lerp(b.min, e), a.max.lerp(b.max, e));
-        Self { rect: mix(self.rect, to.rect), view: mix(self.view, to.view), fade: std::array::from_fn(|i| egui::lerp(self.fade[i]..=to.fade[i], e)) }
+        Self {
+            rect: between(self.rect, to.rect, e),
+            view: between(self.view, to.view, e),
+            fade: std::array::from_fn(|i| egui::lerp(self.fade[i]..=to.fade[i], e)),
+        }
+    }
+    fn cam(&self) -> shutter::Cam {
+        shutter::Cam { at: self.rect.min, size: self.rect.height() }
     }
 }
 
@@ -206,12 +211,13 @@ pub fn seated_art(ctx: &egui::Context, id: u32) -> Option<Frame> {
     sat(ctx, id)
 }
 
-/// Do Céu para a ficha de `id`. De dentro do sistema dela, quem voa é a arte de corpo; de fora, o ícone,
-/// que sai do aro ou, sem aro, da estrela. Sem lugar de onde sair, a página só entra.
-pub fn depart(ctx: &egui::Context, id: u32, star: Option<Pos2>) {
+/// Do Céu para a ficha de `id`. De dentro do sistema dela (`inside`), quem voa é a arte de corpo ou, com a
+/// cena viva, a própria cena ([`crate::scene`]): um ícone saindo do rosto dela seria a pessoa duas vezes.
+/// De fora, voa o ícone, que sai do aro ou, sem aro, da estrela. Sem lugar de onde sair, a página só entra.
+pub fn depart(ctx: &egui::Context, id: u32, star: Option<Pos2>, inside: bool) {
     let still = theme::reduced(ctx);
-    let art = seated_art(ctx, id).filter(|_| !still);
-    let icon = seated(ctx, id).or(star.map(|q| disc(q, DOT))).filter(|_| !still && art.is_none());
+    let art = seated_art(ctx, id).filter(|_| !still && inside);
+    let icon = seated(ctx, id).or(star.map(|q| disc(q, DOT))).filter(|_| !still && !inside);
     let nr = ctx.cumulative_frame_nr();
     let key = Id::unique(FLIGHT);
     ctx.data_mut(|d| {
@@ -253,31 +259,38 @@ fn along(a: Rect, b: Rect, e: f32) -> Rect {
 /// O avatar da página de `id` neste quadro, com o lugar dele em `to`: onde desenhá-lo e, depois de pousar,
 /// quanto da onda já passou (0–1). `None` = ninguém está chegando.
 pub fn land(ctx: &egui::Context, id: u32, to: Rect) -> Option<(Rect, f32)> {
-    let f = advance::<Rect>(ctx, id, GO + WAVE)?;
-    Some((along(f.from, to, ease_in_out((f.run / GO).min(1.0))), ((f.run - GO) / WAVE).clamp(0.0, 1.0)))
+    let f = advance::<Rect>(ctx, id, HERO + WAVE)?;
+    Some((along(f.from, to, glide(f.run / HERO)), ((f.run - HERO) / WAVE).clamp(0.0, 1.0)))
 }
 
 /// A arte grande da página, com o lugar dela em `to`: desenha a que vem do Céu, por cima de tudo, e devolve
 /// quanto a página mostra da dela. Ela só aparece quando a outra já está no mesmo lugar, e a outra some por
 /// cima. `None` = ninguém está chegando.
 pub fn land_art(ctx: &egui::Context, look: &Look, to: Frame) -> Option<f32> {
-    let f = advance::<Frame>(ctx, look.id, ART + HAND)?;
+    let f = advance::<Frame>(ctx, look.id, HERO + HAND)?;
     let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, Id::unique("hero_art")));
-    let here = f.run >= ART;
-    paint(&p, look, f.from.towards(to, ease_in_out((f.run / ART).min(1.0))), 1.0 - smooth((f.run - ART) / HAND));
+    let here = f.run >= HERO;
+    let now = f.from.towards(to, glide(f.run / HERO));
+    hold(ctx, &f.from, &now);
+    paint(&p, look, now, 1.0 - smooth((f.run - HERO) / HAND));
     Some(f32::from(here))
+}
+
+/// A foto da tela que saiu anda com a arte, que saiu de `from` e está em `now`.
+pub fn hold(ctx: &egui::Context, from: &Frame, now: &Frame) {
+    shutter::follow(ctx, from.cam(), now.cam());
 }
 
 /// A volta ao Céu: onde o ícone está depois de `run` segundos, do avatar (`from`) até a estrela (`to`), e
 /// quanto dele se vê. `None` = chegou.
 pub fn back(from: Rect, to: Rect, run: f32) -> Option<(Rect, f32)> {
-    let x = run / BACK;
-    (x < 1.0).then(|| (along(from, to, ease_in_out(x)), 1.0 - smooth((x - NEAR) / (1.0 - NEAR))))
+    let x = run / HERO;
+    (x < 1.0).then(|| (along(from, to, glide(x)), 1.0 - smooth((x - NEAR) / (1.0 - NEAR))))
 }
 
 /// O ícone ainda está longe da estrela? (dali em diante, o retrato do mapa aparece por baixo dele)
 pub fn away(run: f32) -> bool {
-    run < BACK * NEAR
+    run < HERO * NEAR
 }
 
 pub fn smooth(t: f32) -> f32 {
@@ -323,7 +336,7 @@ mod tests {
         let mid = along(star, avatar, 0.5);
         assert!(mid.center().y < star.center().lerp(avatar.center(), 0.5).y && mid.width() > 112.0 && mid.width() < 160.0, "em arco, mudando de tamanho no caminho");
         let (at, a) = back(avatar, star, 0.0).unwrap();
-        assert!(at == avatar && a == 1.0 && back(avatar, star, BACK).is_none());
+        assert!(at == avatar && a == 1.0 && back(avatar, star, HERO).is_none());
     }
 
     #[test]
@@ -332,12 +345,14 @@ mod tests {
         let icon = |ctx: &egui::Context| ctx.data(|d| d.get_temp::<Flight<Rect>>(Id::unique(FLIGHT))).is_some();
         let body = |ctx: &egui::Context| ctx.data(|d| d.get_temp::<Flight<Frame>>(Id::unique(FLIGHT))).is_some();
         seat(&ctx, 7, disc(pos2(100.0, 100.0), 40.0));
-        depart(&ctx, 7, None);
+        depart(&ctx, 7, None, false);
         assert!(icon(&ctx) && !body(&ctx), "do aro, o ícone");
+        depart(&ctx, 7, None, true);
+        assert!(!icon(&ctx) && !body(&ctx), "do sistema com a cena viva, ninguém voa: a cena continua");
         seat_art(&ctx, 7, Frame::standing(Rect::from_min_size(Pos2::ZERO, vec2(300.0, 500.0))));
-        depart(&ctx, 7, None);
+        depart(&ctx, 7, None, true);
         assert!(!icon(&ctx) && body(&ctx), "do sistema, a arte, e só ela");
-        depart(&ctx, 8, None);
+        depart(&ctx, 8, None, false);
         assert!(!icon(&ctx) && !body(&ctx), "outra pessoa, sem lugar de onde sair");
     }
 }

@@ -158,7 +158,12 @@ fn body(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, s: &m
 
     // Véu: o céu inteiro se apaga (sobra um resto das estrelas), e a cor da pessoa fica atrás dela.
     p.rect_filled(rect, 0.0, with_alpha(night, 0.93 * smooth(w * 1.3)));
-    radial(&p, at - vec2(0.0, body_u), vec2(9.0, 8.4) * body_u, with_alpha(col, 0.16 * w));
+    // A cena viva, se ela tem uma: a mesma da ficha, que segue de uma tela para a outra sem corte.
+    let alpha = egui::lerp(1.0..=LEFT, smooth((zoom - THIN.0) / (THIN.1 - THIN.0)));
+    let orbit = plane.ring(CHAIN) * u * vec2(plane.wide, FLAT * plane.tall);
+    let stand = cast::Stand { at, u: body_u, orbit, w, alpha };
+    let scene = crate::scene::paint(&p, "ceu", id, rect, stand.shot(rect, orbit.y), smooth(w * 3.0));
+    radial(&p, at - vec2(0.0, body_u), vec2(9.0, 8.4) * body_u, with_alpha(col, 0.16 * w * (1.0 - scene)));
 
     // --- Quem está em cada anel, e onde ---
     let empty = std::sync::Arc::new(ResonatorDetail::default());
@@ -228,9 +233,6 @@ fn body(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, s: &m
     bodies.sort_by(|a, b| a.depth.total_cmp(&b.depth));
 
     // --- O que o mouse encontra: de frente para trás; atrás da pessoa, nada ---
-    let alpha = egui::lerp(1.0..=LEFT, smooth((zoom - THIN.0) / (THIN.1 - THIN.0)));
-    let orbit = plane.ring(CHAIN) * u * vec2(plane.wide, FLAT * plane.tall);
-    let stand = cast::Stand { at, u: body_u, orbit, w, alpha };
     let over = ptr.and_then(|m| {
         let on = |b: &&Body| m.distance(b.at) <= (b.r * 1.15).max(if compact { 16.0 } else { 10.0 });
         let covered = stand.covers(m);
@@ -343,7 +345,15 @@ fn body(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, s: &m
             let c = if j == CHAIN { col } else { mix(STAR, col, 1.0 - open) };
             let a = if front { 0.17 } else { 0.08 } + 0.5 * (1.0 - open);
             let pts: Vec<Pos2> = (0..=40).map(|n| plane.at(r, if front { 0.0 } else { PI } + n as f32 / 40.0 * PI).0).collect();
-            p.add(egui::Shape::line(pts, Stroke::new(1.0 + 0.8 * (1.0 - open), with_alpha(c, k * a))));
+            let stroke = Stroke::new(1.0 + 0.8 * (1.0 - open), with_alpha(c, k * a));
+            if !front && scene > 0.5 {
+                // A cena já está pintada: a metade de trás não passa por cima da pessoa.
+                for run in pts.split(|q| stand.covers(*q)).filter(|run| run.len() > 1) {
+                    p.add(egui::Shape::line(run.to_vec(), stroke));
+                }
+            } else {
+                p.add(egui::Shape::line(pts, stroke));
+            }
         }
     };
     // A sequência que você tem acende a órbita, do primeiro nó ao último seu.
@@ -359,9 +369,10 @@ fn body(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, s: &m
         paint(ui, b);
     }
     let k0 = ring(0);
-    if !cast::stand(ui, &p, cx, lib, st, id, stand) {
+    if !cast::stand(ui, &p, cx, lib, st, id, stand, scene) {
         // Sem a figura (desligada no menu, ou a arte ainda chegando): o retrato.
         let r0 = body_u * 1.5 * (0.6 + 0.4 * k0);
+        let k0 = k0 * (1.0 - scene);
         let face = detail.as_ref().and_then(|d| d.art.portrait.clone()).filter(|i| cx.store.has_asset(i)).or_else(|| r.icon.clone());
         p.circle_filled(at, r0 + 3.0, with_alpha(night, k0));
         if let Some(icon) = face.as_deref() {

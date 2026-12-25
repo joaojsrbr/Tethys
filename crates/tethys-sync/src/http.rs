@@ -73,7 +73,12 @@ pub mod native {
 
     impl Reqwest {
         pub fn new() -> Result<Self> {
-            Ok(Self(reqwest::blocking::Client::builder().user_agent(concat!("TETHYS/", env!("CARGO_PKG_VERSION"))).timeout(Duration::from_secs(30)).build()?))
+            Self::patient(30)
+        }
+
+        /// Para arquivos grandes: até `secs` segundos por pedido.
+        pub fn patient(secs: u64) -> Result<Self> {
+            Ok(Self(reqwest::blocking::Client::builder().user_agent(concat!("TETHYS/", env!("CARGO_PKG_VERSION"))).timeout(Duration::from_secs(secs)).build()?))
         }
     }
 

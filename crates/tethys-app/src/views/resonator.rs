@@ -1,12 +1,17 @@
 //! Página do Resonator.
 //!
-//! Hero colapsável (sliver): começa expandido com a arte do banner e encolhe numa barra compacta
-//! fixa ao rolar. Logo abaixo, a navegação de seções fica presa no topo (pin) com scrollspy e
+//! Atrás da página inteira fica a cena viva da pessoa ([`crate::scene`]), que responde à rolagem
+//! ([`stage`]). Quem não tem cena publicada fica com o fundo de sempre: o hero com a arte do banner.
+//!
+//! Hero colapsável (sliver): começa expandido e encolhe numa barra compacta fixa ao rolar. Logo abaixo,
+//! a navegação de seções fica presa no topo (pin) com scrollspy e
 //! some no padrão "headroom": desliza para trás do hero ao rolar para baixo e volta ao rolar para
 //! cima, com o mouse perto do topo ou ao pular de seção.
 //! Todo o conteúdo vem de `details/<id>.json`; o que a fonte não trouxe aparece como indisponível.
 
 mod guide;
+mod stage;
+mod still;
 
 use super::*;
 use crate::app::{Action, Ctx, View};
@@ -16,6 +21,8 @@ use tethys_sync::model::{ResonatorDetail, Stat, StatPoint};
 const HERO_MAX: f32 = 340.0;
 const HERO_MIN: f32 = 64.0;
 const NAV_H: f32 = 44.0;
+/// Largura do bloco de funções embaixo do nome: mais que isto, ele atravessa a arte.
+const TAGS_W: f32 = 420.0;
 const AVATAR_MAX: f32 = 120.0;
 const AVATAR_MIN: f32 = 36.0;
 
@@ -136,6 +143,13 @@ pub fn sections() -> [&'static str; 7] {
 #[derive(Default)]
 pub struct PageState {
     id: u32,
+    /// Altura do hero aberto (com cena viva ele é maior) e da barra de seções à vista no último quadro.
+    hero: f32,
+    /// Altura do hero recolhido: a barra de sempre ou, com cena viva, a faixa com o rosto.
+    min: f32,
+    nav_shown: f32,
+    /// Título da barra compacta: a seção que saiu, a que entrou e quando.
+    crumb: Option<(Sec, Sec, f64)>,
     scroll_y: f32,
     max_scroll: f32,
     /// Rolagem animada: (de, para, início).
@@ -213,19 +227,34 @@ impl PageState {
             };
             let bg_prev = self.bg.take().map(|a| (a, None));
             let bg_swapped = bg_prev.is_some();
-            *self = PageState { id, swap, bg_prev, bg_swapped, ..Default::default() };
+            // A primeira ficha da sessão abre no alto (o egui lembraria a rolagem da última vez).
+            let want_top = self.want_top || self.id == 0;
+            *self = PageState { id, hero: HERO_MAX, min: HERO_MIN, nav_shown: NAV_H, swap, bg_prev, bg_swapped, want_top, ..Default::default() };
             // Dev: `--scroll <px>` abre a página já rolada (capturas de tela).
             let args: Vec<String> = std::env::args().collect();
             if let Some(y) = args.iter().position(|a| a == "--scroll").and_then(|i| args.get(i + 1)).and_then(|v| v.parse::<f32>().ok()) {
                 // t0 no futuro: segura a posição (a memória do egui restauraria a rolagem antiga).
                 self.anim = Some((y, y, 1e9));
+                self.want_top = false;
             }
         }
+    }
+
+    /// A próxima ficha abre no alto, onde a cena é o assunto. Voltar pelo histórico não passa por aqui:
+    /// quem volta encontra a leitura onde parou.
+    pub fn open_top(&mut self) {
+        self.scroll_y = 0.0;
+        self.want_top = true;
     }
 
     fn scroll_to(&mut self, y: f32, now: f64) {
         let to = y.clamp(0.0, self.max_scroll.max(0.0));
         self.anim = Some((self.scroll_y, to, now));
+    }
+
+    /// Quanto o hero já recolheu (0 = aberto, 1 = barra compacta).
+    fn fold(&self) -> f32 {
+        (self.scroll_y / (self.hero.max(HERO_MAX) - self.min)).clamp(0.0, 1.0)
     }
 
     /// Volta ao topo no próximo quadro (o hero reabre e o avatar volta ao lugar).
@@ -238,7 +267,7 @@ impl PageState {
         if self.id != id {
             return None;
         }
-        let p = (self.scroll_y / (HERO_MAX - HERO_MIN)).clamp(0.0, 1.0);
+        let p = self.fold();
         let read = if self.max_scroll > 0.0 { (self.scroll_y / self.max_scroll).clamp(0.0, 1.0) } else { 0.0 };
         let active = Sec::ALL.iter().position(|s| *s == self.active()).unwrap_or(0);
         // Leitura por seção: quanto da seção já passou pela linha logo abaixo do cabeçalho fixo.
@@ -258,7 +287,7 @@ impl PageState {
 
     /// Altura do cabeçalho fixo quando recolhido (sem a barra de abas se o avatar acoplou).
     fn header(&self) -> f32 {
-        HERO_MIN + if self.docked { 0.0 } else { NAV_H }
+        self.min + if self.docked { 0.0 } else { NAV_H }
     }
 
     /// Pula para a seção `i` (clique no índice do card na barra lateral).
@@ -281,7 +310,7 @@ impl PageState {
                 return *s;
             }
         }
-        let probe = self.scroll_y + HERO_MIN + NAV_H + 80.0;
+        let probe = self.scroll_y + self.min + NAV_H + 80.0;
         self.tops.iter().rev().find(|(_, top)| *top <= probe).map(|(s, _)| *s).unwrap_or(Sec::Overview)
     }
 }
@@ -292,12 +321,17 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
     // Entrada nova só quando a navegação abriu a ficha (outra ficha ou volta de outra tela);
     // minimizar e restaurar a janela não conta.
     let fresh = page.id != id || page.seen != cx.entered;
+    if page.id != id && crate::shutter::busy(ui.ctx()) {
+        // Veio da grade ou do Céu, não de outra ficha: quem estava aberto antes não aparece na chegada.
+        (page.last_fly, page.bg) = (None, None);
+    }
     page.reset_for(id, now);
     if fresh {
         page.opened = now;
+        stage::opened(ui.ctx(), now);
     }
     page.seen = cx.entered;
-    // Entrada (0 → 1): a arte assenta, o retrato acende, o nome sobe e as seções chegam em cascata.
+    // Entrada (0 → 1): a arte assenta e o nome sobe; os blocos chegam sozinhos (`stage::arrive`).
     let ent = if reduced { 1.0 } else { crate::motion::progress(ui.ctx(), page.opened, ENTER) };
     let phase = |from: f32, dur: f32| crate::motion::ease_out((ent * ENTER - from) / dur);
     let Some(lib) = cx.store.library.clone() else {
@@ -366,8 +400,35 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
             page.bg_prev = None;
         }
     }
+    // Tela larga: a sobra vira a Mesa de farm, fixa à direita enquanto se lê a página.
+    let rail_w = if area.width() >= RAIL_FROM && d.is_some_and(super::farm::has_costs) { (area.width() * 0.27).clamp(360.0, 460.0) } else { 0.0 };
+    page.rail = rail_w > 0.0;
+
+    // --- Cena viva ---------------------------------------------------------
+    // `cover` = quanto dela já se vê; o fundo de sempre sai na mesma medida.
+    let live = crate::scene::has(id);
+    let phone = theme::compact(ui.ctx());
+    page.hero = stage::hero_max(area, live, phone);
+    page.min = if live { stage::STRIP } else { HERO_MIN };
+    let (hero_max, hero_min, cover) = (page.hero, page.min, crate::scene::cover(ui.ctx(), id));
     if let Some((tone, glow, a)) = wash {
-        paint_wash(&ui.painter_at(area), area, tone, glow, a);
+        paint_wash(&ui.painter_at(area), area, tone, glow, a * (1.0 - cover));
+    }
+    if cover > 0.0 {
+        // Onde a cena não chega, o banner oficial no escuro continua o cenário dela.
+        ui.painter().rect_filled(area, 0.0, with_alpha(BASE, cover));
+        if let Some(b) = d.and_then(|d| d.art.banner.as_deref()) {
+            let br = Rect::from_center_size(area.center() - par * 5.0, area.size() + Vec2::splat(24.0));
+            paint_cover(ui, &cx.store.asset_uri(b), br, area, vec2(0.5, 0.35), with_alpha(Color32::WHITE, 0.30 * cover * (1.0 - 0.6 * page.fold())));
+        }
+    }
+    {
+        // Sem cena também passa por aqui: é o que apaga a de quem estava aberto antes.
+        let depth = if page.max_scroll > 0.0 { (page.scroll_y / page.max_scroll).clamp(0.0, 1.0) } else { 0.0 };
+        let depth = ui.ctx().animate_value_with_time(ui.scope_id().with("scene_depth"), depth, if reduced { 0.0 } else { 0.5 });
+        let head = (page.hero - page.scroll_y).clamp(page.min, page.hero);
+        let to = stage::shot(area, page.rail, phone, stage::Scroll { fold: page.fold(), depth, head, strip: page.min }, par);
+        crate::scene::paint(&ui.painter_at(area), "ficha", id, area, to, 1.0);
     }
     if std::mem::take(&mut page.want_top) {
         page.scroll_to(0.0, now);
@@ -391,14 +452,14 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
         }
     }
 
-    // Tela larga: a sobra vira a Mesa de farm, fixa à direita enquanto se lê a página.
-    let rail_w = if area.width() >= RAIL_FROM && d.is_some_and(super::farm::has_costs) { (area.width() * 0.27).clamp(360.0, 460.0) } else { 0.0 };
-    page.rail = rail_w > 0.0;
     let mut tops = vec![];
     let out = scroll.show(ui, |ui| {
         let origin = ui.min_rect().top();
         page.skill_tops.clear();
-        ui.add_space(HERO_MAX + NAV_H);
+        // O cabeçalho deixa ver a cena, então o conteúdo acaba onde ele começa em vez de passar por baixo.
+        let below = area.top() + (hero_max - (area.top() - origin)).clamp(hero_min, hero_max) + page.nav_shown;
+        ui.set_clip_rect(ui.clip_rect().intersect(Rect::everything_below(below)));
+        ui.add_space(hero_max + NAV_H);
         egui::Frame::new().inner_margin(egui::Margin { left: side(ui), right: side(ui), top: S2 as i8, bottom: 64 }).show(ui, |ui| {
             ui.set_width(ui.available_width() - if rail_w > 0.0 { rail_w + S5 } else { 0.0 });
             let Some(d) = d else {
@@ -410,13 +471,10 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
                 return;
             };
             for (k, s) in Sec::ALL.into_iter().enumerate() {
-                // Cascata de entrada: cada seção chega um pouco depois da anterior, subindo.
-                let a = phase(0.32 + k as f32 * 0.08, 0.5);
-                if a < 1.0 {
-                    ui.add_space((1.0 - a) * 22.0);
-                }
                 tops.push((s, ui.cursor().top() - origin));
-                crate::motion::with_opacity(ui, a.max(0.0), |ui| match s {
+                // Na abertura, a segunda seção à vista chega um pouco depois da primeira.
+                let after = if now - page.opened < 0.6 { k as f32 * 0.09 } else { 0.0 };
+                stage::arrive(ui, k, after, 30.0, |ui| match s {
                     Sec::Overview => overview(ui, cx.store, &lib, r, d),
                     Sec::Weapons => weapons_sec(ui, cx, &lib, r, d),
                     Sec::Stats => stats(ui, cx.store, page, d, tint),
@@ -434,8 +492,8 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
     snap(ui, page, now);
 
     // --- Hero colapsável --------------------------------------------------
-    let h = (HERO_MAX - page.scroll_y).clamp(HERO_MIN, HERO_MAX);
-    let t = (h - HERO_MIN) / (HERO_MAX - HERO_MIN); // 1 = expandido, 0 = recolhido
+    let h = (hero_max - page.scroll_y).clamp(hero_min, hero_max);
+    let t = (h - hero_min) / (hero_max - hero_min); // 1 = expandido, 0 = recolhido
     let hero = Rect::from_min_size(area.min, vec2(area.width(), h));
     // Card "Aberto agora" na barra lateral: com ele, o avatar pousa lá e a barra de abas some
     // ao recolher (o índice do card substitui as abas).
@@ -446,7 +504,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
     // usuário está navegando por ela). 48 px para baixo escondem; 16 px para cima mostram.
     let dy = page.scroll_y - page.nav_prev_y;
     page.nav_prev_y = page.scroll_y;
-    let past_hero = page.scroll_y >= HERO_MAX - HERO_MIN + NAV_H;
+    let past_hero = page.scroll_y >= hero_max - hero_min + NAV_H;
     let near_top = ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| area.x_range().contains(p.x) && p.y >= hero.top() && p.y <= hero.bottom() + NAV_H);
     if page.anim.is_some() || !past_hero || near_top {
         page.nav_hidden = false;
@@ -467,85 +525,40 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
     let nav_full = NAV_H * (1.0 - dk);
     // Altura visível: a barra desliza para trás do hero (não encolhe o texto).
     let nav_h = nav_full * (1.0 - hide);
+    page.nav_shown = nav_h;
     let nav = Rect::from_min_size(pos2(area.left(), hero.bottom() + nav_h - nav_full), vec2(area.width(), nav_full));
     let nav_clip = Rect::from_min_size(pos2(area.left(), hero.bottom()), vec2(area.width(), nav_h));
     // Bloqueia o conteúdo que passa por baixo.
     ui.interact(hero.union(nav_clip), ui.scope_id().with(("hero_block", id)), Sense::click());
 
-    let p = ui.painter_at(area);
-    p.rect_filled(hero, 0.0, SHELL);
-    // O hero é opaco (o conteúdo passa por baixo dele), então o véu é repintado nele, no mesmo
-    // enquadramento da página: a cor continua sem emenda do hero para o resto.
-    if let Some((tone, glow, a)) = wash {
-        paint_wash(&ui.painter_at(hero), area, tone, glow, a);
-    }
-    let shift = (HERO_MAX - h) * 0.45; // parallax
-    // Entrada: o banner acende e assenta (zoom 106% → 100%); a arte do personagem entra pela direita.
-    let banner_in = phase(0.0, 0.8);
-    let art_in = phase(0.12, 0.8);
-    if let Some(b) = d.and_then(|d| d.art.banner.as_deref()) {
-        let br = Rect::from_min_size(pos2(hero.left(), hero.top() - shift), vec2(hero.width(), HERO_MAX));
-        // Folga de 12 px para a profundidade pelo mouse nunca mostrar a borda.
-        let br = Rect::from_center_size(br.center() - par * 5.0, br.size() * (1.0 + 0.06 * (1.0 - banner_in)) + Vec2::splat(24.0));
-        paint_cover(ui, &cx.store.asset_uri(b), br, hero, vec2(0.5, 0.35), with_alpha(Color32::WHITE, (0.30 + 0.40 * t) * banner_in));
-    }
-    vgradient(&p, hero, with_alpha(tint, 0.10), with_alpha(tint, 0.0));
-    {
-        let cw = (hero.width() * 0.42).min(560.0);
-        // O personagem fica "na frente": anda ao contrário do banner, um pouco mais.
-        let home = Rect::from_min_size(pos2(hero.right() - cw, hero.top() - shift * 0.6), vec2(cw, HERO_MAX + 40.0)).translate(par * 6.0);
-        const FOCUS: Vec2 = Vec2::new(0.5, 0.12);
-        if let Some(c) = d.and_then(|d| d.art.card.as_deref()) {
-            let look = crate::figure::look(cx.store, &lib, r).filter(|l| l.body);
-            let seat = look.as_ref().map(|l| crate::figure::Frame::cover(l, home, hero, FOCUS, 0.4));
-            // Veio de dentro do sistema dela, no Céu: a arte já está a caminho, e pousa aqui (quando ela
-            // chega, a entrada de sempre já acabou).
-            let flown = look.as_ref().zip(seat).and_then(|(l, f)| crate::figure::land_art(ui.ctx(), l, f));
-            let (cr, a) = flown.map_or((home.translate(vec2(80.0 * (1.0 - art_in), 0.0)), art_in), |a| (home, a));
-            paint_cover_faded(ui, &cx.store.asset_uri(c), cr, hero, FOCUS, with_alpha(Color32::WHITE, t * a), 0.4);
-            // A volta ao Céu sai daqui, se ela ainda está à vista.
-            if let Some(f) = seat.filter(|_| t > 0.6) {
-                crate::figure::seat_art(ui.ctx(), id, f);
+    // O hero de sempre: a arte parada do banner. Com cena viva, só aparece enquanto ela carrega.
+    if cover < 1.0 {
+        // A arte da pessoa espera: se a cena já está guardada, ela chega antes, e a pessoa não aparece duas
+        // vezes. Quando a cena chega, a arte sai na primeira metade.
+        let art_in = if live {
+            let waited = (now - page.opened) as f32;
+            if waited < 1.2 {
+                ui.ctx().request_repaint();
             }
-        }
+            crate::motion::ease_out((waited - 0.7) / 0.5) * (1.0 - 2.0 * cover).max(0.0)
+        } else {
+            phase(0.12, 0.8)
+        };
+        let s = still::Still { area, hero, max: hero_max, t, tint, wash, pointer: par, banner_in: phase(0.0, 0.8), art_in, detail: d };
+        crate::motion::with_opacity(ui, 1.0 - cover, |ui| still::paint(ui, cx.store, &lib, r, &s));
     }
-    // Entrada: uma faixa de luz na cor do elemento atravessa o hero uma vez.
-    if ent < 1.0 {
-        let k = (ent * ENTER / 0.9).clamp(0.0, 1.0);
-        let x = hero.left() - 240.0 + crate::motion::ease_in_out(k) * (hero.width() + 480.0);
-        let hp = ui.painter_at(hero);
-        let a = (k * std::f32::consts::PI).sin();
-        crate::backdrop::radial(&hp, pos2(x, hero.center().y), vec2(220.0, h * 0.9), with_alpha(tint, 0.20 * a));
-        hp.vline(x, hero.y_range(), Stroke::new(1.0, with_alpha(mix(tint, STAR, 0.5), 0.35 * a)));
-    }
-    let lw = (hero.width() * 0.62).max(420.0);
-    hgradient(&p, Rect::from_min_size(hero.min, vec2(lw, h)), with_alpha(SHELL, 0.92), with_alpha(SHELL, 0.0));
-    // A base do hero fecha na cor exata do véu naquela altura: hero e página viram uma peça só.
-    let hero_floor = match wash {
-        Some((tone, _, a)) => mix(BASE, tone, wash_a(area, hero.bottom()) * a),
-        None => BASE,
-    };
-    vgradient(&p, Rect::from_min_max(pos2(hero.left(), hero.bottom() - h * 0.5), hero.max), with_alpha(BASE, 0.0), hero_floor);
-    {
-        // Aurora do hero: a dominante do banner no alto (índigo sem paleta), a cor do elemento
-        // atrás do retrato e o destaque do banner embaixo (violeta sem paleta).
-        let hp = ui.painter_at(hero);
-        let (top_c, low_c) = palette.map(|p| (p[0], p[2])).unwrap_or((INDIGO, VIOLET));
-        theme::glow(&hp, pos2(hero.left() + 80.0, hero.top()), vec2(560.0, 260.0), with_alpha(top_c, 0.40 * t));
-        theme::glow(&hp, pos2(hero.left() + 190.0, hero.bottom() - 100.0), vec2(380.0, 220.0), with_alpha(tint, 0.24 * t));
-        theme::glow(&hp, pos2(hero.center().x, hero.bottom()), vec2(hero.width() * 0.5, 80.0), with_alpha(low_c, 0.12 * t));
-    }
-    let c = 1.0 - t;
-    if c > 0.0 {
-        let hp = ui.painter_at(hero);
-        hp.rect_filled(hero, 0.0, with_alpha(SHELL, c.powf(0.7)));
-        theme::glow(&hp, pos2(hero.left() + 140.0, hero.center().y), vec2(320.0, h * 1.4), with_alpha(tint, 0.18 * c));
+    let p = ui.painter_at(area);
+    // Com cena, o cabeçalho recolhido é a faixa onde ela continua, e uma linha diz onde o conteúdo começa.
+    let edge = cover * (1.0 - t);
+    if edge > 0.0 {
+        let bar = hero.union(nav_clip);
+        p.hline(bar.x_range(), bar.bottom() - 0.5, Stroke::new(1.0, with_alpha(STAR, 0.10 * edge)));
     }
 
     // Avatar: sai do hero e pousa no card "Aberto agora". Primeiro desce até a altura do card
     // (ainda sobre o conteúdo), depois entra na barra pelo lado: nunca cruza o menu.
     let home = Rect::from_center_size(pos2(hero.left() + S5 + 4.0 + AVATAR_MAX / 2.0, hero.bottom() - S5 - AVATAR_MAX / 2.0 - 24.0), Vec2::splat(AVATAR_MAX));
-    let compact = Rect::from_center_size(pos2(hero.left() + S4 + AVATAR_MIN / 2.0, hero.top() + HERO_MIN / 2.0), Vec2::splat(AVATAR_MIN));
+    let compact = Rect::from_center_size(pos2(hero.left() + S4 + AVATAR_MIN / 2.0, hero.top() + hero_min / 2.0), Vec2::splat(AVATAR_MIN));
     let target = slot.unwrap_or(compact);
     let q = flight_q(1.0 - t);
     let (fly, fly_a) = if reduced {
@@ -557,8 +570,9 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
         let c = pos2(egui::lerp(home.center().x..=target.center().x, ex), egui::lerp(home.center().y..=target.center().y, ey));
         (Rect::from_center_size(c, Vec2::splat(egui::lerp(home.width()..=target.width(), ease_in_out_cubic(q)))), 1.0)
     };
-    // Âncora do nome: ao lado do retrato no hero; recolhido, no começo da barra compacta.
-    let anchor_c = if page.docked { Rect::from_center_size(pos2(hero.left() + S5 - S3, hero.top() + HERO_MIN / 2.0), vec2(0.0, AVATAR_MIN)) } else { compact };
+    // Âncora do nome: ao lado do retrato no hero; recolhido, no começo da barra compacta. Quando o retrato
+    // vai para a barra lateral, o nome some no próprio lugar (andar para a esquerda passaria por cima dele).
+    let anchor_c = if page.docked { Rect::from_x_y_ranges(home.x_range(), compact.y_range()) } else { compact };
     let arect = Rect::from_min_max(anchor_c.min.lerp(home.min, t), anchor_c.max.lerp(home.max, t));
     let face = d.and_then(|d| d.art.portrait.as_deref()).or(r.icon.as_deref());
     // O avatar viaja numa camada acima dos painéis, para poder cruzar até a barra lateral.
@@ -603,19 +617,9 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
         ui.ctx().request_repaint();
     } else {
         page.swap = None;
-        draw_avatar(fly, face, fly_a * land_a, t);
-    }
-    // Entrada: o retrato acende com dois anéis na cor do elemento saindo dele.
-    if ent < 1.0 && t > 0.5 && from_sky.is_none() {
-        for (from, reach) in [(0.15, 46.0), (0.32, 80.0)] {
-            let e = phase(from, 0.75);
-            if e > 0.0 && e < 1.0 {
-                lp.circle_stroke(fly.center(), fly.width() / 2.0 + 4.0 + reach * e, Stroke::new(2.0 * (1.0 - e), with_alpha(tint, 0.75 * (1.0 - e))));
-            }
-        }
-        let bloom = phase(0.1, 0.5);
-        let fade = 1.0 - phase(0.6, 0.5);
-        lp.circle_stroke(fly.center(), fly.width() / 2.0 + 5.0, Stroke::new(8.0 * bloom, with_alpha(tint, 0.18 * bloom * fade)));
+        // Ele é pintado por cima da foto da tela anterior: cresce no próprio lugar quando ela já saiu.
+        let born = crate::shutter::settled(ui.ctx());
+        draw_avatar(Rect::from_center_size(fly.center(), fly.size() * egui::lerp(0.82..=1.0, born)), face, fly_a * land_a * born, t);
     }
     // A volta ao Céu sai daqui, esteja o avatar no hero ou no "Aberto agora".
     crate::figure::seat(ui.ctx(), id, fly);
@@ -637,24 +641,55 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
     // Nome e metadados
     let name_size = egui::lerp(18.0..=36.0, t);
     // Acoplado: o nome some antes da seção ativa aparecer (sem sobreposição).
-    let name_in = phase(0.18, 0.55);
-    let meta_in = phase(0.3, 0.55);
+    // O ícone que vem do Céu chega pela direita: o texto só acende quando ele já saiu da frente.
+    let clear = from_sky.map_or(1.0, |(at, _)| 1.0 - crate::figure::smooth((at.right() - arect.right()) / 60.0));
+    let name_in = phase(0.18, 0.55) * clear;
+    let meta_in = phase(0.3, 0.55) * clear;
     let name_a = if page.docked { ((t - 0.25) / 0.35).clamp(0.0, 1.0) } else { 1.0 } * name_in;
     let sec_a = if page.docked { ((0.25 - t) / 0.25).clamp(0.0, 1.0) } else { 0.0 };
     let name = p.layout_no_wrap(loc(&r.name).to_string(), FontId::new(name_size, theme::display()), with_alpha(STAR, name_a));
     let nx = arect.right() + egui::lerp(S3..=S5, t);
-    let ny = egui::lerp((arect.center().y - name.size().y / 2.0)..=(arect.top() - 2.0), t) + 16.0 * (1.0 - name_in);
+    let two = if live && !page.docked { 9.0 } else { 0.0 };
+    let ny = egui::lerp((arect.center().y - two - name.size().y / 2.0)..=(arect.top() - 2.0), t) + 16.0 * (1.0 - name_in);
     let name_w = name.size().x;
     let name_h = name.size().y;
     if name_a > 0.0 {
         p.galley(pos2(nx, ny), name, STAR);
     }
     if sec_a > 0.0 {
-        // Acoplado: o nome e as ★ já estão no card; a barra compacta mostra a seção ativa.
-        p.text(pos2(hero.left() + S5, hero.top() + HERO_MIN / 2.0), Align2::LEFT_CENTER, page.active().title(), FontId::new(18.0, theme::display()), with_alpha(STAR, sec_a));
+        // Acoplado: o nome e as ★ já estão no card; a barra compacta mostra a seção ativa. Ao mudar de
+        // seção o título desliza no sentido da leitura: o que passou sai, o novo entra atrás dele.
+        const SLIDE: f32 = 0.26;
+        let on = page.active();
+        let (was, _, t0) = match page.crumb {
+            Some(c) if c.1 == on => c,
+            Some((_, last, _)) => (last, on, now),
+            None => (on, on, now - 1.0),
+        };
+        page.crumb = Some((was, on, t0));
+        let k = if reduced { 1.0 } else { crate::motion::ease_out(crate::motion::progress(ui.ctx(), t0, SLIDE)) };
+        let order = |s: Sec| Sec::ALL.iter().position(|x| *x == s).unwrap_or(0);
+        let way = if order(on) >= order(was) { 1.0 } else { -1.0 };
+        let mid = pos2(hero.left() + S5, hero.top() + hero_min / 2.0);
+        let hp = ui.painter_at(hero);
+        // Na faixa com o rosto cabem os dois: quem é, e em que parte da ficha se está.
+        let (at, size, color) = if live { (mid + vec2(0.0, 18.0), FS_BODY, MUTED) } else { (mid, 18.0, STAR) };
+        if live {
+            hp.text(mid - vec2(0.0, 10.0), Align2::LEFT_CENTER, loc(&r.name), FontId::new(26.0, theme::display()), with_alpha(STAR, sec_a));
+        }
+        let title = |s: Sec, dy: f32, a: f32| {
+            let font = if live { FontId::proportional(size) } else { FontId::new(size, theme::display()) };
+            hp.text(at + vec2(0.0, dy * way), Align2::LEFT_CENTER, s.title(), font, with_alpha(color, a * sec_a));
+        };
+        if k < 1.0 {
+            title(was, -size * k, 1.0 - k);
+        }
+        title(on, size * (1.0 - k), k);
+    } else {
+        page.crumb = None;
     }
     if t > 0.05 {
-        let a = ((t - 0.05) / 0.6).clamp(0.0, 1.0) * meta_in;
+        let a = if page.docked { name_a.min(meta_in) } else { ((t - 0.05) / 0.6).clamp(0.0, 1.0) * meta_in };
         let mut y = ny + name_h + 2.0 + 10.0 * (1.0 - meta_in) - 16.0 * (1.0 - name_in);
         if let Some(en) = r.name.get("en").filter(|en| en.as_str() != loc(&r.name)) {
             p.text(pos2(nx, y), Align2::LEFT_TOP, en, FontId::proportional(FS_BODY), with_alpha(MUTED, a));
@@ -690,7 +725,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
         // da tela com 7 funções, ex.: Lynae). O que não cabe vira "+N", com a lista no hover.
         if let Some(d) = d {
             let art_w = (hero.width() * 0.42).min(560.0);
-            let max_x = (hero.right() - art_w - S4).max(nx + 320.0).min(hero.right() - S4);
+            let max_x = (hero.right() - art_w - S4).clamp(nx + 320.0, nx + TAGS_W).min(hero.right() - S4);
             let (row_h, gap) = (22.0, 6.0);
             let mut x = nx;
             let mut y = y + 30.0;
@@ -726,8 +761,9 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
                 job.wrap = egui::text::TextWrapping { max_width: (max_x - x - 22.0).max(40.0), max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
                 let g = p.layout_job(job);
                 let pr = Rect::from_min_size(pos2(x, y), vec2(g.size().x + 22.0, row_h));
-                p.rect_filled(pr, 11.0, with_alpha(c, 0.10 * a));
-                p.rect_stroke(pr, 11.0, Stroke::new(1.0, with_alpha(c, 0.35 * a)), egui::StrokeKind::Inside);
+                // Fundo escuro por baixo da cor: sobre a cena, só a cor clara não daria leitura.
+                p.rect_filled(pr, 11.0, with_alpha(SHELL, 0.72 * a));
+                p.rect(pr, 11.0, with_alpha(c, 0.10 * a), Stroke::new(1.0, with_alpha(c, 0.35 * a)), egui::StrokeKind::Inside);
                 p.circle_filled(pos2(pr.left() + 10.0, pr.center().y), 3.0, with_alpha(c, a));
                 p.galley(pos2(pr.left() + 17.0, pr.center().y - g.size().y / 2.0), g, c);
                 x = pr.right() + S2;
@@ -737,25 +773,26 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
     // Barra compacta: estrelas e elemento ao lado do nome (só sem o card na barra lateral).
     if t < 0.6 && !page.docked {
         let a = 1.0 - t / 0.6;
-        let mut x = nx + name_w + S3;
+        // Na faixa com o rosto há altura para uma segunda linha, e a largura fica para a pessoa.
+        let (mut x, y) = if live { (nx, arect.center().y + 14.0) } else { (nx + name_w + S3, arect.center().y) };
         if let Some(e) = element(&lib, r.element_id) {
             if let Some(i) = &e.icon {
-                super::paint_icon(ui, &cx.store.asset_uri(i), Rect::from_center_size(pos2(x + 8.0, arect.center().y), Vec2::splat(16.0)), with_alpha(Color32::WHITE, a));
+                super::paint_icon(ui, &cx.store.asset_uri(i), Rect::from_center_size(pos2(x + 8.0, y), Vec2::splat(16.0)), with_alpha(Color32::WHITE, a));
                 x += 22.0;
             }
         }
-        p.text(pos2(x, arect.center().y), Align2::LEFT_CENTER, "★".repeat(r.rarity as usize), FontId::proportional(FS_LABEL), with_alpha(rarity_color(r.rarity), a));
+        p.text(pos2(x, y), Align2::LEFT_CENTER, "★".repeat(r.rarity as usize), FontId::proportional(FS_LABEL), with_alpha(rarity_color(r.rarity), a));
     }
 
     // Favoritar + proveniência (canto superior direito)
     let fav = cx.favorites.contains(&r.id);
-    let fr = Rect::from_center_size(pos2(hero.right() - S4 - 16.0, egui::lerp((hero.top() + HERO_MIN / 2.0)..=(hero.top() + S4 + 16.0), t)), Vec2::splat(32.0));
+    let fr = Rect::from_center_size(pos2(hero.right() - S4 - 16.0, egui::lerp((hero.top() + hero_min / 2.0)..=(hero.top() + S4 + 16.0), t)), Vec2::splat(32.0));
     let fresp = ui.interact(fr, ui.scope_id().with(("fav", id)), Sense::click());
     let fresp = super::action_tip(fresp, if fav { "Remover dos favoritos" } else { "Favoritar" }, None);
     let hov = ui.ctx().animate_bool(fresp.id, fresp.hovered());
-    ui.painter().circle_filled(fr.center(), 16.0, with_alpha(SHELL, 0.6 + 0.3 * hov));
+    ui.painter().circle_filled(fr.center(), 16.0, with_alpha(SHELL, 0.75 + 0.15 * hov));
     ui.painter().circle_stroke(fr.center(), 16.0, Stroke::new(1.0, mix(LINE_STRONG, SIGNAL, if fav { 0.6 } else { hov * 0.4 })));
-    ui.painter().text(fr.center(), Align2::CENTER_CENTER, if fav { "★" } else { "☆" }, FontId::proportional(16.0), if fav { SIGNAL } else { mix(MUTED, STAR, hov) });
+    theme::paint_icon(ui.painter(), fr.center(), theme::icon::STAR, 15.0, if fav { SIGNAL } else { mix(MUTED, STAR, hov) });
     if fresp.clicked() {
         cx.actions.push(Action::ToggleFavorite(r.id));
     }
@@ -768,7 +805,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
         let br = fr.translate(vec2(tools_left - S2 - fr.right(), 0.0));
         let resp = super::action_tip(ui.interact(br, ui.scope_id().with((key, id)), Sense::click()), tip, None);
         let hov = ui.ctx().animate_bool(resp.id, resp.hovered());
-        ui.painter().circle(br.center(), 16.0, with_alpha(SHELL, 0.6 + 0.3 * hov), Stroke::new(1.0, mix(LINE_STRONG, STAR, hov * 0.4)));
+        ui.painter().circle(br.center(), 16.0, with_alpha(SHELL, 0.75 + 0.15 * hov), Stroke::new(1.0, mix(LINE_STRONG, STAR, hov * 0.4)));
         theme::paint_icon(ui.painter(), br.center(), glyph, 15.0, mix(MUTED, STAR, hov));
         if resp.clicked() {
             cx.actions.push(act);
@@ -790,11 +827,13 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
     // --- Navegação de seções (fixa, com scrollspy) ------------------------
     let pinned = 1.0 - t;
     if page.docked && pinned > 0.5 {
-        let br = Rect::from_center_size(pos2(tools_left - S3 - 40.0, hero.top() + HERO_MIN / 2.0), vec2(80.0, 26.0));
+        let br = Rect::from_center_size(pos2(tools_left - S3 - 40.0, hero.top() + hero_min / 2.0), vec2(80.0, 32.0));
         let resp = ui.interact(br, ui.scope_id().with("to_top_compact"), Sense::click());
         let hov = ui.ctx().animate_bool(resp.id, resp.hovered());
-        ui.painter().rect_filled(br, R_CONTROL, with_alpha(STAR, 0.03 + 0.05 * hov));
-        let g = ui.painter().layout_job(theme::ic(theme::icon::ARROW_UP, "Topo", FS_LABEL, Some(with_alpha(mix(MUTED, STAR, hov), (pinned - 0.5) * 2.0))));
+        // O mesmo fundo dos botões ao lado: por trás pode estar a parte clara da cena.
+        let a = (pinned - 0.5) * 2.0;
+        ui.painter().rect(br, 16.0, with_alpha(SHELL, (0.75 + 0.15 * hov) * a), Stroke::new(1.0, with_alpha(mix(LINE_STRONG, STAR, hov * 0.4), a)), egui::StrokeKind::Inside);
+        let g = ui.painter().layout_job(theme::ic(theme::icon::ARROW_UP, "Topo", FS_LABEL, Some(with_alpha(mix(MUTED, STAR, hov), a))));
         ui.painter().galley(br.center() - g.size() / 2.0, g, STAR);
         if resp.clicked() {
             page.scroll_to(0.0, now);
@@ -804,12 +843,15 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
     // Sombra embaixo do que estiver fixo (barra ou, escondida, o próprio hero).
     if pinned > 0.0 {
         let sh = Rect::from_min_size(nav_clip.left_bottom(), vec2(nav.width(), 14.0));
-        vgradient(&ui.painter_at(area), sh, Color32::from_black_alpha((70.0 * pinned) as u8), Color32::TRANSPARENT);
+        vgradient(&ui.painter_at(area), sh, Color32::from_black_alpha((70.0 * pinned * (1.0 - cover)) as u8), Color32::TRANSPARENT);
     }
     let mut p = ui.painter_at(nav_clip);
-    p.multiply_opacity(1.0 - dk);
-    p.rect_filled(nav, 0.0, mix(BASE, SHELL, pinned));
-    p.line_segment([nav.left_bottom(), nav.right_bottom()], Stroke::new(1.0, mix(LINE, LINE_STRONG, pinned)));
+    // Enquanto a página se abre a partir de uma estrela, só a cena aparece na janela que cresce.
+    let settled = crate::shutter::settled(ui.ctx());
+    p.multiply_opacity((1.0 - dk) * settled);
+    // Sobre a cena a barra não tem fundo: o véu dela já deixa os nomes legíveis.
+    p.rect_filled(nav, 0.0, with_alpha(mix(BASE, SHELL, pinned), 1.0 - cover));
+    p.line_segment([nav.left_bottom(), nav.right_bottom()], Stroke::new(1.0, with_alpha(mix(LINE, LINE_STRONG, pinned), 1.0 - cover)));
     // Escondida, a barra não recebe cliques (os itens ficariam atrás do hero).
     if d.is_some() && nav_h > 4.0 && hide < 0.5 {
         let active = page.active();
@@ -849,7 +891,10 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
                     page.pulse = None;
                 }
             }
-            p.galley(pos2(pr.left() + S3, pr.center().y - g.size().y / 2.0), g, if on { STAR } else { mix(MUTED, TEXT, hov) });
+            // Sobre a cena não há fundo para esmaecer as bordas da faixa: quem some é o próprio nome.
+            let inside = (pr.intersect(strip).width() / pr.width()).clamp(0.0, 1.0);
+            let ink = with_alpha(if on { STAR } else { mix(mix(MUTED, TEXT, cover * 0.7), STAR, hov) }, egui::lerp(1.0..=inside.powi(3), cover));
+            p.galley_with_override_text_color(pos2(pr.left() + S3, pr.center().y - g.size().y / 2.0), g, ink);
             if on {
                 under = Some((pr.left() + S3, pr.width() - 2.0 * S3));
             }
@@ -870,7 +915,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
         }
         if total > room {
             // Bordas esmaecidas onde há mais abas.
-            let fade = mix(BASE, SHELL, pinned);
+            let fade = with_alpha(mix(BASE, SHELL, pinned), 1.0 - cover);
             if off > 1.0 {
                 hgradient(&p, Rect::from_x_y_ranges(strip.left()..=(strip.left() + 28.0), (nav.top() + 1.0)..=(nav.bottom() - 1.0)), fade, with_alpha(fade, 0.0));
             }
@@ -903,6 +948,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
         if rr.height() > 140.0 {
             let mut ru = ui.new_child(egui::UiBuilder::new().max_rect(rr).layout(Layout::top_down(Align::Min)));
             ru.set_clip_rect(rr.expand(2.0).intersect(area));
+            ru.multiply_opacity(settled);
             theme::panel_frame().show(&mut ru, |ui| {
                 egui::ScrollArea::vertical().id_salt(("farm_rail", id)).auto_shrink([false, true]).show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -916,7 +962,8 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
     }
 }
 
-/// Snap do colapso: parado por 140 ms no meio do caminho (15–85%), completa o movimento.
+/// Snap do colapso: parado por 140 ms no meio do caminho (15–85%), completa o movimento no sentido em que
+/// a rolagem ia (um toque na roda recolhe ou reabre, nunca devolve a página).
 /// Não briga com o trackpad: espera 300 ms depois de uma inversão de direção.
 fn snap(ui: &egui::Ui, page: &mut PageState, now: f64) {
     let y = page.scroll_y;
@@ -930,9 +977,13 @@ fn snap(ui: &egui::Ui, page: &mut PageState, now: f64) {
         page.last_move = now;
         page.snap_armed = page.anim.is_none();
     }
-    let range = HERO_MAX - HERO_MIN;
+    let range = page.hero - page.min;
+    // Sem a barra de seções, o recolhido acaba com a primeira seção encostada no cabeçalho: parar antes
+    // deixaria o vão dela.
+    let end = if page.docked { range + NAV_H } else { range };
     let p = y / range;
-    if !page.snap_armed || page.anim.is_some() || p <= 0.15 || p >= 0.85 {
+    let past = if page.docked && page.last_dir > 0.0 { y >= end - 1.0 } else { p >= 0.85 };
+    if !page.snap_armed || page.anim.is_some() || p <= 0.15 || past {
         return;
     }
     let held = ui.input(|i| i.pointer.any_down());
@@ -943,7 +994,7 @@ fn snap(ui: &egui::Ui, page: &mut PageState, now: f64) {
         ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(wait));
     } else {
         page.snap_armed = false;
-        page.scroll_to(if p < 0.5 { 0.0 } else { range }, now);
+        page.scroll_to(if page.last_dir < 0.0 { 0.0 } else { end }, now);
         ui.ctx().request_repaint();
     }
 }
@@ -1079,13 +1130,14 @@ fn kicker(ui: &mut egui::Ui, text: &str) {
     ui.label(theme::label(text));
 }
 
-/// Duas colunas que empilham em janelas estreitas.
+/// Duas colunas que empilham em janelas estreitas. A segunda chega logo depois da primeira.
 fn two_cols(ui: &mut egui::Ui, ratio: f32, left: impl FnOnce(&mut egui::Ui), right: impl FnOnce(&mut egui::Ui)) {
     let w = ui.available_width();
+    let salt = ui.next_auto_id();
     if w < 820.0 {
         left(ui);
         ui.add_space(S4);
-        right(ui);
+        stage::arrive(ui, salt, 0.0, 24.0, right);
         return;
     }
     ui.horizontal_top(|ui| {
@@ -1098,7 +1150,7 @@ fn two_cols(ui: &mut egui::Ui, ratio: f32, left: impl FnOnce(&mut egui::Ui), rig
         });
         ui.allocate_ui_with_layout(vec2(rw, 0.0), Layout::top_down(Align::Min), |ui| {
             ui.set_width(rw);
-            right(ui);
+            stage::arrive(ui, salt, 0.09, 24.0, right);
         });
     });
 }
@@ -1273,7 +1325,8 @@ fn overview_sheet(ui: &mut egui::Ui, store: &Store, lib: &Library, r: &Resonator
                 // Uma linha de 22, como o rótulo e o ícone: os três ficam no mesmo centro.
                 let mut job = egui::text::LayoutJob::simple(v.to_owned(), FontId::proportional(FS_BODY), color, ui.available_width());
                 job.sections.iter_mut().for_each(|s| s.format.line_height = Some(22.0));
-                ui.label(job);
+                // `wrap`: numa linha horizontal o egui não quebra, e uma afiliação longa alargava a coluna.
+                ui.add(egui::Label::new(job).wrap());
             });
             ui.add_space(4.0);
         };
@@ -1411,12 +1464,14 @@ fn stats(ui: &mut egui::Ui, store: &Store, page: &mut PageState, d: &ResonatorDe
             });
         }
         ui.add_space(S3);
-        growth_chart(ui, &d.stats[page.stat_sel], level, max_level, tint);
+        let drawn = ease_in_out_cubic(stage::arrival(ui, "growth", ui.cursor().top() + 60.0, 0.1, 0.9));
+        growth_chart(ui, &d.stats[page.stat_sel], level, max_level, tint, drawn);
     });
 }
 
-/// Curva de crescimento do atributo escolhido; arrastar sobre o gráfico muda o nível.
-pub(super) fn growth_chart(ui: &mut egui::Ui, stat: &Stat, level: &mut u32, max_level: u32, tint: Color32) {
+/// Curva de crescimento do atributo escolhido; arrastar sobre o gráfico muda o nível. `drawn` é quanto
+/// da curva já foi traçado (0–1, da esquerda para a direita).
+pub(super) fn growth_chart(ui: &mut egui::Ui, stat: &Stat, level: &mut u32, max_level: u32, tint: Color32, drawn: f32) {
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 190.0), Sense::click_and_drag());
     let p = ui.painter_at(rect);
     p.rect_filled(rect, R_PANEL, SHELL);
@@ -1445,6 +1500,7 @@ pub(super) fn growth_chart(ui: &mut egui::Ui, stat: &Stat, level: &mut u32, max_
             mesh.add_triangle(i, i + 1, i + 2);
             mesh.add_triangle(i + 1, i + 2, i + 3);
         }
+        let p = p.with_clip_rect(rect.intersect(Rect::everything_left_of(plot.left() + (plot.width() + 2.0) * drawn)));
         p.add(mesh);
         p.add(egui::Shape::line(pts.clone(), Stroke::new(2.0, tint)));
     }
@@ -1452,8 +1508,9 @@ pub(super) fn growth_chart(ui: &mut egui::Ui, stat: &Stat, level: &mut u32, max_
         let lv = 1.0 + ((pos.x - plot.left()) / plot.width()).clamp(0.0, 1.0) * (max_level as f32 - 1.0);
         *level = lv.round() as u32;
     }
-    if let Some(sp) = point_at(stat, *level) {
-        let x = x_of(*level as f32);
+    let x = x_of(*level as f32);
+    // O marcador aparece quando o traço passa por ele.
+    if let Some(sp) = point_at(stat, *level).filter(|_| x <= plot.left() + plot.width() * drawn + 0.5) {
         let y = y_of(sp.value);
         p.line_segment([pos2(x, plot.top()), pos2(x, plot.bottom())], Stroke::new(1.0, LINE_STRONG));
         p.circle_filled(pos2(x, y), 7.0, with_alpha(tint, 0.25));
@@ -1512,7 +1569,8 @@ fn skills(ui: &mut egui::Ui, store: &Store, page: &mut PageState, d: &ResonatorD
         let top = ui.cursor().top();
         page.skill_tops.push(top - origin);
         let mesa_k = lev.iter().position(|x| *x == i).filter(|_| has_cost);
-        collapsible(
+        // Uma a uma, na ordem da leitura.
+        stage::arrive(ui, ("skill", i), (i % 3) as f32 * 0.06, 18.0, |ui| collapsible(
             ui,
             sid,
             i == 0,
@@ -1609,7 +1667,7 @@ fn skills(ui: &mut egui::Ui, store: &Store, page: &mut PageState, d: &ResonatorD
                     });
                 }
             },
-        );
+        ));
         // Borda pisca na cor do elemento ao chegar por uma palavra-chave.
         if let Some((_, t0)) = page.flash.filter(|(fi, _)| *fi == i) {
             let k = ((now - t0) / 0.6) as f32;
@@ -1707,18 +1765,23 @@ fn chain(ui: &mut egui::Ui, store: &Store, page: &mut PageState, d: &ResonatorDe
         let n = d.chain.len();
         let step = rect.width() / n as f32;
         let centers: Vec<Pos2> = (0..n).map(|i| pos2(rect.left() + step * (i as f32 + 0.5), rect.center().y - 10.0 + if i % 2 == 0 { -8.0 } else { 8.0 })).collect();
-        p.add(egui::Shape::line(centers.clone(), Stroke::new(1.0, LINE_STRONG)));
+        // Ao aparecer, a linha corre da S1 à última e cada nó acende quando ela chega nele.
+        let run = stage::arrival(ui, "chain", rect.top() + 40.0, 0.1, 0.26 * n as f32) * n as f32;
+        let upto = |to: f32| {
+            let full = (to.max(0.0).floor() as usize).min(n - 1);
+            let mut line = centers[..=full].to_vec();
+            if full + 1 < n {
+                line.push(centers[full].lerp(centers[full + 1], to.max(0.0) - full as f32));
+            }
+            line
+        };
+        p.add(egui::Shape::line(upto(run), Stroke::new(1.0, LINE_STRONG)));
         let prog = ui.ctx().animate_value_with_time(ui.scope_id().with(("chain_prog", d.id)), page.chain_sel as f32, 0.25);
-        let full = prog.floor() as usize;
-        let mut lit: Vec<Pos2> = centers[..=full.min(n - 1)].to_vec();
-        if full + 1 < n {
-            let f = prog - full as f32;
-            lit.push(centers[full] + (centers[full + 1] - centers[full]) * f);
-        }
-        if lit.len() >= 2 {
-            p.add(egui::Shape::line(lit, Stroke::new(2.0, tint)));
-        }
+        p.add(egui::Shape::line(upto(prog.min(run)), Stroke::new(2.0, tint)));
         for (i, c) in d.chain.iter().enumerate() {
+            let born = crate::motion::ease_out((run - i as f32 + 0.35).clamp(0.0, 1.0));
+            let mut p = p.clone();
+            p.multiply_opacity(born);
             let cr = Rect::from_center_size(centers[i], Vec2::splat(52.0));
             let resp = ui.interact(cr, ui.scope_id().with(("chain", d.id, i)), Sense::click());
             let hov = ui.ctx().animate_bool(resp.id, resp.hovered());
@@ -1729,7 +1792,7 @@ fn chain(ui: &mut egui::Ui, store: &Store, page: &mut PageState, d: &ResonatorDe
             }
             p.circle_filled(cr.center(), 26.0, if on { mix(CONTROL, ACTIVE, 0.5) } else { PANEL });
             if let Some(icon) = &c.icon {
-                super::paint_icon(ui, &store.asset_uri(icon), cr.shrink(9.0), if on { Color32::WHITE } else { with_alpha(Color32::WHITE, 0.45) });
+                super::paint_icon(ui, &store.asset_uri(icon), cr.shrink(9.0), with_alpha(Color32::WHITE, if on { born } else { 0.45 * born }));
             }
             p.circle_stroke(cr.center(), 26.0, Stroke::new(1.0 + sel, mix(mix(if on { with_alpha(tint, 0.6) } else { LINE_STRONG }, STAR, hov * 0.4), tint, sel)));
             p.text(pos2(cr.center().x, cr.bottom() + S2), Align2::CENTER_TOP, format!("S{}", c.index), FontId::monospace(FS_LABEL), if i == page.chain_sel { STAR } else { FAINT });
@@ -2514,10 +2577,11 @@ fn team_block(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, r: &Resonator, t: 
     let layout = if narrow { Layout::top_down(Align::Min) } else { Layout::left_to_right(Align::Min) };
     ui.with_layout(layout, |ui| {
         ui.spacing_mut().item_spacing = vec2(gap, gap);
-        for (slot, m, alts) in &cards {
+        for (k, (slot, m, alts)) in cards.iter().enumerate() {
             ui.allocate_ui_with_layout(vec2(cw, 0.0), Layout::top_down(Align::Min), |ui| {
                 ui.set_width(cw);
-                let (body_h, clicked) = team_card(ui, cx.store, lib, t, *slot, m, alts, art_h, min_body, &seen, &share);
+                let after = if narrow { 0.0 } else { k as f32 * 0.07 };
+                let (body_h, clicked) = stage::arrive(ui, ("team", k), after, 24.0, |ui| team_card(ui, cx.store, lib, t, *slot, m, alts, art_h, min_body, &seen, &share));
                 max_body = max_body.max(body_h);
                 if let Some(id) = clicked {
                     go = Some(id);

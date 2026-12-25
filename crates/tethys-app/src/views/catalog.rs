@@ -310,10 +310,12 @@ fn grid(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, items: &[&Resonator], st
                     if resp.hovered() {
                         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                     }
+                    if resp.is_pointer_button_down_on() {
+                        // O clique ainda vai soltar: a cena já começa a carregar.
+                        crate::scene::presence(ui.ctx(), r.id);
+                    }
                     if resp.clicked() {
                         st.selected = Some(r.id);
-                        // O retrato sai do topo do card e pousa no avatar da página.
-                        crate::motion::launch(ui.ctx(), Rect::from_min_size(rect.min, Vec2::splat(rect.width())), R_PANEL as f32);
                         cx.actions.push(Action::Go(View::Resonator(r.id)));
                     }
                     // O nome já está no card; o hover mostra o nome em inglês quando é diferente e de

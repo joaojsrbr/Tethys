@@ -64,6 +64,40 @@ export async function fetch_library(url) {
   }
 }
 
+// Uma cena do convene: [esqueleto, mapa do recorte, folha de imagem]. Os três arquivos de `base` ficam no
+// cache do navegador (as últimas KEEP cenas), então cada cena é baixada uma vez. Com a economia de dados
+// do navegador ligada, não baixa: a página usa o fundo de sempre.
+export async function scene_load(base, maxSide) {
+  const KEEP = 14;
+  const cache = await globalThis.caches?.open('tethys-cenas').catch(() => null);
+  const get = async (ext) => {
+    const url = `${base}.${ext}`;
+    const saved = await cache?.match(url);
+    if (saved) return saved;
+    if (navigator.connection?.saveData) throw new Error('economia de dados ligada');
+    const r = await fetch(url, { mode: 'cors' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    await cache?.put(url, r.clone()).catch(() => {});
+    return r;
+  };
+  const [skel, atlas, image] = await Promise.all([
+    get('skel').then((r) => r.arrayBuffer()),
+    get('atlas').then((r) => r.text()),
+    get('webp').then((r) => r.blob()),
+  ]);
+  const opts = { premultiplyAlpha: 'premultiply', colorSpaceConversion: 'none' };
+  let bitmap = await createImageBitmap(image, opts);
+  if (Math.max(bitmap.width, bitmap.height) > maxSide) {
+    const k = maxSide / Math.max(bitmap.width, bitmap.height);
+    const size = { resizeWidth: Math.round(bitmap.width * k), resizeHeight: Math.round(bitmap.height * k), resizeQuality: 'high' };
+    bitmap.close();
+    bitmap = await createImageBitmap(image, { ...opts, ...size });
+  }
+  // As chaves saem na ordem em que entraram: as mais antigas primeiro.
+  cache?.keys().then((all) => all.slice(0, Math.max(0, all.length - KEEP * 3)).forEach((k) => cache.delete(k))).catch(() => {});
+  return [new Uint8Array(skel), atlas, bitmap];
+}
+
 // Abre o seletor de arquivo e devolve [nome, Uint8Array] com até `max` bytes do fim do arquivo
 // (logs são grandes e a URL mais recente fica no fim), ou null se a pessoa cancelar.
 export function pick_file_tail(max, accept) {

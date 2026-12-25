@@ -1,16 +1,13 @@
-//! Configurações: um índice à esquerda e as seções à direita — aparência (fundo, com prévia ao
-//! vivo), efeitos por tela, fontes de dados, movimento e atualizações.
+//! Configurações: um índice à esquerda e as seções à direita (fontes de dados, movimento e
+//! atualizações).
 
 use super::*;
 use crate::app::{Action, Ctx, View};
-use crate::backdrop::{self, BgSettings, Mode, Tone};
 use crate::updater::Status;
 use egui::{pos2, vec2, Align, Align2, FontId, Layout};
 
 /// As seções, na ordem da página: nome no índice e o que tem nela.
-const SECTIONS: [(&str, &str); 5] = [
-    ("Aparência", "Fundo das telas"),
-    ("Efeitos", "Por tela"),
+const SECTIONS: [(&str, &str); 3] = [
     ("Fontes de dados", "O que o sync busca"),
     ("Movimento", "Animações"),
     ("Atualizações", "Versão do app"),
@@ -30,11 +27,7 @@ struct Nav {
     go: Option<usize>,
 }
 
-pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, bg: &mut BgSettings, reduce_motion: bool, sources: &mut tethys_sync::SourceSet, upd: &UpdateInfo) {
-    // Fundos que saíram (Mar, Relógio) viram Cimática.
-    if matches!(bg.mode, Mode::Sea | Mode::Clock) {
-        bg.mode = Mode::Cymatics;
-    }
+pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, reduce_motion: bool, sources: &mut tethys_sync::SourceSet, upd: &UpdateInfo) {
     let nav_id = egui::Id::unique("settings_nav");
     let mut nav: Nav = ui.ctx().data(|d| d.get_temp(nav_id)).unwrap_or_default();
     let wide = ui.max_rect().width() >= 900.0;
@@ -76,10 +69,8 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, bg: &mut BgSettings, reduce_motion:
                         ui.scroll_to_rect(Rect::from_min_size(at, vec2(1.0, 1.0)), Some(Align::TOP));
                     }
                     match i {
-                        0 => appearance(ui, bg),
-                        1 => effects(ui, bg),
-                        2 => data_sources(ui, cx, sources),
-                        3 => motion(ui, cx, reduce_motion),
+                        0 => data_sources(ui, cx, sources),
+                        1 => motion(ui, cx, reduce_motion),
                         _ => updates(ui, cx, upd),
                     }
                 }
@@ -120,84 +111,6 @@ fn rail(ui: &mut egui::Ui, at: usize) -> Option<usize> {
 // ---------------------------------------------------------------------------
 // Seções
 // ---------------------------------------------------------------------------
-
-fn appearance(ui: &mut egui::Ui, bg: &mut BgSettings) {
-    section_title(ui, "Aparência", "O fundo fica atrás do conteúdo em todas as telas. É ambiente: nada nele é dado do jogo.");
-    let gap = S3;
-    // Os cards dividem a largura toda (três por linha; dois na tela estreita).
-    let per = if ui.available_width() >= 640.0 { 3.0 } else { 2.0 };
-    let cw = ((ui.available_width() - gap * (per - 1.0)) / per - 0.5).floor();
-    let ph = (cw * 0.5).round().min(150.0);
-    // Altura pelo texto mais longo: nada fica cortado.
-    let text_h = Mode::ALL.iter().map(|m| ui.painter().layout(m.about().to_owned(), FontId::proportional(FS_LABEL), MUTED, cw - 2.0 * S3).size().y).fold(0.0, f32::max);
-    let ch = 6.0 + ph + S3 + 20.0 + text_h + S3;
-    let reduced = theme::reduced(ui.ctx());
-    // Com "Reduzir movimento" a prévia fica parada, como o fundo de verdade.
-    let now = if reduced { 2.0 } else { ui.input(|i| i.time) };
-    let mut seen = false;
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(gap, gap);
-        for (k, mode) in Mode::ALL.into_iter().enumerate() {
-            let (rect, resp) = ui.allocate_exact_size(vec2(cw, ch), Sense::click());
-            let sel = bg.mode == mode;
-            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, sel, mode.name()));
-            if !ui.is_rect_visible(rect) {
-                continue;
-            }
-            seen = true;
-            let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
-            let p = ui.painter();
-            p.rect_filled(rect, R_PANEL, mix(PANEL, CONTROL, hov * 0.6));
-            let prev = Rect::from_min_size(rect.min + Vec2::splat(6.0), vec2(rect.width() - 12.0, ph - 6.0));
-            let pp = ui.painter_at(prev);
-            pp.rect_filled(prev, R_CONTROL, BASE);
-            preview(&pp, prev, mode, k as u64, bg.intensity, bg.tone, now);
-            let tp = ui.painter_at(rect.shrink(2.0));
-            tp.text(pos2(rect.left() + S3, prev.bottom() + S3), Align2::LEFT_TOP, mode.name(), FontId::new(FS_CONTROL, theme::strong()), if sel { STAR } else { TEXT });
-            let g = ui.painter().layout(mode.about().to_owned(), FontId::proportional(FS_LABEL), MUTED, rect.width() - 2.0 * S3);
-            tp.galley(pos2(rect.left() + S3, prev.bottom() + S3 + 20.0), g, MUTED);
-            let border = if sel { STAR } else { mix(LINE, LINE_STRONG, hov) };
-            ui.painter().rect_stroke(rect, R_PANEL, Stroke::new(if sel { 1.5 } else { 1.0 }, border), egui::StrokeKind::Inside);
-            if sel {
-                let c = pos2(prev.right() - 14.0, prev.top() + 14.0);
-                ui.painter().circle_filled(c, 9.0, STAR);
-                theme::paint_icon(ui.painter(), c, theme::icon::CHECK, 11.0, ON_SKY);
-            }
-            crate::motion::focus_ring(ui, &resp, rect, R_PANEL);
-            if resp.clicked() {
-                bg.mode = mode;
-            }
-        }
-    });
-    if seen && !reduced {
-        crate::motion::ambient(ui.ctx(), 33);
-    }
-    // Intensidade vale para os fundos desenhados; com Liso o controle não teria efeito.
-    if bg.mode == Mode::Plain {
-        return;
-    }
-    ui.add_space(S4);
-    group(ui, |ui, g| {
-        if bg.mode == Mode::Meridian {
-            g.row(ui, "Tom", "Modulação: aço frio que puxa a cor do elemento da página. Lamento: cinza rosado com acento carmim.", |ui| {
-                tone_switch(ui, &mut bg.tone);
-            });
-        }
-        g.row(ui, "Intensidade", "Quanto o fundo aparece atrás das telas.", |ui| {
-            let mut pct = (bg.intensity * 100.0).round();
-            if ui.add(egui::Slider::new(&mut pct, 30.0..=100.0).suffix("%").step_by(5.0).fixed_decimals(0)).changed() {
-                bg.intensity = pct / 100.0;
-            }
-        });
-    });
-}
-
-fn effects(ui: &mut egui::Ui, bg: &mut BgSettings) {
-    section_title(ui, "Efeitos por tela", "Somam ao fundo escolhido acima.");
-    group(ui, |ui, g| {
-        g.toggle(ui, &mut bg.sky_home, "Céu do Tethys no Início", "Cada Resonator vira uma estrela: lançamento na horizontal, elemento na altura. Clique para abrir.");
-    });
-}
 
 fn data_sources(ui: &mut egui::Ui, cx: &mut Ctx, sources: &mut tethys_sync::SourceSet) {
     section_title(ui, "Fontes de dados", "De onde vem o arquivo. A troca vale no próximo sync.");
@@ -249,7 +162,7 @@ fn motion(ui: &mut egui::Ui, cx: &mut Ctx, reduce_motion: bool) {
     section_title(ui, "Movimento", "");
     group(ui, |ui, g| {
         let mut rm = reduce_motion;
-        if g.toggle(ui, &mut rm, "Reduzir movimento", "Desliga animações do fundo, transições e rolagem suave. Os fundos ficam parados.") {
+        if g.toggle(ui, &mut rm, "Reduzir movimento", "Desliga transições e rolagem suave. As cenas das fichas ficam paradas.") {
             cx.actions.push(Action::ToggleReduceMotion);
         }
     });
@@ -381,63 +294,5 @@ impl Group {
             });
         }
         ui.add_space(S3);
-    }
-}
-
-/// Seletor segmentado Modulação | Lamento. Cada opção leva uma amostra das duas cores do tom
-/// (estrutura e acento); o realce desliza entre as opções.
-fn tone_switch(ui: &mut egui::Ui, tone: &mut Tone) {
-    let font = FontId::new(FS_LABEL + 1.0, theme::strong());
-    let ws: Vec<f32> = Tone::ALL.iter().map(|t| ui.painter().layout_no_wrap(t.name().to_owned(), font.clone(), TEXT).size().x + 44.0).collect();
-    let total = ws.iter().sum::<f32>() + 6.0;
-    let (r, _) = ui.allocate_exact_size(vec2(total, 34.0), Sense::hover());
-    let p = ui.painter();
-    p.rect(r, 17.0, SHELL, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
-    let sel = Tone::ALL.iter().position(|t| t == tone).unwrap_or(0);
-    let x_of = |i: usize| 3.0 + ws[..i].iter().sum::<f32>();
-    // Relativo ao controle: mudar a largura da janela não faz o realce correr atrás.
-    let sx = r.left() + ui.ctx().animate_value_with_time(egui::Id::unique("tone_switch").with("tone_x"), x_of(sel), crate::motion::SETTLE);
-    let sw = ui.ctx().animate_value_with_time(egui::Id::unique("tone_switch").with("tone_w"), ws[sel], crate::motion::SETTLE);
-    p.rect(Rect::from_min_size(pos2(sx, r.top() + 3.0), vec2(sw, r.height() - 6.0)), 14.0, CONTROL, Stroke::new(1.0, LINE_STRONG), egui::StrokeKind::Inside);
-    for (i, t) in Tone::ALL.into_iter().enumerate() {
-        let cell = Rect::from_min_size(pos2(r.left() + x_of(i), r.top() + 3.0), vec2(ws[i], r.height() - 6.0));
-        let resp = ui.interact(cell, egui::Id::unique("tone_switch").with(("tone", i)), Sense::click());
-        let on = i == sel;
-        let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
-        let (line, accent) = t.colors(Color32::from_rgb(0x9C, 0xC8, 0xF0));
-        // Amostra: anel na cor da estrutura com o miolo no acento.
-        let c = pos2(cell.left() + 17.0, cell.center().y);
-        p.circle_stroke(c, 6.0, Stroke::new(1.5, with_alpha(line, if on { 0.9 } else { 0.5 })));
-        p.circle_filled(c, 2.5, with_alpha(accent, if on { 1.0 } else { 0.6 }));
-        p.text(pos2(cell.left() + 30.0, cell.center().y), Align2::LEFT_CENTER, t.name(), font.clone(), if on { STAR } else { mix(MUTED, TEXT, hov) });
-        crate::motion::focus_ring(ui, &resp, cell, 14);
-        if resp.clicked() {
-            *tone = t;
-        }
-    }
-}
-
-/// Prévia ao vivo de cada fundo (versão pequena do mesmo desenho).
-fn preview(p: &egui::Painter, r: Rect, mode: Mode, k: u64, intensity: f32, tone: Tone, now: f64) {
-    let it = intensity.clamp(0.3, 1.0);
-    match mode {
-        Mode::Plain => {
-            p.text(r.center(), Align2::CENTER_CENTER, "Sem fundo", FontId::proportional(FS_LABEL), FAINT);
-        }
-        Mode::Meridian => {
-            // Holofote passeando numa curva de Lissajous, como se alguém movesse o cursor; a
-            // varredura roda no mesmo ciclo de 10 s do fundo de verdade.
-            let tt = now as f32;
-            let spot = r.center() + vec2((tt * 0.55).sin() * r.width() * 0.30, (tt * 0.83).sin() * r.height() * 0.26);
-            let tint = Color32::from_rgb(0x9C, 0xC8, 0xF0);
-            backdrop::paint_meridian(p, r, k + 3, tone, tint, (it * 1.6).min(1.0), tt % 10.0 + 0.35, Some((spot, 1.0)), true);
-        }
-        Mode::Cymatics | Mode::Sea | Mode::Clock => {
-            // Troca de figura a cada 4 s para mostrar que cada página tem a sua.
-            let cycle = (now / 4.0).floor() as u64;
-            let g = backdrop::grains(cycle * 31 + k, 1100);
-            let t = (now % 4.0) as f32 * 1.4;
-            backdrop::paint_cymatics(p, r, &g, t, STAR, 0.55 * it, 1.2);
-        }
     }
 }

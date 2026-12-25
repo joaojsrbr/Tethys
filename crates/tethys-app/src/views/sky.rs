@@ -564,6 +564,10 @@ pub struct SkyState {
 }
 
 impl SkyState {
+    /// De quem é o sistema em que a câmera está.
+    pub fn inside(&self) -> Option<u32> {
+        self.sys.id.filter(|_| self.sys.w > 0.5)
+    }
     /// Troca de arranjo: o voo parte de onde as estrelas estão agora.
     fn switch_mode(&mut self, m: Mode, t: f64) {
         if m == self.mode {
@@ -919,7 +923,7 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
         // Voltando de uma ficha, aberta por onde for: o ícone volta para a estrela e ela descansa, sem
         // aro aberto. De dentro do sistema de alguém, a volta é para dentro dele.
         if let Some(id) = cx.came_from {
-            st.sel = st.sys.id.filter(|s| *s == id && st.sys.w > 0.5);
+            st.sel = st.inside().filter(|s| *s == id);
             st.details = false;
             st.enter_t = -100.0;
         }

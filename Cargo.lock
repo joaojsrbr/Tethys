@@ -3607,6 +3607,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tethys-input",
+ "tethys-scene",
  "tethys-sync",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -3638,6 +3639,10 @@ dependencies = [
  "tethys-sync",
  "winresource",
 ]
+
+[[package]]
+name = "tethys-scene"
+version = "0.3.0"
 
 [[package]]
 name = "tethys-sync"

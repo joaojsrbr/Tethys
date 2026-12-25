@@ -91,7 +91,7 @@ fn run(gl: &Arc<glow::Context>, f: impl FnOnce(&mut Gpu, &glow::Context)) {
     }
 }
 
-fn log_err(e: &str) {
+pub fn log_err(e: &str) {
     #[cfg(target_arch = "wasm32")]
     web_sys::console::warn_1(&format!("[gpu] {e} — usando o desenho em malhas").into());
     #[cfg(not(target_arch = "wasm32"))]
@@ -217,7 +217,7 @@ void main() {
 }
 ";
 
-unsafe fn compile(gl: &glow::Context, v: egui_glow::ShaderVersion, vs: &str, fs: &str, attrs: &[&str]) -> Result<glow::Program, String> {
+pub unsafe fn compile(gl: &glow::Context, v: egui_glow::ShaderVersion, vs: &str, fs: &str, attrs: &[&str]) -> Result<glow::Program, String> {
     unsafe {
         let prog = gl.create_program()?;
         let srcs = [(glow::VERTEX_SHADER, format!("{}{TO_NDC}{vs}", header(v, false))), (glow::FRAGMENT_SHADER, format!("{}{fs}", header(v, true)))];
@@ -247,12 +247,12 @@ unsafe fn compile(gl: &glow::Context, v: egui_glow::ShaderVersion, vs: &str, fs:
     }
 }
 
-fn bytes(v: &[f32]) -> Vec<u8> {
+pub fn bytes(v: &[f32]) -> Vec<u8> {
     v.iter().flat_map(|f| f.to_ne_bytes()).collect()
 }
 
 /// Cor do egui (sRGB, pré-multiplicada) → rgb 0–1 sem a opacidade, e a opacidade à parte.
-fn rgba(c: Color32) -> [f32; 4] {
+pub fn rgba(c: Color32) -> [f32; 4] {
     let a = c.a() as f32 / 255.0;
     if a <= 0.0 {
         return [0.0; 4];

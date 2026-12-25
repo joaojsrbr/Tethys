@@ -23,7 +23,9 @@
 //! fazê-lo pular, e trocar de ideia no meio continua de onde ele está.
 
 use super::*;
-use crate::figure::{self, Frame, Look};
+use crate::figure::{self, Frame, Look, HEAD};
+use crate::motion::{glide, HERO};
+use crate::scene::{Shot, Veil};
 
 /// Abrir o aro (s): em foco; na primeira abertura do dia (e para quem acabou de chegar na conta).
 const OPEN: f32 = 0.75;
@@ -33,8 +35,6 @@ const CLOSE: f32 = 0.32;
 const CLOSE_SOFT: f32 = 0.62;
 /// Entre o aro e o retrato (pt).
 const GAP: f32 = 4.0;
-/// Onde fica o rosto na arte de corpo e o raio dele (frações da altura).
-const HEAD: (f32, f32) = (0.16, 0.12);
 /// No meio do sistema: altura da figura (unidades do sistema) e em que altura dela passa o plano dos
 /// anéis (fração, de cima para baixo).
 const TALL: f32 = 13.0;
@@ -269,6 +269,19 @@ impl Stand {
     fn head(&self) -> Rect {
         figure::disc(self.at - vec2(0.0, TALL * (WAIST - HEAD.0) * self.u), TALL * HEAD.1 * self.u)
     }
+
+    /// A cena viva dela, com o rosto no lugar do da figura. Ela se abre do aro (`ring`, o raio dele) numa
+    /// íris de borda larga: no meio é a cena, e os planetas dos lados ficam na noite.
+    pub fn shot(&self, area: Rect, ring: f32) -> Shot {
+        let tall = TALL * 1.5 * self.u;
+        let open = smooth(self.w);
+        let mut shot = Shot::full(area, self.head().center(), tall);
+        shot.iris = self.at.lerp(shot.face, 0.35 * open);
+        shot.open = egui::lerp(ring * (1.0 - open)..=1.02 * tall, open);
+        shot.feather = egui::lerp(0.35..=0.80, open);
+        shot.veil = Veil { dim: 0.10 + 0.45 * (1.0 - self.alpha), foot: 0.90 * open, from: 0.56, ..Veil::NONE };
+        shot
+    }
 }
 
 /// Um aro aberto no mapa: de quem é, o raio dele agora e quanto as vizinhas cedem (0–1).
@@ -470,13 +483,14 @@ pub(super) fn update(ui: &egui::Ui, cx: &Ctx, lib: &Library, st: &mut SkyState, 
     st.cast.full = usual * (1.0 + 0.6 * figure::smooth(far));
     let new = |look: Look, k: f32, dur: f32| Fig { look, k, up: k, dur, firm, face: 12.0, r: 12.0, at: None, why: None };
     if let Some(h) = st.cast.home.take() {
-        // De volta para dentro do sistema: a pessoa já está de pé nele, e é a arte de corpo que volta.
+        // De volta para dentro do sistema: a pessoa já está de pé nele, e é a arte de corpo (ou a cena viva)
+        // que volta. O ícone fica na ficha: voando até o rosto, seria ela duas vezes.
         let inside = want == Some(h.id) && st.sys.w > 0.5;
         if want == Some(h.id) {
             st.cast.now = look(h.id).map(|look| new(look, 1.0, OPEN));
         }
         let art = h.art.filter(|_| inside && st.cast.now.as_ref().is_some_and(|f| f.look.body));
-        st.cast.air = h.icon.filter(|_| !reduced).map(|from| Air { id: h.id, from, art, run: 0.0, face: 12.0 });
+        st.cast.air = h.icon.filter(|_| !reduced && (!inside || art.is_some())).map(|from| Air { id: h.id, from, art, run: 0.0, face: 12.0 });
     }
     if let Some(a) = st.cast.air.as_mut() {
         a.run += dt;
@@ -632,8 +646,9 @@ fn icon(p: &egui::Painter, face: Option<&str>, at: Rect, a: f32) {
 }
 
 /// Um aro aberto, com o retrato dentro. `air` = a arte de corpo que ainda vem da ficha, e quanto dela já
-/// chegou. Devolve onde a figura está de pé, quando ela aparece.
-fn portal(p: &egui::Painter, f: &mut Fig, at: Pos2, mark: Mark, stand: Option<Stand>, air: Option<(Frame, f32)>) -> Option<Frame> {
+/// chegou. `scene` = quanto da cena viva já se vê: ela toma o lugar da arte e do retrato. Devolve onde a
+/// figura está de pé, quando ela aparece.
+fn portal(p: &egui::Painter, f: &mut Fig, at: Pos2, mark: Mark, stand: Option<Stand>, air: Option<(Frame, f32)>, scene: f32) -> Option<Frame> {
     let reduced = theme::reduced(p.ctx());
     f.at = Some(at);
     let (r, k, look) = (f.r, f.k, &f.look);
@@ -653,38 +668,45 @@ fn portal(p: &egui::Painter, f: &mut Fig, at: Pos2, mark: Mark, stand: Option<St
     if let Some(s) = stand.filter(|_| body > 0.0) {
         let size = look.sized(TALL * s.u);
         let place = Frame::face(look, disc, HEAD).towards(Frame::standing(Rect::from_min_size(s.at - vec2(size.x * 0.5, size.y * WAIST), size)), e);
-        let (frame, a) = air.map_or((place, body * s.alpha), |(from, x)| (from.towards(place, crate::motion::ease_in_out(x)), egui::lerp(1.0..=body * s.alpha, x)));
-        figure::paint(p, look, frame, a);
-        out = (w > 0.5).then_some(frame);
+        let (frame, a) = air.map_or((place, body * s.alpha), |(from, x)| {
+            let now = from.towards(place, glide(x));
+            if scene < 0.5 {
+                figure::hold(p.ctx(), &from, &now);
+            }
+            (now, egui::lerp(1.0..=body * s.alpha, x))
+        });
+        figure::paint(p, look, frame, a * (1.0 - scene));
+        out = (w > 0.5 && scene < 0.5).then_some(frame);
     }
     if body < 1.0 && air.is_none() {
         // O rosto do aro vai até onde fica o da figura e se apaga nele; sem arte de corpo, fica no meio.
         let to = stand.map_or(disc, |s| if look.body { s.head() } else { figure::disc(s.at, 1.9 * s.u) });
         let at = Rect::from_min_max(disc.min.lerp(to.min, e), disc.max.lerp(to.max, e));
-        icon(p, look.face.as_deref(), at, shown * (1.0 - body) * stand.map_or(1.0, |s| s.alpha));
+        icon(p, look.face.as_deref(), at, shown * (1.0 - body) * stand.map_or(1.0, |s| s.alpha) * (1.0 - scene * e));
     }
     arcs(p, at, rad, mark, look.color, grow, ring, true);
     out
 }
 
 /// A pessoa no meio do sistema, entre a metade de trás e a da frente dos anéis. Falso = não há quem
-/// desenhar (a opção desligada): os anéis põem o retrato no lugar.
-pub(super) fn stand(ui: &egui::Ui, p: &egui::Painter, cx: &Ctx, lib: &Library, st: &mut SkyState, id: u32, stand: Stand) -> bool {
+/// desenhar (a opção desligada): os anéis põem o retrato no lugar. `scene` = quanto da cena viva se vê.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn stand(ui: &egui::Ui, p: &egui::Painter, cx: &Ctx, lib: &Library, st: &mut SkyState, id: u32, stand: Stand, scene: f32) -> bool {
     // O ícone sai do rosto dela; antes de o sistema se montar, do aro.
     let k = figure::smooth(stand.w * 1.4);
     let ring = figure::disc(stand.at, st.cast.now.as_ref().map_or(stand.u * 1.5, |f| f.r));
     let head = Rect::from_min_max(ring.min.lerp(stand.head().min, k), ring.max.lerp(stand.head().max, k));
     st.cast.head = Some(head);
     figure::seat(p.ctx(), id, head);
-    let air = st.cast.air.filter(|a| a.id == id).and_then(|a| Some((a.art?, (a.run / figure::ART).min(1.0))));
+    let air = st.cast.air.filter(|a| a.id == id).and_then(|a| Some((a.art?, (a.run / HERO).min(1.0))));
     let Some(f) = st.cast.now.as_mut().filter(|f| f.look.id == id) else { return false };
     st.cast.painted = true;
     // O retrato não se vê aqui dentro, mas volta a aparecer na saída: sem isto ele seria descartado.
     if let Some(face) = &f.look.face {
         crate::assets::texture(p.ctx(), face, Vec2::splat(2.0 * st.cast.full), crate::assets::Fit::Cover);
     }
-    // Daqui, quem voa até a ficha é a figura inteira.
-    if let Some(at) = portal(p, f, stand.at, mark(ui, cx, lib, id), Some(stand), air) {
+    // Daqui, quem voa até a ficha é a figura inteira; com a cena viva, é ela que viaja, e o ícone sai do rosto.
+    if let Some(at) = portal(p, f, stand.at, mark(ui, cx, lib, id), Some(stand), air, scene) {
         figure::seat_art(p.ctx(), id, at);
     }
     true
@@ -702,7 +724,7 @@ fn fly_home(ui: &egui::Ui, cx: &Ctx, lib: &Library, st: &mut SkyState, now: f64)
     let ctx = ui.ctx();
     // A arte de corpo é o próprio sistema que desenha, entre os anéis.
     if a.art.is_some() {
-        st.cast.air = st.cast.air.filter(|a| a.run < figure::ART && st.sys.w > 0.5);
+        st.cast.air = st.cast.air.filter(|a| a.run < HERO && st.sys.w > 0.5);
         return;
     }
     let to = st.cast.head.filter(|_| st.sys.id == Some(a.id) && st.sys.w > 0.5).or(handoff::star_at(ctx, a.id).map(|q| figure::disc(q, a.face)));
@@ -726,9 +748,19 @@ pub(super) fn draw(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyS
     let ctx = ui.ctx().clone();
     let p = ui.painter_at(area);
     st.cast.plate = None;
+    if st.sys.w <= 0.001 {
+        // Voltou da ficha para o mapa: a cena se fecha na estrela dela.
+        crate::scene::home(&p, "ceu", area, |id| handoff::star_at(&ctx, id));
+        // Sem cena, é a própria página que se fecha nela.
+        if let Some(id) = crate::shutter::leaving(&ctx).filter(|id| crate::scene::presence(&ctx, *id) < 0.5) {
+            if let Some(at) = handoff::star_at(&ctx, id) {
+                crate::shutter::into(&ctx, crate::shutter::Hole::disc(at, 16.0, 12.0));
+            }
+        }
+    }
     if let Some(o) = st.cast.old.as_mut() {
         if let Some(at) = handoff::star_at(&ctx, o.look.id).or(o.at) {
-            portal(&p, o, at, mark(ui, cx, lib, o.look.id), None, None);
+            portal(&p, o, at, mark(ui, cx, lib, o.look.id), None, None, 0.0);
         }
     }
     fly_home(ui, cx, lib, st, now);
@@ -746,7 +778,7 @@ pub(super) fn draw(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyS
     };
     if !painted {
         let at = handoff::star_at(&ctx, f.look.id)?;
-        portal(&p, f, at, mark(ui, cx, lib, f.look.id), None, None);
+        portal(&p, f, at, mark(ui, cx, lib, f.look.id), None, None, 0.0);
         figure::seat(&ctx, f.look.id, figure::disc(at, f.r - GAP));
     }
     // No sistema, o nome e o que fazer estão junto dos anéis.
