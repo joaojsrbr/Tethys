@@ -2,9 +2,11 @@
   <img src="docs/media/capa.webp" alt="TETHYS, com Carlotta, Changli, Yinlin, Jinhsi, Cantarella e Jiyan na frente da galáxia do app" width="100%">
 </p>
 
+<h3 align="center">Wuthering Waves num app só, em português.</h3>
+
 <p align="center">
-  Um arquivo de Wuthering Waves, com cada Resonator, arma, eco e inimigo do jogo.<br>
-  Roda no Windows e no navegador, em português.
+  Consulte qualquer Resonator, arma, eco ou inimigo. Monte a build e o time a partir dos guias.<br>
+  Conte o pity e saiba o que falta farmar.
 </p>
 
 <p align="center">
@@ -14,91 +16,86 @@
 </p>
 
 <p align="center">
-  <sub><a href="docs/CHANGELOG.md">O que mudou na última versão</a></sub>
+  <sub>Grátis e de código aberto · <a href="docs/CHANGELOG.md">O que mudou na última versão</a></sub>
 </p>
 
-## O que dá para fazer
+<p align="center">
+  <a href="https://joaojsrbr.github.io/Tethys/#resonator/jinhsi"><img src="docs/media/tela-ficha.webp" alt="A ficha de Jinhsi no app, com a arte dela ao fundo, o elemento, a arma, as funções em combate e as abas de atributos, habilidades e materiais" width="100%"></a>
+</p>
 
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <img src="docs/media/ceu.webp" alt="A galáxia espiral do Céu do Tethys, com os Resonators em volta do buraco negro" width="100%">
-      <p><b>Ver quem joga com quem.</b> Cada Resonator é uma estrela, e as linhas vêm dos times dos guias. Dá para arrumar o céu por constelação, elemento, estreia ou pelas suas convocações.</p>
-    </td>
-    <td width="50%" valign="top">
-      <img src="docs/media/ficha.webp" alt="Jinhsi no nível 90, com HP, ATQ, DEF e as habilidades" width="100%">
-      <p><b>Conhecer cada pessoa.</b> Habilidades, sequências, histórias, vozes e atributos do nível 1 ao 90.</p>
-    </td>
-  </tr>
-  <tr>
-    <td valign="top">
-      <img src="docs/media/guias.webp" alt="Seis guias de Jinhsi em ordem de curtidas, com o time do guia escolhido ao lado" width="100%">
-      <p><b>Escolher um guia.</b> São mais de 500, da plataforma oficial da Kuro. O mais curtido vem selecionado. Trocar de guia troca o time, os ecos, as armas e a ordem das habilidades.</p>
-    </td>
-    <td valign="top">
-      <img src="docs/media/builds.webp" alt="Cinco ecos encaixados, com a sonata Luz Celestial completa e as metas do guia" width="100%">
-      <p><b>Montar a build.</b> Builds parte do guia e segue o sistema do jogo: custo, sonata, atributo principal, sub-atributos e nível. Ela mostra quanto falta para a meta.</p>
-    </td>
-  </tr>
-  <tr>
-    <td valign="top">
-      <img src="docs/media/equipes.webp" alt="Jiyan, Mortefi e Guardiã da Costa lado a lado" width="100%">
-      <p><b>Montar o time.</b> Equipes monta times com quem você tem, a partir dos mesmos guias.</p>
-    </td>
-    <td valign="top">
-      <img src="docs/media/pity.webp" alt="Pity em 56 de 80 com Suoming obtida, num histórico de exemplo" width="100%">
-      <p><b>Contar o pity.</b> O app lê o histórico de convocações do jogo, soma o que já tinha guardado e calcula o pity de cada banner.</p>
-    </td>
-  </tr>
-  <tr>
-    <td valign="top">
-      <img src="docs/media/farm.webp" alt="Os materiais que Jinhsi pede do nível 1 ao 90, com as quantidades" width="100%">
-      <p><b>Planejar o farm.</b> Marque o nível de agora e o que você quer. O plano soma os materiais que faltam.</p>
-    </td>
-    <td valign="top">
-      <img src="docs/media/rotacao.webp" alt="Teclado, mouse e linha do tempo da Rotação ao vivo" width="100%">
-      <p><b>Rever a rotação.</b> Só no Windows: um painel sobre o jogo mostra os botões que você aperta, grava a luta e compara com uma rotação alvo.</p>
-    </td>
-  </tr>
-</table>
+<p align="center"><sub>As telas grandes desta página são do app de verdade. Clique numa delas para abrir no navegador, sem instalar.</sub></p>
+
+## Conheça quem você joga
+
+**A ficha** reúne habilidades, sequências, histórias, vozes, materiais e os atributos do nível 1 ao 90, com a cena da pessoa ao fundo.
+
+**O Céu** mostra quem joga com quem. Cada Resonator é uma estrela, e quem entra em mais times dos guias fica maior e mais perto do centro. Dá para arrumar o céu por constelação, elemento, estreia ou pelas suas convocações.
+
+<p align="center">
+  <a href="https://joaojsrbr.github.io/Tethys/#ceu?modo=galaxia"><img src="docs/media/tela-galaxia.webp" alt="A Galáxia do Céu do Tethys: os Resonators em volta do buraco negro, com Verina, Guardiã da Costa e Sanhua perto do centro" width="100%"></a>
+</p>
+
+## Monte a build e o time
+
+**Builds** parte de um guia e segue as regras do jogo: custo, sonata, atributo principal, sub-atributos e nível. Ao lado, ela mostra quanto falta para cada meta.
+
+<p align="center">
+  <a href="https://joaojsrbr.github.io/Tethys/#build/jinhsi"><img src="docs/media/tela-build.webp" alt="A build de Jinhsi: a arma, os cinco encaixes de eco, a sonata Luz Celestial e quanto falta para as metas de Taxa e Dano crítico" width="100%"></a>
+</p>
+
+**São mais de 500 guias** da plataforma oficial da Kuro, e o mais curtido vem escolhido. Trocar de guia troca o time, os ecos, as armas e a ordem das habilidades. **Equipes** usa os mesmos guias para montar times com quem você tem.
+
+<p align="center">
+  <img src="docs/media/guias.webp" alt="Seis guias de Jinhsi em ordem de curtidas, com o time do guia escolhido ao lado" width="410">
+  <img src="docs/media/equipes.webp" alt="Um time com Jiyan, Mortefi e Guardiã da Costa lado a lado" width="410">
+</p>
+
+## Planeje antes de gastar
+
+**Convene e pity** lê o histórico de convocações do jogo, guarda tudo e calcula o pity de cada banner. **O plano de farm** soma os materiais que faltam entre o nível de agora e o que você quer.
+
+<p align="center">
+  <img src="docs/media/pity.webp" alt="Pity em 56 de 80 com Suoming obtida, num histórico de exemplo" width="410">
+  <img src="docs/media/farm.webp" alt="Os materiais que Jinhsi pede do nível 1 ao 90, com as quantidades" width="410">
+</p>
+
+## Treine a rotação
+
+Um painel por cima do jogo mostra os botões que você aperta, grava a luta e compara com a rotação que você quer fazer. **Só no Windows.** Ele pede administrador, porque o jogo também roda assim, e só lê os comandos do jogo.
+
+<p align="center">
+  <img src="docs/media/rotacao.webp" alt="Rotação ao vivo: teclado, mouse e a linha do tempo com o intervalo entre cada comando" width="100%">
+</p>
 
 ## Instalar
 
-Em [Releases](https://github.com/joaojsrbr/Tethys/releases/latest) há dois arquivos:
+**Sem instalar:** [abra no navegador](https://joaojsrbr.github.io/Tethys/).
+
+**No Windows:** baixe um dos dois arquivos em [Releases](https://github.com/joaojsrbr/Tethys/releases/latest).
 
 | Arquivo | Para quem |
 |---|---|
 | `-setup.exe` | Instala só para você, sem pedir administrador. |
 | `-portable.zip` | Roda de qualquer pasta e guarda os dados ao lado do programa. |
 
-O executável não é assinado, então o Windows pode mostrar um aviso na primeira vez. Nos dois casos, o app avisa quando sai uma versão nova e se atualiza com um clique.
+- **Aviso do Windows:** o executável não é assinado, então pode aparecer um aviso na primeira vez.
+- **Primeira abertura:** o app baixa a biblioteca. Depois disso, ela abre sem internet.
+- **Versão nova:** o app avisa e se atualiza com um clique.
 
-Na primeira abertura, o app baixa a biblioteca. Depois disso, ela abre sem internet.
+## Seus dados
 
-## De onde vêm os dados
+- **Nada inventado.** O app sincroniza de [fontes públicas](docs/DATA_SOURCES.md). Quando uma fonte não tem a informação, a tela diz isso em vez de estimar.
+- **Tudo com você.** Favoritos, planos e convocações ficam no seu computador (na web, no seu navegador), num arquivo separado, o `conta.db`. Apagar a biblioteca não mexe nele.
 
-O app não traz dado do jogo embutido. Ele sincroniza de [fontes públicas](docs/DATA_SOURCES.md) e guarda tudo no seu computador. Quando uma fonte não tem a informação, a tela diz isso em vez de estimar.
+## Para quem programa
 
-Favoritos, planos e convocações ficam num arquivo separado, o `conta.db`. Ele fica na sua máquina, e você pode apagar a biblioteca sem perder nada dele.
-
-## Compilar
-
-Você precisa do Rust. O Node é opcional e só serve para os atalhos.
+O app é feito em Rust. Com o Rust instalado, ele compila e abre com:
 
 ```powershell
 cargo run -p tethys-app
 ```
 
-Com o Node, `npm run dev` recompila e reabre o app a cada arquivo salvo. Os outros comandos estão em [docs/BUILD.md](docs/BUILD.md), e a versão web em [docs/WEB.md](docs/WEB.md).
-
-| Para | Leia |
-|---|---|
-| entender o código | [Arquitetura](docs/ARCHITECTURE.md) |
-| compilar e publicar | [Build e release](docs/BUILD.md) |
-| mexer no Céu | [Céu do Tethys](docs/SKY.md) |
-| mexer na interface | [Direção visual](docs/DESIGN_DIRECTION.md) e [padrão de acabamento](docs/DESIGN_QUALITY.md) |
-| mudar algo | [Regras do projeto](CLAUDE.md) |
-| saber o que falta | [Estado do projeto](docs/PROGRESS.md) |
+Comece pela [arquitetura](docs/ARCHITECTURE.md) e pelas [regras do projeto](CLAUDE.md). Depois, conforme o que for mexer: [build e release](docs/BUILD.md), [versão web](docs/WEB.md), [Céu](docs/SKY.md), [direção visual](docs/DESIGN_DIRECTION.md), [padrão de acabamento](docs/DESIGN_QUALITY.md) e [o que falta](docs/PROGRESS.md).
 
 ---
 
