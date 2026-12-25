@@ -20,11 +20,9 @@ crates/
   tethys-input/  o painel de botões da Rotação ao vivo. Binário à parte: tethys-input.exe
   tethys-cli/    sincronização sem interface. Binário: tethys-sync.exe
   tethys-worker/ Web Worker da versão web (faz a rede fora da página)
-assets/          bloom.css: tokens antigos, usados só pelos protótipos HTML
 data/samples/    amostras pequenas das fontes, para testes e documentação do formato
 docs/            direção de design, fontes de dados, arquitetura, céu, web, build
 installer/       tethys.iss: instalador (Inno Setup 6)
-prototype/       demonstrações visuais em HTML (não fazem parte do produto)
 scripts/         atalhos Node: dev (recompila ao salvar), cargo, versao, release, fila de PRs, guias da web
 ```
 
