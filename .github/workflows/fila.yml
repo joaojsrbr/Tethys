@@ -4,11 +4,18 @@
 # - "aceitar agora" em um só; "esperar" nos outros, com o número de quem vem antes;
 # - "publica versão" em quem cria tag e Release ao entrar.
 # O mesmo aviso aparece junto do botão de merge, no status "Vez".
+#
+# Roda também quando o build do main termina: é nessa hora que a tag da versão nasce. Sem isso, um PR
+# aberto enquanto a versão era montada ficava com "publica versão" sem publicar nada.
 name: fila
 
 on:
   pull_request:
     types: [opened, reopened, edited, synchronize, ready_for_review, converted_to_draft, closed]
+  workflow_run:
+    workflows: [build]
+    types: [completed]
+    branches: [main]
 
 permissions:
   contents: read
@@ -23,9 +30,11 @@ concurrency:
 jobs:
   fila:
     name: Fila
+    # Só o build do main interessa: o de um PR (mesmo de um fork com a branch "main") não cria tag.
+    if: github.event_name == 'pull_request' || github.event.workflow_run.event != 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      # PR fechado: a branch pode não existir mais, então usa a principal.
+      # PR fechado: a branch pode não existir mais, então usa a principal. Depois do build, também é ela.
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.action == 'closed' && github.event.repository.default_branch || '' }}
@@ -34,12 +43,12 @@ jobs:
           node-version: 22
       # PR de fork roda sem permissão de escrever: ali só confere o texto.
       - name: Quem é a vez
-        if: github.event.pull_request.head.repo.full_name == github.repository
+        if: github.event_name == 'workflow_run' || github.event.pull_request.head.repo.full_name == github.repository
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/fila.js --aplicar
       - name: Texto do PR
-        if: github.event.action != 'closed'
+        if: github.event_name == 'pull_request' && github.event.action != 'closed'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           NUMERO: ${{ github.event.pull_request.number }}

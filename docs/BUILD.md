@@ -115,17 +115,17 @@ Falta a assinatura ed25519 do manifesto. O plano e o que saiu diferente dele est
 
 ### Publicar uma versão
 
-Ninguém cria tag na mão. A versão sai quando um pull request com número novo entra no `main`.
+Ninguém cria tag na mão. PR comum entra no `main` sem mudar o número, atualiza a web e fica em `[Não lançado]`. A versão é um PR próprio, só com o número e o CHANGELOG, feito quando a pessoa dona do repositório pede.
 
-1. Na branch do PR, rode `npm run versao -- subir minor "Título"`. Isso muda o `Cargo.toml`, o `Cargo.lock` e o `package.json`, e fecha a seção `[Não lançado]` do CHANGELOG com o número, a data e o título.
+1. Numa branch nova, rode `npm run versao -- subir minor "Título"`. Isso muda o `Cargo.toml`, o `Cargo.lock` e o `package.json`, e fecha a seção `[Não lançado]` do CHANGELOG com o número, a data e o título.
 2. O PR ganha a etiqueta `publica versão`. O CI confere o código e já monta o portátil e o instalador, que ficam para baixar na execução (Actions → build → Artifacts).
 3. Aceite o PR. O `build.yml` confere de novo no `main`, monta os pacotes e publica o Release, que cria a tag `vx.y.z` nesse commit.
 
-Se o passo 3 falhar, a tag não nasce. Corrija em outro PR com o mesmo número, e ele publica. PR sem número novo entra no `main` e não publica versão. A web sai a cada merge, pelo `web.yml`.
+Se o passo 3 falhar, a tag não nasce. Corrija em outro PR com o mesmo número, e ele publica.
 
 ### Um pull request por vez
 
-O `fila.yml` roda o `scripts/fila.js` sempre que um PR abre, muda ou fecha:
+O `fila.yml` roda o `scripts/fila.js` sempre que um PR abre, muda ou fecha, e quando o build do `main` termina (é aí que a tag da versão nasce):
 
 | Etiqueta | Quer dizer |
 |---|---|
