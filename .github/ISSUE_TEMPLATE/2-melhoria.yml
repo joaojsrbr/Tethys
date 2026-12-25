@@ -1,0 +1,17 @@
+name: Ideia ou melhoria
+description: Algo que o app não faz, ou que podia fazer melhor
+labels: [melhoria, avaliar]
+body:
+  - type: textarea
+    id: problema
+    attributes:
+      label: Qual é o problema hoje
+      description: Conte quando isso atrapalha. A situação ajuda mais que a solução.
+      placeholder: Quero saber se vale gastar hoje e preciso abrir três telas.
+    validations:
+      required: true
+  - type: textarea
+    id: ideia
+    attributes:
+      label: O que resolveria
+      description: Se tiver uma ideia. Se depende de um dado do jogo, diga de onde ele vem.

@@ -59,9 +59,12 @@ test('dependências: vários números, e o exemplo do modelo não conta', () => 
   assert.deepEqual(dependencias('<!-- Depende de #12 -->'), []);
 });
 
-test('o texto do PR precisa das três seções preenchidas', () => {
-  const cheio = '## O que muda\r\n- x\r\n\r\n## Como conferir\r\n1. y\r\n\r\n## Ao aceitar\r\nNão publica.\r\n';
+test('o texto do PR precisa das seções preenchidas', () => {
+  const cheio = '## O que muda\r\n- x\r\n\r\n## Issues\r\nCloses #2\r\n\r\n## Como conferir\r\n1. y\r\n\r\n## Ao aceitar\r\nNão publica.\r\n';
   assert.deepEqual(faltaNoTexto(cheio), []);
   assert.deepEqual(faltaNoTexto(cheio.replace('1. y', '<!-- passos -->')), ['Como conferir']);
-  assert.equal(faltaNoTexto(null).length, 3);
+  assert.equal(faltaNoTexto(null).length, 4);
+  // "Fecha #2" não fecha nada no GitHub; "Sem issue" precisa do motivo.
+  for (const ruim of ['Fecha #2', '#2', 'Sem issue']) assert.match(faltaNoTexto(cheio.replace('Closes #2', ruim))[0], /^Issues, com/, ruim);
+  for (const bom of ['- Fixes #2', 'Sem issue: erro de digitação.']) assert.deepEqual(faltaNoTexto(cheio.replace('Closes #2', bom)), [], bom);
 });

@@ -34,13 +34,17 @@ function ordena(prs) {
   });
 }
 
-/** Seções do modelo que ficaram em branco (comentários do modelo não contam). */
+/** O GitHub só fecha a issue no merge com a palavra em inglês e uma por número. */
+const fechaIssue = texto => /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#\d+/i.test(texto);
+
+/** Seções do modelo em branco (comentários do modelo não contam) ou com a issue sem ligação. */
 function faltaNoTexto(corpo) {
   const limpo = (corpo || '').replace(/\r\n/g, '\n').replace(/<!--[\s\S]*?-->/g, '');
-  return ['O que muda', 'Como conferir', 'Ao aceitar'].filter(titulo => {
-    const depois = limpo.split(new RegExp(`^## ${titulo}[ \\t]*$`, 'm'))[1];
-    return depois === undefined || !depois.split(/^## /m)[0].trim();
-  });
+  const secao = titulo => (limpo.split(new RegExp(`^## ${titulo}[ \\t]*$`, 'm'))[1] ?? '').split(/^## /m)[0].trim();
+  const falta = ['O que muda', 'Issues', 'Como conferir', 'Ao aceitar'].filter(t => !secao(t));
+  const issues = secao('Issues');
+  if (issues && !fechaIssue(issues) && !/^sem issue\W+\w/im.test(issues)) falta.push('Issues, com "Closes #12" ou "Sem issue, e o motivo"');
+  return falta;
 }
 
 module.exports = { dependencias, ordena, faltaNoTexto };

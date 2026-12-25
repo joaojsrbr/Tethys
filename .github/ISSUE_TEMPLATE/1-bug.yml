@@ -1,0 +1,37 @@
+name: Algo deu errado
+description: O app fechou, mostrou um dado errado ou ficou estranho na tela
+labels: [bug, avaliar]
+body:
+  - type: textarea
+    id: problema
+    attributes:
+      label: O que acontece
+      description: O que você viu e o que esperava ver. Se for visual, cole uma captura. Não mostre seu UID nem o link do histórico de convocações.
+    validations:
+      required: true
+  - type: textarea
+    id: passos
+    attributes:
+      label: Como repetir
+      placeholder: |
+        1. Abrir a ficha da Phoebe
+        2. Passar o mouse na constelação
+    validations:
+      required: true
+  - type: dropdown
+    id: onde
+    attributes:
+      label: Onde
+      options:
+        - Windows, instalado
+        - Windows, portátil
+        - Web, no computador
+        - Web, no celular
+    validations:
+      required: true
+  - type: input
+    id: versao
+    attributes:
+      label: Versão
+      description: Aparece em Configurações. Na web, deixe em branco.
+      placeholder: 0.4.0
