@@ -529,7 +529,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
     let nav = Rect::from_min_size(pos2(area.left(), hero.bottom() + nav_h - nav_full), vec2(area.width(), nav_full));
     let nav_clip = Rect::from_min_size(pos2(area.left(), hero.bottom()), vec2(area.width(), nav_h));
     // Bloqueia o conteúdo que passa por baixo.
-    ui.interact(hero.union(nav_clip), ui.scope_id().with(("hero_block", id)), Sense::click());
+    crate::motion::shield(ui, hero.union(nav_clip), ui.scope_id().with(("hero_block", id)));
 
     // O hero de sempre: a arte parada do banner. Com cena viva, só aparece enquanto ela carrega.
     if cover < 1.0 {

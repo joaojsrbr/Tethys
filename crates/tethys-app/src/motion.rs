@@ -76,6 +76,16 @@ const RINGED: &str = "motion_ringed";
 const SCROLL_TO: &str = "motion_scroll_to";
 const LAST_FOCUS: &str = "motion_last_focus";
 
+/// Segura o clique em `rect` para ele não passar ao conteúdo de trás (heros por cima da rolagem).
+/// Não é botão: fica sem cursor de mão e fora do Tab. Só clique, porque sentir arrasto travaria a
+/// rolagem com o dedo que começa ali.
+pub fn shield(ui: &egui::Ui, rect: egui::Rect, id: Id) {
+    ui.interact(rect, id, egui::Sense::CLICK);
+    ui.ctx().data_mut(|d| d.insert_temp(id.with(SHIELD), true));
+}
+
+const SHIELD: &str = "motion_shield";
+
 /// Chamado uma vez no fim do quadro: vale para **todo** item clicável do app, inclusive os
 /// desenhados à mão, sem cada tela precisar lembrar.
 ///
@@ -86,11 +96,13 @@ pub fn end_frame(ctx: &egui::Context) {
     // Área que também arrasta (mapa, faixas) escolhe o próprio cursor; e um clique que cobre
     // quase a tela toda é "clicar fora", não um botão.
     let screen = ctx.content_rect();
-    let hand = ctx.viewport(|v| {
-        v.interact_widgets.hovered.iter().any(|id| {
+    let over: Vec<Id> = ctx.viewport(|v| {
+        let click = |id: &Id| {
             v.this_pass.widgets.get(*id).is_some_and(|w| w.enabled && w.sense.senses_click() && !w.sense.senses_drag() && w.interact_rect.area() < 0.4 * screen.area())
-        })
+        };
+        v.interact_widgets.hovered.iter().copied().filter(click).collect()
     });
+    let hand = over.iter().any(|id| ctx.data(|d| d.get_temp::<bool>(id.with(SHIELD))).is_none());
     if hand {
         ctx.output_mut(|o| {
             if o.cursor_icon == egui::CursorIcon::Default {
@@ -423,4 +435,37 @@ pub fn dock_icon(ctx: &egui::Context, uri: &str, home: Rect, radius: f32) -> f32
     let size = home.size() + (slot.size() - home.size()) * e;
     paint_fit(ctx, &lp, uri, Rect::from_center_size(c, size), egui::lerp(radius..=theme::R_CONTROL as f32, e), 1.0);
     0.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{CursorIcon, Event, RawInput, Sense, pos2, vec2};
+
+    /// O cursor com o mouse em `at`: um hero de 400×200 com um botão no canto, numa tela de 1000×800.
+    fn cursor_at(at: egui::Pos2) -> CursorIcon {
+        let ctx = egui::Context::default();
+        let mut icon = CursorIcon::Default;
+        for _ in 0..3 {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1000.0, 800.0))),
+                events: vec![Event::PointerMoved(at)],
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                shield(ui, Rect::from_min_size(egui::Pos2::ZERO, vec2(400.0, 200.0)), Id::unique("hero"));
+                ui.interact(Rect::from_min_size(pos2(300.0, 20.0), vec2(40.0, 40.0)), Id::unique("botao"), Sense::click());
+                end_frame(ui.ctx());
+            });
+            out.textures_delta.clear();
+            icon = out.platform_output.cursor_icon;
+        }
+        icon
+    }
+
+    #[test]
+    fn a_mao_so_aparece_no_botao_e_nao_no_hero() {
+        assert_eq!(cursor_at(pos2(100.0, 150.0)), CursorIcon::Default);
+        assert_eq!(cursor_at(pos2(320.0, 40.0)), CursorIcon::PointingHand);
+    }
 }

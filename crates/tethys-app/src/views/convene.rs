@@ -1069,7 +1069,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState) {
     let nav = Rect::from_min_size(pos2(area.left(), hero.bottom()), vec2(area.width(), NAV_H));
     let tool = Rect::from_min_size(pos2(area.left(), nav.bottom()), vec2(area.width(), tool_h));
     s.reveal_focus(ui.ctx(), area, tool.bottom(), HERO_MIN + NAV_H + tool_h, now);
-    ui.interact(hero.union(nav).union(tool), ui.scope_id().with("convene_hero_block"), Sense::click());
+    crate::motion::shield(ui, hero.union(nav).union(tool), ui.scope_id().with("convene_hero_block"));
     paint_hero(ui, cx, s, &st, &acc, hero, t, now);
     paint_nav(ui, cx.store, s, &acc, nav);
     if history {

@@ -22,6 +22,9 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 - **Do Céu para a ficha:** a página abre a partir da estrela, e a volta fecha nela. De dentro do sistema de alguém, a cena é a mesma nas duas telas e só a câmera anda; o ícone não voa mais.
 - **Tags no topo da ficha** mais estreitas, com as que sobram atrás de um "+N".
 
+### Corrigido
+- **Cursor no banner:** a mãozinha de clicar aparecia em cima do banner da ficha e do Convene, onde não há o que clicar. Agora ela só aparece nos botões, e o Tab não para mais no banner.
+
 ### Removido
 - **Fundos Meridiano e Cimática:** o app usa só o fundo liso. As seções Aparência e Efeitos saíram das Configurações.
 
