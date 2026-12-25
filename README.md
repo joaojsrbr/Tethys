@@ -102,4 +102,6 @@ Com o Node, `npm run dev` recompila e reabre o app a cada arquivo salvo. Os outr
 
 ---
 
+O código é livre, com a [licença MIT](LICENSE). Ela não cobre o nome, a arte e os dados do jogo, nem as fontes e os ícones de terceiros, que têm as próprias licenças.
+
 <p align="center"><sub>Projeto de fã, sem afiliação com a Kuro Games. Wuthering Waves e seus materiais pertencem à Kuro Games.</sub></p>

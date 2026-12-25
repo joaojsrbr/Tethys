@@ -55,14 +55,12 @@ dist/
   latest.json                                aponta para a última versão gerada (url com a pasta da versão)
   RELEASE_NOTES.md                           notas da última versão gerada (o CI usa como texto do Release)
   0.1.5/
-    tethys-0.1.5-windows-x64-portable.zip    tethys.exe, tethys-sync.exe, tethys.ico, README.md, LICENSE*, VERSION
+    tethys-0.1.5-windows-x64-portable.zip    tethys.exe, tethys-sync.exe, tethys.ico, README.md, LICENSE, VERSION
     tethys-0.1.5-windows-x64-setup.exe       instalador (Inno Setup 6)
     SHA256SUMS                               formato do sha256sum, um arquivo por linha
     latest.json                              manifesto desta versão (url relativa)
     RELEASE_NOTES.md                         "Qual baixar" + a seção da versão no CHANGELOG + link de comparação
 ```
-
-\* O `LICENSE` só entra se existir na raiz.
 
 ### Portátil e instalador
 

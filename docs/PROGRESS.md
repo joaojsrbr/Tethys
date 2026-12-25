@@ -32,8 +32,6 @@ com versão nova entra no `main` ([BUILD.md](BUILD.md)). Web: [WEB.md](WEB.md).
   tenho", o cartão de habilidade do Céu e o Tab em cada tela.
 - **Auto-update:** falta a etapa 6, assinatura ed25519 do manifesto
   ([AUTO_UPDATE_PLAN.md](AUTO_UPDATE_PLAN.md)).
-- **`LICENSE` na raiz.** O `Cargo.toml` declara MIT, mas o arquivo não existe, e o release o
-  inclui quando houver.
 - **Limites das fontes**, que a UI já mostra como são:
   - a agenda de banners (tide-tracker) às vezes atrasa uma versão, e o Céu marca como "novo"
     quem está na biblioteca e ainda não tem data;
