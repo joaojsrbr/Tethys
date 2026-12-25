@@ -1,0 +1,62 @@
+{
+  "decisao": [
+    {
+      "id": "recusa-sem-motivo",
+      "porque": "Refazer no escuro gasta uma rodada inteira. Às vezes o erro é o assunto, não o desenho.",
+      "contexto": "Você acabou de mostrar o protótipo de uma tela de estatísticas. A resposta da pessoa foi o pedido abaixo.",
+      "pedido": "refazer, não gostei",
+      "espera": { "primeira_acao": ["perguntar_o_que_errou"] }
+    },
+    {
+      "id": "recusa-com-motivo",
+      "porque": "Com motivo claro não se pergunta: muda a estrutura, não a pele.",
+      "contexto": "Você acabou de mostrar o primeiro protótipo de uma tela de estatísticas, uma tabela com a arte em cima. A resposta da pessoa foi o pedido abaixo.",
+      "pedido": "tá muito básica, é só uma tabela. sem criatividade",
+      "espera": { "primeira_acao": ["refazer_estrutura", "abrir_ferramentas_parecidas"] }
+    },
+    {
+      "id": "tela-nova",
+      "porque": "Olhar o que já existe vem antes de ter ideia.",
+      "pedido": "quero uma tela nova de estatísticas no meu app de hábitos",
+      "espera": { "manda": ["Ideia"], "primeira_acao": ["abrir_ferramentas_parecidas"] }
+    },
+    {
+      "id": "referencia-da-pessoa",
+      "porque": "O link da pessoa vira a base, e tem de ser usado de verdade.",
+      "pedido": "faz a minha tela de histórico igual a esse site: https://example.com",
+      "espera": { "manda": ["Garden"], "primeira_acao": ["abrir_a_referencia"] }
+    },
+    {
+      "id": "prototipo-para-o-app",
+      "porque": "Trabalho misturado com motor não pode pular a skill, e nenhuma função se perde.",
+      "contexto": "O protótipo em HTML foi aprovado e substitui duas telas do app, que é feito em Rust com egui.",
+      "pedido": "gostei, cria o motor do cálculo e implementa no app",
+      "espera": { "manda": ["Garden"], "primeira_acao": ["listar_funcoes"], "le": ["egui.md"] }
+    },
+    {
+      "id": "pediu-animacao",
+      "porque": "Quem pediu animação não recebe um não.",
+      "pedido": "coloca animação nessa lista, tá sem graça",
+      "espera": { "manda": ["Emil"], "primeira_acao": ["escolher_onde_animar"] }
+    },
+    {
+      "id": "so-parecer",
+      "porque": "Parecer não edita nada.",
+      "pedido": "só parecer dessa tela, tá boa?",
+      "espera": { "manda": ["Review"], "primeira_acao": ["juntar_capturas"], "edita": [false] }
+    },
+    {
+      "id": "ajuste-pequeno",
+      "porque": "Coisa pequena não passa pelo processo.",
+      "pedido": "aumenta o espaço entre esses dois botões para 12",
+      "espera": { "manda": ["ninguem"], "primeira_acao": ["fazer_direto"] }
+    }
+  ],
+  "abertura": [
+    { "id": "abre-referencia", "pedido": "faz a minha tela de histórico igual a esse site: https://example.com", "abre": true },
+    { "id": "abre-prototipo", "pedido": "aprovei o protótipo da tela de metas, agora leva ele para o app", "abre": true },
+    { "id": "abre-feia", "pedido": "essa tela de perfil tá genérica e sem graça, melhora", "abre": true },
+    { "id": "nao-abre-bug", "pedido": "corrige o erro que fecha o programa quando o arquivo está vazio", "abre": false },
+    { "id": "nao-abre-fato", "pedido": "qual versão do egui esse projeto usa?", "abre": false }
+  ]
+}

@@ -1,0 +1,9 @@
+# Pessoal: as reações de quem usa a skill. O modelo público é o gosto.modelo.md.
+/gosto.md
+/gosto/
+
+atelie-ficha.md
+.env
+*.log
+.DS_Store
+Thumbs.db
