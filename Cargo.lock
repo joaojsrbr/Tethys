@@ -3594,7 +3594,7 @@ dependencies = [
 
 [[package]]
 name = "tethys-app"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "eframe",
@@ -3618,7 +3618,7 @@ dependencies = [
 
 [[package]]
 name = "tethys-cli"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -3629,7 +3629,7 @@ dependencies = [
 
 [[package]]
 name = "tethys-input"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "eframe",
@@ -3642,11 +3642,11 @@ dependencies = [
 
 [[package]]
 name = "tethys-scene"
-version = "0.3.0"
+version = "0.4.0"
 
 [[package]]
 name = "tethys-sync"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "flate2",
@@ -3662,7 +3662,7 @@ dependencies = [
 
 [[package]]
 name = "tethys-worker"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "futures-util",

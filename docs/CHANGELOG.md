@@ -6,6 +6,8 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ## [Não lançado]
 
+## [0.4.0 · 2026-12-25] — Cenas vivas e a galáxia espiral
+
 ### Adicionado
 - **Cena viva na ficha:** 40 Resonators têm atrás da página a animação que o jogo mostra no convene. Ela responde ao mouse e à rolagem, e também aparece no zoom de perto do Céu.
   - A cena é baixada na primeira vez que você abre a pessoa (de 1,5 a 9 MB) e fica guardada. Enquanto ela não chega, ou sem internet, a ficha mostra a arte parada.

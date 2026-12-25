@@ -1,7 +1,7 @@
 # Estado do projeto
 
-> Atualizado em 2026-12-24, na versão **0.3.0** (todos os guias da comunidade, a Galáxia em
-> espiral e a revisão de todas as telas). O que mudou em cada versão está no [CHANGELOG](CHANGELOG.md); este arquivo diz onde
+> Atualizado em 2026-12-25, na versão **0.4.0** (as cenas vivas na ficha e a galáxia espiral do
+> Céu). O que mudou em cada versão está no [CHANGELOG](CHANGELOG.md); este arquivo diz onde
 > o projeto está e o que falta.
 > O histórico das fases antigas (protótipo HTML e Bloom 4 a 7) fica no git.
 
