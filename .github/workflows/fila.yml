@@ -1,0 +1,46 @@
+# A fila de pull requests: mostra qual aceitar agora.
+#
+# Sempre que um PR abre, muda ou fecha, o scripts/fila.js olha todos os abertos e marca:
+# - "aceitar agora" em um só; "esperar" nos outros, com o número de quem vem antes;
+# - "publica versão" em quem cria tag e Release ao entrar.
+# O mesmo aviso aparece junto do botão de merge, no status "Vez".
+name: fila
+
+on:
+  pull_request:
+    types: [opened, reopened, edited, synchronize, ready_for_review, converted_to_draft, closed]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+  statuses: write
+
+concurrency:
+  group: fila
+  cancel-in-progress: false
+
+jobs:
+  fila:
+    name: Fila
+    runs-on: ubuntu-latest
+    steps:
+      # PR fechado: a branch pode não existir mais, então usa a principal.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.action == 'closed' && github.event.repository.default_branch || '' }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      # PR de fork roda sem permissão de escrever: ali só confere o texto.
+      - name: Quem é a vez
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/fila.js --aplicar
+      - name: Texto do PR
+        if: github.event.action != 'closed'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          NUMERO: ${{ github.event.pull_request.number }}
+        run: node scripts/fila.js --texto "$NUMERO"

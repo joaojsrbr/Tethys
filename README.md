@@ -97,8 +97,11 @@ Com o Node, `npm run dev` recompila e reabre o app a cada arquivo salvo. Os outr
 | compilar e publicar | [Build e release](docs/BUILD.md) |
 | mexer no Céu | [Céu do Tethys](docs/SKY.md) |
 | mexer na interface | [Direção visual](docs/DESIGN_DIRECTION.md) e [padrão de acabamento](docs/DESIGN_QUALITY.md) |
+| mudar algo | [Regras do projeto](CLAUDE.md) |
 | saber o que falta | [Estado do projeto](docs/PROGRESS.md) |
 
 ---
+
+O código é livre, com a [licença MIT](LICENSE). Ela não cobre o nome, a arte e os dados do jogo, nem as fontes e os ícones de terceiros, que têm as próprias licenças.
 
 <p align="center"><sub>Projeto de fã, sem afiliação com a Kuro Games. Wuthering Waves e seus materiais pertencem à Kuro Games.</sub></p>

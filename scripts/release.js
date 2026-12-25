@@ -2,7 +2,8 @@
 // Build de release do TETHYS: checa, testa, compila, empacota e gera os metadados de atualização.
 //
 //   npm run release                    versão atual do Cargo.toml
-//   npm run release -- --bump patch    sobe 0.1.0 → 0.1.1 (minor, major também) antes de compilar
+//   npm run release -- --bump patch    sobe 0.1.0 → 0.1.1 (minor, major também) antes de compilar.
+//                                      Para publicar, use `npm run versao -- subir patch` e abra um PR
 //   npm run release -- --skip-checks   pula clippy e testes (só para testar o empacotamento)
 //   npm run release -- --channel beta  canal gravado no manifesto (padrão: stable)
 //
@@ -50,29 +51,11 @@ function run(cmd, args, label) {
 }
 
 // --- Versão ---------------------------------------------------------------------------------
-const cargoToml = path.join(ROOT, 'Cargo.toml');
-const VERSION_RE = /(\[workspace\.package\][^[]*?\nversion\s*=\s*")(\d+)\.(\d+)\.(\d+)(")/;
-
-function readVersion() {
-  const m = fs.readFileSync(cargoToml, 'utf8').match(VERSION_RE);
-  if (!m) die('versão não encontrada em [workspace.package] do Cargo.toml');
-  return [Number(m[2]), Number(m[3]), Number(m[4])];
-}
+const { subir, versaoDe, ler } = require('./versao');
 
 function bump(kind) {
-  let [maj, min, pat] = readVersion();
-  if (kind === 'major') [maj, min, pat] = [maj + 1, 0, 0];
-  else if (kind === 'minor') [min, pat] = [min + 1, 0];
-  else if (kind === 'patch') pat += 1;
-  else die(`--bump espera patch, minor ou major (veio "${kind}")`);
-  const next = `${maj}.${min}.${pat}`;
-  const src = fs.readFileSync(cargoToml, 'utf8').replace(VERSION_RE, `$1${next}$5`);
-  fs.writeFileSync(cargoToml, src);
-  // package.json acompanha (só informativo; o npm aqui é só atalho).
-  const pj = path.join(ROOT, 'package.json');
-  const pkg = JSON.parse(fs.readFileSync(pj, 'utf8'));
-  pkg.version = next;
-  fs.writeFileSync(pj, JSON.stringify(pkg, null, 2) + '\n');
+  if (!['patch', 'minor', 'major'].includes(kind)) die(`--bump espera patch, minor ou major (veio "${kind}")`);
+  const next = subir(kind);
   log(`versão: ${c('33', next)}`);
   return next;
 }
@@ -97,7 +80,8 @@ function zip(srcDir, out) {
 
 // --- Fluxo ----------------------------------------------------------------------------------
 if (!CARGO) die('cargo não encontrado — instale via rustup.');
-const version = opt('--bump') ? bump(opt('--bump')) : readVersion().join('.');
+const version = opt('--bump') ? bump(opt('--bump')) : versaoDe(ler('Cargo.toml'));
+if (!version) die('versão não encontrada em [workspace.package] do Cargo.toml');
 const channel = opt('--channel') || 'stable';
 const target = `${process.platform === 'win32' ? 'windows' : process.platform}-${os.arch()}`;
 log(`TETHYS ${c('33', version)} · ${target} · canal ${channel}`);

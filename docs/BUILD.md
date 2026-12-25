@@ -11,7 +11,10 @@ O TETHYS compila com o `cargo` puro. Os scripts em `scripts/` são atalhos em No
 | `npm test` | `cargo test --workspace` |
 | `npm run build` | `tethys.exe` em release (só compila, não empacota) |
 | `npm run release` | **build de release completo** com a versão atual |
-| `npm run release:patch` / `release:minor` | sobe a versão (0.1.0 → 0.1.1 / 0.2.0) e faz o release |
+| `npm run versao` | confere a versão nos arquivos e diz se o próximo merge publica |
+| `npm run versao -- subir patch "Título"` | sobe a versão (`patch`, `minor` ou `major`) e fecha a seção do CHANGELOG |
+| `npm run release:patch` / `release:minor` | sobe a versão e monta os pacotes aqui, sem publicar |
+| `npm run fila` | mostra os pull requests abertos e qual aceitar agora |
 | `npm run release -- --skip-checks` | pula clippy e testes (só para testar o empacotamento) |
 | `npm run release -- --channel beta` | grava outro canal no manifesto (padrão: `stable`) |
 | `npm run dev:release` | o `npm run dev`, em release |
@@ -52,14 +55,12 @@ dist/
   latest.json                                aponta para a última versão gerada (url com a pasta da versão)
   RELEASE_NOTES.md                           notas da última versão gerada (o CI usa como texto do Release)
   0.1.5/
-    tethys-0.1.5-windows-x64-portable.zip    tethys.exe, tethys-sync.exe, tethys.ico, README.md, LICENSE*, VERSION
+    tethys-0.1.5-windows-x64-portable.zip    tethys.exe, tethys-sync.exe, tethys.ico, README.md, LICENSE, VERSION
     tethys-0.1.5-windows-x64-setup.exe       instalador (Inno Setup 6)
     SHA256SUMS                               formato do sha256sum, um arquivo por linha
     latest.json                              manifesto desta versão (url relativa)
     RELEASE_NOTES.md                         "Qual baixar" + a seção da versão no CHANGELOG + link de comparação
 ```
-
-\* O `LICENSE` só entra se existir na raiz.
 
 ### Portátil e instalador
 
@@ -71,7 +72,7 @@ dist/
 - O instalador precisa do **Inno Setup 6** (`ISCC.exe`: variável `ISCC`, a pasta padrão ou o PATH).
   - Localmente, sem ele, o release sai só com o portátil.
   - No CI ele é instalado com `choco install innosetup`, e a falta dele é erro.
-- O texto do Release no GitHub vem do `RELEASE_NOTES.md`. Para um release bem escrito, a versão precisa ter a sua seção `## [x.y.z · data]` no `docs/CHANGELOG.md` antes da tag.
+- O texto do Release no GitHub vem do `RELEASE_NOTES.md`. Para um release bem escrito, a versão precisa ter a sua seção `## [x.y.z · data]` no `docs/CHANGELOG.md`. Sem ela, o pull request fica vermelho.
 
 `dist/` é ignorado pelo git.
 
@@ -114,10 +115,25 @@ Falta a assinatura ed25519 do manifesto. O plano e o que saiu diferente dele est
 
 ### Publicar uma versão
 
-1. Feche a seção `## [x.y.z · data] — título` no `docs/CHANGELOG.md`, logo abaixo de `[Não lançado]`.
-2. Suba a versão em `Cargo.toml` (`[workspace.package]`) e no `package.json`, e rode o `cargo` para o `Cargo.lock` acompanhar.
-3. Commit `release: x.y.z — título`, tag anotada `vx.y.z` e push do `main` e da tag.
-4. O `build.yml` confere se a tag bate com o `Cargo.toml`, roda o `release.js` e publica o Release com o portátil, o instalador e o `latest.json`. O `web.yml` publica a web a cada push no `main`.
+Ninguém cria tag na mão. A versão sai quando um pull request com número novo entra no `main`.
+
+1. Na branch do PR, rode `npm run versao -- subir minor "Título"`. Isso muda o `Cargo.toml`, o `Cargo.lock` e o `package.json`, e fecha a seção `[Não lançado]` do CHANGELOG com o número, a data e o título.
+2. O PR ganha a etiqueta `publica versão`. O CI confere o código e já monta o portátil e o instalador, que ficam para baixar na execução (Actions → build → Artifacts).
+3. Aceite o PR. O `build.yml` confere de novo no `main`, monta os pacotes e publica o Release, que cria a tag `vx.y.z` nesse commit.
+
+Se o passo 3 falhar, a tag não nasce. Corrija em outro PR com o mesmo número, e ele publica. PR sem número novo entra no `main` e não publica versão. A web sai a cada merge, pelo `web.yml`.
+
+### Um pull request por vez
+
+O `fila.yml` roda o `scripts/fila.js` sempre que um PR abre, muda ou fecha:
+
+| Etiqueta | Quer dizer |
+|---|---|
+| `aceitar agora` | é a vez deste, assim que o CI ficar verde; só um PR tem essa etiqueta |
+| `esperar` | outro vem antes; o status `Vez`, junto do botão de merge, diz qual |
+| `publica versão` | aceitar cria a tag e o Release |
+
+Vai primeiro o PR pronto mais antigo. Se o texto diz `Depende de #12` e o #12 está aberto, ele espera. Rascunho não entra na fila. As regras para abrir um PR estão no [CLAUDE.md](../CLAUDE.md).
 
 ## Ícone
 

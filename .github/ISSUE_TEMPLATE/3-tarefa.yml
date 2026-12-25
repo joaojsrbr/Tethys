@@ -1,0 +1,25 @@
+name: Tarefa do projeto
+description: Trabalho interno, já avaliado por quem cuida do projeto
+labels: [tarefa]
+body:
+  - type: textarea
+    id: porque
+    attributes:
+      label: Por que existe
+      description: O problema e quem ele afeta, com o que prova que é real.
+    validations:
+      required: true
+  - type: textarea
+    id: sentido
+    attributes:
+      label: Faz sentido?
+      description: Sim ou não, e o motivo. O que acontece se ninguém fizer, e qual é o caminho mais simples.
+    validations:
+      required: true
+  - type: textarea
+    id: pronto
+    attributes:
+      label: Pronto quando
+      description: O que dá para conferir no fim.
+    validations:
+      required: true

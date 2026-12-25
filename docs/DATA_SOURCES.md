@@ -1,6 +1,6 @@
 # Fontes de dados
 
-Toda informação de jogo do TETHYS vem destas fontes, pelo motor `tethys-sync`. Nada é escrito à mão (regra 0.1 do `PROMPT.md`).
+Toda informação de jogo do TETHYS vem destas fontes, pelo motor `tethys-sync`. Nada é escrito à mão (regra 0.1 do [briefing original](historico/PROMPT.md)).
 
 ## Encore API — em uso
 

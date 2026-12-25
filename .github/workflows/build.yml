@@ -1,31 +1,55 @@
-# Build automático do TETHYS no Windows.
+# Conferência e release do TETHYS.
 #
-# - push no main, pull request ou manual: clippy (-D warnings) + testes + build + portátil (zip)
-#   + instalador (Inno Setup), e os pacotes ficam como artefato da execução (aba Actions → a
-#   execução → Artifacts).
-# - tag vX.Y.Z: o mesmo e ainda publica um Release no GitHub com o portátil, o instalador, o
-#   SHA256SUMS e o latest.json (manifesto do auto-update, ver docs/BUILD.md). O texto do Release
-#   é a seção da versão no docs/CHANGELOG.md. A tag precisa bater com a versão de
-#   [workspace.package] no Cargo.toml.
+# Ninguém cria tag na mão. A versão está em [workspace.package] do Cargo.toml, e a pergunta é uma só:
+# a tag vX.Y.Z dela já existe?
+#
+# - pull request: clippy (desktop e web) e testes. Se a versão é nova, também monta o portátil e o
+#   instalador, para um pacote quebrado aparecer antes de aceitar.
+# - merge no main: confere de novo. Se a versão é nova, monta os pacotes e publica o Release, que
+#   cria a tag nesse commit. Se algo falhar antes, a tag não nasce, e o próximo merge tenta outra vez.
+# - manual (Actions → build → Run workflow): monta os pacotes de qualquer branch. Só o main publica.
+#
+# O texto do Release é a seção da versão no docs/CHANGELOG.md. A rotina inteira está no CLAUDE.md.
 name: build
 
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
+# No PR, um push novo cancela a conferência velha. No main nunca: cancelar no meio perderia o release.
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  versao:
+    name: Versão
+    runs-on: ubuntu-latest
+    outputs:
+      versao: ${{ steps.v.outputs.versao }}
+      publica: ${{ steps.v.outputs.publica }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Testes dos scripts
+        run: node --test scripts/pr.test.js
+      - name: Versão, CHANGELOG e tag
+        id: v
+        run: node scripts/versao.js
+
   windows:
+    name: Windows
+    needs: versao
     runs-on: windows-latest
+    env:
+      EMPACOTA: ${{ needs.versao.outputs.publica == 'true' || github.event_name == 'workflow_dispatch' }}
     steps:
       # Histórico inteiro: as notas do Release acham a tag anterior para o link de comparação.
       - uses: actions/checkout@v7
@@ -42,41 +66,74 @@ jobs:
         with:
           node-version: 22
 
-      - name: Tag bate com a versão do Cargo.toml
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Clippy e testes
+        if: env.EMPACOTA != 'true'
         shell: bash
         run: |
-          v=$(grep -A5 '^\[workspace.package\]' Cargo.toml | sed -n 's/^version *= *"\(.*\)"/\1/p' | head -1)
-          [ "v$v" = "${GITHUB_REF_NAME}" ] || { echo "tag ${GITHUB_REF_NAME} ≠ versão v$v do Cargo.toml"; exit 1; }
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace
 
       # Inno Setup 6 para o instalador (o release.js acha o ISCC na pasta padrão).
       - name: Inno Setup
+        if: env.EMPACOTA == 'true'
         run: choco install innosetup -y --no-progress
 
       # Clippy, testes, build de release, portátil, instalador, SHA256SUMS, latest.json e as notas
-      # do Release em dist/.
-      - name: Release
+      # do Release em dist/<versão>/.
+      - name: Clippy, testes e pacotes
+        if: env.EMPACOTA == 'true'
         run: node scripts/release.js
 
       - uses: actions/upload-artifact@v7
+        if: env.EMPACOTA == 'true'
         with:
           name: tethys-windows-x64
-          path: |
-            dist/*/*.zip
-            dist/*/*.exe
-            dist/*/SHA256SUMS
-            dist/*/latest.json
-            dist/*/RELEASE_NOTES.md
+          path: dist/${{ needs.versao.outputs.versao }}/
           if-no-files-found: error
 
-      - name: Publicar Release
-        if: startsWith(github.ref, 'refs/tags/v')
+  # O web.yml confere e publica a web a cada merge. Aqui é só a conferência antes de aceitar.
+  web:
+    name: Web
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      # O SQLite é compilado para WebAssembly com o clang (e arquivado com o llvm-ar).
+      - name: clang e llvm
+        run: sudo apt-get update && sudo apt-get install -y clang llvm
+      - name: Clippy (web)
+        env:
+          CC_wasm32_unknown_unknown: clang
+          AR_wasm32_unknown_unknown: llvm-ar
+        run: cargo clippy --target wasm32-unknown-unknown -p tethys-app -p tethys-worker -- -D warnings
+
+  publicar:
+    name: Publicar
+    needs: [versao, windows]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.versao.outputs.publica == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: tethys-windows-x64
+          path: pacotes
+      - name: Release e tag
         uses: softprops/action-gh-release@v3
         with:
-          name: TETHYS ${{ github.ref_name }}
-          body_path: dist/RELEASE_NOTES.md
+          tag_name: v${{ needs.versao.outputs.versao }}
+          target_commitish: ${{ github.sha }}
+          name: TETHYS v${{ needs.versao.outputs.versao }}
+          body_path: pacotes/RELEASE_NOTES.md
+          fail_on_unmatched_files: true
           files: |
-            dist/*/*.zip
-            dist/*/*.exe
-            dist/*/SHA256SUMS
-            dist/*/latest.json
+            pacotes/*.zip
+            pacotes/*.exe
+            pacotes/SHA256SUMS
+            pacotes/latest.json

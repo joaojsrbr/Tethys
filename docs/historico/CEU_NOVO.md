@@ -1,6 +1,6 @@
 # O novo Céu do Tethys
 
-> **As seis etapas estão no app.** Como ele funciona de fato está em [SKY.md](SKY.md). O texto abaixo é a proposta original, e o que mudou no caminho está em [Etapas](#etapas).
+> **As seis etapas estão no app.** Como ele funciona de fato está em [SKY.md](../SKY.md). O texto abaixo é a proposta original, e o que mudou no caminho está em [Etapas](#etapas).
 > Substitui a proposta da Maré, que só tratava das convocações. Esta trata do Céu inteiro: a ideia e a animação.
 > A Galáxia, com a gravidade e a câmera novas, está nas partes 5, 6 e 7.
 
@@ -343,7 +343,7 @@ Cada uma termina com o app funcionando, um commit e a medição no F3.
    - **Passam também as estrelas-guia** de cada constelação, depois de quem tem um motivo: só com os protagonistas o rodízio repetiria logo.
    - **Vale em qualquer arranjo,** e o gesto que acorda devolve a câmera, a data e o foco.
 
-**Depois das etapas, a pedido (2026-12-24).** O que vale hoje está no [SKY.md](SKY.md):
+**Depois das etapas, a pedido (2026-12-24).** O que vale hoje está no [SKY.md](../SKY.md):
 
 - **Elementos e Linha do tempo voltaram ao desenho de antes.** Os climas e o túnel saíram.
 - **A Galáxia foi refeita do zero.** No lugar dos anéis, uma espiral com um braço de gás por elemento. Escolher alguém não tira ninguém do lugar: fios de luz ligam quem joga junto.
