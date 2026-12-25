@@ -25,10 +25,10 @@ data/samples/    amostras pequenas das fontes, para testes e documentação do f
 docs/            direção de design, fontes de dados, arquitetura, céu, web, build
 installer/       tethys.iss: instalador (Inno Setup 6)
 prototype/       demonstrações visuais em HTML (não fazem parte do produto)
-scripts/         atalhos Node: dev (recompila ao salvar), cargo, release, guias da web
+scripts/         atalhos Node: dev (recompila ao salvar), cargo, versao, release, fila de PRs, guias da web
 ```
 
-O `PROMPT.md` da raiz é o briefing original, guardado como histórico. O design dele foi substituído pelo Bloom 8.
+Em `docs/historico/` estão o briefing original (`PROMPT.md`) e o plano do Céu que saiu na 0.3.0 (`CEU_NOVO.md`). Servem para entender decisões antigas, não para seguir.
 
 ## Princípio: nada estático
 

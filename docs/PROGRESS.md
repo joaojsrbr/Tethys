@@ -18,14 +18,14 @@ sincronizada das fontes e guardada localmente.
 | Conta | **Convene e pity** (histórico importado do jogo, planejador), exportar e importar a conta | [CONVENE.md](CONVENE.md) |
 | Sistema | Fontes de dados, Configurações, Novidades, atualização automática | [DATA_SOURCES.md](DATA_SOURCES.md), [AUTO_UPDATE_PLAN.md](AUTO_UPDATE_PLAN.md) |
 
-Distribuição: portátil (zip) e instalador (Inno Setup), gerados pelo CI na tag `v*`
-([BUILD.md](BUILD.md)). Web: [WEB.md](WEB.md).
+Distribuição: portátil (zip) e instalador (Inno Setup), publicados pelo CI quando um pull request
+com versão nova entra no `main` ([BUILD.md](BUILD.md)). Web: [WEB.md](WEB.md).
 
 ## O que falta
 
 - **Seções "em breve"** na barra lateral: Calculadora de dano, Facções, Regiões, Linha do tempo
   e Glossário. A calculadora precisa de fórmula de fonte documentada; sem ela, não entra.
-- **O novo Céu:** as seis etapas do [CEU_NOVO.md](CEU_NOVO.md) saíram na 0.3.0. Falta usar no
+- **O novo Céu:** as seis etapas do [CEU_NOVO.md](historico/CEU_NOVO.md) saíram na 0.3.0. Falta usar no
   dia a dia e ajustar.
 - **Conferir na tela** a revisão de todas as telas. Na web, já foram vistas em 1440 px e em 390 px.
   Faltam: a janela do Windows, o Convene com histórico importado e com banners abertos, "Quem eu
