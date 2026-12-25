@@ -575,31 +575,54 @@ fn segmented(ui: &mut egui::Ui, kicker: &str, labels: &[&str], sel: usize, tips:
     out
 }
 
-/// Velocidade das Órbitas: três segmentos (1× 2× 4×) num trilho, com o marcador deslizando.
-pub(super) fn orbit_speed_seg(ui: &mut egui::Ui, st: &mut SkyState) {
+/// O giro do céu, num trilho só: parado, 1×, 2× ou 4×, com o marcador deslizando. Parado é a camada
+/// Órbitas desligada; escolher uma velocidade a liga. Vale nas constelações e na Galáxia.
+pub(super) fn orbit_seg(ui: &mut egui::Ui, st: &mut SkyState) {
+    if theme::reduced(ui.ctx()) {
+        ui.label(RichText::new("parado por Reduzir movimento").size(FS_LABEL).color(MUTED));
+        return;
+    }
     let c = Layer::Orbits.color();
-    let font = FontId::proportional(FS_LABEL - 1.0);
-    let seg_w = 28.0;
-    let (slot, _) = ui.allocate_exact_size(vec2(seg_w * ORBIT_SPEEDS.len() as f32 + 4.0, 30.0), Sense::hover());
-    let r = slot.shrink2(vec2(0.0, 4.0));
-    let p = ui.painter();
-    p.rect(r, 11.0, with_alpha(STAR, 0.03), Stroke::new(1.0, with_alpha(c, 0.22)), egui::StrokeKind::Inside);
-    let k = ui.ctx().animate_value_with_time(egui::Id::unique("sky_orbit_seg"), st.orbit_speed as f32, crate::motion::QUICK * 1.6);
+    let font = FontId::proportional(FS_LABEL);
+    let (seg_w, h) = if theme::compact(ui.ctx()) { (44.0, 36.0) } else { (34.0, 30.0) };
+    let (slot, _) = ui.allocate_exact_size(vec2(seg_w * (ORBIT_SPEEDS.len() + 1) as f32 + 4.0, h), Sense::hover());
+    let r = slot.shrink2(vec2(0.0, 2.0));
+    let round = r.height() / 2.0;
+    ui.painter().rect(r, round, with_alpha(STAR, 0.03), Stroke::new(1.0, with_alpha(c, 0.22)), egui::StrokeKind::Inside);
+    let now = if st.on(Layer::Orbits) { st.orbit_speed as usize + 1 } else { 0 };
+    let k = ui.ctx().animate_value_with_time(slot_id(ui, "mark"), now as f32, crate::motion::QUICK * 1.6);
     let mark = Rect::from_min_size(pos2(r.left() + 2.0 + k * seg_w, r.top() + 2.0), vec2(seg_w, r.height() - 4.0));
-    ui.painter().rect_filled(mark, 9.0, with_alpha(c, 0.22));
-    for (i, (_, label)) in ORBIT_SPEEDS.iter().enumerate() {
+    ui.painter().rect_filled(mark, round - 2.0, with_alpha(c, 0.22));
+    for i in 0..=ORBIT_SPEEDS.len() {
         let sr = Rect::from_min_size(pos2(r.left() + 2.0 + i as f32 * seg_w, r.top()), vec2(seg_w, r.height()));
-        let resp = ui.interact(sr, egui::Id::unique(("sky_orbit_speed_btn", i)), Sense::click());
+        let label = i.checked_sub(1).map(|s| ORBIT_SPEEDS[s].1);
+        let does = label.map_or("Para o giro".to_owned(), |l| format!("Gira a {l}"));
+        let resp = ui.interact(sr, slot_id(ui, ("btn", i)), Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, i == now, &does));
         let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
-        let sel = (k - i as f32).abs().min(1.0);
-        ui.painter().text(sr.center(), Align2::CENTER_CENTER, *label, font.clone(), mix(mix(MUTED, TEXT, hov), STAR, 1.0 - sel));
+        let ink = mix(mix(MUTED, TEXT, hov), STAR, 1.0 - (k - i as f32).abs().min(1.0));
+        match label {
+            Some(l) => {
+                ui.painter().text(sr.center(), Align2::CENTER_CENTER, l, font.clone(), ink);
+            }
+            None => {
+                theme::paint_icon(ui.painter(), sr.center(), theme::icon::PAUSE, 13.0, ink);
+            }
+        }
+        crate::motion::focus_ring(ui, &resp, sr.shrink(2.0), (round - 2.0) as u8);
         if resp.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
-        if super::action_tip(resp, &format!("Órbitas a {label}"), None).clicked() {
-            st.orbit_speed = i as u8;
+        if super::action_tip(resp, &does, None).clicked() {
+            layers::set(st, Layer::Orbits, i > 0);
+            st.orbit_speed = i.checked_sub(1).map_or(st.orbit_speed, |s| s as u8);
         }
     }
+}
+
+/// O trilho aparece em dois painéis: a identidade é a do painel.
+fn slot_id(ui: &egui::Ui, what: impl std::hash::Hash + std::fmt::Debug) -> egui::Id {
+    ui.make_persistent_id(("sky_orbit_seg", what))
 }
 
 /// Bandeja de elementos: um ícone por elemento; apagado fica fosco, aceso ganha um ponto na cor.

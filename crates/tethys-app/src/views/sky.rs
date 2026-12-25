@@ -35,6 +35,7 @@ mod canvas;
 mod cast;
 mod chrono;
 mod depth;
+mod disk;
 mod draw;
 mod fib;
 mod fib_paint;
@@ -43,7 +44,6 @@ pub mod handoff;
 mod feats;
 mod footer;
 mod games;
-mod gas;
 mod gravity;
 mod heights;
 mod hud;
@@ -486,10 +486,10 @@ pub struct SkyState {
     galaxy: bool,
     /// Dia (desde 1970) em que a entrada da Galáxia tocou por extenso.
     galaxy_day: u32,
-    /// A Galáxia: braços, gravidade e câmera (ver `fib`), a mão nela (ver `fib_view`) e o gás dos braços.
+    /// A Galáxia: lugares, gravidade e câmera (ver `fib`), a mão nela (ver `fib_view`) e a imagem.
     fib: fib::Fib,
     fib_hand: fib_view::Hand,
-    gas: gas::Gas,
+    disk: disk::Disk,
     under: Under,
     /// Voltando da Galáxia: as constelações saem do centro (desde quando, e se já foram chamadas).
     emerge: Option<(f64, bool)>,
@@ -638,7 +638,7 @@ impl Default for SkyState {
             galaxy_day: 0,
             fib: fib::Fib::default(),
             fib_hand: fib_view::Hand::default(),
-            gas: gas::Gas::default(),
+            disk: disk::Disk::default(),
             under: Under::Awake,
             emerge: None,
             chrono: None,
@@ -700,11 +700,11 @@ impl SkyState {
     /// e constelações embaralhariam a leitura. Em Elementos os grupos já são os elementos, então
     /// constelações (por região) cruzariam o céu inteiro.
     ///
-    /// Na Galáxia a posição é o elemento e o peso da lente, e escolher alguém já acende os fios até quem
-    /// joga junto: teia, constelações e as relações da estrela em foco seriam linhas por cima deles.
+    /// Na Galáxia a posição é o peso da lente, e escolher alguém já acende os fios até quem joga junto:
+    /// teia, constelações e as relações da estrela em foco seriam linhas por cima deles.
     fn available(&self, l: Layer) -> bool {
         if self.in_galaxy() {
-            return matches!(l, Layer::Ambience | Layer::Meteors | Layer::Horizon | Layer::Fog | Layer::Trend | Layer::Favorites | Layer::Mine);
+            return matches!(l, Layer::Orbits | Layer::BlackHole | Layer::Ambience | Layer::Meteors | Layer::Horizon | Layer::Fog | Layer::Trend | Layer::Favorites | Layer::Mine);
         }
         match self.mode {
             // O cinturão contorna o céu inteiro; na faixa da Linha do tempo ele só atrapalharia.
@@ -717,7 +717,6 @@ impl SkyState {
     fn select(&mut self, id: Option<u32>, now: f64) {
         if self.sel != id {
             self.sel = id;
-            self.fib_hand.pin = None;
             self.ripple = id.map(|x| (x, now));
             self.weapon = None;
         }
@@ -1067,10 +1066,7 @@ fn show_inner(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState, now: f64) {
         } else if st.route.is_some() {
             st.route = None;
         } else if st.sel.is_none() && st.in_galaxy() {
-            // Primeiro apaga o braço escolhido; depois, volta ao quadro inteiro.
-            if st.fib_hand.pin.take().is_none() {
-                st.fib.settle();
-            }
+            st.fib.settle();
         } else if st.sel.is_none() && (st.alt.w > 0.1 || (st.mode != Mode::Synergy && st.zoom_t > 1.05)) {
             // Da constelação, de volta ao céu inteiro.
             st.fit();

@@ -105,7 +105,7 @@ pub(super) fn show(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyS
                     });
                 }
                 if st.available(Layer::Orbits) {
-                    setting(ui, "Giro das constelações", 30.0, |ui| orbit_speed_seg(ui, st));
+                    setting(ui, "Giro do céu", 30.0, |ui| orbit_seg(ui, st));
                 }
                 rule(ui);
                 for x in rows(st, d, compact) {

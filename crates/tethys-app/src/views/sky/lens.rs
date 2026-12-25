@@ -165,7 +165,7 @@ pub(super) fn weigh(cx: &Ctx, lib: &Library, lens: Lens, fd: &Data, graph: &Syne
         .zip(ws)
         .map(|(r, w)| {
             let guides = guides(r.id);
-            Mass { id: r.id, w: if by == Lens::None { guides } else { w }, guides, rarity: r.rarity, order: r.source_order, arm: lib.elements.iter().position(|e| e.id == r.element_id).unwrap_or(0) }
+            Mass { id: r.id, w: if by == Lens::None { guides } else { w }, guides, rarity: r.rarity, order: r.source_order, el: lib.elements.iter().position(|e| e.id == r.element_id).unwrap_or(0) }
         })
         .collect();
     let items = if lens == Lens::Prep { shared_items(cx, lib) } else { vec![] };
@@ -207,19 +207,19 @@ pub(super) fn weight_line(fd: &Data, w: &Weights, r: &Resonator, m: &Mass, place
 }
 
 /// O que a distância ao centro quer dizer agora, em uma linha.
-pub(super) fn arms_mean(w: &Weights, by_guides: bool, compact: bool) -> &'static str {
+pub(super) fn seats_mean(w: &Weights, by_guides: bool, compact: bool) -> &'static str {
     match (w.by, compact) {
-        (Lens::Times, false) => "Um braço por elemento. Maior e mais perto do centro: entra nos times de mais gente",
+        (Lens::Times, false) => "Maior e mais perto do centro: entra nos times de mais gente",
         (Lens::Times, true) => "Perto: entra em mais times",
-        (Lens::Mine, false) => "Um braço por elemento. Maior e mais perto do centro: mais cópias. Quem falta fica na ponta",
+        (Lens::Mine, false) => "Maior e mais perto do centro: mais cópias. Quem falta fica na ponta",
         (Lens::Mine, true) => "Perto: mais cópias",
-        (Lens::Now, false) => "Um braço por elemento. Do centro para a ponta: em banner, os próximos e quem ganhou guias",
+        (Lens::Now, false) => "Do centro para a ponta: em banner, os próximos e quem ganhou guias",
         (Lens::Now, true) => "Perto: em banner",
-        (Lens::Prep, false) => "Um braço por elemento. Maior e mais perto do centro: gasta mais materiais dos seus planos",
+        (Lens::Prep, false) => "Maior e mais perto do centro: gasta mais materiais dos seus planos",
         (Lens::Prep, true) => "Perto: gasta o que você junta",
-        (Lens::None, false) if by_guides => "Um braço por elemento. Maior e mais perto do centro: mais guias oficiais com time",
+        (Lens::None, false) if by_guides => "Maior e mais perto do centro: mais guias oficiais com time",
         (Lens::None, true) if by_guides => "Mais guias, mais perto",
-        (Lens::None, false) => "Um braço por elemento. Do centro para a ponta: raridade e lançamento (esta biblioteca não tem guias)",
+        (Lens::None, false) => "Do centro para a ponta: raridade e lançamento (esta biblioteca não tem guias)",
         (Lens::None, true) => "Por raridade e lançamento",
     }
 }
@@ -441,7 +441,12 @@ pub(super) fn line(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyS
     // O botão fica na mesma linha quando o texto cabe ao lado; senão, embaixo.
     let one = p.layout_no_wrap(line.text.clone(), FontId::proportional(FS_CONTROL), TEXT).size().x;
     let beside = one + bw + 14.0 <= wide;
+    let under = p.add(egui::Shape::Noop);
     let text = shaded(&p, at + vec2(0.0, 5.0 * (1.0 - e)), &line.text, FontId::proportional(FS_CONTROL), mix(TEXT, STAR, 0.35), a, if beside { wide } else { wide.max(120.0) });
+    // Na Galáxia, um braço claro pode passar por aqui: a frase ganha o fundo escuro do rodapé.
+    if st.in_galaxy() {
+        p.set(under, egui::Shape::rect_filled(text.expand2(vec2(7.0, 3.0)), 9.0, with_alpha(BASE, 0.72 * a)));
+    }
     let Some((_, label, act)) = line.act else { return Some(text) };
     let br = Rect::from_min_size(if beside { pos2(text.right() + 12.0, text.center().y - 13.0) } else { pos2(at.x, text.bottom() + 6.0) }, vec2(bw, 26.0));
     let resp = ui.interact(br, id.with("act"), if k > 0.5 { Sense::click() } else { Sense::hover() });

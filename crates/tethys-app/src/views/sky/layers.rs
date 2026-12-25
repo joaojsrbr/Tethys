@@ -18,6 +18,13 @@ pub(super) const fn bit(l: Layer) -> u32 {
     1 << l as u32
 }
 
+/// Liga ou desliga uma camada, por cima da lente.
+pub(super) fn set(st: &mut SkyState, l: Layer, on: bool) {
+    if st.on(l) != on {
+        st.flips ^= bit(l);
+    }
+}
+
 /// O que a troca de lente não desfaz.
 pub(super) fn kept(flips: u32) -> u32 {
     flips & SKY.iter().map(|l| bit(*l)).sum::<u32>()
@@ -88,7 +95,7 @@ impl Layer {
 /// Por que a camada não vale no arranjo de agora.
 fn unavailable(st: &SkyState) -> &'static str {
     match st.mode {
-        _ if st.in_galaxy() => "Na Galáxia a posição já é o peso, e escolher alguém traz os parceiros para os anéis de dentro.",
+        _ if st.in_galaxy() => "Na Galáxia, escolher alguém já acende os fios até quem joga junto.",
         Mode::Elements => "Em Elementos os grupos já são os elementos.",
         Mode::Summit => "Em Convocações a posição já diz quando cada estrela veio e quanto custou.",
         _ => "Na Linha do tempo a posição das estrelas já é a ordem de chegada.",
@@ -180,6 +187,13 @@ pub(super) fn tray(ui: &mut egui::Ui, cx: &Ctx, lib: &Library, st: &mut SkyState
                                 }
                             }
                         });
+                        if layers.contains(&Layer::Orbits) && st.available(Layer::Orbits) {
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new("Giro do céu").size(FS_LABEL + 1.0).color(TEXT));
+                                ui.add_space(4.0);
+                                orbit_seg(ui, st);
+                            });
+                        }
                         ui.add_space(4.0);
                     }
                     ui.horizontal(|ui| {

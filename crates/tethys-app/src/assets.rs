@@ -612,6 +612,44 @@ fn pump(s: &Arc<Shared>) {
     }
 }
 
+/// Uma imagem do próprio app a caminho (ver [`light`]).
+pub type Light = Arc<Mutex<Option<ColorImage>>>;
+
+/// Abre fora da tela uma imagem opaca que vem com o app e a entrega como luz: alfa 0, que soma ao que
+/// está atrás, e o preto some. `side` = o maior lado que interessa.
+pub fn light(ctx: &Context, bytes: &'static [u8], side: u32) -> Light {
+    let out = Light::default();
+    let (slot, ctx) = (out.clone(), ctx.clone());
+    let put = move |w: u32, h: u32, rgba: &[u8]| {
+        let px = rgba.as_chunks::<4>().0.iter().map(|p| Color32::from_rgba_premultiplied(p[0], p[1], p[2], 0)).collect();
+        *slot.lock().unwrap() = Some(ColorImage::new([w as usize, h as usize], px));
+        ctx.request_repaint();
+    };
+    let here = move || -> Option<image::RgbaImage> {
+        let img = image::load_from_memory(bytes).map_err(|e| crate::gpu::log_err(&e.to_string())).ok()?;
+        Some(if img.width().max(img.height()) > side { img.thumbnail(side, side) } else { img }.to_rgba8())
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    std::thread::spawn(move || {
+        if let Some(img) = here() {
+            put(img.width(), img.height(), img.as_raw());
+        }
+    });
+    #[cfg(target_arch = "wasm32")]
+    wasm_bindgen_futures::spawn_local(async move {
+        match web::decode(bytes.to_vec(), Some((side, None))).await {
+            Ok((w, h, rgba)) => put(w, h, &rgba),
+            // O navegador não abriu: aqui mesmo, com um engasgo.
+            Err(_) => {
+                if let Some(img) = here() {
+                    put(img.width(), img.height(), img.as_raw());
+                }
+            }
+        }
+    });
+    out
+}
+
 /// Decodificação pelo navegador.
 #[cfg(target_arch = "wasm32")]
 mod web {
@@ -625,7 +663,7 @@ mod web {
 
     /// Bytes da imagem → RGBA não pré-multiplicado, já reduzido a `size` (largura e, sem altura,
     /// a proporcional).
-    async fn decode(bytes: Vec<u8>, size: Option<(u32, Option<u32>)>) -> Result<(u32, u32, Vec<u8>), String> {
+    pub(super) async fn decode(bytes: Vec<u8>, size: Option<(u32, Option<u32>)>) -> Result<(u32, u32, Vec<u8>), String> {
         let arr = js_sys::Uint8Array::from(bytes.as_slice());
         let blob = web_sys::Blob::new_with_u8_array_sequence(&js_sys::Array::of1(&arr)).map_err(err)?;
         let opts = web_sys::ImageBitmapOptions::new();

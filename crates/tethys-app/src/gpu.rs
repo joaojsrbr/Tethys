@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
 pub mod dust;
+pub mod stars;
 
 const UNKNOWN: u8 = 0;
 const OK: u8 = 1;

@@ -1,10 +1,10 @@
-//! A Galáxia desenhada: a noite, os braços e as estrelas miúdas que passam por eles, os fios de quem
-//! joga junto, o buraco negro, os retratos e os nomes.
+//! A Galáxia desenhada: a noite, a luz do bojo, os fios de quem joga junto, o buraco negro, os retratos
+//! e os nomes.
 //!
 //! Aqui só se pinta. Onde cada estrela está é conta do `fib`; o que está aceso, e o que cada gesto
-//! faz, é do `fib_view`; o gás dos braços é do `gas`.
+//! faz, é do `fib_view`; a galáxia (a imagem e as estrelas miúdas) é do `disk`.
 
-use super::fib::{spine, Fib, Stage, View, R1};
+use super::fib::{Fib, Stage, View, R1};
 use super::*;
 use crate::assets::{self, Fit};
 
@@ -17,16 +17,6 @@ const RIM: usize = 36;
 const THREAD: usize = 28;
 /// Quantos parceiros ganham fio: os que mais jogam com a pessoa.
 const THREADS: usize = 12;
-
-/// Um braço, na ordem de `Fib::arms`: o elemento, quantas pessoas há nele e quanto está aceso (0–1).
-pub(super) struct Arm<'a> {
-    pub el: &'a Element,
-    pub color: Color32,
-    pub count: usize,
-    pub lit: f32,
-    /// O mouse está no nome, ou ele foi escolhido.
-    pub hot: bool,
-}
 
 /// Quem é a estrela, na mesma ordem de `Fib::orbs`.
 pub(super) struct Body<'a> {
@@ -58,28 +48,6 @@ pub(super) fn spots(f: &Fib, v: &View) -> Vec<Spot> {
     f.orbs.iter().map(one).collect()
 }
 
-/// Uma estrela miúda do plano: ângulo, raio (em raios de fora), brilho e o ângulo dela contado a partir
-/// da curva do primeiro braço.
-struct Speck {
-    a: f32,
-    r: f32,
-    lum: f32,
-    from: f32,
-}
-
-/// As estrelas miúdas, sorteadas uma vez só.
-fn specks() -> &'static [Speck] {
-    static S: std::sync::OnceLock<Vec<Speck>> = std::sync::OnceLock::new();
-    S.get_or_init(|| {
-        let mut g = Rng::new(0xF1B);
-        let mut one = || {
-            let (a, r, lum) = (g.next() * TAU, 0.16 + 0.98 * g.next().powf(0.7), g.next());
-            Speck { a, r, lum, from: a - spine(0, 1, r * R1) }
-        };
-        (0..1300).map(|_| one()).collect()
-    })
-}
-
 /// O quadro de agora.
 pub(super) struct Shot<'a> {
     pub p: &'a egui::Painter,
@@ -88,7 +56,6 @@ pub(super) struct Shot<'a> {
     pub v: View,
     pub spots: &'a [Spot],
     pub bodies: &'a [Body<'a>],
-    pub arms: &'a [Arm<'a>],
     /// Centro e raio do horizonte.
     pub hole: Pos2,
     pub h: f32,
@@ -96,9 +63,6 @@ pub(super) struct Shot<'a> {
     pub alive: f32,
     /// Peso do sistema da estrela em foco: com ele aberto, os outros recuam.
     pub sys: f32,
-    /// O lugar de um ponto da tela com o aro de quem está em cena aberto (`cast::apart`): as estrelas
-    /// miúdas cedem junto com os retratos. O gás não: dobrado, viraria um laço.
-    pub bend: &'a dyn Fn(Pos2) -> Pos2,
 }
 
 impl Shot<'_> {
@@ -109,7 +73,7 @@ impl Shot<'_> {
         o.alpha * o.lit * self.bodies[i].alpha * back * (1.0 - self.f.sinking()) * self.f.veil()
     }
 
-    /// O que está nos braços: nasce com eles, some primeiro na saída.
+    /// O que está na galáxia: nasce com ela, some primeiro na saída.
     fn born(&self) -> f32 {
         let k = match self.f.stage {
             Stage::Off => 0.0,
@@ -120,8 +84,8 @@ impl Shot<'_> {
         k * self.f.veil()
     }
 
-    /// Quanto o gás aparece agora: nasce com os braços e recua com o sistema de alguém aberto.
-    pub fn gas(&self) -> f32 {
+    /// Quanto a galáxia aparece agora: recua com o sistema de alguém aberto.
+    pub fn shine(&self) -> f32 {
         self.born() * (1.0 - 0.85 * self.sys)
     }
 
@@ -152,45 +116,18 @@ impl Shot<'_> {
         p.add(m);
     }
 
-    /// O bojo e as estrelas miúdas. Elas correm mais que os braços e acendem, na cor dele, ao passar por
-    /// um: é assim que um braço de verdade brilha, e é nelas que se vê uma onda passar.
-    pub fn disc(&self) {
-        let (f, w, n) = (self.f, self.gas(), self.arms.len());
-        if w <= 0.01 || n == 0 {
-            return;
-        }
-        let (front, twist) = f.unfurl();
-        let warm = mix(HOLE, STAR, 0.35);
-        let haze = vec2(1.0, self.v.flat().max(0.2)) * (R1 * self.v.s * f.squeeze());
-        radial(self.p, self.hole, haze * 0.66, with_alpha(warm, 0.08 * w));
-        radial(self.p, self.hole, haze * 0.32, with_alpha(warm, 0.2 * w));
-        let size = self.v.s.sqrt().clamp(0.7, 1.8);
-        let turned = f.turned();
-        let gap = TAU / n as f32;
-        let mut m = egui::Mesh::default();
-        for s in &specks()[..if f.small { 600 } else { 1300 }] {
-            let seen = smooth((front - s.r) / 0.15);
-            if seen <= 0.0 {
-                continue;
-            }
-            // Voltas inteiras a mais que a galáxia: no fim da volta dela, nada salta.
-            let ahead = turned * if s.r < 0.45 { 3.0 } else { 2.0 };
-            let q = Vec2::angled(s.a + ahead) * (s.r * R1 * f.squeeze());
-            let (at, scale) = self.v.at(q, f.lift(q));
-            let at = (self.bend)(at);
-            if !self.rect.contains(at) {
-                continue;
-            }
-            // O braço mais perto dali e o quanto ela está dentro dele.
-            let x = (s.from + ahead - turned + twist * s.r) / gap;
-            let arm = &self.arms[(x.round() as i32).rem_euclid(n as i32) as usize];
-            let off = (x - x.round()) * gap * 1.5;
-            let hit = (-(off / 0.42) * (off / 0.42)).exp() * arm.lit.min(1.3);
-            let a = (0.05 + 0.3 * s.lum * s.lum) * (0.3 + 1.7 * hit) * (0.6 + 0.4 * self.v.depth(scale));
-            let col = mix(mix(warm, STAR, 0.5), arm.color, 0.6 * hit.min(1.0) * smooth((s.r - 0.2) / 0.3));
-            m.add_colored_rect(Rect::from_center_size(at, Vec2::splat((0.9 + 0.9 * s.lum) * size)), with_alpha(col, (a * w * seen).min(1.0)));
-        }
-        self.p.add(m);
+    /// O bojo é uma bola, e não um disco: a luz dele não se achata com a câmera.
+    pub fn bulge(&self, w: f32) {
+        let (front, _) = self.f.unfurl();
+        let r = R1 * self.v.s * self.f.squeeze();
+        let w = w * smooth(front / 0.3);
+        // Soma luz em vez de cobrir: os braços e a poeira da imagem continuam à vista por baixo.
+        let glow = |reach: f32, c: Color32, w: f32| {
+            let [cr, cg, cb] = [c.r(), c.g(), c.b()].map(|x| (f32::from(x) * w) as u8);
+            radial(self.p, self.hole, Vec2::splat(r * reach), Color32::from_rgba_premultiplied(cr, cg, cb, 0));
+        };
+        glow(0.42, HOLE, 0.22 * w);
+        glow(0.16, mix(HOLE, STAR, 0.5), 0.5 * w);
     }
 
     /// Os fios de luz de `from` até quem mais joga com ela: mais grosso e mais claro, mais guias em
@@ -242,60 +179,6 @@ impl Shot<'_> {
         self.p.add(m);
     }
 
-    /// O nome de cada braço, escrito na curva dele, entre um braço e o outro. Quando o lugar fica tapado
-    /// (um painel, a beira da tela), o nome some e reaparece noutro ponto do mesmo braço.
-    pub fn arm_names(&self, ui: &egui::Ui, store: &Store, tags: &mut Vec<Tag>, blocked: &[Rect], dt: f32) {
-        tags.resize_with(self.arms.len(), Tag::default);
-        let show = self.born() * smooth((self.f.unfurl().0 - 1.1) / 0.25) * (1.0 - self.sys).powi(2);
-        for (i, (arm, tag)) in self.arms.iter().zip(tags.iter_mut()).enumerate() {
-            let text = Curved::new(self.p, loc(&arm.el.name), arm.count, if self.f.small { FS_LABEL - 1.0 } else { FS_CONTROL });
-            let ok = |line: &[Pos2]| {
-                line.iter().all(|q| self.rect.shrink(16.0).contains(*q) && !blocked.iter().any(|b| b.expand(12.0).contains(*q)) && !self.spots.iter().enumerate().any(|(j, s)| self.light(j) > 0.1 && s.at.distance(*q) < s.r + 9.0))
-            };
-            let line = |slot: usize| self.along(i, SLOTS[slot], text.wide);
-            let mut now = line(tag.slot);
-            let fits = arm.count > 0 && ok(&now);
-            if !fits && tag.a < 0.02 {
-                if let Some((slot, l)) = (0..SLOTS.len()).map(|s| (s, line(s))).find(|(_, l)| ok(l)) {
-                    (tag.slot, now) = (slot, l);
-                }
-            }
-            tag.a += (f32::from(fits) - tag.a) * (1.0 - (-dt * 7.0).exp());
-            let a = tag.a * show * (0.25 + 0.75 * arm.lit).min(1.0);
-            tag.line = if fits && a > 0.2 { now.clone() } else { vec![] };
-            if a > 0.02 {
-                let col = if arm.hot { STAR } else { mix(arm.color, STAR, 0.45) };
-                text.paint(ui, self.p, store, arm.el, &now, with_alpha(col, a), a);
-            }
-        }
-    }
-
-    /// `wide` pontos de tela na curva do braço em volta do lugar `slot`, da esquerda para a direita.
-    fn along(&self, arm: usize, (r, off): (f32, f32), wide: f32) -> Vec<Pos2> {
-        let at = |r: f32| self.v.at(self.f.on_arm(arm, r, off), 0.0).0;
-        let mid = r * R1;
-        // Um lado e o outro, em passos curtos, até ter a largura do nome.
-        let walk = |sign: f32| {
-            let (mut out, mut len, mut r) = (vec![at(mid)], 0.0, mid);
-            while len < wide / 2.0 && out.len() < 60 {
-                let last = out[out.len() - 1];
-                r += sign * 1.2 / self.v.s.max(0.05);
-                let q = at(r);
-                let d = q.distance(last);
-                len += d;
-                out.push(if len > wide / 2.0 && d > 0.0 { last + (q - last) * (1.0 - (len - wide / 2.0) / d) } else { q });
-            }
-            out
-        };
-        let mut line = walk(-1.0);
-        line.reverse();
-        line.extend(walk(1.0).into_iter().skip(1));
-        if line[line.len() - 1].x < line[0].x {
-            line.reverse();
-        }
-        line
-    }
-
     /// A crista de cada onda gravitacional.
     pub fn waves(&self) {
         for w in &self.f.waves {
@@ -338,9 +221,12 @@ impl Shot<'_> {
     }
 
     /// O buraco negro: poeira por trás, luz, horizonte, anel de fótons e a poeira da frente. Quem
-    /// está no disco tinge um terço dos grãos com a sua cor.
-    pub fn black_hole(&self) {
-        let (p, f, c, h, w) = (self.p, self.f, self.hole, self.h, self.f.veil());
+    /// está no disco tinge um terço dos grãos com a sua cor. `k` = peso da camada dele.
+    pub fn black_hole(&self, k: f32) {
+        let (p, f, c, h, w) = (self.p, self.f, self.hole, self.h, self.f.veil() * k);
+        if w <= 0.004 {
+            return;
+        }
         let (seam, flare) = (f.seam(), f.flare());
         // Emenda com o das constelações: mesmo tamanho de disco e mesmo achatamento.
         let (reach, wide, tall) = (egui::lerp(2.9..=1.55, seam), egui::lerp(1.25..=1.5, seam), egui::lerp(1.25 * self.v.flat().max(0.24)..=0.5, seam));
@@ -358,7 +244,8 @@ impl Shot<'_> {
             let dot = egui::Shape::circle_filled(q, ((0.55 + 0.6 * g.lum) * size).min(1.7), with_alpha(mix(dust, STAR, 0.45 * u * u), a.min(1.0)));
             if s > 0.0 { front.push(dot) } else { back.push(dot) }
         }
-        radial(p, c, Vec2::splat(h * 7.0), with_alpha(void(), 0.5 * w));
+        // Um poço de sombra no meio do bojo: sem ele, o disco de poeira se perderia na luz.
+        radial(p, c, Vec2::splat(h * 2.5), with_alpha(void(), 0.92 * w));
         radial(p, c, Vec2::splat(h * 5.0), with_alpha(HOLE, 0.18 * flare.min(1.9) * w));
         p.extend(back);
         p.circle_filled(c, h, with_alpha(void(), w));
@@ -386,7 +273,7 @@ impl Shot<'_> {
                 continue;
             }
             let a = a * face;
-            // Um respiro de noite em volta: o rosto se separa do gás e dos fios.
+            // Um respiro de noite em volta: o rosto se separa da galáxia e dos fios.
             let rim = self.outline(i, s);
             self.p.add(egui::Shape::convex_polygon(self.outline(i, Spot { r: s.r + 3.0, ..s }), with_alpha(theme::hex_color("#05070E").unwrap_or(CONTROL), 0.9 * a), Stroke::NONE));
             if let Some(m) = b.r.icon.as_ref().and_then(|icon| portrait(ctx, &store.asset_uri(icon), s, &rim, with_alpha(mix(void(), Color32::WHITE, dim), a))) {
@@ -425,72 +312,6 @@ impl Shot<'_> {
         let r = Rect::from_center_size(self.hole + vec2(0.0, y.max(self.h * 1.3) + 9.0), g.size());
         self.p.galley(r.min, g, STAR);
         r
-    }
-}
-
-/// Onde o nome de um braço pode ficar: distância do centro (em raios de fora) e afastamento da curva.
-const SLOTS: [(f32, f32); 6] = [(0.86, 62.0), (0.72, 52.0), (0.97, 64.0), (0.58, 44.0), (0.86, -56.0), (0.72, -48.0)];
-
-/// O nome de um braço, entre um quadro e outro.
-#[derive(Clone, Default)]
-pub(super) struct Tag {
-    /// Qual dos [`SLOTS`], e quanto o nome está à vista.
-    slot: usize,
-    a: f32,
-    /// A linha em que ele está escrito (vazia = fora da vista): é onde o mouse o encontra.
-    pub line: Vec<Pos2>,
-}
-
-/// Um texto que segue uma curva, com o ícone do elemento na frente e a conta de pessoas no fim.
-struct Curved {
-    font: FontId,
-    /// Cada letra, o meio dela na linha e se é da conta.
-    chars: Vec<(char, f32, bool)>,
-    wide: f32,
-}
-
-/// O ícone do elemento e o espaço até a primeira letra.
-const MARK: f32 = 17.0;
-const MARK_GAP: f32 = 6.0;
-
-impl Curved {
-    fn new(p: &egui::Painter, name: &str, count: usize, size: f32) -> Self {
-        let font = FontId::new(size, theme::strong());
-        let text = format!("{name}  {count}");
-        let g = p.layout_no_wrap(text, font.clone(), STAR);
-        let own = name.chars().count();
-        let row = g.rows.first();
-        let chars = row.into_iter().flat_map(|r| r.row.glyphs.iter()).enumerate().map(|(k, gl)| (gl.chr, MARK + MARK_GAP + gl.pos.x + gl.advance_width / 2.0, k >= own)).collect();
-        Curved { font, chars, wide: MARK + MARK_GAP + g.size().x }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn paint(&self, ui: &egui::Ui, p: &egui::Painter, store: &Store, el: &Element, line: &[Pos2], col: Color32, a: f32) {
-        // O ponto a `x` do começo da linha e a direção dela ali.
-        let on = |x: f32| {
-            let mut left = x;
-            for w in line.windows(2) {
-                let (d, l) = (w[1] - w[0], w[0].distance(w[1]));
-                if left <= l {
-                    return w[0] + d * (left / l.max(1e-3));
-                }
-                left -= l;
-            }
-            line[line.len() - 1]
-        };
-        if let Some(icon) = &el.icon {
-            super::super::paint_icon(ui, &store.asset_uri(icon), Rect::from_center_size(on(MARK / 2.0), Vec2::splat(MARK)), with_alpha(Color32::WHITE, a));
-        }
-        for (ch, x, count) in self.chars.iter().filter(|c| !c.0.is_whitespace()) {
-            let dir = (on(x + 5.0) - on(x - 5.0)).angle();
-            let g = p.layout_no_wrap(ch.to_string(), self.font.clone(), STAR);
-            let pos = on(*x) - egui::emath::Rot2::from_angle(dir) * (g.size() / 2.0);
-            let put = |d: Vec2, c: Color32| {
-                p.add(egui::epaint::TextShape::new(pos + d, g.clone(), c).with_angle(dir).with_override_text_color(c));
-            };
-            put(vec2(0.0, 1.2), with_alpha(void(), 0.8 * a));
-            put(Vec2::ZERO, if *count { with_alpha(MUTED, a) } else { col });
-        }
     }
 }
 

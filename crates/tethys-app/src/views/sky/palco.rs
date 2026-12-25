@@ -539,27 +539,32 @@ fn palco_galaxia_responde_a_mao_e_devolve_o_ceu_igual() {
     p.run(2.0);
     assert_eq!((p.st.sel, p.st.fib.focus), (None, None));
 
-    // O nome de um braço: um clique o deixa aceso, Esc apaga.
-    let mut lit = 0;
-    for arm in 0..p.st.fib.arms.len() {
-        p.mouse(pos2(-1.0, -1.0));
-        p.run(1.0);
-        let line = p.st.fib_hand.names_of_arms().swap_remove(arm);
-        if line.is_empty() {
-            continue;
-        }
-        p.click(line[line.len() / 2], 1);
-        p.run(0.2);
-        assert_eq!(p.st.fib_hand.pin, Some(p.st.fib.arms[arm]), "{arm}: {:?}", line[line.len() / 2]);
-        lit += 1;
-    }
-    assert!(lit >= 4, "quase todo braço tem o nome à vista: {lit}");
+    // As camadas mandam no giro e no centro.
     p.mouse(pos2(-1.0, -1.0));
-    p.key(Key::Escape);
-    p.run(1.0);
-    assert!(p.st.fib_hand.pin.is_none());
+    p.run(2.0);
+    let turn = |p: &mut Palco| {
+        let a = p.st.fib.turned();
+        p.run(2.0);
+        p.st.fib.turned() - a
+    };
+    let one = turn(&mut p);
+    p.st.orbit_speed = 2;
+    p.run(3.0);
+    assert!(one > 0.0 && (turn(&mut p) / one - 4.0).abs() < 0.2, "a 4×");
+    p.st.orbit_speed = 0;
+    layers::set(&mut p.st, Layer::Orbits, false);
+    p.run(3.0);
+    assert!(turn(&mut p) < 1e-3, "parada");
+    layers::set(&mut p.st, Layer::Orbits, true);
+    layers::set(&mut p.st, Layer::BlackHole, false);
+    let id = p.on_arm(31);
+    p.drag(p.at(id), p.core());
+    p.run(3.0);
+    assert!(p.st.swallowed.is_empty(), "sem buraco negro, ninguém entra");
+    layers::set(&mut p.st, Layer::BlackHole, true);
+    p.run(2.0);
 
-    // Arremesso para o vazio: volta ao braço, ninguém entra no buraco negro.
+    // Arremesso para o vazio: volta ao lugar, ninguém entra no buraco negro.
     let id = p.on_arm(31);
     let from = p.at(id);
     let out = from + (from - p.core()).normalized() * 60.0;

@@ -1,0 +1,95 @@
+<!doctype html>
+<!-- Desenha a galáxia do app (galaxia.webp). Não vai no app: abra num navegador com WebGL2, espere
+     `window.pronto` e salve o canvas em webp, qualidade 90. ?n= muda o lado (múltiplo de 8). -->
+<meta charset=utf-8><style>body{margin:0;background:#05070e}canvas{width:850px;height:850px;display:block}</style><canvas id=c></canvas>
+<script id=fs type=x>#version 300 es
+precision highp float;precision highp int;
+out vec4 o;uniform vec2 R;uniform vec2 off;
+const float TAU=6.2831853,GROW=.306349;
+uint h1(uint v){uint s=v*747796405u+2891336453u;uint w=((s>>((s>>28u)+4u))^s)*277803737u;return(w>>22u)^w;}
+float r01(uint n){return float(h1(n)>>8u)/16777216.;}
+uint id3(ivec3 p){return h1(uint(p.x+4096)+h1(uint(p.y+4096)+h1(uint(p.z+4096))));}
+float n3(vec3 p){vec3 i=floor(p),f=p-i;f=f*f*f*(f*(f*6.-15.)+10.);ivec3 c=ivec3(i);float v[8];
+ for(int k=0;k<8;k++)v[k]=r01(id3(c+ivec3(k&1,(k>>1)&1,(k>>2)&1)));
+ return mix(mix(mix(v[0],v[1],f.x),mix(v[2],v[3],f.x),f.y),mix(mix(v[4],v[5],f.x),mix(v[6],v[7],f.x),f.y),f.z);}
+float fbm(vec3 p,int o){float s=0.,a=.5,t=0.;for(int i=0;i<o;i++){s+=a*n3(p);t+=a;a*=.52;p=p*2.03+vec3(17.1,9.2,4.7);}return s/t;}
+float rid(vec3 p,int o){float s=0.,a=.5,t=0.;for(int i=0;i<o;i++){float n=1.-abs(2.*n3(p)-1.);s+=a*n*n;t+=a;a*=.55;p=p*2.1+vec3(3.1,7.2,1.7);}return s/t;}
+float sm(float a,float b,float x){return smoothstep(a,b,x);}
+struct G{float arm;float arm2;float dust;float disc;float psi;};
+G gal(vec2 p){
+ float r=length(p)+1e-4,th=atan(p.y,p.x);
+ // entorta o desenho para nenhum braco ser perfeito
+ float w1=fbm(vec3(p*2.2,1.),4)-.5,w2=fbm(vec3(p*7.,5.),4)-.5;
+ float psi=th+log(r/.3)/GROW+w1*1.25+w2*.26;
+ float wd=mix(1.,.62,sm(.3,1.,r));
+ float c=.5+.5*cos(2.*psi);
+ float c2=.5+.5*cos(2.*psi+2.55+1.2*w1);
+ G g;g.psi=psi;
+ g.arm=pow(c,2.6/wd);
+ g.arm2=pow(c2,4.)*sm(.32,.6,r)*.55;
+ // a poeira mora na beira de dentro do braco, e solta esporas para fora
+ float d=.5+.5*cos(2.*psi-.95);
+ float d2=.5+.5*cos(2.*psi+1.55+1.2*w1);
+ vec3 q=vec3(cos(psi),sin(psi),0.)*2.6+vec3(0,0,log(r)*3.2);
+ float fil=rid(q*1.7+vec3(w2*1.2),6);
+ float cl=fbm(vec3(p*15.,9.),6);
+ float web=rid(vec3(p*9.+w2*2.,3.),6);
+ float lane=pow(d,9.)*1.25+pow(d2,12.)*.6*sm(.32,.6,r);
+ float dd=lane*sm(.28,.6,cl*.55+fil*.6)*1.25+sm(.5,.9,web*.62+cl*.42)*.7*(.25+g.arm)+sm(.6,.95,fil)*.28;
+ g.dust=dd*sm(.05,.2,r)*(1.-sm(.55,1.05,r));
+ g.disc=exp(-r/.36);
+ return g;}
+vec3 stars(vec2 p,float cell,float dens,float size,float seed,float arm,float r){
+ vec3 s=vec3(0);vec2 g=floor(p*cell);
+ for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 c=g+vec2(x,y);uint n=id3(ivec3(ivec2(c),int(seed)));
+  float a=r01(n),b=r01(n+7u),e=r01(n+13u),k=r01(n+29u);
+  if(k>dens)continue;vec2 q=(c+vec2(a,b))/cell;float d=length(p-q);
+  float l=pow(e,5.)*1.2+.07;
+  vec3 col=mix(vec3(1.,.78,.55),vec3(.62,.78,1.),sm(.25,.75,r01(n+41u)*.55+arm*.4+r*.3));
+  s+=col*l*(exp(-d*d/(size*size))+.12*l*exp(-d/(size*3.)));}
+ return s;}
+vec3 render(vec2 p){
+ float r=length(p);G g=gal(p);
+ float cloud=fbm(vec3(p*5.,21.),7),fine=fbm(vec3(p*22.,31.),6);
+ float edge=1.-sm(.60+.3*cloud,1.06+.2*cloud,r);edge*=edge;
+ float arms=(g.arm+g.arm2);
+ // disco velho, morno e liso
+ vec3 col=vec3(1.,.76,.52)*exp(-r/.21)*.95;
+ col+=vec3(.56,.58,.72)*g.disc*.34;
+ // bracos: estrelas novas, azuis
+ float body=arms*sm(.1,.32,r)*(.45+1.25*sm(.3,.75,cloud))*(.25+1.5*fine);
+ vec3 blue=mix(vec3(.95,.86,.80),vec3(.36,.58,1.),sm(.14,.62,r));
+ col+=blue*body*exp(-r/.55)*1.45;
+ float knots=pow(sm(.5,.84,fbm(vec3(p*34.,51.),4)),1.6)*arms;
+ col+=vec3(.55,.75,1.)*knots*sm(.18,.4,r)*exp(-r/.75)*1.0;
+ // nuvens de hidrogenio, rosadas, em pontos ao longo dos bracos
+ vec2 gc=floor(p*17.);for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 c=gc+vec2(x,y);uint n=id3(ivec3(ivec2(c),77));
+  vec2 q=(c+vec2(r01(n),r01(n+3u)))/17.;float rq=length(q);if(rq<.2||rq>1.)continue;G h=gal(q);
+  float on=step(r01(n+9u),pow(h.arm+h.arm2,1.5)*.75);float s=mix(.004,.015,pow(r01(n+17u),2.5));
+  float d=length(p-q)*(1.+1.1*(fbm(vec3(p*70.,3.),3)-.5));
+  col+=on*(vec3(1.,.30,.42)*exp(-d*d/(s*s))*.85+vec3(1.,.8,.85)*exp(-d*d/(s*s*.1))*.8)*exp(-rq/1.1);}
+ // poeira: come o azul antes do vermelho
+ vec3 ext=exp(-g.dust*vec3(1.25,1.75,2.3)*1.15);
+ col*=ext;
+ // bojo na frente da poeira
+ col+=vec3(1.,.84,.60)*(exp(-r*r/.0040)*1.4+exp(-r/.065)*1.5);
+ float dn=(.10+.9*min(arms,1.))*edge;
+ vec3 st=stars(p,70.,.30*dn+.03*edge,.0016,1.,arms,r)*1.5+stars(p,150.,.5*dn+.05*edge,.00095,2.,arms,r)*.75+stars(p,300.,.7*dn,.0007,3.,arms,r)*.4;
+ col=col*edge+st*mix(vec3(1.),ext,.6)*sm(.03,.2,r);
+ return col;}
+void main(){vec2 f=gl_FragCoord.xy;vec3 s=vec3(0);
+ for(int i=0;i<4;i++){vec2 j=(vec2(i&1,i>>1)+.5)*.5;vec2 p=((f-.5+j)*2./R-1.)*1.2;s+=render(p);}
+ vec3 c=s/4.;c=max(c-.012,0.);
+ c=1.-exp(-c*1.55);c=pow(c,vec3(1./1.65));
+ float l=dot(c,vec3(.3,.6,.1));c=mix(vec3(l),c,1.22);
+ float r=length((f*2./R-1.)*1.2);c*=1.-smoothstep(1.08,1.19,r);
+ o=vec4(clamp(c,0.,1.),1);}
+</script>
+<script>
+const N=+(new URLSearchParams(location.search).get('n')||2048);c.width=c.height=N;const g=c.getContext('webgl2',{preserveDrawingBuffer:true,antialias:false});
+const sh=(t,s)=>{const x=g.createShader(t);g.shaderSource(x,s);g.compileShader(x);if(!g.getShaderParameter(x,g.COMPILE_STATUS))throw window.erro=g.getShaderInfoLog(x);return x};
+const p=g.createProgram();g.attachShader(p,sh(g.VERTEX_SHADER,`#version 300 es
+void main(){vec2 v=vec2(gl_VertexID&1,gl_VertexID>>1)*4.-1.;gl_Position=vec4(v,0,1);}`));g.attachShader(p,sh(g.FRAGMENT_SHADER,fs.textContent));g.linkProgram(p);g.useProgram(p);
+g.uniform2f(g.getUniformLocation(p,'R'),N,N);g.viewport(0,0,N,N);g.enable(g.SCISSOR_TEST);
+let k=0;const T=8;(function f(){for(let i=0;i<4&&k<T*T;i++,k++){g.scissor((k%T)*N/T,(k/T|0)*N/T,N/T,N/T);g.drawArrays(g.TRIANGLES,0,3)}g.finish();if(k<T*T)setTimeout(f,0);else window.pronto=1})()
+</script>

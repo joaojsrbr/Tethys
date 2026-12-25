@@ -1,13 +1,15 @@
-//! A Galáxia na tela: entra e sai, e traduz cada gesto. A conta dos braços, da gravidade e da câmera
-//! está em `fib`; o desenho, em `fib_paint` e `gas`.
+//! A Galáxia na tela: entra e sai, e traduz cada gesto. A conta dos lugares, da gravidade e da câmera
+//! está em `fib`; o desenho, em `fib_paint` e `disk`.
 //!
 //! - **Estrela:** o mouse nela para a galáxia e puxa os fios até quem joga junto; clique segura os
 //!   fios; arrastar puxa e arremessa (no buraco negro, ela entra); duplo clique abre a ficha; rolar perto
 //!   dela vai até o sistema.
-//! - **Nome de um braço:** o mouse acende o elemento; clique o deixa aceso, outro clique apaga.
 //! - **Buraco negro:** segurar puxa a galáxia; rolar em cima atravessa até as constelações; clique
 //!   num ponto do disco devolve; duplo clique devolve todas; um clique abre os minijogos.
 //! - **Vazio:** arrastar gira e inclina; duplo clique enquadra.
+//!
+//! As camadas do céu mandam aqui também: Órbitas liga, para e acelera o giro da galáxia, e sem Buraco
+//! negro o centro é só o bojo, que não puxa nem guarda ninguém.
 //!
 //! O disco é o mesmo das constelações: quem está nele lá está aqui, e vice-versa. Enquanto a Galáxia
 //! entra ou sai, o quadro das constelações é desenhado por baixo dela (ver `Under`).
@@ -15,7 +17,7 @@
 //! Quem pesa, e portanto quem fica perto do centro, é escolha da lente (`lens::weigh`).
 
 use super::fib::{Event, Fib, Stage};
-use super::fib_paint::{self as paint, Arm, Body, Name, Shot, Spot};
+use super::fib_paint::{self as paint, Body, Name, Shot, Spot};
 use super::footer::GalaxyOver;
 use super::*;
 
@@ -31,13 +33,11 @@ enum Over {
     Star(usize),
     /// Uma estrela no disco do buraco negro.
     Dot(usize),
-    /// O nome de um braço.
-    Arm(usize),
     Hole,
     Void,
 }
 
-/// Os corpos que estão nos braços e de onde vieram: outra biblioteca, outra lente ou outro dado da conta
+/// Os corpos que estão na galáxia e de onde vieram: outra biblioteca, outra lente ou outro dado da conta
 /// refaz a conta.
 struct Kept {
     graph: Arc<Synergy>,
@@ -56,25 +56,14 @@ pub(super) struct Hand {
     held: bool,
     /// Quanto cada nome está à vista, e se ele fica em cima do retrato.
     names: HashMap<u32, (f32, bool)>,
-    /// O nome de cada braço, na ordem de `Fib::arms`, e quanto cada um está aceso.
-    tags: Vec<paint::Tag>,
-    lit: Vec<f32>,
-    /// O elemento escolhido pelo nome do braço (posição na biblioteca).
-    pub pin: Option<usize>,
+    /// Quanto a galáxia recua para dar lugar a quem está em foco (0–1).
+    dim: f32,
     /// De quem saem os fios de luz e quanto eles já cresceram.
     thread: (Option<u32>, f32),
     kept: Option<Arc<Kept>>,
     /// Até quando a roda ainda é a do mergulho: ao sair do outro lado, o resto da rolagem não vira
     /// zoom nas constelações. Só uma pausa devolve a roda ao céu.
     through: f64,
-}
-
-#[cfg(test)]
-impl Hand {
-    /// A linha em que o nome de cada braço está escrito (vazia = fora da vista).
-    pub fn names_of_arms(&self) -> Vec<Vec<Pos2>> {
-        self.tags.iter().map(|t| t.line.clone()).collect()
-    }
 }
 
 /// Um quadro do Céu: as constelações, a Galáxia ou a passagem entre as duas.
@@ -87,6 +76,9 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
     let panel = (area.right() - plot.right() - 56.0).max(0.0);
     let quad = if compact { plot } else { Rect::from_min_max(pos2(plot.left() - 38.0, plot.top() - 8.0), pos2(plot.right() + (38.0 - panel).max(0.0), area.bottom() - 44.0)) };
     st.fib.small = compact;
+    // As constelações leem a mesma velocidade: só uma das duas telas anima a troca por vez.
+    st.fib.drive = if !st.in_galaxy() { st.fib.drive } else if st.on(Layer::Orbits) { canvas::orbit_pace(&ctx, st) } else { 0.0 };
+    st.fib.shut = !st.on(Layer::BlackHole);
     st.fib.frame(quad);
     st.fib.core = depth::foot(plot.center() + st.pan, plot.center(), st.depth.tilt, plot.height() * 1.4);
     if let Some(id) = super::undo_take::<u32>(&ctx, UNDO) {
@@ -109,11 +101,11 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
         return canvas(ui, cx, lib, st, area, plot, matches);
     }
     let on = matches!(st.fib.stage, Stage::In(..) | Stage::On);
-    st.gas.brew(&ctx, if reduced { 1.0 } else { dt });
+    st.disk.load(&ctx, compact, if reduced { 1.0 } else { dt });
     if on {
         if load(cx, lib, st, &fd) && st.fib.stage == Stage::On && !reduced {
             // Outra lente, outros pesos: a onda sai de quem está em foco (ou do buraco negro) e cada
-            // estrela viaja pelo braço até o lugar novo dela.
+            // estrela viaja até o lugar novo dela.
             let from = st.fib.focus.map_or(Vec2::ZERO, |i| st.fib.orbs[i].p);
             st.fib.wave(from, 40.0);
         }
@@ -137,7 +129,6 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
         st.fib.release();
         st.fib.hold = false;
         st.fib.hover = None;
-        st.fib.wait = false;
     }
     if on {
         go(lib, st, t);
@@ -200,10 +191,12 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
         }
     });
     let (alive, fog) = (k[Layer::Ambience as usize], k[Layer::Fog as usize]);
+    // Na entrada e na saída tudo passa por ele, com a camada ligada ou não.
+    let pit = st.on(Layer::BlackHole) || !settled;
+    let pit = if reduced { f32::from(pit) } else { ctx.animate_bool_with_time(egui::Id::unique("sky_galaxy_pit"), pit, 0.6) };
     let k = k.map(|w| w * w_on);
     let v = st.fib.view();
     let (spots, ports) = placed(&st.fib, &v, &st.cast);
-    let bend = |q: Pos2| ports.iter().fold(q, |q, (at, port)| cast::apart(q, *at, *port));
     let (hole, h) = paint::hole_at(&st.fib, &v, st.zoom);
     let (hover, focus) = (st.fib.hover, st.fib.focus);
     if let Some((id, i)) = st.cast.id().and_then(|id| Some((id, st.fib.index(id)?))) {
@@ -214,11 +207,6 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
     let searching = !st.query.trim().is_empty();
     let mine = st.on(Layer::Mine);
     let ease = if reduced { 1.0 } else { 1.0 - (-dt * 10.0).exp() };
-    // O braço em destaque: o que está sob o mouse ou o escolhido.
-    let hot = match over {
-        Over::Arm(a) => Some(a),
-        _ => st.fib_hand.pin.and_then(|el| st.fib.arms.iter().position(|x| *x == el)),
-    };
     let who = hover.or(focus);
     for i in 0..bodies.len() {
         let id = st.fib.orbs[i].m.id;
@@ -226,8 +214,6 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
             0.14
         } else if let Some(h) = hover.filter(|h| *h != i) {
             if st.fib.tie(h, i) > 0 { 1.0 } else { 0.3 }
-        } else if let (Some(a), None) = (hot, hover) {
-            if st.fib.arm(i) == Some(a) || st.fib.orbs[i].eaten { 1.0 } else { 0.2 }
         } else if let Some(f) = focus.filter(|f| *f != i && hover != Some(i)) {
             if st.fib.tie(f, i) > 0 || st.fib.orbs[i].eaten { 1.0 } else { 0.3 }
         } else {
@@ -245,26 +231,9 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
             b.alpha *= handoff::star(&ctx, id, spots[i].at, b.color);
         }
     }
-    // O gás segue a mesma pergunta: o braço em destaque clareia, e com alguém em foco todos recuam.
-    let own = who.and_then(|i| st.fib.arm(i));
-    st.fib_hand.lit.resize(st.fib.arms.len(), 1.0);
-    let count: Vec<usize> = (0..st.fib.arms.len()).map(|a| st.fib.crew(a).count()).collect();
-    for (a, w) in st.fib_hand.lit.iter_mut().enumerate() {
-        let to = match (hot.filter(|_| hover.is_none()), who) {
-            _ if count[a] == 0 => 0.0,
-            (Some(h), _) => if h == a { 1.4 } else { 0.22 },
-            (None, Some(_)) => if own == Some(a) { 0.7 } else { 0.38 },
-            _ if searching => 0.4,
-            _ => 1.0,
-        };
-        *w += (to - *w) * ease * 0.6_f32.max(f32::from(reduced));
-    }
-    let lit = st.fib_hand.lit.clone();
-    let arms: Vec<Arm> = st.fib.arms.iter().enumerate().filter_map(|(a, el)| lib.elements.get(*el).map(|el| Arm { el, color: element_color(&el.key), count: count[a], lit: lit[a], hot: hot == Some(a) })).collect();
-    if arms.len() != st.fib.arms.len() {
-        st.fib.fade(true);
-        return out;
-    }
+    // A galáxia recua um pouco para os fios e os nomes aparecerem, devagar: passar o mouse não pisca.
+    let dim = if focus.is_some() || searching { 0.5 } else if hover.is_some() { 0.3 } else { 0.0 };
+    st.fib_hand.dim += (dim - st.fib_hand.dim) * ease * 0.5_f32.max(f32::from(reduced));
     // Os fios de luz: crescem ao escolher alguém e, sem ninguém, se recolhem.
     let to = who.filter(|_| settled && st.fib.grab.is_none()).map(|i| st.fib.orbs[i].m.id);
     let (from, k_thread) = &mut st.fib_hand.thread;
@@ -293,11 +262,11 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
         }
     }
     {
-        let sh = Shot { p: &p, rect: area, f: &st.fib, v, spots: &spots, bodies: &bodies, arms: &arms, hole, h, alive, sys, bend: &bend };
+        let sh = Shot { p: &p, rect: area, f: &st.fib, v, spots: &spots, bodies: &bodies, hole, h, alive, sys };
         sh.night();
-        let gas = sh.gas();
-        st.gas.paint(&p, &st.fib, &v, &arms.iter().map(|a| (a.color, a.lit * gas)).collect::<Vec<_>>());
-        sh.disc();
+        let shine = sh.shine() * (1.0 - st.fib_hand.dim);
+        st.disk.paint(&p, area, &st.fib, &v, shine);
+        sh.bulge(shine);
         sh.waves();
         if settled {
             feats::under(&p, ui, cx, lib, &mut st.feats, &fd, &scene);
@@ -310,7 +279,7 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
         }
         sh.glows();
         sh.stars(&ctx, cx.store, false, st.sel);
-        sh.black_hole();
+        sh.black_hole(pit);
         sh.stars(&ctx, cx.store, true, st.sel);
         let favs = k[Layer::Favorites as usize] * (1.0 - sys);
         for i in (0..spots.len()).filter(|i| favs > 0.02 && spots[*i].r > 5.0 && st.fib.orbs[*i].live() && cx.favorites.contains(&st.fib.orbs[*i].m.id)) {
@@ -327,13 +296,6 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
                 None => st.ripple = None,
             }
         }
-        // De perto, o nome do braço já ficou para trás.
-        if on && zoom < 3.0 {
-            let ports: Vec<Rect> = ports.iter().map(|(at, x)| Rect::from_center_size(*at, Vec2::splat(2.0 * x.r))).collect();
-            sh.arm_names(ui, cx.store, &mut st.fib_hand.tags, &[&st.blocked[..], &ports].concat(), if reduced { 1.0 } else { dt });
-        } else {
-            st.fib_hand.tags.clear();
-        }
         if settled {
             feats::over(&p, ui, lib, &mut st.feats, &fd, &scene);
             for i in fresh.iter().filter_map(|id| st.fib.index(*id)).filter(|i| st.fib.orbs[*i].live() && spots[*i].r > 5.0 && sys < 0.1) {
@@ -343,8 +305,7 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
             taken.push(sh.hole_name());
             // Atrás da pessoa que sai do aro, nome nenhum.
             taken.extend(ports.iter().map(|(at, x)| Rect::from_min_max(*at - vec2(x.r, x.r * 1.7), *at + Vec2::splat(x.r))));
-            taken.extend(st.fib_hand.tags.iter().flat_map(|x| x.line.iter().step_by(8)).map(|q| Rect::from_center_size(*q, Vec2::splat(18.0))));
-            paint::names(&sh, &names(st, matches, searching, why, hot),&mut st.fib_hand.names, taken, if reduced { 1.0 } else { dt });
+            paint::names(&sh, &names(st, matches, searching, why), &mut st.fib_hand.names, taken, if reduced { 1.0 } else { dt });
             if let Some(i) = hover.filter(|_| st.fib.grab.is_none()).or(match over {
                 Over::Dot(i) => Some(i),
                 _ => None,
@@ -355,7 +316,7 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
                 star_card(&p, area, spots[i].at, spots[i].r, loc(&bodies[i].r.name), bodies[i].color, &lines, last);
             }
             if let (Some((i, hand)), Some(q)) = (st.fib.grab, ui.input(|i| i.pointer.interact_pos())) {
-                if hand.length() < fib::HOLE_R * 1.4 {
+                if hand.length() < fib::HOLE_R * 1.4 && !st.fib.shut {
                     hand_note(&p, q, format!("Solte: {} entra no buraco negro", loc(&bodies[i].r.name)), HOLE);
                 }
             }
@@ -366,20 +327,18 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
     }
     if on && st.sys.w < 0.5 {
         let by = st.fib_hand.kept.clone();
-        let arm = hot.filter(|_| hover.is_none()).map(|a| arm_line(&st.fib, &bodies, loc(&arms[a].el.name), a, compact));
-        let mean = arm.as_deref().unwrap_or_else(|| by.as_ref().map_or("", |x| lens::arms_mean(&x.by, x.graph.by_guides, compact)));
+        let mean = by.as_ref().map_or("", |x| lens::seats_mean(&x.by, x.graph.by_guides, compact));
         let items = by.as_ref().is_some_and(|x| x.by.by_items);
-        let who = who.filter(|_| arm.is_none()).map(|f| (loc(&bodies[f].r.name), st.fib.partners(f).next().is_some(), items));
+        let who = who.map(|f| (loc(&bodies[f].r.name), st.fib.partners(f).next().is_some(), items));
         let on = match over {
             Over::Star(_) => GalaxyOver::Star,
-            Over::Arm(_) => GalaxyOver::Arm,
             Over::Hole => GalaxyOver::Hole,
             _ => GalaxyOver::Void,
         };
         galaxy_footer(ui, &p, st, area, on, t, mean, who);
     }
 
-    // --- A estrela cadente, a mesma das constelações; só cai em quem está nos braços ---
+    // --- A estrela cadente, a mesma das constelações; só cai em quem está em cena ---
     if settled && st.fib.zoom() < 1.6 && st.fib.grab.is_none() {
         let stars: Vec<Star> = bodies.iter().zip(&spots).map(|(b, s)| Star { r: b.r, tl: Pos2::ZERO, syn: Pos2::ZERO, el: Pos2::ZERO, size: s.r, color: b.color, here: 1.0, delay: 0.0 }).collect();
         let at: Vec<Pos2> = st.fib.orbs.iter().zip(&spots).map(|(o, s)| if o.live() { s.at } else { Pos2::new(-1e4, -1e4) }).collect();
@@ -465,12 +424,16 @@ fn load(cx: &Ctx, lib: &Library, st: &mut SkyState, fd: &Arc<feats::Data>) -> bo
     let moved = was.is_some_and(|k| k.by != by);
     st.fib.load(&by.masses, &by.ties);
     // Os lugares na lista mudaram: o que a mão apontava não vale mais.
-    st.fib_hand = Hand { kept: Some(Arc::new(Kept { graph, data: fd.clone(), lens: st.lens, by })), names: std::mem::take(&mut st.fib_hand.names), pin: st.fib_hand.pin, thread: st.fib_hand.thread, through: st.fib_hand.through, ..Default::default() };
+    st.fib_hand = Hand { kept: Some(Arc::new(Kept { graph, data: fd.clone(), lens: st.lens, by })), names: std::mem::take(&mut st.fib_hand.names), dim: st.fib_hand.dim, thread: st.fib_hand.thread, through: st.fib_hand.through, ..Default::default() };
     moved
 }
 
-/// Quem está no buraco negro: as que entraram sozinhas e as constelações inteiras.
+/// Quem está no buraco negro: as que entraram sozinhas e as constelações inteiras. Com a camada dele
+/// desligada, todas aparecem no lugar delas, como nas constelações.
 fn eaten(st: &SkyState) -> Vec<u32> {
+    if st.fib.shut {
+        return vec![];
+    }
     let mut ids = st.swallowed.clone();
     if let Some(g) = &st.graph {
         ids.extend(g.groups.iter().filter(|x| st.eaten.contains(&x.2)).flat_map(|x| x.1.iter().copied()));
@@ -486,7 +449,7 @@ fn sift(lib: &Library, st: &mut SkyState) {
     st.fib.sift(off, |id| eaten.contains(&id));
 }
 
-/// Devolve uma estrela ao braço dela. Se ela entrou com a constelação, as outras continuam no disco.
+/// Devolve uma estrela ao lugar dela. Se ela entrou com a constelação, as outras continuam no disco.
 fn free_one(st: &mut SkyState, id: u32) {
     let set = st.graph.as_ref().and_then(|g| g.groups.iter().find(|x| x.1.contains(&id) && st.eaten.contains(&x.2)).cloned());
     if let Some((_, members, name)) = set {
@@ -545,19 +508,18 @@ fn leave(st: &mut SkyState, reduced: bool) {
 
 /// O que está em `q`. `wide` = folga em volta de cada alvo (maior no toque); `deep` = o sistema de
 /// uma estrela cobre a tela, e nada atrás dele responde.
-#[allow(clippy::too_many_arguments)]
-fn pick(f: &Fib, spots: &[Spot], tags: &[paint::Tag], hole: Pos2, h: f32, q: Pos2, wide: f32, deep: bool) -> Over {
+fn pick(f: &Fib, spots: &[Spot], hole: Pos2, h: f32, q: Pos2, wide: f32, deep: bool) -> Over {
     if deep {
         return Over::Void;
     }
     let gap = |i: usize| spots[i].at.distance(q) - spots[i].r;
-    let behind = |i: usize| !spots[i].front && spots[i].at.distance(hole) < h;
+    let behind = |i: usize| !f.shut && !spots[i].front && spots[i].at.distance(hole) < h;
     let star = (0..spots.len()).filter(|i| !f.orbs[*i].off && f.orbs[*i].alpha > 0.3 && f.orbs[*i].lit > 0.1 && !behind(*i) && gap(*i) < wide).min_by(|a, b| gap(*a).total_cmp(&gap(*b)));
     match star {
         Some(i) if f.orbs[i].eaten => Over::Dot(i),
         Some(i) => Over::Star(i),
-        None if hole.distance(q) < h * 1.3 + wide * 0.5 => Over::Hole,
-        None => tags.iter().position(|x| x.line.iter().any(|p| p.distance(q) < 9.0 + wide * 0.5)).map_or(Over::Void, Over::Arm),
+        None if !f.shut && hole.distance(q) < h * 1.3 + wide * 0.5 => Over::Hole,
+        None => Over::Void,
     }
 }
 
@@ -577,11 +539,11 @@ fn hands(ui: &egui::Ui, st: &mut SkyState, resp: &egui::Response, area: Rect, pt
     }
     if pressed {
         let q = origin.or(at).filter(|q| area.contains(*q));
-        st.fib_hand.press = q.map(|q| own(st, q).unwrap_or_else(|| pick(&st.fib, &spots, &st.fib_hand.tags, hole, h, q, wide, deep)));
+        st.fib_hand.press = q.map(|q| own(st, q).unwrap_or_else(|| pick(&st.fib, &spots, hole, h, q, wide, deep)));
         st.fib_hand.held = false;
     }
     let press = st.fib_hand.press;
-    let over = ptr.map_or(Over::Void, |q| own(st, q).unwrap_or_else(|| pick(&st.fib, &spots, &st.fib_hand.tags, hole, h, q, wide, deep)));
+    let over = ptr.map_or(Over::Void, |q| own(st, q).unwrap_or_else(|| pick(&st.fib, &spots, hole, h, q, wide, deep)));
     let lasso = shift || !st.feats.lasso.is_empty();
 
     // Estrela na mão: vale a que estava ali quando o botão desceu.
@@ -605,7 +567,7 @@ fn hands(ui: &egui::Ui, st: &mut SkyState, resp: &egui::Response, area: Rect, pt
     st.fib_hand.held |= hold;
 
     // Girar: o vazio com o botão da esquerda, qualquer lugar com os outros.
-    let void = matches!(press, Some(Over::Void | Over::Dot(_) | Over::Arm(_)));
+    let void = matches!(press, Some(Over::Void | Over::Dot(_)));
     let turning = !lasso && pinch.is_none() && (void && resp.dragged_by(egui::PointerButton::Primary) || resp.dragged_by(egui::PointerButton::Secondary) || resp.dragged_by(egui::PointerButton::Middle));
     if turning {
         st.fib.turn(resp.drag_delta());
@@ -617,8 +579,6 @@ fn hands(ui: &egui::Ui, st: &mut SkyState, resp: &egui::Response, area: Rect, pt
         Over::Star(i) if st.fib.grab.is_none() && !turning && !lasso => Some(i),
         _ => None,
     };
-
-    st.fib.wait = matches!(over, Over::Arm(_)) && !turning;
 
     // Roda e pinça. Em cima do buraco negro a roda mergulha; perto de uma estrela, vai até ela.
     let zoom = if (zd - 1.0).abs() > 1e-4 && !cmd { Some((zd, pinch.or(ptr))) } else { ptr.filter(|_| dy != 0.0 && !cmd).map(|q| (1.0 + dy * 0.0022, Some(q))) };
@@ -647,7 +607,7 @@ fn hands(ui: &egui::Ui, st: &mut SkyState, resp: &egui::Response, area: Rect, pt
     over
 }
 
-/// Setas: de estrela em estrela pelo peso (← →) ou pelo braço (↑ para o centro, ↓ para a ponta). No sistema, são dele.
+/// Setas: de estrela em estrela pelo peso, entre todas (← →) ou no mesmo elemento (↑ mais, ↓ menos). No sistema, são dele.
 fn keys(ui: &egui::Ui, cx: &mut Ctx, st: &mut SkyState, t: f64) {
     if let Some(id) = system::keys(ui, &mut st.sys, cx.store) {
         open_sheet(st, cx, id, t);
@@ -657,7 +617,7 @@ fn keys(ui: &egui::Ui, cx: &mut Ctx, st: &mut SkyState, t: f64) {
         let arrows = [(egui::Key::ArrowLeft, -1, 0), (egui::Key::ArrowRight, 1, 0), (egui::Key::ArrowUp, 0, -1), (egui::Key::ArrowDown, 0, 1)];
         arrows.into_iter().find(|a| i.consume_key(egui::Modifiers::NONE, a.0))
     });
-    if let Some(to) = step.and_then(|(_, rank, along)| st.fib.step(id, rank, along)) {
+    if let Some(to) = step.and_then(|(_, rank, kin)| st.fib.step(id, rank, kin)) {
         st.select(Some(to), t);
     }
 }
@@ -707,7 +667,7 @@ fn clicks(ui: &egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, resp: &
             }
             Over::Void if st.sys.w > 0.0 => {}
             Over::Void => st.fib.settle(),
-            Over::Dot(_) | Over::Arm(_) => {}
+            Over::Dot(_) => {}
         }
     } else if resp.clicked() {
         match press {
@@ -728,39 +688,16 @@ fn clicks(ui: &egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut SkyState, resp: &
             Over::Dot(i) => free_one(st, id(i)),
             Over::Hole => st.hole_click = Some((t, hole)),
             Over::Void if st.sys.w > 0.0 => st.sys.pick = None,
-            Over::Void => {
-                st.fib_hand.pin = None;
-                st.select(None, t);
-            }
-            // Aceso: o elemento inteiro com nome, e a frase do rodapé sobre ele.
-            Over::Arm(a) => {
-                let el = st.fib.arms.get(a).copied();
-                st.select(None, t);
-                st.fib_hand.pin = el.filter(|_| st.fib_hand.pin != el);
-            }
+            Over::Void => st.select(None, t),
         }
     }
 }
 
 // --- Palavras ---
 
-/// Quem o braço em destaque leva, do centro para a ponta, para a linha do rodapé.
-fn arm_line(f: &Fib, bodies: &[Body], el: &str, arm: usize, compact: bool) -> String {
-    let crew: Vec<&str> = f.crew(arm).map(|i| loc(&bodies[i].r.name)).collect();
-    let n = super::plural(crew.len(), "Resonator", "Resonators");
-    match &crew[..] {
-        [] => format!("{el}: ninguém nos braços agora"),
-        [one] => format!("{el}: só {one}"),
-        _ if compact => format!("{el}: {n}"),
-        [a, b] => format!("{el}: {a} e {b}"),
-        [a, b, c, ..] => format!("{el}: {n}. Mais perto do centro: {a}, {b} e {c}"),
-    }
-}
-
-/// Quem leva nome: a estrela em foco e quem mais joga com ela; na busca, os achados; com um braço em
-/// destaque, ele inteiro; em repouso, quem mais pesa e o primeiro de cada braço. Quem está no aro aberto
-/// já tem o nome na legenda dele.
-fn names(st: &SkyState, matches: &[u32], searching: bool, why: &str, arm: Option<usize>) -> Vec<Name> {
+/// Quem leva nome: a estrela em foco e quem mais joga com ela; na busca, os achados; em repouso, quem
+/// mais pesa. Quem está no aro aberto já tem o nome na legenda dele.
+fn names(st: &SkyState, matches: &[u32], searching: bool, why: &str) -> Vec<Name> {
     let f = &st.fib;
     let (one, many) = if st.fib_hand.kept.as_ref().is_some_and(|k| k.by.by_items) { ("material", "materiais") } else { ("guia", "guias") };
     let mut out: Vec<Name> = vec![];
@@ -784,13 +721,8 @@ fn names(st: &SkyState, matches: &[u32], searching: bool, why: &str, arm: Option
         for i in matches.iter().take(16).filter_map(|id| f.index(*id)) {
             put(i, String::new(), FAINT, false);
         }
-    } else if let (Some(a), None) = (arm, f.hover) {
-        for i in f.crew(a) {
-            put(i, String::new(), FAINT, false);
-        }
     } else if f.focus.or(f.hover).is_none() {
-        let top = (0..f.orbs.len()).filter(|i| f.orbs[*i].live()).take(if f.small { 3 } else { 5 });
-        for i in top.chain((0..f.arms.len()).filter_map(|a| f.crew(a).next())) {
+        for i in (0..f.orbs.len()).filter(|i| f.orbs[*i].live()).take(if f.small { 3 } else { 8 }) {
             put(i, String::new(), FAINT, false);
         }
     }
@@ -829,7 +761,7 @@ fn hole_tip(ui: &egui::Ui, lib: &Library, st: &SkyState, hole: Pos2, h: f32, red
     resp.on_hover_ui(|ui| {
         super::tip_title(ui, "Buraco negro", Some(&format!("{} no disco", inside.len())));
         let list = match inside.len() {
-            0 => "Os braços da galáxia saem dele. Nenhuma estrela no disco agora.".to_string(),
+            0 => "A galáxia inteira gira em volta dele. Nenhuma estrela no disco agora.".to_string(),
             n if n > 8 => format!("No disco: {} e mais {}.", inside[..8].join(", "), n - 8),
             _ => format!("No disco: {}.", inside.join(", ")),
         };

@@ -13,6 +13,8 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
   - "Reduzir movimento" deixa a cena parada.
 
 ### Mudado
+- **Galáxia do Céu refeita:** agora é uma galáxia espiral de verdade, com miolo quente, braços azuis, faixas de poeira e milhares de estrelas. Os Resonators ficam dentro dela, cada um a um ângulo de Fibonacci do anterior, sem amontoar. Quem mais pesa na lente fica maior e mais perto do centro. Saíram os braços por elemento e os nomes deles.
+- **Giro do céu:** um controle só, com parar, 1×, 2× e 4×, no painel Camadas e no menu do Céu. Ele e a camada Órbitas valem também na Galáxia, e a camada Buraco negro também: sem ela, aparece o miolo da galáxia, e quem estava lá dentro volta ao lugar.
 - **Rolagem da ficha:** o cabeçalho recolhe até uma faixa em que a cena continua, com o rosto à vista, o nome e a seção em que você está. Abaixo dela o fundo é liso, para ler bem.
 - **Da grade para a ficha:** a tela escurece e a nova acende, na ida e na volta. A arte não voa mais do card.
 - **Do Céu para a ficha:** a página abre a partir da estrela, e a volta fecha nela. De dentro do sistema de alguém, a cena é a mesma nas duas telas e só a câmera anda; o ícone não voa mais.

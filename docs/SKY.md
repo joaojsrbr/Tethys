@@ -4,7 +4,7 @@ O Início do app (`crates/tethys-app/src/views/sky.rs`, com os módulos em `view
 
 ## Arranjos (teclas 1–4)
 
-- **Céu**: o arranjo de sinergia, em dois desenhos. Em **constelações**, quem anda junto nos guias fica perto. Na **Galáxia** (tecla O), todos ficam em volta do buraco negro, um braço por elemento (seção abaixo).
+- **Céu**: o arranjo de sinergia, em dois desenhos. Em **constelações**, quem anda junto nos guias fica perto. Na **Galáxia** (tecla O), todos ficam dentro de uma galáxia espiral, em volta do buraco negro (seção abaixo).
 - **Linha do tempo**: uma faixa por elemento, com as estrelas na ordem da fonte, que aproxima o lançamento.
 - **Elementos**: um aglomerado por elemento, em espiral do primeiro (centro) ao mais recente (borda), com a nebulosa dele atrás.
 - **Convocações** (`summit.rs`): cada 5★ que você tirou sobe do chão, na ordem em que veio.
@@ -37,6 +37,7 @@ Na Galáxia, a lente também decide quem fica perto do centro.
 **As camadas** continuam todas no painel ao lado das lentes, e a sua troca vale por cima do conjunto (`flips`). Ligar o céu parado, por exemplo, sobrevive à troca de lente. As escolhas ficam salvas entre sessões (`SkyPrefs`), e as preferências antigas são convertidas ao abrir.
 
 - **Do céu:** Céu vivo, Buraco negro e Órbitas. Constelações não está no painel: ela se escolhe no seletor "Constelações · Galáxia", e só ali.
+- **Giro do céu** (`hud::orbit_seg`): parar, 1×, 2× e 4×, no painel e no menu. Parar é desligar Órbitas; escolher uma velocidade liga. Vale nas constelações e na Galáxia.
 - **De todos:** Sinergia, Banners, Em alta, Névoa, Meteoros, Favoritos e Meus times.
 - **De quem está em foco:** Equipe, Outros times, Armas, Mesma build, Farm em comum e Cinturão.
 
@@ -138,7 +139,7 @@ Cada um fica num arquivo em `views/sky/`. Tudo sai de dados reais: guias, roster
 | Recurso | Arquivo · atalho | O que faz |
 |---|---|---|
 | Astrolábio | `astrolabe.rs` · A | Os parceiros da estrela em foco voam até um anel em volta dela. Os dois escolhidos descem ao anel de dentro (trio em luz), e o arco mede a afinidade contra o melhor trio. "Salvar em Equipes" cria o time; ao fechar, as estrelas voltam |
-| Galáxia | `fib.rs`, `gas.rs`, `fib_view.rs`, `fib_paint.rs` · O | O outro desenho do Céu: um braço por elemento em volta do buraco negro, por peso (seção abaixo) |
+| Galáxia | `fib.rs`, `disk.rs`, `fib_view.rs`, `fib_paint.rs` · O | O outro desenho do Céu: todos numa galáxia espiral, por peso, a um ângulo de Fibonacci do anterior (seção abaixo) |
 | Gravidade das constelações | `gravity.rs` | Cada constelação é um corpo só. Arrastar uma estrela leva a constelação inteira: o puxão corre pelas linhas e a figura nunca se deforma mais de 8%. Quanto mais estrelas, mais pesada. As vizinhas abrem caminho inteiras, e quem joga junto se inclina na direção dela. Com Ctrl, vai só a estrela. Novatos caem do alto. Parado, nada roda |
 | Máquina do tempo | `chrono.rs` · P | Uma régua embaixo do céu leva tudo para uma data (seção abaixo). O `meta.rs` virou fonte dela: um retrato por sync (`sky_meta_hist`), sem régua própria |
 | Descanso | `rest.rs` · C | O céu sem controles, indo de pessoa em pessoa (seção abaixo) |
@@ -190,7 +191,7 @@ O que se mexe sem você pedir, sempre por um motivo. Os motivos vêm de `cast::n
 - **Estrela cadente:** com o céu parado por 4 s (`STILL`) e nada aberto, cai em alguém à vista e escreve o motivo por 5,5 s. A próxima espera 12 s. Primeiro as novidades, depois a chegada mais recente e as estrelas-guia (na Galáxia não há guias, então elas ficam de fora).
 - **Uma vez só:** cada pessoa é contada uma vez por sessão, e quem você escolheu já conta como visto. Acabaram as notícias, o céu sossega.
 - **Na notícia:** com o mouse em cima ela espera; o clique abre o aro da pessoa.
-- **Nunca por cima de quem lê:** um braço da Galáxia aceso cala as notícias. Noutra data e em Convocações não há nenhuma.
+- **Nunca por cima de quem lê:** noutra data e em Convocações não há nenhuma.
 
 ## As três alturas (`heights.rs`)
 
@@ -288,31 +289,30 @@ Quem está em cena mora na própria estrela: o aro dela se abre com o mesmo retr
 
 A meta do `canvas` é 1,5 ms.
 
-## Galáxia (`fib.rs`, `gas.rs`, `fib_view.rs`, `fib_paint.rs`)
+## Galáxia (`fib.rs`, `disk.rs`, `gpu/stars.rs`, `fib_view.rs`, `fib_paint.rs`)
 
-O segundo desenho do Céu: seletor "Constelações · Galáxia" ao lado das lentes, ou tecla O. A escolha fica salva (`galaxy`) e vale só no Céu. As partes não se misturam: `fib.rs` faz a conta (braços, gravidade, ondas, câmera) e não sabe desenhar; `gas.rs` faz a nuvem dos braços; `fib_paint.rs` só desenha; `fib_view.rs` liga os gestos, a entrada, a saída e o resto do app.
+O segundo desenho do Céu: seletor "Constelações · Galáxia" ao lado das lentes, ou tecla O. A escolha fica salva (`galaxy`) e vale só no Céu. As partes não se misturam: `fib.rs` faz a conta (lugares, gravidade, ondas, câmera) e não sabe desenhar; `disk.rs` pinta a galáxia; `fib_paint.rs` desenha o que está nela; `fib_view.rs` liga os gestos, a entrada, a saída e o resto do app.
 
-- **Braços:** um por elemento, todos na mesma curva, a espiral áurea (cresce φ a cada quarto de volta). O nome do elemento e quantos há nele vão escritos na curva.
+- **A galáxia:** uma imagem nossa (`assets/sky/galaxia.webp`), com os braços na espiral áurea. O shader que a desenha está ao lado (`galaxia.html`). No app ela é uma malha em anéis deitada no plano, então se curva com as ondas, encolhe com o puxão e se desenrola na entrada.
+- **As estrelas:** 16 mil pontos na placa de vídeo (6 mil no celular), com altura e a cor do lugar da imagem em que estão. Sem GPU, fica só a imagem.
+- **Lugares:** cada Resonator fica a um ângulo áureo do anterior, do centro para a borda, com a área dividida pelo tamanho dos retratos (`seats`). Quem entra no buraco negro ou sai pelo filtro deixa o lugar vazio, e ninguém anda.
 - **Peso:** o da lente. Em Times, os guias oficiais com time de cada Resonator; empate por raridade e depois lançamento. Quanto mais peso, mais perto do centro e maior o retrato. Sem guias na biblioteca, vale raridade e lançamento, e o rodapé diz qual está valendo.
-- **O trilho manda:** cada estrela tem um lugar no braço, e a gravidade só mexe no desvio em volta dele.
+- **O trilho manda:** cada estrela tem um lugar, e a gravidade só mexe no desvio em volta dele.
 - **Em foco, ninguém sai do lugar.** Fios de luz ligam a escolhida a quem joga com ela (`Synergy.edges`), mais grossos quanto mais guias em comum; os principais mostram "N guias". Com o mouse em cima, os fios já aparecem.
-- **Um braço aceso:** o mouse no nome acende o elemento, com todos os nomes dele; o clique fixa (`Hand.pin`), e outro clique, escolher alguém ou Esc solta.
-- **Gás:** uma imagem em tons de cinza, sorteada uma vez, algumas linhas por quadro. Cada braço é uma fita de malha com a cor do elemento, então o gás se curva com as ondas e encolhe com o puxão sem custar quase nada.
-- **Giro:** a galáxia inteira, uma volta a cada 15 minutos (`TOUR`). Ela espera com o mouse em alguém ou no nome de um braço.
+- **Giro:** a galáxia inteira, uma volta a cada 10 minutos a 1× (`TOUR`). A camada Órbitas e a velocidade mandam nele (`Fib::drive`). Ela espera com o mouse em alguém.
 - **Câmera:** em perspectiva, em repouso a 52°. De carona numa estrela, ela anda **presa** a ela, e só a diferença na troca vira viagem. Uma mola perseguindo a estrela a perdia de vista no zoom de perto. As distâncias ficam no plano da galáxia; a tela só entra na projeção (`View`).
 - **Gestos:** o alvo é decidido quando o botão desce, porque a galáxia gira e meio segundo depois já é outra estrela que está ali.
 
   | Alvo | Clique | Arrastar ou segurar | Roda | Duplo clique |
   |---|---|---|---|---|
   | Estrela | liga os fios de quem joga com ela | puxa e arremessa; no buraco negro, entra | aproxima; com ela escolhida, vai até o sistema dela | abre a ficha |
-  | Nome de um braço | fixa o elemento aceso | gira | zoom | — |
   | Buraco negro | minijogos | segurar puxa a galáxia | atravessa até as constelações | devolve todas |
   | Ponto do disco | devolve | gira | zoom | — |
   | Vazio | solta o foco | gira e inclina | zoom | enquadra |
 
 - **O disco é o das constelações:** `swallowed` (uma estrela) e `eaten` (a constelação inteira). Devolver uma estrela de uma constelação engolida deixa as outras no disco.
 - **Entrada e saída:** o quadro das constelações é desenhado por baixo enquanto a noite da Galáxia não cobre tudo (`Under`). A entrada inteira toca uma vez por dia (`galaxy_day`). Na volta, a câmera e as constelações estão como estavam.
-- **Camadas:** Céu vivo, Meteoros, Banners, Névoa, Em alta, Favoritos e Meus times. As outras repetiriam em linhas o que a posição já diz.
+- **Camadas:** Órbitas, Buraco negro, Céu vivo, Meteoros, Banners, Névoa, Em alta, Favoritos e Meus times. Sem Buraco negro (`Fib::shut`), ele não puxa nem guarda ninguém, e o centro é o miolo da galáxia. As outras repetiriam em linhas o que a posição já diz.
 - **Reduzir movimento:** sem entrada, órbita, ondas ou mergulho. Clicar e arrastar continuam valendo.
 - **Celular:** câmera de cima, com rosto só nos 14 de mais peso (`SMALL_FACES`) até você aproximar.
 

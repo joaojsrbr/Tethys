@@ -116,10 +116,6 @@ pub(super) fn update(ui: &egui::Ui, cx: &Ctx, lib: &Library, st: &mut SkyState, 
             st.news.hush(now);
         }
     }
-    // Um braço da Galáxia aceso é alguém lendo: nenhuma notícia cai por cima dele.
-    if st.in_galaxy() && (st.fib.wait || st.fib_hand.pin.is_some()) {
-        st.news.hush(now);
-    }
 }
 
 /// Poeira com paralaxe; com o Céu vivo, um terço dela cintila, cada grão no seu ritmo.

@@ -92,8 +92,6 @@ fn faded(ui: &egui::Ui, p: &egui::Painter) -> egui::Painter {
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum GalaxyOver {
     Star,
-    /// O nome de um braço.
-    Arm,
     Hole,
     Void,
 }
@@ -109,8 +107,6 @@ pub(super) fn galaxy_footer(ui: &mut egui::Ui, p: &egui::Painter, st: &mut SkySt
         vec![("pinça", "zoom"), ("arraste", "gira"), ("toque duplo", "abre a ficha")]
     } else if over == GalaxyOver::Star {
         vec![("clique", "quem joga junto"), ("arraste", "arremessa"), ("duplo clique", "abre a ficha")]
-    } else if over == GalaxyOver::Arm {
-        vec![("clique", "deixa o braço aceso")]
     } else if over == GalaxyOver::Hole && calm {
         vec![("clique", "minijogos"), ("duplo clique", "devolve todas")]
     } else if over == GalaxyOver::Hole {
@@ -122,7 +118,7 @@ pub(super) fn galaxy_footer(ui: &mut egui::Ui, p: &egui::Painter, st: &mut SkySt
             ("0", "enquadrar"),
             ("O", "constelações"),
             ("← →", "por peso"),
-            ("↑ ↓", "pelo braço"),
+            ("↑ ↓", "no elemento"),
             ("/", "busca"),
             ("L", "troca a lente"),
             ("V", "camadas"),

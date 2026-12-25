@@ -81,7 +81,7 @@ struct Dust {
 }
 
 /// Sorteio por número do grão: o mesmo grão dá sempre o mesmo valor (0–1).
-const RANDOM: &str = "
+pub(super) const RANDOM: &str = "
 uint mixed(uint v) { uint s = v * 747796405u + 2891336453u; uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u; return (w >> 22u) ^ w; }
 float rnd(uint n) { return float(mixed(n) >> 8u) / 16777216.0; }
 const float PI = 3.14159265;
@@ -209,10 +209,10 @@ impl Dust {
     }
 }
 
-unsafe fn one(gl: &glow::Context, p: glow::Program, name: &str, v: f32) {
+pub(super) unsafe fn one(gl: &glow::Context, p: glow::Program, name: &str, v: f32) {
     unsafe { gl.uniform_1_f32(gl.get_uniform_location(p, name).as_ref(), v) }
 }
 
-unsafe fn two(gl: &glow::Context, p: glow::Program, name: &str, v: Vec2) {
+pub(super) unsafe fn two(gl: &glow::Context, p: glow::Program, name: &str, v: Vec2) {
     unsafe { gl.uniform_2_f32(gl.get_uniform_location(p, name).as_ref(), v.x, v.y) }
 }

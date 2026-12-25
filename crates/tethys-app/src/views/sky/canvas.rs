@@ -2604,7 +2604,7 @@ impl Kin {
 }
 
 /// Velocidade do giro escolhida no menu; a troca acelera suave (sem tranco).
-fn orbit_pace(ctx: &egui::Context, st: &SkyState) -> f32 {
+pub(super) fn orbit_pace(ctx: &egui::Context, st: &SkyState) -> f32 {
     ctx.animate_value_with_time(egui::Id::unique("sky_orbit_speed"), ORBIT_SPEEDS[(st.orbit_speed as usize).min(ORBIT_SPEEDS.len() - 1)].0, 0.8)
 }
 

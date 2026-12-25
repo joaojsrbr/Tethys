@@ -22,7 +22,7 @@
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/media/ceu.webp" alt="A galáxia do Céu do Tethys, com um braço para cada elemento" width="100%">
+      <img src="docs/media/ceu.webp" alt="A galáxia espiral do Céu do Tethys, com os Resonators em volta do buraco negro" width="100%">
       <p><b>Ver quem joga com quem.</b> Cada Resonator é uma estrela, e as linhas vêm dos times dos guias. Dá para arrumar o céu por constelação, elemento, estreia ou pelas suas convocações.</p>
     </td>
     <td width="50%" valign="top">
