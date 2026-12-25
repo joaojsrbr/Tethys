@@ -6,6 +6,9 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ## [Não lançado]
 
+### Mudado
+- **O Céu abre em Constelações:** antes, quem deixava a Galáxia ligada caía nela ao abrir o app. A Galáxia continua no seletor do Céu e na tecla O.
+
 ## [0.4.0 · 2026-12-25] — Cenas vivas e a galáxia espiral
 
 ### Adicionado

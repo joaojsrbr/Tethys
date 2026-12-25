@@ -309,10 +309,8 @@ struct SkyPrefs {
     /// Constelações inteiras dentro do buraco negro (pelo nome).
     #[serde(default)]
     eaten_sets: Vec<String>,
-    /// No Céu: a Galáxia no lugar das constelações, e o dia (desde 1970) em que a entrada dela
-    /// tocou por extenso pela última vez.
-    #[serde(default)]
-    galaxy: bool,
+    /// O dia (desde 1970) em que a entrada da Galáxia tocou por extenso pela última vez. A Galáxia em
+    /// si não é guardada: o app sempre abre nas constelações.
     #[serde(default)]
     galaxy_day: u32,
     /// Visitas ao Céu (o protagonista muda entre empates) e o dia da última abertura por extenso.
@@ -342,7 +340,6 @@ impl SkyState {
             new_sync: self.new_sync,
             orbit_speed: self.orbit_speed,
             eaten_sets: self.eaten.clone(),
-            galaxy: self.galaxy,
             galaxy_day: self.galaxy_day,
             visit: self.cast.visit,
             cast_day: self.cast.day,
@@ -381,7 +378,6 @@ impl SkyState {
         self.new_sync = p.new_sync;
         self.orbit_speed = p.orbit_speed.min(ORBIT_SPEEDS.len() as u8 - 1);
         self.eaten = p.eaten_sets;
-        self.galaxy = p.galaxy;
         self.galaxy_day = p.galaxy_day;
         (self.lens, self.flips) = match p.lens.as_deref().and_then(Lens::of_key) {
             Some(l) => (l, layers::known(p.flips)),
