@@ -45,11 +45,14 @@ quem gera release.
 
 ## Versão
 
-Aceitar um PR com número novo publica a versão: o CI cria a tag e o Release. Para isso, na branch:
-`npm run versao -- subir patch "Título"` (`patch` para correção, `minor` para novidade).
+**PR comum não muda o número da versão.** Ele entra no `main`, atualiza a web e espera a próxima
+versão. Mudança que a pessoa que usa o app nota entra no `docs/CHANGELOG.md`, em `[Não lançado]`.
 
-Mudança que a pessoa que usa o app nota entra no `docs/CHANGELOG.md`, em `[Não lançado]`, mesmo sem
-versão nova. Detalhes em [docs/BUILD.md](docs/BUILD.md).
+**Versão só sai quando a pessoa dona do repositório pedir.** Aí ela é um PR próprio, só com o número e
+o CHANGELOG: `npm run versao -- subir patch "Título"` (`patch` se só há correção, `minor` se há
+novidade). Aceitar esse PR publica: o CI cria a tag e o Release. Se já há muita coisa em
+`[Não lançado]`, sugira lançar, mas não suba o número por conta própria. Detalhes em
+[docs/BUILD.md](docs/BUILD.md).
 
 ## O que não muda
 
