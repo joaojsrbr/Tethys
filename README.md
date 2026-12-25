@@ -14,9 +14,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/media/tethys.mp4"><img src="docs/media/tethys.webp" alt="Vídeo de 55 segundos: os 63 Resonators, as armas, os ecos e os inimigos caem num buraco negro que vira o Céu do Tethys; depois vêm a ficha de Jinhsi, os guias, Builds, Equipes, o pity, o plano de farm e a rotação ao vivo" width="100%"></a>
-  <br>
-  <sub><a href="docs/media/tethys.mp4">Ver em tela cheia</a> · <a href="docs/CHANGELOG.md">O que mudou na última versão</a></sub>
+  <sub><a href="docs/CHANGELOG.md">O que mudou na última versão</a></sub>
 </p>
 
 ## O que dá para fazer

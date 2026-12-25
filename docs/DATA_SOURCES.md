@@ -16,6 +16,7 @@ Toda informação de jogo do TETHYS vem destas fontes, pelo motor `tethys-sync`.
 | `GET /api/{lang}/monster[/id]` | Inimigos | lista: `RarityId` (classe 1–4), `Element{Name,Icon}`, `Icon`; detalhe: `DiscoveredDes` |
 | `GET /api/{lang}/item` | Nomes e ícones dos materiais | `Id`, `Name`, `QualityId`, `Icon` (só os itens usados em algum custo entram na biblioteca) |
 | `GET /resource/Data/<caminho do jogo>.webp` | assets (retratos, ícones de elemento e de arma) | — |
+| `GET /resource/Data/Game/Aki/UI/UIResources/UiLuckdraw/Spine/Character/<pasta>/<nome>` | cena animada da ficha (`.skel`, `.atlas` e a imagem) | baixada só quando alguém abre a pessoa, fora do sync (`tethys-app/src/scene/`) |
 
 Observações do formato:
 - Os campos `Icon` vêm como caminho do jogo sem extensão (`/Game/Aki/UI/.../T_IconElementWind2`). O asset fica em `/resource/Data` + caminho + `.webp`. Não existe `.png`.

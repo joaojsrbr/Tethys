@@ -15,6 +15,7 @@
 ```
 crates/
   tethys-sync/   motor único de sincronização (fontes → pasta do app). Biblioteca.
+  tethys-scene/  leitor das cenas animadas do convene (esqueleto 2D com malhas). Só contas. Biblioteca.
   tethys-app/    o app (egui/eframe): tethys.exe no Windows e WebAssembly na web
   tethys-input/  o painel de botões da Rotação ao vivo. Binário à parte: tethys-input.exe
   tethys-cli/    sincronização sem interface. Binário: tethys-sync.exe
@@ -68,9 +69,14 @@ A única exceção são quatro emblemas de facção (`crates/tethys-app/assets/e
 - `assets.rs`: carregador de imagens `tethys://asset/<sha256>/<l>x<a>`. Lê o blob numa thread, decodifica e **reduz com Lanczos** (alfa pré-multiplicado) para a menor faixa que cobre o tamanho em pixels físicos (`…@<px>`; cada faixa é uma textura). Enquanto a faixa nova carrega, pinta a mais próxima já pronta; texturas ociosas há 30 s são liberadas. `assets::paint` encaixa (`Fit::Contain`) ou cobre (`Fit::Cover`) **sem esticar** e alinha à grade de pixels; `paint_ex(.., false)` para o que voa (sem tremor). `assets::ambience` calcula numa thread de imagens a paleta de uma arte (véu de cor da ficha) e a guarda no `tethys.db` (`ambience`).
 - `sidebar.rs`: barra lateral animada. A largura anima ao recolher (Ctrl+B), tem alça própria de redimensionar (duplo clique recolhe; arrastar abaixo do mínimo encaixa recolhida e arrastar a barra recolhida expande) e um indicador de seleção que desliza. Grupos recolhíveis, Favoritos e Recentes com avatar, item "Plano de farm" com contador, anel de sincronização no rodapé. O menu rola com esmaecimento no topo e na base e uma pílula "Mais ⌄" quando há itens abaixo (nada é cortado seco).
 - `motion.rs`: linguagem de movimento única. Três durações (`QUICK` 120 ms, `SETTLE` 240 ms, `TRAVEL` 420 ms) e duas curvas; com "Reduzir movimento" os deslocamentos viram troca de opacidade.
-- `backdrop.rs`: fundos escolhidos em Configurações.
-  - **Meridiano** (padrão): grade, arco celeste por página, varredura a cada 10 s e holofote no cursor. Só pede repaint durante a varredura e enquanto o holofote se move; no resto, agenda a próxima varredura. Tons Modulação/Lamento.
-  - **Cimática de ressonância**: figura de Chladni por página, parada depois de assentar.
+- `backdrop.rs`: peças de ambiente (brilho radial e sorteio que se repete). O fundo do app é liso (`theme::BASE`). A única tela com fundo próprio, além do Céu, é a ficha do Resonator.
+- `scene.rs` e `scene/`: **a cena viva de um Resonator**, a animação que o jogo mostra no convene. Fica atrás da ficha e dentro do sistema da pessoa no Céu. As duas telas pintam a mesma cena e só dizem onde ela deve estar (`Shot`), então ela viaja de uma para a outra sem corte.
+  - `cast.rs`: a tabela de quem tem cena (40 pessoas), com o meio do rosto e a altura do enquadramento. É escrita à mão porque o campo `Luckdraw` da fonte aponta várias pessoas para a cena errada.
+  - `load.rs`: baixa os três arquivos na primeira vez que alguém abre a pessoa (1,5 a 9 MB) e os guarda em `scenes/`, na pasta do app, ou no cache do navegador. Sem rede, a ficha usa a arte parada e tenta de novo depois.
+  - `draw.rs`: a pintura na placa de vídeo, com o véu escuro atrás do texto. Mantém até 3 cenas e solta as que ninguém vê há 45 s.
+  - **Alguém novo:** ache a pasta em `UiLuckdraw/Spine/Character`, abra a cena, confirme que é a pessoa certa e some uma linha em `cast.rs`, em ordem de id.
+  - Os arquivos são arte do jogo: nunca entram no repositório.
+- `shutter.rs`: a foto da tela que sai, usada nas passagens. Entre a grade e a ficha, a tela antiga escurece e a nova acende (0,38 s). Entre o Céu e a ficha, a nova abre a partir da estrela, e a volta fecha nela.
 - `Store::usage()` (em `app.rs`): índice reverso preguiçoso material → Resonators/armas que o usam (ascensão, habilidades, nós de atributo). Alimenta "Quem mais usa".
 - `views/sky.rs`: **Céu do Tethys**, o Início de fato. Arranjos, camadas, constelações (`sky_groups`), Sentinela, órbitas com singularidade central, buraco negro e convocação da ficha. Ver [SKY.md](SKY.md).
   - `sky.rs` guarda o estado (`SkyState`, camadas, arranjos) e monta a tela. O resto mora em `views/sky/`, um arquivo por assunto:
@@ -102,7 +108,7 @@ A única exceção são quatro emblemas de facção (`crates/tethys-app/assets/e
 - `perf.rs`: medidor de desempenho (F3), com quadros/s, CPU por quadro, texturas e memória.
 - `gpu.rs`: pintura do Céu na GPU (nebulosas e brilho das estrelas) por `egui_glow`, em OpenGL no Windows e WebGL2 na web. Sem GPU, volta às malhas do egui.
 - `views/sources.rs`: pasta do app, sincronização, novidades e fontes. Os endpoints ficam num "Detalhes técnicos" recolhido.
-- `views/settings.rs`: Configurações (fundo, reduzir movimento…).
+- `views/settings.rs`: Configurações (fontes de dados, reduzir movimento e atualizações).
 - Layout: as telas usam a largura toda (sem largura máxima fixa), sem faixa vazia à direita.
 - `theme.rs`: Bloom 8, base shadcn/ui zinc escuro (`docs/DESIGN_DIRECTION.md`): superfícies neutras, borda de 1px, primário branco, cor só no dado. Fontes do Google embutidas (Inter, JetBrains Mono, Newsreader) e os ícones Lucide (`theme::icon`, desenhados por `paint_icon` / `ic`); Segoe UI Symbol fica só como reserva de símbolos de texto (★). `gradient_rounded` pinta gradientes que respeitam o raio do card (leque de triângulos no contorno arredondado), e as imagens são pintadas com o mesmo raio. **Regra:** cantos sempre acompanham a borda, e nunca há filete colorido no topo dos cards.
 

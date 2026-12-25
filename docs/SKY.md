@@ -251,7 +251,7 @@ Quem está em cena mora na própria estrela: o aro dela se abre com o mesmo retr
 - **O aro é um dado:** os seis pedaços são a sequência, acesos até onde você tem.
 - **Ninguém fica em cena sem você pedir:** soltar alguém, sair do sistema ou voltar da ficha fecha o aro pelo mesmo caminho por onde ele se abriu, e a estrela responde com uma onda.
 - **O tempo é do aro:** cada um guarda o quanto já se abriu, e não a hora em que começou. Um quadro lento o atrasa em vez de fazê-lo pular, e trocar no meio continua de onde está.
-- **Até a ficha:** o ícone redondo sai do aro (`depart`) e pousa no avatar da página (`land`, `seat`). O avatar é o próprio ícone que voa. Ao voltar, ele encolhe até a estrela. De dentro do sistema, quem voa é a arte de corpo, até a arte grande à direita da ficha, e volta pelo mesmo caminho.
+- **Até a ficha:** o ícone redondo sai do aro (`depart`) e pousa no avatar da página (`land`, `seat`). O avatar é o próprio ícone que voa. Ao voltar, ele encolhe até a estrela. De dentro do sistema, o ícone não voa: a cena viva da pessoa é a mesma nas duas telas, e só a câmera anda (`scene.rs`). Quem não tem cena leva a arte de corpo até a direita da ficha, e volta pelo mesmo caminho.
 - **A roda no aro** (ou na legenda dele) entra sempre no sistema dessa pessoa.
 - **Desligar:** "Personagem na estrela", no menu do céu. Fica o retrato pequeno, com o nome.
 

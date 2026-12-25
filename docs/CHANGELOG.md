@@ -6,6 +6,21 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ## [Não lançado]
 
+### Adicionado
+- **Cena viva na ficha:** 40 Resonators têm atrás da página a animação que o jogo mostra no convene. Ela responde ao mouse e à rolagem, e também aparece no zoom de perto do Céu.
+  - A cena é baixada na primeira vez que você abre a pessoa (de 1,5 a 9 MB) e fica guardada. Enquanto ela não chega, ou sem internet, a ficha mostra a arte parada.
+  - Os outros 23 (4★, Rover e alguns 5★) não têm cena publicada e ficam com o fundo de sempre.
+  - "Reduzir movimento" deixa a cena parada.
+
+### Mudado
+- **Rolagem da ficha:** o cabeçalho recolhe até uma faixa em que a cena continua, com o rosto à vista, o nome e a seção em que você está. Abaixo dela o fundo é liso, para ler bem.
+- **Da grade para a ficha:** a tela escurece e a nova acende, na ida e na volta. A arte não voa mais do card.
+- **Do Céu para a ficha:** a página abre a partir da estrela, e a volta fecha nela. De dentro do sistema de alguém, a cena é a mesma nas duas telas e só a câmera anda; o ícone não voa mais.
+- **Tags no topo da ficha** mais estreitas, com as que sobram atrás de um "+N".
+
+### Removido
+- **Fundos Meridiano e Cimática:** o app usa só o fundo liso. As seções Aparência e Efeitos saíram das Configurações.
+
 ## [0.3.0 · 2026-12-24] — Todos os guias e a Galáxia nova
 
 ### Adicionado
