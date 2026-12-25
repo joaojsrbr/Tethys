@@ -275,6 +275,19 @@ mod tests {
     }
 
     #[test]
+    fn o_app_abre_nas_constelacoes() {
+        // Quem fechou o app na Galáxia, numa versão que a guardava.
+        let st = SkyState { mode: Mode::Synergy, galaxy: true, lens: Lens::Prep, ..Default::default() };
+        let mut salvo = serde_json::to_value(st.prefs()).unwrap();
+        assert!(salvo.get("galaxy").is_none());
+        salvo["galaxy"] = true.into();
+        let mut volta = SkyState::default();
+        volta.apply(serde_json::from_value(salvo).unwrap());
+        assert!(!volta.in_galaxy());
+        assert!(volta.lens == Lens::Prep, "o resto das preferências continua");
+    }
+
+    #[test]
     fn link_com_data_ida_e_volta() {
         // 23/05/2024, meio-dia UTC.
         let t = 1_716_465_600;

@@ -29,10 +29,10 @@
 
 **A ficha** reúne habilidades, sequências, histórias, vozes, materiais e os atributos do nível 1 ao 90, com a cena da pessoa ao fundo.
 
-**O Céu** mostra quem joga com quem. Cada Resonator é uma estrela, e quem entra em mais times dos guias fica maior e mais perto do centro. Dá para arrumar o céu por constelação, elemento, estreia ou pelas suas convocações.
+**O Céu** mostra quem joga com quem. Cada Resonator é uma estrela, cada região é uma constelação, e as linhas vêm dos times dos guias. Dá para arrumar o céu também por elemento, estreia ou pelas suas convocações, ou ver todos numa galáxia.
 
 <p align="center">
-  <a href="https://joaojsrbr.github.io/Tethys/#ceu?modo=galaxia"><img src="docs/media/tela-galaxia.webp" alt="A Galáxia do Céu do Tethys: os Resonators em volta do buraco negro, com Verina, Guardiã da Costa e Sanhua perto do centro" width="100%"></a>
+  <a href="https://joaojsrbr.github.io/Tethys/#ceu?modo=ceu"><img src="docs/media/tela-ceu.webp" alt="O Céu do Tethys em constelações: Huanglong no centro, em volta do buraco negro, ligada por linhas a Rinascita, Nova Federação, Mengzhou e Lahai-Roi" width="100%"></a>
 </p>
 
 ## Monte a build e o time

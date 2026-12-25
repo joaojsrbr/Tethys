@@ -291,7 +291,7 @@ A meta do `canvas` é 1,5 ms.
 
 ## Galáxia (`fib.rs`, `disk.rs`, `gpu/stars.rs`, `fib_view.rs`, `fib_paint.rs`)
 
-O segundo desenho do Céu: seletor "Constelações · Galáxia" ao lado das lentes, ou tecla O. A escolha fica salva (`galaxy`) e vale só no Céu. As partes não se misturam: `fib.rs` faz a conta (lugares, gravidade, ondas, câmera) e não sabe desenhar; `disk.rs` pinta a galáxia; `fib_paint.rs` desenha o que está nela; `fib_view.rs` liga os gestos, a entrada, a saída e o resto do app.
+O segundo desenho do Céu: seletor "Constelações · Galáxia" ao lado das lentes, ou tecla O. O app sempre abre nas constelações: a Galáxia (`SkyState::galaxy`) dura até fechar e vale só no Céu. As partes não se misturam: `fib.rs` faz a conta (lugares, gravidade, ondas, câmera) e não sabe desenhar; `disk.rs` pinta a galáxia; `fib_paint.rs` desenha o que está nela; `fib_view.rs` liga os gestos, a entrada, a saída e o resto do app.
 
 - **A galáxia:** uma imagem nossa (`assets/sky/galaxia.webp`), com os braços na espiral áurea. O shader que a desenha está ao lado (`galaxia.html`). No app ela é uma malha em anéis deitada no plano, então se curva com as ondas, encolhe com o puxão e se desenrola na entrada.
 - **As estrelas:** 16 mil pontos na placa de vídeo (6 mil no celular), com altura e a cor do lugar da imagem em que estão. Sem GPU, fica só a imagem.
