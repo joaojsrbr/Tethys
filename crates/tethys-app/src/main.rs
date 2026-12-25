@@ -44,7 +44,7 @@ fn main() -> eframe::Result {
     // `--export-icon <pasta>`: grava o ícone (.ico + PNGs) e sai, sem abrir janela.
     let args: Vec<String> = std::env::args().collect();
     if let Some(i) = args.iter().position(|a| a == "--export-icon") {
-        let dir = args.get(i + 1).map(std::path::PathBuf::from).unwrap_or_else(|| "assets".into());
+        let dir = args.get(i + 1).map(std::path::PathBuf::from).unwrap_or_else(|| "crates/tethys-app/assets/icon".into());
         if let Err(e) = icon::export(&dir) {
             eprintln!("ícone: {e:#}");
             std::process::exit(1);

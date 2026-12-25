@@ -14,8 +14,7 @@
     "release": "node scripts/release.js",
     "release:patch": "node scripts/release.js --bump patch",
     "release:minor": "node scripts/release.js --bump minor",
-    "sync": "node scripts/cargo.js run -p tethys-cli --",
-    "prototype": "node prototype/tools/serve.js 5510"
+    "sync": "node scripts/cargo.js run -p tethys-cli --"
   },
   "version": "0.4.0"
 }

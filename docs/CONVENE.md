@@ -122,8 +122,6 @@ Visual do TETHYS (Bloom 8, `DESIGN_QUALITY.md`, sem filete no topo, PT-BR neutro
 
 ### 4.0 Design: "ficha do Convene"
 
-Protótipo: `prototype/convene.html`. Para ver com as artes, rode `node prototype/tools/serve.js 5510` e abra `http://localhost:5510/prototype/convene.html`. Os dados do protótipo são de exemplo; as artes são as reais da biblioteca.
-
 Histórico das direções recusadas:
 - "sala de controle" (painéis e barras soltos);
 - "galáxia de convocações", abstrata demais e sem cara de TETHYS.
