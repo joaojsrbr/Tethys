@@ -328,7 +328,7 @@ const FORCE_LOGO: &str = "/Game/Aki/UI/UIResources/Common/Image/IconForceLogo";
 
 /// (id próprio, nome por idioma, textura do emblema) de uma região cuja ligação vem da wiki.
 type WikiRegion = (u32, &'static [(&'static str, &'static str)], &'static str);
-const WIKI_REGIONS: &[WikiRegion] = &[
+pub(crate) const WIKI_REGIONS: &[WikiRegion] = &[
     (90_001, &[("pt", "Nova Federação"), ("en", "New Federation")], "T_Logo_23_UI"),
     (90_002, &[("pt", "Lahai-Roi"), ("en", "Lahai-Roi")], "T_Logo_18_UI"),
 ];

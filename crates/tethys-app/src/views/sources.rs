@@ -1,10 +1,13 @@
 //! Fontes de dados, na ordem das perguntas: está em dia? (`archive_panel`, com o sync), de onde vem
-//! cada coisa? (`origins`, com o que cada fonte trouxe e o interruptor dela), e onde fica o que é
-//! seu? (a conta e a pasta do app).
+//! cada coisa?, e onde fica o que é seu? (a conta e a pasta do app). As fontes vêm agrupadas por
+//! quando chegam: na sincronização (`origins`, com o interruptor), em outra hora ou já dentro do
+//! app (`others`). Toda fonte de `docs/DATA_SOURCES.md` tem uma linha aqui.
 
 #[cfg(not(target_arch = "wasm32"))]
 mod disk;
 mod origins;
+mod others;
+mod row;
 
 use super::*;
 use crate::app::{Action, Ctx};
@@ -25,6 +28,9 @@ pub struct SourcesState {
     pub account: crate::account_io::AccountIo,
     /// O que cada fonte trouxe, contado uma vez por biblioteca.
     brought: Option<((usize, u64), Arc<origins::Brought>)>,
+    /// A agenda de banners pronta para a amostra, e o histórico de convocações resumido.
+    days: others::Days,
+    pulls: others::Past,
     /// Quanto a pasta ocupa, medido fora da tela.
     #[cfg(not(target_arch = "wasm32"))]
     disk: disk::Gauge,
@@ -36,6 +42,8 @@ impl SourcesState {
             dir_edit: dir.display().to_string(),
             account: Default::default(),
             brought: None,
+            days: None,
+            pulls: None,
             #[cfg(not(target_arch = "wasm32"))]
             disk: Default::default(),
         }
@@ -50,8 +58,14 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SourcesState, set: &mut So
             ui.add_space(S4);
             archive_panel(ui, cx, set);
             ui.add_space(S5);
-            section_title(ui, "De onde vem cada coisa", "Ligar ou desligar uma fonte vale na próxima sincronização.");
+            section_title(ui, "Na sincronização", "Ligar ou desligar uma fonte vale na próxima sincronização.");
             origins::show(ui, cx, st, set);
+            ui.add_space(S5);
+            section_title(ui, "Fora da sincronização", "O app busca em outra hora: sozinho, ou quando você pede.");
+            others::live(ui, cx, st);
+            ui.add_space(S5);
+            section_title(ui, "Já vem no app", "Só muda com uma versão nova do TETHYS.");
+            others::built_in(ui, cx);
             ui.add_space(S5);
             section_title(ui, "O que é seu", "A sua conta e o lugar onde tudo fica guardado.");
             // Os dois painéis leem o mesmo estado: um de cada vez.
@@ -119,7 +133,7 @@ fn archive_panel(ui: &mut egui::Ui, cx: &mut Ctx, set: &mut SourceSet) {
         } else {
             if changed(cx, set) {
                 ui.add_space(S2);
-                ui.add(egui::Label::new(RichText::new("Você mudou a escolha de fontes. Sincronize para ela valer.").color(SIGNAL)).wrap());
+                ui.add(egui::Label::new(RichText::new("Há fonte para entrar ou sair. Sincronize para valer.").color(SIGNAL)).wrap());
             }
             if let Some(err) = &s.last_error {
                 ui.add_space(S2);
@@ -305,7 +319,7 @@ fn account_panel(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SourcesState, extra: 
         ui.add(egui::Label::new(RichText::new("O que você marcou, montou e importou, com os seus times e builds. Exporte para guardar uma cópia ou levar a outro computador ou navegador.").color(MUTED)).wrap());
         ui.add_space(S3);
         let roster = crate::roster::get(ui.ctx(), cx.store, cx.entered);
-        let pulls: u32 = roster.copies.values().chain(roster.weapon_copies.values()).sum();
+        let pulls = others::pulls(cx, st).total;
         let many = |n: usize, one: &'static str, many: &'static str| (if n == 1 { one } else { many }, fmt_thousands(n as u64));
         let items = [
             many(pulls as usize, "convocação", "convocações"),

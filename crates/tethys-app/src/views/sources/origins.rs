@@ -1,23 +1,21 @@
-//! De onde vem cada coisa: um painel por fonte, com o interruptor e uma amostra do que ela trouxe
-//! (o rosto, a arma, o time e o número de verdade). Desligar diz o que se perde.
+//! As fontes da sincronização: uma linha por fonte, com o interruptor e uma amostra do que ela
+//! trouxe (o rosto, a arma, o time e o número de verdade). Desligar diz o que se perde.
 
-use super::super::calc::{bits, draft::stat_label};
+use super::super::calc::bits;
+use super::super::calc::draft::stat_label;
 use super::super::*;
+use super::row::*;
 use super::{fold_panel, SourcesState};
 use crate::app::{Action, Ctx, View};
 use crate::motion::SETTLE;
-use egui::{pos2, vec2, Align, Layout};
+use egui::{pos2, vec2};
+use std::cell::Cell;
 use std::sync::Arc;
 use tethys_sync::dpr_sheet::SHEET;
 use tethys_sync::model::{Echo, SourceInfo, SyncSummary};
 use tethys_sync::SourceSet;
 
 const ENCORE: &str = "encore";
-/// Altura de um item da amostra e a largura mínima dele.
-const CELL_H: f32 = 52.0;
-const CELL_W: f32 = 216.0;
-/// Lado do retrato nas quatro portas da Encore.
-const FACE: f32 = 44.0;
 
 /// Uma fonte complementar (a Encore é a base e não desliga).
 struct Extra {
@@ -48,7 +46,7 @@ const EXTRAS: [Extra; 4] = [
         id: "echo_tables",
         engine: "Tabelas do jogo (sistema de ecos)",
         title: "Tabelas do jogo (ecos)",
-        brings: "Atributo principal, sub-atributos e crescimento de cada eco, das tabelas do próprio jogo.",
+        brings: "O atributo principal de cada custo, os sub-atributos que existem e o crescimento por nível, das tabelas do próprio jogo.",
         without: "Sem ela, a Oficina não sabe que atributos cada eco pode ter nem quanto eles valem.",
     },
     Extra {
@@ -215,29 +213,17 @@ fn brought(ui: &egui::Ui, cx: &Ctx, st: &mut SourcesState) -> Option<Arc<Brought
 }
 
 // ---------------------------------------------------------------------------
-// Painéis
+// Linhas
 // ---------------------------------------------------------------------------
 
 pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SourcesState, set: &mut SourceSet) {
     let b = brought(ui, cx, st);
-    encore(ui, cx, b.as_deref());
-    let mut set_b = *set;
-    for (k, pair) in EXTRAS.chunks(2).enumerate() {
-        ui.add_space(S4);
-        // As duas colunas mexem na mesma escolha: cada uma no seu lado, juntadas no fim.
-        let (mut l, mut r) = (*set, *set);
-        let cell = std::cell::RefCell::new(&mut *cx);
-        two_cols(
-            ui,
-            &format!("sources_{k}"),
-            0.5,
-            |ui, extra| panel(ui, &mut cell.borrow_mut(), &pair[0], &mut l, b.as_deref(), extra),
-            |ui, extra| panel(ui, &mut cell.borrow_mut(), &pair[1], &mut r, b.as_deref(), extra),
-        );
-        *flag(&mut set_b, pair[0].id) = *flag(&mut l, pair[0].id);
-        *flag(&mut set_b, pair[1].id) = *flag(&mut r, pair[1].id);
-    }
-    *set = set_b;
+    rows(ui, |ui| {
+        encore(ui, cx, b.as_deref());
+        for x in &EXTRAS {
+            extra(ui, cx, x, set, b.as_deref());
+        }
+    });
 }
 
 /// O sync está consultando esta fonte agora. (Na web o motor só sabe o endereço, e chama os guias
@@ -248,64 +234,34 @@ fn fetching(cx: &Ctx, engine: &str) -> bool {
     s.running && matches!(s.stage, Some(tethys_sync::Stage::FetchingSources)) && (now == engine || (now == "guias da Kuro" && engine == "Guias oficiais (Kuro)"))
 }
 
-/// Título à esquerda; à direita, o que está acontecendo e o controle.
-fn head(ui: &mut egui::Ui, title: &str, busy: bool, control: impl FnOnce(&mut egui::Ui)) {
-    ui.horizontal(|ui| {
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = S2;
-            control(ui);
-            if busy {
-                ui.add(egui::Spinner::new().size(14.0).color(STAR));
-            }
-            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                ui.add(egui::Label::new(theme::title(title, FS_PANEL_TITLE)).truncate());
-            });
-        });
-    });
-}
-
 fn encore(ui: &mut egui::Ui, cx: &mut Ctx, b: Option<&Brought>) {
-    theme::panel_frame().show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        head(ui, "Encore API", fetching(cx, "Encore API"), |ui| {
-            ui.label(RichText::new("sempre ligada").color(FAINT).size(FS_LABEL));
-        });
-        ui.add_space(S1);
-        ui.add(egui::Label::new(RichText::new("A base de tudo: nomes e textos em português, imagens, fichas, custos, armas, Echoes e inimigos.").color(MUTED)).wrap());
-        let Some(lib) = cx.store.library.clone() else {
-            ui.add_space(S2);
-            ui.label(RichText::new("Nada baixado ainda. Entra na primeira sincronização.").color(TEXT));
-            return;
-        };
-        ui.add_space(S3);
-        let doors = [("Resonators", lib.resonators.len(), View::Catalog), ("armas", lib.weapons.len(), View::Weapons), ("Echoes", lib.echoes.len(), View::Echoes), ("inimigos", lib.monsters.len(), View::Monsters)];
-        let cols = if ui.available_width() >= 760.0 { 4 } else { 2 };
-        grid(ui, &doors, cols, |ui, w, k, (name, n, view)| {
-            if door(ui, cx.store, &lib, w, k, b, name, *n).clicked() {
-                cx.actions.push(Action::Go(view.clone()));
-            }
-        });
-        ui.add_space(S3);
-        let images = cx.store.manifest.as_ref().map_or(0, |m| m.assets.len());
-        let langs: Vec<&str> = lib.meta.langs.iter().map(|l| if l == "pt" { "português" } else if l == "en" { "inglês" } else { l }).collect();
-        ui.add(egui::Label::new(RichText::new(format!("{} ({}) e textos em {}.", plural(images, "imagem guardada", "imagens guardadas"), human_bytes(cx.store.assets_bytes()), langs.join(" e "))).color(TEXT)).wrap());
-        technical(ui, info(cx, ENCORE));
-    });
-}
-
-/// Itens em `cols` colunas iguais, com o vão da página.
-fn grid<T>(ui: &mut egui::Ui, items: &[T], cols: usize, mut add: impl FnMut(&mut egui::Ui, f32, usize, &T)) {
-    let w = ((ui.available_width() - S5 * (cols as f32 - 1.0)) / cols as f32).floor();
-    ui.scope(|ui| {
-        ui.spacing_mut().item_spacing = vec2(S5, S3);
-        for (r, row) in items.chunks(cols).enumerate() {
-            ui.horizontal_top(|ui| {
-                for (k, it) in row.iter().enumerate() {
-                    add(ui, w, r * cols + k, it);
+    row(
+        ui,
+        true,
+        cx,
+        |ui, cx| {
+            head(ui, "Encore API", fetching(cx, "Encore API"), |ui| when(ui, "sempre ligada"));
+            text(ui, "A base de tudo: nomes e textos em português, imagens, fichas, custos, armas, Echoes e inimigos.", MUTED);
+            ui.add_space(S1);
+            let Some(lib) = &cx.store.library else {
+                text(ui, "Nada baixado ainda. Entra na primeira sincronização.", TEXT);
+                return;
+            };
+            let images = cx.store.manifest.as_ref().map_or(0, |m| m.assets.len());
+            let langs: Vec<&str> = lib.meta.langs.iter().map(|l| if l == "pt" { "português" } else if l == "en" { "inglês" } else { l }).collect();
+            text(ui, &format!("{} ({}) e textos em {}.", plural(images, "imagem guardada", "imagens guardadas"), human_bytes(cx.store.assets_bytes()), langs.join(" e ")), TEXT);
+            technical(ui, info(cx, ENCORE));
+        },
+        |ui, cx| {
+            let Some(lib) = cx.store.library.clone() else { return };
+            let doors = [("Resonators", lib.resonators.len(), View::Catalog), ("armas", lib.weapons.len(), View::Weapons), ("Echoes", lib.echoes.len(), View::Echoes), ("inimigos", lib.monsters.len(), View::Monsters)];
+            grid(ui, &doors, 2, |ui, w, k, (name, n, view)| {
+                if door(ui, cx.store, &lib, w, k, b, name, *n).clicked() {
+                    cx.actions.push(Action::Go(view.clone()));
                 }
             });
-        }
-    });
+        },
+    );
 }
 
 /// Um tipo de coisa da biblioteca: os mais novos e quantos são. Clicar abre a tela dele.
@@ -332,60 +288,47 @@ fn door(ui: &mut egui::Ui, store: &Store, lib: &Library, w: f32, kind: usize, b:
     resp
 }
 
-fn face(ui: &egui::Ui, store: &Store, lib: &Library, q: Rect, id: u32) {
-    let r = lib.resonator(id);
-    let ring = r.map_or(LINE_STRONG, |r| with_alpha(theme::element_color(&element_key(lib, r)), 0.6));
-    avatar(ui, store, q, r.and_then(|r| r.icon.as_deref()), ring);
-}
-
-/// A arte da arma (a amostra só traz as que têm imagem na fonte).
-fn arm(ui: &egui::Ui, store: &Store, lib: &Library, q: Rect, id: u32) {
-    if let Some(rel) = lib.weapon(id).and_then(|w| w.icon.as_deref()) {
-        paint_object(ui, &store.asset_uri(rel), q.shrink(2.0), Color32::WHITE);
-    }
-}
-
-fn panel(ui: &mut egui::Ui, cx: &mut Ctx, x: &Extra, set: &mut SourceSet, b: Option<&Brought>, extra: f32) {
-    theme::panel_frame().show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        head(ui, x.title, fetching(cx, x.engine), |ui| {
-            switch(ui, flag(set, x.id));
-        });
-        // Depois do interruptor: a resposta aparece no mesmo quadro do clique.
-        let at = stand_of(cx, set, x);
-        ui.add_space(S1);
-        let on = matches!(at, Stand::Ready | Stand::Enters | Stand::Failed);
-        ui.add(egui::Label::new(RichText::new(if on { x.brings } else { x.without }).color(MUTED)).wrap());
-        ui.add_space(S2);
-        let first = cx.store.library.is_none();
-        let (text, color) = match at {
-            Stand::Ready => (cx.store.library.as_ref().and_then(|lib| fact(lib, x.id, b?)).unwrap_or_default(), TEXT),
-            Stand::Enters if first => ("Entra na primeira sincronização.".into(), TEXT),
-            Stand::Enters => ("Entra na próxima sincronização.".into(), SIGNAL),
-            Stand::Leaves => ("Sai na próxima sincronização.".into(), SIGNAL),
-            Stand::Failed => ("Não respondeu na última sincronização. Tenta de novo na próxima.".into(), LAMENT),
-            Stand::Off => ("Desligada.".into(), FAINT),
-        };
-        ui.add(egui::Label::new(RichText::new(text).color(color)).wrap());
-        if at == Stand::Failed {
-            let sum = cx.store.manifest.as_ref().and_then(|m| m.last_sync.as_ref());
-            ui.add(egui::Label::new(RichText::new(failure(sum, x.engine).unwrap_or_default()).color(FAINT).size(FS_LABEL)).wrap());
-        }
-        // A amostra só existe se a fonte está na biblioteca; desligada, ela se apaga.
-        let k = ui.ctx().animate_bool_with_time(egui::Id::unique(("source_on", x.id)), on, SETTLE);
-        if info(cx, x.id).is_some() {
-            ui.add_space(S2);
-            ui.scope(|ui| {
+fn extra(ui: &mut egui::Ui, cx: &mut Ctx, x: &Extra, set: &mut SourceSet, b: Option<&Brought>) {
+    let lit = Cell::new(true);
+    row(
+        ui,
+        false,
+        cx,
+        |ui, cx| {
+            head(ui, x.title, fetching(cx, x.engine), |ui| {
+                switch(ui, flag(set, x.id));
+            });
+            // Depois do interruptor: a resposta aparece no mesmo quadro do clique.
+            let at = stand_of(cx, set, x);
+            let on = matches!(at, Stand::Ready | Stand::Enters | Stand::Failed);
+            lit.set(on);
+            text(ui, if on { x.brings } else { x.without }, MUTED);
+            ui.add_space(S1);
+            let first = cx.store.library.is_none();
+            let (line, color) = match at {
+                Stand::Ready => (cx.store.library.as_ref().and_then(|lib| fact(lib, x.id, b?)).unwrap_or_default(), TEXT),
+                Stand::Enters if first => ("Entra na primeira sincronização.".into(), TEXT),
+                Stand::Enters => ("Entra na próxima sincronização.".into(), SIGNAL),
+                Stand::Leaves => ("Sai na próxima sincronização.".into(), SIGNAL),
+                Stand::Failed => ("Não respondeu na última sincronização. Tenta de novo na próxima.".into(), LAMENT),
+                Stand::Off => ("Desligada.".into(), FAINT),
+            };
+            text(ui, &line, color);
+            if at == Stand::Failed {
+                let sum = cx.store.manifest.as_ref().and_then(|m| m.last_sync.as_ref());
+                ui.add(egui::Label::new(RichText::new(failure(sum, x.engine).unwrap_or_default()).color(FAINT).size(FS_LABEL)).wrap());
+            }
+            technical(ui, info(cx, x.id));
+        },
+        |ui, cx| {
+            // A amostra só existe se a fonte está na biblioteca; desligada, ela se apaga.
+            let k = ui.ctx().animate_bool_with_time(egui::Id::unique(("source_on", x.id)), lit.get(), SETTLE);
+            if info(cx, x.id).is_some() {
                 ui.multiply_opacity(egui::lerp(0.35..=1.0, k));
                 sample(ui, cx, x.id, b);
-            });
-            technical(ui, info(cx, x.id));
-        }
-        // Fecha na mesma altura do painel ao lado.
-        if extra > 0.0 {
-            ui.add_space(extra);
-        }
-    });
+            }
+        },
+    );
 }
 
 /// O tamanho do que veio, em uma frase.
@@ -398,7 +341,8 @@ fn fact(lib: &Library, id: &str, b: &Brought) -> Option<String> {
         "kuro_guides" => format!("{} de {}.", plural(b.guides, "guia", "guias"), who(b.guided)),
         "echo_tables" => {
             let es = lib.echo_system.as_ref()?;
-            format!("{}, com {} de sorteio.", plural(es.subs.len(), "sub-atributo", "sub-atributos"), plural(es.subs.iter().map(|s| s.rolls.len()).sum::<usize>(), "valor", "valores"))
+            // Os valores do sorteio não são daqui: têm linha própria em "Já vem no app".
+            format!("{}, {} e níveis até o {}.", plural(es.costs.len(), "custo", "custos"), plural(es.subs.len(), "sub-atributo", "sub-atributos"), es.max_level)
         }
         _ => format!("{}. Os de maior dano por rotação:", plural(lib.measured.len(), "time medido", "times medidos")),
     })
@@ -407,7 +351,6 @@ fn fact(lib: &Library, id: &str, b: &Brought) -> Option<String> {
 /// Endereço e consultas: detalhe técnico, recolhido.
 fn technical(ui: &mut egui::Ui, s: Option<&SourceInfo>) {
     let Some(s) = s.filter(|s| !s.endpoints.is_empty()) else { return };
-    ui.add_space(S1);
     let label = format!("{}, {}", host(&s.base_url), plural(s.endpoints.len(), "endereço consultado", "endereços consultados"));
     fold_panel(ui, &format!("src_endpoints_{}", s.id), &label, MUTED, |ui| {
         ui.add(egui::Label::new(RichText::new(&s.base_url).monospace().color(TEXT).size(FS_LABEL)).wrap());
@@ -426,75 +369,45 @@ fn host(url: &str) -> &str {
 // Amostras
 // ---------------------------------------------------------------------------
 
-/// Um item da amostra: a arte (`art` de largura), o nome e uma linha de apoio.
-fn cell(ui: &mut egui::Ui, w: f32, art: f32, title: &str, sub: &str, paint: impl FnOnce(&egui::Ui, Rect)) -> Response {
-    let (r, resp) = ui.allocate_exact_size(vec2(w, CELL_H), Sense::click());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{title}, {sub}")));
-    let hov = bits::wash(ui, &resp, r.expand2(vec2(S2, 0.0)), false);
-    paint(ui, Rect::from_min_size(pos2(r.left(), r.center().y - 20.0), vec2(art, 40.0)));
-    let x = r.left() + art + S3;
-    let room = r.right() - x;
-    let p = ui.painter();
-    text_elided(p, pos2(x, r.center().y - 18.0), title, bits::sans(FS_CONTROL), mix(TEXT, STAR, hov), room);
-    text_elided(p, pos2(x, r.center().y + 1.0), sub, bits::sans(FS_LABEL), MUTED, room);
-    resp
-}
-
 /// Quem chegou na última sincronização, pelo nome que o resumo guarda.
 pub fn arrivals(ui: &mut egui::Ui, cx: &mut Ctx, names: &[String]) {
     let Some(lib) = cx.store.library.clone() else { return };
     let new: Vec<&Resonator> = names.iter().filter_map(|n| lib.resonators.iter().find(|r| r.name.values().any(|v| v == n))).collect();
-    let cols = (((ui.available_width() + S5) / (CELL_W + S5)).floor() as usize).max(1);
+    let cols = cols(ui, CELL_W);
     grid(ui, &new, cols, |ui, w, _, r| {
         let kind = [element(&lib, r.element_id).map(|e| loc(&e.name)), weapon(&lib, r.weapon_type_id).map(|t| loc(&t.name))].into_iter().flatten().collect::<Vec<_>>().join(", ");
-        if cell(ui, w, 40.0, loc(&r.name), &kind, |ui, q| face(ui, cx.store, &lib, q, r.id)).clicked() {
+        if cell(ui, w, ART, loc(&r.name), &kind, MUTED, |ui, q| face(ui, cx.store, &lib, q, r.id)).clicked() {
             cx.actions.push(Action::Go(View::Resonator(r.id)));
         }
     });
 }
 
-/// Rostos sobrepostos, o primeiro por cima.
-fn faces(ui: &egui::Ui, store: &Store, lib: &Library, q: Rect, ids: &[u32]) {
-    for (i, id) in ids.iter().enumerate().rev() {
-        face(ui, store, lib, Rect::from_min_size(q.min + vec2(26.0 * i as f32, 0.0), Vec2::splat(40.0)), *id);
-    }
-}
-
-fn faces_w(n: usize) -> f32 {
-    40.0 + 26.0 * n.saturating_sub(1) as f32
-}
-
 fn sample(ui: &mut egui::Ui, cx: &mut Ctx, id: &str, b: Option<&Brought>) {
     let Some(lib) = cx.store.library.clone() else { return };
-    let fit = (((ui.available_width() + S5) / (CELL_W + S5)).floor() as usize).clamp(1, 3);
-    // Os três custos têm nome curto e cabem numa linha onde só cabem dois times.
-    let cols = if fit == 2 && id == "echo_tables" { 3 } else { fit };
-    // A fileira nunca fica pela metade: duas colunas, dois itens.
-    let n: usize = if cols == 2 { 2 } else { 3 };
+    let cols = cols(ui, CELL_W);
     let Some(b) = b else {
         // As fichas ainda estão sendo lidas: guarda o lugar para a página não pular.
-        let rows = n.div_ceil(cols) as f32;
-        ui.allocate_space(vec2(ui.available_width(), rows * CELL_H + (rows - 1.0) * S3));
+        ui.allocate_space(vec2(ui.available_width(), 2.0 * CELL_H + S3));
         return;
     };
     let store = cx.store;
     let name = |id: u32| lib.resonator(id).map_or("", |r| loc(&r.name));
     match id {
-        "nanoka" => grid(ui, &b.pairs[..b.pairs.len().min(n)], cols, |ui, w, _, (who, weapon)| {
+        "nanoka" => grid(ui, &b.pairs[..fit(b.pairs.len(), cols)], cols, |ui, w, _, (who, weapon)| {
             let wname = lib.weapon(*weapon).map_or("", |w| loc(&w.name));
-            let resp = cell(ui, w, 40.0 + S2 + 40.0, name(*who), wname, |ui, q| {
-                face(ui, store, &lib, Rect::from_min_size(q.min, Vec2::splat(40.0)), *who);
-                arm(ui, store, &lib, Rect::from_min_size(q.min + vec2(40.0 + S2, 0.0), Vec2::splat(40.0)), *weapon);
+            let resp = cell(ui, w, ART + S2 + ART, name(*who), wname, MUTED, |ui, q| {
+                face(ui, store, &lib, Rect::from_min_size(q.min, Vec2::splat(ART)), *who);
+                arm(ui, store, &lib, Rect::from_min_size(q.min + vec2(ART + S2, 0.0), Vec2::splat(ART)), *weapon);
             });
             let tip = format!("**{wname}** é a primeira arma que o jogo recomenda.");
             if rich_tip(resp, None, name(*who), &tip, Some("Clique para abrir a ficha")).clicked() {
                 cx.actions.push(Action::Go(View::Resonator(*who)));
             }
         }),
-        "kuro_guides" => grid(ui, &b.top[..b.top.len().min(n)], cols, |ui, w, _, g| {
+        "kuro_guides" => grid(ui, &b.top[..fit(b.top.len(), cols)], cols, |ui, w, _, g| {
             let ids: Vec<u32> = std::iter::once(g.who).chain(g.mates.iter().copied()).filter(|id| lib.resonator(*id).is_some()).collect();
             let likes = plural(g.likes, "curtida", "curtidas");
-            let resp = cell(ui, w, faces_w(ids.len()), name(g.who), &likes, |ui, q| faces(ui, store, &lib, q, &ids));
+            let resp = cell(ui, w, faces_w(ids.len()), name(g.who), &likes, MUTED, |ui, q| faces(ui, store, &lib, q, &ids));
             let team = ids.iter().skip(1).map(|id| name(*id)).collect::<Vec<_>>().join(" e ");
             let with = if team.is_empty() { String::new() } else { format!("\nTime com {team}.") };
             let tip = format!("O guia mais curtido, de **{}**, com {likes}.{with}", g.author);
@@ -502,21 +415,28 @@ fn sample(ui: &mut egui::Ui, cx: &mut Ctx, id: &str, b: Option<&Brought>) {
                 cx.actions.push(Action::Go(View::Resonator(g.who)));
             }
         }),
-        "echo_tables" => grid(ui, &b.costs[..b.costs.len().min(3)], cols, |ui, w, _, (cost, echo)| {
+        // Três custos, sempre os três: um do lado do outro quando dá, com os atributos por extenso.
+        "echo_tables" => grid(ui, &b.costs, if ui.available_width() >= 480.0 { 3 } else { 1 }, |ui, w, _, (cost, echo)| {
             let Some(c) = lib.echo_system.as_ref().and_then(|es| es.cost(*cost)) else { return };
             let e = lib.echo(*echo);
             let mains = plural(c.stats.len(), "atributo principal", "atributos principais");
-            let resp = cell(ui, w, 40.0, &format!("Custo {cost}"), &mains, |ui, q| avatar(ui, store, q, e.and_then(|e| e.icon.as_deref()), LINE_STRONG));
-            let list = c.stats.iter().map(|s| stat_label(&lib, &s.key)).collect::<Vec<_>>().join(", ");
-            let tip = format!("{list}.\n\nNa imagem: {}.", e.map_or("", |e| loc(&e.name)));
-            if rich_tip(resp, None, &format!("O que um eco de custo {cost} pode ter"), &tip, Some("Clique para ver os Echoes")).clicked() {
-                cx.actions.push(Action::Go(View::Echoes));
-            }
+            ui.vertical(|ui| {
+                ui.set_width(w);
+                ui.spacing_mut().item_spacing.y = S1;
+                let resp = cell(ui, w, ART, &format!("Custo {cost}"), &mains, MUTED, |ui, q| avatar(ui, store, q, e.and_then(|e| e.icon.as_deref()), LINE_STRONG));
+                let list = c.stats.iter().map(|s| stat_label(&lib, &s.key)).collect::<Vec<_>>().join(", ");
+                let tip = format!("{list}.\n\nNa imagem: {}.", e.map_or("", |e| loc(&e.name)));
+                if rich_tip(resp, None, &format!("O que um eco de custo {cost} pode ter"), &tip, Some("Clique para ver os Echoes")).clicked() {
+                    cx.actions.push(Action::Go(View::Echoes));
+                }
+                let short = c.stats.iter().map(|s| bits::tiny_name(&lib, &s.key)).collect::<Vec<_>>().join(", ");
+                ui.add(egui::Label::new(RichText::new(short).color(MUTED).size(FS_LABEL)).wrap());
+            });
         }),
-        _ => grid(ui, &b.strongest[..b.strongest.len().min(n)], cols, |ui, w, _, at| {
+        _ => grid(ui, &b.strongest[..fit(b.strongest.len(), cols)], cols, |ui, w, _, at| {
             let t = &lib.measured[*at];
             let ids: Vec<u32> = t.members.iter().map(|m| m.id).collect();
-            let resp = cell(ui, w, faces_w(ids.len()), &bits::dmg(t.total), &t.setup, |ui, q| faces(ui, store, &lib, q, &ids));
+            let resp = cell(ui, w, faces_w(ids.len()), &bits::dmg(t.total), &t.setup, MUTED, |ui, q| faces(ui, store, &lib, q, &ids));
             let who = ids.iter().map(|id| name(*id)).collect::<Vec<_>>().join(", ");
             let tip = format!("**{}** por rotação, na média de 4.\nLinha da planilha: {}", bits::full(t.total), t.setup);
             if rich_tip(resp, None, &who, &tip, Some("Clique para abrir a planilha")).clicked() {

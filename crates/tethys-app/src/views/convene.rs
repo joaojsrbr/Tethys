@@ -726,7 +726,7 @@ fn day_of(s: &str) -> Option<i32> {
 }
 
 /// `AAAA-MM-DD hh:mm:ss` → (`DD/MM/AAAA`, `hh:mm`).
-fn date_br(s: &str) -> (String, String) {
+pub(super) fn date_br(s: &str) -> (String, String) {
     let (d, t) = s.split_once(' ').unwrap_or((s, ""));
     let parts: Vec<&str> = d.split('-').collect();
     let date = if parts.len() == 3 { format!("{}/{}/{}", parts[2], parts[1], parts[0]) } else { d.to_string() };
@@ -1281,7 +1281,7 @@ fn budget(s: &ConveneState, weapon: bool) -> u32 {
     s.plan_astrite / ASTRITE + if weapon { s.plan_tide_weapon } else { s.plan_tide_char }
 }
 
-fn days_hours(secs: i64) -> String {
+pub(super) fn days_hours(secs: i64) -> String {
     let (d, h) = (secs / 86_400, (secs % 86_400) / 3600);
     match (d, h) {
         (0, 0) => "menos de 1 h".into(),
@@ -1292,7 +1292,7 @@ fn days_hours(secs: i64) -> String {
 }
 
 /// O item do jogo pelo nome em inglês da agenda (a biblioteca guarda o nome em inglês).
-fn featured_id(cx: &Ctx, kind: &BannerKind, en: &str) -> Option<u32> {
+pub(super) fn featured_id(cx: &Ctx, kind: &BannerKind, en: &str) -> Option<u32> {
     let lib = cx.store.library.as_deref()?;
     let en = fold(en);
     match kind {

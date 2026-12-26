@@ -127,6 +127,16 @@ pub fn gc(frame: &eframe::Frame) {
     }
 }
 
+/// O que a fonte publica de animado desta pessoa: `Some(true)` a cena, `Some(false)` só o retrato
+/// vivo. Não depende da placa nem do que já foi baixado.
+pub fn published(id: u32) -> Option<bool> {
+    if role(id).is_some() {
+        Some(true)
+    } else {
+        role(id | cast::PORTRAIT).map(|_| false)
+    }
+}
+
 /// Essa pessoa tem cena, e dá para mostrá-la (a placa aceita, e os arquivos não falharam agora há pouco).
 pub fn has(id: u32) -> bool {
     role(id).is_some() && draw::ready() && !load::failed(id)

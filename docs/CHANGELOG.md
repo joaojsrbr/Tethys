@@ -6,6 +6,10 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ## [Não lançado]
 
+### Adicionado
+- **Todas as fontes na tela Fontes de dados:** faltavam a agenda de banners, o histórico de convocações, as cenas animadas, os arquivos do jogo, o sorteio dos sub-atributos, a conta de dano e a wiki. Cada uma diz para que serve, de onde vem e o que trouxe.
+- **Quando cada coisa chega:** as fontes ficam em três grupos: na sincronização, fora dela e o que já vem no app.
+
 ### Mudado
 - **Fontes de dados mostra o que cada fonte trouxe:** as armas recomendadas da Nanoka, os guias mais curtidos, os ecos por custo e os times de maior dano, com imagem. Clique para abrir a ficha, a lista ou a planilha.
 - **Liga e desliga ali mesmo:** cada fonte tem a sua chave, diz o que some sem ela e avisa quando falta sincronizar para a escolha valer.
