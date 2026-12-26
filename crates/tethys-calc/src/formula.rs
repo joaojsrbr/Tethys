@@ -58,14 +58,17 @@ pub enum Zone {
     /// Bônus de Ruptura de Sintonia, em pontos: cada um dá 1% ao dano de Ruptura, de Hack e de
     /// Constância. É dele que crescem também os bônus de quem responde à Tensão de Sintonia.
     Boost,
+    /// Taxa de Acúmulo de Dissonância, em porcentagem acima dos 100% de todo mundo. Não entra em golpe
+    /// nenhum: só faz crescer o Bônus de Ruptura (Denia, Anna) e o ATQ da Auréola Estelar.
+    Pace,
 }
 
-pub const ZONES: usize = 18;
+pub const ZONES: usize = 19;
 
 impl Zone {
     pub const ALL: [Zone; ZONES] = [
         Zone::Atk, Zone::Hp, Zone::Def, Zone::AtkFlat, Zone::HpFlat, Zone::DefFlat, Zone::Bonus, Zone::Amp, Zone::Crit, Zone::CritDmg, Zone::Ignore, Zone::DefDown, Zone::ResDown, Zone::Taken, Zone::Mult,
-        Zone::Er, Zone::Heal, Zone::Boost,
+        Zone::Er, Zone::Heal, Zone::Boost, Zone::Pace,
     ];
     /// Valor fixo (em pontos), e não porcentagem.
     pub fn flat(self) -> bool {
@@ -134,6 +137,7 @@ impl Stat {
     pub fn takes(self, zone: Zone, own: bool) -> bool {
         let weakens = matches!(zone, Zone::DefDown | Zone::ResDown | Zone::Taken);
         match self {
+            _ if zone == Zone::Pace => false,
             _ if zone == Zone::Boost => matches!(self, Stat::Tune | Stat::Steady),
             Stat::Tune => own || weakens || zone == Zone::Ignore,
             Stat::Steady => own && !matches!(zone, Zone::Ignore | Zone::DefDown | Zone::ResDown) || zone == Zone::Taken,

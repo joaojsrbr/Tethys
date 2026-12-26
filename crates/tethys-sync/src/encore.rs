@@ -3,7 +3,7 @@
 
 use crate::http::Http;
 use crate::model::*;
-use crate::source::{AssetRequest, Batch, RawSink, Source};
+use crate::source::{AssetRequest, Batch, RawSink, SkillText, Source};
 use anyhow::{Context, Result};
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -301,8 +301,7 @@ impl Encore {
         }
 
         let mut skills = vec![];
-        for k in arr(&v["Skills"]) {
-            let Some(name) = s(&k["SkillName"]) else { continue };
+        for (name, k) in shown_skills(v) {
             let attributes = arr(&k["SkillAttributes"])
                 .iter()
                 .filter_map(|a| {
@@ -445,9 +444,7 @@ fn enrich_skill_costs(detail: &mut ResonatorDetail, data_dir: &std::path::Path) 
     let lang = if detail.lang.is_empty() { "pt" } else { &detail.lang };
     let Some(bytes) = crate::raw::read(data_dir, &format!("raw/encore/character/{}.{lang}.json", detail.id)) else { return };
     let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) else { return };
-    let Some(raw) = v["Skills"].as_array() else { return };
-    let named = raw.iter().filter(|k| k["SkillName"].as_str().is_some_and(|s| !s.trim().is_empty()));
-    for (sk, k) in detail.skills.iter_mut().zip(named) {
+    for (sk, (_, k)) in detail.skills.iter_mut().zip(shown_skills(&v)) {
         let Some([one]) = k["Consumes"].as_array().map(Vec::as_slice) else { continue };
         sk.cost = one["Consume"]
             .as_array()
@@ -456,6 +453,71 @@ fn enrich_skill_costs(detail: &mut ResonatorDetail, data_dir: &std::path::Path) 
             .filter_map(|i| Some(ItemCost { id: i["Key"].as_u64()? as u32, count: i["Value"].as_u64().unwrap_or(0) as u32, rarity: i["QualityId"].as_u64().unwrap_or(0) as u8, icon: None }))
             .collect();
     }
+}
+
+/// As habilidades da ficha e o nome de cada uma. A fonte às vezes manda uma sem nome (a de culinária, a
+/// Ruptura comum, a cópia da missão do Rover), e essas ficam de fora. Só quando **nenhuma** tem nome é que
+/// falta a tradução da pessoa inteira: aí ficam todas, com o tipo no lugar do nome, porque os
+/// multiplicadores vêm certos.
+fn shown_skills(v: &serde_json::Value) -> Vec<(String, &serde_json::Value)> {
+    let list = v["Skills"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let text = |x: &serde_json::Value| x.as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+    let named: Vec<_> = list.iter().filter_map(|k| Some((text(&k["SkillName"])?, k))).collect();
+    if named.is_empty() { list.iter().filter_map(|k| Some((text(&k["SkillType"])?, k))).collect() } else { named }
+}
+
+/// O aviso que abre um texto que só existe em inglês.
+pub const IN_ENGLISH: &str = "A fonte ainda não traz este texto em português. Em inglês:";
+
+/// Dá nome e texto às habilidades que a fonte mandou sem tradução, com o inglês de `texts`, na ordem de cada
+/// tipo. Sem texto nem multiplicador em lugar nenhum, a habilidade sai: não há o que mostrar.
+pub fn fill_texts(d: &mut ResonatorDetail, texts: &[SkillText]) {
+    let blank = |s: &Skill| s.description.is_empty() && s.name == s.kind;
+    if !d.skills.iter().any(blank) {
+        return;
+    }
+    let mut seen: std::collections::BTreeMap<String, usize> = Default::default();
+    for s in &mut d.skills {
+        let nth = seen.entry(s.kind.clone()).or_default();
+        let found = texts.iter().filter(|t| pt_kind(&t.kind) == s.kind).nth(*nth);
+        *nth += 1;
+        if let Some(t) = found.filter(|_| blank(s)) {
+            s.name = t.name.clone();
+            s.description = format!("{IN_ENGLISH}\n\n{}", t.description);
+        }
+    }
+    d.skills.retain(|s| !(s.description.is_empty() && s.attributes.is_empty()));
+}
+
+fn pt_kind(en: &str) -> &str {
+    match en {
+        "Normal Attack" => "ATQ Normal",
+        "Resonance Skill" => "Habilidade de Ressonância",
+        "Resonance Liberation" => "Liberação de Ressonância",
+        "Inherent Skill" => "Habilidade Inerente",
+        "Intro Skill" => "Habilidade Intro",
+        "Forte Circuit" => "Circuito Ressonante",
+        "Outro Skill" => "Habilidade Outro",
+        "Tune Break" => "Ruptura de Sintonia",
+        x => x,
+    }
+}
+
+/// Ficha gravada sem habilidade nenhuma, por falta de tradução: refaz do que já está na pasta do app.
+fn recover_skills(d: &mut ResonatorDetail, data_dir: &std::path::Path) {
+    if !d.skills.is_empty() {
+        return;
+    }
+    let lang = if d.lang.is_empty() { "pt" } else { &d.lang };
+    let open = |p: String| serde_json::from_slice::<serde_json::Value>(&crate::raw::read(data_dir, &p)?).ok();
+    let Some(v) = open(format!("raw/encore/character/{}.{lang}.json", d.id)) else { return };
+    let new = Encore::default().normalize_detail(d.id, lang, &v, &mut vec![]);
+    d.skills = new.skills;
+    if d.skill_costs.is_empty() {
+        d.skill_costs = new.skill_costs;
+    }
+    let texts = open(format!("raw/nanoka/character/{}.json", d.id)).map(|v| crate::nanoka::skill_texts(&v)).unwrap_or_default();
+    fill_texts(d, &texts);
 }
 
 pub fn enrich_detail_from_raw(detail: &mut ResonatorDetail, data_dir: &std::path::Path) {
@@ -472,6 +534,13 @@ pub fn enrich_detail_from_raw(detail: &mut ResonatorDetail, data_dir: &std::path
         for e in list {
             fix(&mut e.title);
             fix(&mut e.content);
+        }
+    }
+    recover_skills(detail, data_dir);
+    // Ficha gravada antes de o app ler o Bônus de Ruptura de partida: ele já está na pasta.
+    if detail.tune_boost == 0 && detail.skills.iter().any(|s| s.kind == "Ruptura de Sintonia" && s.description.contains("Interferência")) {
+        if let Some(v) = crate::raw::read(data_dir, &format!("raw/nanoka/character/{}.json", detail.id)).and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()) {
+            detail.tune_boost = crate::nanoka::tune_boost(&v);
         }
     }
     enrich_skill_costs(detail, data_dir);
@@ -746,6 +815,42 @@ mod tests {
         assert_eq!(legacy.voice_lines[0].hint.as_deref(), Some("Desbloqueado em Intimidade Nv. 1"));
         assert_eq!(legacy.voice_lines[0].content, "Olá, Rover.");
         assert_eq!(legacy.voice_lines[1].kind, Some(2));
+    }
+
+    /// A Yangyang: Xuanling chegou assim: multiplicadores certos e nenhum nome.
+    #[test]
+    fn ficha_sem_traducao_guarda_as_habilidades() {
+        let line = serde_json::json!([{ "attributeName": "Dano de Pluma", "values": ["10%", "20%"] }]);
+        let raw = serde_json::json!({ "Skills": [
+            { "SkillName": "", "SkillType": "ATQ Normal", "SkillAttributes": line },
+            { "SkillName": "", "SkillType": "Habilidade Inerente" },
+            { "SkillName": "", "SkillType": "Habilidade Inerente" },
+        ] });
+        let mut d = Encore::default().normalize_detail(1610, "pt", &raw, &mut vec![]);
+        assert_eq!(d.skills.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["ATQ Normal", "Habilidade Inerente", "Habilidade Inerente"]);
+        let t = |kind: &str, name: &str, text: &str| SkillText { kind: kind.into(), name: name.into(), description: text.into() };
+        fill_texts(&mut d, &[t("Inherent Skill", "Unbroken Vow", "Amplifies by 10%."), t("Normal Attack", "Succor", "Attacks.")]);
+        // A segunda inerente não tem texto nem número em fonte nenhuma: não aparece vazia.
+        assert_eq!(d.skills.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Succor", "Unbroken Vow"]);
+        assert!(d.skills[1].description.starts_with(IN_ENGLISH) && d.skills[1].description.ends_with("by 10%."));
+        assert_eq!(d.skills[0].attributes[0].values, ["10%", "20%"]);
+
+        // Com as outras traduzidas, a sem nome é cópia de missão: continua de fora.
+        let rover = serde_json::json!({ "Skills": [
+            { "SkillName": "Orquestra", "SkillType": "Liberação de Ressonância" },
+            { "SkillName": " ", "SkillType": "Liberação de Ressonância", "SkillAttributes": line },
+        ] });
+        assert_eq!(Encore::default().normalize_detail(1501, "pt", &rover, &mut vec![]).skills.len(), 1);
+
+        // Ficha gravada vazia por uma versão antiga: volta do JSON que já está na pasta.
+        let dir = std::env::temp_dir().join(format!("tethys_raw_blank_{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("raw/encore/character")).unwrap();
+        std::fs::write(dir.join("raw/encore/character/1610.pt.json"), serde_json::to_vec(&raw).unwrap()).unwrap();
+        let mut old = ResonatorDetail { id: 1610, lang: "pt".into(), ..Default::default() };
+        enrich_detail_from_raw(&mut old, &dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(old.skills.len(), 1);
+        assert_eq!(old.skills[0].attributes.len(), 1);
     }
 
     #[test]

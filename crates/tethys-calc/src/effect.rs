@@ -124,6 +124,8 @@ impl Status {
     pub const SHIELD: Status = Status(2048);
     /// O time inteiro é de um elemento só.
     pub const MONO: Status = Status(4096);
+    /// Consome do alvo os acúmulos do efeito negativo que aplica.
+    pub const SPENDS: Status = Status(8192);
 
     pub fn any(self) -> bool {
         self.0 == 0
@@ -214,6 +216,18 @@ pub struct Effect {
     pub own: bool,
     /// Bônus de time que cada uma ganha por si: só chega a quem aplica o estado de [`Effect::needs`].
     pub each: bool,
+    /// Um acúmulo por pessoa do time que aplica o estado de [`Effect::needs`] ("cada Ressonante só
+    /// pode ativar este efeito uma vez"): o máximo da frase só existe com gente bastante.
+    pub heads: bool,
+    /// Um acúmulo por colega do mesmo elemento de quem dá o bônus.
+    pub kin: bool,
+    /// Quantas pessoas têm de aplicar o estado para ele valer ("com 3 acúmulos, …").
+    pub least: u32,
+    /// Cresce com o Rastro da Aemeath: os acúmulos saem do que o time inflige na sequência (ver
+    /// [`crate::rules::trail`]).
+    pub trail: bool,
+    /// Bônus de time que não vale para quem o dá ("exceto por Aemeath").
+    pub others: bool,
     /// O modo em que ele existe, para quem tem mais de um.
     pub mode: Option<u8>,
     /// Só vale com esta pessoa no time ("se Rover: Voltaico estiver na mesma equipe").
@@ -221,6 +235,8 @@ pub struct Effect {
     pub who: Who,
     pub seconds: Option<f64>,
     pub max: u32,
+    /// Quantos acúmulos cada uso que o liga dá.
+    pub gain: u32,
     /// A frase do jogo de onde saiu.
     pub text: String,
     /// Trecho que diz a que golpe o bônus se refere (só para casar com a ficha).
@@ -229,7 +245,7 @@ pub struct Effect {
 
 impl Effect {
     pub fn new(zone: Zone, value: f64, text: &str) -> Self {
-        Effect { zone, values: vec![value], scale: None, element: None, kinds: Kinds::default(), moves: vec![], on: Trigger::ALWAYS, when: vec![], needs: Status::default(), own: false, each: false, mode: None, beside: None, who: Who::Me, seconds: None, max: 1, text: text.into(), target: String::new() }
+        Effect { zone, values: vec![value], scale: None, element: None, kinds: Kinds::default(), moves: vec![], on: Trigger::ALWAYS, when: vec![], needs: Status::default(), own: false, each: false, heads: false, kin: false, least: 0, trail: false, others: false, mode: None, beside: None, who: Who::Me, seconds: None, max: 1, gain: 1, text: text.into(), target: String::new() }
     }
     /// O valor na sintonização `rank` (1 a 5).
     pub fn value(&self, rank: u8) -> f64 {
@@ -448,6 +464,8 @@ pub fn read(text: &str, outro: bool) -> Vec<Effect> {
             })
             .collect();
         let next = fr.get(i + 1).map(|x| fold(x)).filter(|x| x.starts_with("este efeito"));
+        // O aviso de "uma vez por pessoa" costuma vir na frase de baixo.
+        let said = format!("{f} {}", fr.get(i + 1).map(|x| fold(x)).unwrap_or_default());
         let mut from = 0;
         for (j, (start, end, digits)) in ms.iter().enumerate() {
             let pre = &f[from..*start];
@@ -549,11 +567,17 @@ pub fn read(text: &str, outro: bool) -> Vec<Effect> {
                 needs,
                 own: own_status(&f),
                 each: false,
+                heads: re!(r"cada ressonante (so )?pode ativar (este|esse) efeito (apenas )?(uma|1) vez").is_match(&said),
+                kin: false,
+                least: 0,
+                trail: false,
+                others: who == Who::Team && re!(r"(outros|demais) ressonantes|ressonantes [^.%]{0,40}(exceto|alem de|que nao sejam)").is_match(&near),
                 mode: None,
                 beside: None,
                 who,
                 seconds,
                 max,
+                gain: 1,
                 text: s.clone(),
                 target: if z == Zone::Mult { if after { pos.into() } else { pre.into() } } else { f.clone() },
             });

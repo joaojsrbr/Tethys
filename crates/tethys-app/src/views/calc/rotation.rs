@@ -168,7 +168,7 @@ fn chart(ui: &mut egui::Ui, st: &mut CalcState, w: &mut Work) {
             resp.on_hover_ui(|ui| {
                 tip_title(ui, &format!("{}{times}", s.name), Some(w.name(id)));
                 let share = totals[i] / whole * 100.0;
-                tip_body(ui, &if totals[i] > 0.0 { format!("**{}**, {}% da rotação.", bits::full(totals[i]), bits::short(share)) } else { "Não dá dano.".into() });
+                tip_body(ui, &if totals[i] > 0.0 { format!("**{}**, {}% da rotação.", bits::full(totals[i]), bits::short(share)) } else { bits::missing(run, s.owner, &s.key).unwrap_or_else(|| "Não dá dano.".into()) });
                 if s.at.is_none() {
                     tip_hint(ui, "Sai sozinho na troca.");
                 }
@@ -361,6 +361,8 @@ fn editor(ui: &mut egui::Ui, st: &mut CalcState, w: &mut Work, who: usize) {
         let mv = run.move_of(who, &route[i].0);
         // Sem colega não há troca: a Intro e a volta a campo ficam na lista, esperando um.
         let waits = run.alone() && (swap || mv.as_ref().is_some_and(|m| m.group == Group::Intro));
+        let stuck = bits::missing(run, who, &route[i].0);
+        let waits = waits || stuck.is_some();
         let label = if swap { "Sai e volta a campo depois das outras" } else { mv.as_ref().map_or("Golpe que a ficha não tem mais", |m| m.name.as_str()) };
         let tr = Rect::from_min_max(pos2(gr.right() + S1, r.top() + 4.0), pos2(bx - S3, r.bottom() - 4.0));
         let tresp = ui.interact(tr, id.with("name"), if mv.is_some() { Sense::click() } else { Sense::hover() });
@@ -368,7 +370,12 @@ fn editor(ui: &mut egui::Ui, st: &mut CalcState, w: &mut Work, who: usize) {
         text_elided(ui.painter(), pos2(tr.left(), r.center().y - 8.5), label, bits::sans(FS_CONTROL), if mv.is_some() && !waits { mix(TEXT, STAR, th) } else if swap || waits { MUTED } else { FAINT }, tr.width());
         crate::motion::focus_ring(ui, &tresp, tr, 4);
         tresp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, mv.is_some(), format!("Abrir a conta de {label}")));
-        if mv.is_some() && tresp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+        let tresp = tresp.on_hover_cursor(if mv.is_some() { egui::CursorIcon::PointingHand } else { egui::CursorIcon::Default });
+        let tresp = match &stuck {
+            Some(why) => rich_tip(tresp, None, label, why, None),
+            None => tresp,
+        };
+        if mv.is_some() && tresp.clicked() {
             st.tab = Tab::Moves;
             st.moves = moves::Open::at(pid, &route[i].0);
         }

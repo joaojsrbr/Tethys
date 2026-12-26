@@ -25,6 +25,9 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ### Corrigido
 - **Oficina, bônus lidos errado ou deixados de fora:** o texto de armas, sonatas, habilidades e cadeias foi revisto, e a conta chega mais perto da planilha da comunidade.
 - **Oficina, as constelações rendiam pouco:** muitas não entravam na conta ou caíam no golpe errado. Do S1 ao S6, o ganho agora chega perto do que a planilha mostra.
+- **Oficina, o modo errado agora rende menos:** quem tem dois modos levava bônus do time errado. Agora cada bônus confere o modo, quem do time aplica o estado e quantas pessoas são, e trocar de modo refaz a conta do time inteiro.
+- **Oficina, os times chegam mais perto da planilha:** em 384 times medidos, 80% ficam entre 80% e 125% do número da comunidade (eram 43%). O que mais pesou: habilidades no nível 10, a queda de DEF da Ruína Aniquilante, as habilidades da Yangyang: Xuanling que a sincronização perdia, e bônus de armas, sonatas e ecos que nunca ligavam. Para a Yangyang: Xuanling, sincronize a biblioteca de novo.
+- **Oficina, golpe que o time não permite:** uma Resposta de Sintonia sem ninguém que aplique o estado não conta dano, e a rotação diz o que falta.
 - **Oficina, bônus contados duas vezes:** Suoming, Jinhsi, Rover, Qingxiao, Lily e a Outro da Aemeath tinham um bônus em dobro, mesmo sem constelação.
 - **Oficina, dano de quem está sem colegas:** a conta dava a uma pessoa sozinha bônus que só existem na troca de personagem.
 - **Oficina, a arte em coluna alta:** a personagem aparece inteira, em vez de uma tira ampliada.

@@ -347,10 +347,10 @@ fn facts(ui: &mut egui::Ui, st: &mut CalcState, w: &mut Work, i: usize, res: &Re
 /// Os modos lado a lado. Sem escolha vale o que combina com o time; clicar nele volta a isso.
 fn modes(ui: &mut egui::Ui, w: &mut Work, i: usize) {
     let all = ways(w, i);
-    let ids: Vec<u32> = w.report.team.members.iter().map(|m| m.id).collect();
+    let turn: Vec<(u32, Option<usize>)> = w.report.team.members.iter().map(|m| (m.id, w.people.iter().flatten().find(|p| p.id == m.id).and_then(|p| p.d.plan))).collect();
     let Some((id, now, auto)) = w.people[i].as_ref().filter(|_| !all.is_empty()).and_then(|p| {
         let kit = w.lab.dex.kits.get(&p.id)?;
-        let m = model::mates(&w.lab.dex, &ids, p.id);
+        let m = model::mates(&w.lab.dex, &turn, p.id);
         Some((p.id, model::choice(kit, &p.d, &all, &m), model::suits(kit, &all, &m)))
     }) else {
         return;

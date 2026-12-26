@@ -221,6 +221,10 @@ pub struct Kit {
     pub modes: Vec<Mode>,
     /// Estados que os golpes dela aplicam, fora os que são de um modo só.
     pub applies: Status,
+    /// Golpes que só saem se gente do time aplica um estado: (golpe, estado, quantas pessoas).
+    pub gates: Vec<(String, Status, u32)>,
+    /// Golpes que infligem Estouro Térmico e quantos acúmulos põem, para a Aemeath.
+    pub inflicts: Vec<(String, u32)>,
     /// As rotações dela, já em golpes desta ficha. Vazio: vale a do guia.
     pub plans: Vec<Plan>,
 }
@@ -239,6 +243,8 @@ pub struct Plan {
     pub mode: Option<u8>,
     /// Feita para quem carrega o dano (`Some(true)`) ou para quem prepara (`Some(false)`).
     pub lead: Option<bool>,
+    /// Feita para jogar com esta colega, enquanto ela aplica este estado.
+    pub with: Option<(u32, Status)>,
     pub route: Route,
 }
 
@@ -418,11 +424,12 @@ fn moves_of(d: &ResonatorDetail, element: u32) -> Vec<Move> {
 
 fn outro_hit(s: &Skill, element: u32) -> Option<Hit> {
     let t = fold(&clean(&s.description));
-    let c = re!(r"(\d+(?:[.,]\d+)?)% do (?:seu )?(atq|hp|def)\b").captures(&t)?;
+    // Quem ainda não tem tradução traz "equal to 300% of X's ATK".
+    let c = re!(r"(\d+(?:[.,]\d+)?)% do (?:seu )?(atq|hp|def)\b").captures(&t).or_else(|| re!(r"(\d+(?:\.\d+)?)% of [^.]*'s (atk|hp|def)\b").captures(&t))?;
     let (all, v, st) = (c.get(0)?, c.get(1)?, c.get(2)?);
     let before = &t[..all.start()];
     let near = &before[before.char_indices().rev().nth(59).map_or(0, |x| x.0)..];
-    if !before.contains("dano") || near.contains("cura") {
+    if !(before.contains("dano") || before.contains("dealing")) || near.contains("cura") {
         return None;
     }
     let stat = match st.as_str() {
@@ -643,8 +650,11 @@ impl Kit {
         }
         k.moves = moves_of(d, element);
         rules::hits(d, &mut k.moves);
+        k.gates = rules::gates(d.id, &k.moves);
+        k.inflicts = rules::inflicts(d.id, &k.moves);
         k.modes = modes_of(d);
         k.applies = rules::applies(d.id).unwrap_or_else(|| applies_of(d));
+        k.buffs.extend(rules::bane(k.applies));
         for m in &k.modes {
             k.applies = k.applies.without(m.status);
         }
@@ -676,7 +686,7 @@ impl Kit {
 
     /// Os estados que ela aplica neste modo.
     pub fn applied(&self, mode: Option<u8>) -> Status {
-        mode.and_then(|m| self.modes.get(m as usize)).map_or(self.applies, |m| self.applies.with(m.status))
+        rules::spending(self.id, mode.and_then(|m| self.modes.get(m as usize)).map_or(self.applies, |m| self.applies.with(m.status)))
     }
 
     pub fn mv(&self, key: &str) -> Option<&Move> {
@@ -893,7 +903,7 @@ impl EchoKit {
     pub fn new(lib: &Library, d: &EchoDetail, name: &str, cost: u8) -> EchoKit {
         let t = clean(d.skill.as_deref().unwrap_or_default());
         let f = fold(&t);
-        EchoKit { id: d.id, name: name.into(), cost, hits: echo_hits(&f), effects: echo_effects(lib, &t) }
+        EchoKit { id: d.id, name: name.into(), cost, hits: echo_hits(&f), effects: echo_effects(&named(lib), &t) }
     }
 }
 
@@ -945,30 +955,44 @@ fn echo_hits(f: &str) -> Vec<Hit> {
     out
 }
 
-fn echo_effects(lib: &Library, t: &str) -> Vec<(Effect, Vec<u32>)> {
+/// O nome de cada pessoa como aparece nas frases, sem o elemento do Rover.
+fn named(lib: &Library) -> Vec<(u32, String)> {
+    lib.resonators.iter().map(|r| (r.id, r.name.get("pt").or_else(|| r.name.values().next()).map(|n| fold(n.split(':').next().unwrap_or(n))).unwrap_or_default())).collect()
+}
+
+fn echo_effects(names: &[(u32, String)], t: &str) -> Vec<(Effect, Vec<u32>)> {
     let mut out = vec![];
+    let mut main = false;
     for s in sentences(t) {
         let f = fold(&s);
-        if !re!(r"espaco principal|slot principal|primeiro espaco").is_match(&f) {
+        // A frase seguinte pode ser a segunda metade do bônus: "Quando Cartethyia equipa este eco, ganha
+        // mais 10%", "Após aplicar Clarão Voltaico, aumenta em mais 10%".
+        let more = main && re!(r"^(quando o ressonante.* equipam? est|apos aplicar )").is_match(&f);
+        main = re!(r"espaco principal|slot principal|primeiro espaco").is_match(&f);
+        if !main && !more {
             continue;
         }
-        let only: Vec<u32> = lib
-            .resonators
-            .iter()
-            .filter(|r| {
-                let n = r.name.get("pt").or_else(|| r.name.values().next()).map(|n| fold(n.split(':').next().unwrap_or(n))).unwrap_or_default();
-                n.len() > 2 && f.split(|c: char| !c.is_alphanumeric()).collect::<Vec<_>>().join(" ").contains(&n)
-            })
-            .map(|r| r.id)
-            .collect();
-        for mut e in read(&s, false) {
+        let words = f.split(|c: char| !c.is_alphanumeric()).collect::<Vec<_>>().join(" ");
+        let mut only: Vec<u32> = names.iter().filter(|(_, n)| n.len() > 2 && words.contains(n)).map(|x| x.0).collect();
+        // "Ressonante: aéreo" é o Rover Pneumático, nas duas formas.
+        if f.contains("ressonante: aereo") {
+            only.extend([1406, 1408]);
+        }
+        for (i, mut e) in read(&s.replace("% a mais de ", "% de "), false).into_iter().enumerate() {
             e.who = Who::Me;
+            // A metade que pede um estado: só para quem o aplica.
+            let asks = effect::status_in(&f);
+            if !asks.any() && (more || (i > 0 && f.contains("adicionalmente"))) {
+                (e.on, e.needs, e.own) = (Trigger::MANUAL, asks, true);
+                out.push((e, only.clone()));
+                continue;
+            }
             // "Quando esta Habilidade de Eco está equipada no espaço principal" é a própria condição.
             let worn = re!(r"quando est[ae] [^,]*(equipad|espaco principal|slot principal)").is_match(&f);
             if worn {
                 e.needs = Status::default();
             }
-            if worn || !only.is_empty() || (e.on == Trigger::MANUAL && !re!(r"quando|ao |apos").is_match(&f)) {
+            if worn || more || !only.is_empty() || (e.on == Trigger::MANUAL && !re!(r"quando|ao |apos").is_match(&f)) {
                 e.on = Trigger::ALWAYS;
             }
             if e.on == Trigger::HACK {
@@ -1046,6 +1070,16 @@ impl Dex {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_segunda_metade_do_eco_principal() {
+        let ask = |t: &str| echo_effects(&[(1409, "cartethyia".into())], t);
+        let fleur = ask("O Ressonante com este eco equipado no espaço principal ganha 10.00% de Bônus de Dano Pneumático. Quando o Ressonante: aéreo ou Cartethyia equipam este eco, ganham 10.00% a mais de Bônus de Dano Pneumático.");
+        assert_eq!(fleur.len(), 2, "{fleur:?}");
+        assert!(fleur[1].0.on.always() && fleur[1].1.contains(&1408));
+        let suhsin = ask("Quando esta Habilidade de Eco está equipada no espaço principal, seu Bônus de Dano Voltaico aumenta em 10.00%. Após aplicar [Clarão Voltaico] a um alvo, obter Uníssono ou acionar Resposta de Uníssono, seu Bônus de Dano Voltaico aumenta em mais 10.00% por 30s.");
+        assert!(suhsin[0].0.on.always() && suhsin[1].0.own && suhsin[1].0.needs == Status::FLARE.with(Status::UNISON));
+    }
 
     #[test]
     fn taxas_do_texto() {

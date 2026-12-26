@@ -8,7 +8,7 @@
 use crate::effect::{Effect, Kinds, Status, Trigger, Who};
 use crate::formula::Zone;
 use crate::kit::{Buff, Move, Src};
-use crate::rules::{aim, figures, held, pointed, rate, shared, stacks};
+use crate::rules::{aim, bloodied, figures, held, pointed, rate, shared, stacks};
 use crate::text::{clean, fold, sentences};
 use tethys_sync::model::ResonatorDetail;
 
@@ -59,6 +59,13 @@ fn taken(e: &mut Effect) {
 }
 
 const FIXES: &[Fix] = &[
+    // Yangyang: Xuanling. Dano é bônus de dano: a leitura tomava "ATQ Pesado … aumentado" por ATQ.
+    (1610, "c2.0", "", "h:pesado, h:queda, h:florescer", |e| {
+        only(e);
+        e.zone = Zone::Bonus;
+    }),
+    (1610, "c3.0", "", "r:silencio", only),
+    (1610, "c6.0", "", "", taken),
     // Jinhsi
     (1304, "c1.0", "cada carga", "h:epifania", |e| {
         only(e);
@@ -84,9 +91,9 @@ const FIXES: &[Fix] = &[
     (1608, "c6.2", "", "", never),
     // Cartethyia: o que é dela não é da Fleurdelys.
     (1409, "c1.0", "conviccao", "h:, r:", |e| stacks(e, 4)),
-    (1409, "c2.0", "50%", "a:!aereo, i:", held),
+    (1409, "c2.0", "50%", "a:!aereo, i:", rate),
     (1409, "c3.0", "lamina", "r:lamina", held),
-    (1409, "c6.0", "fleurdelys", "h:, r:", only),
+    (1409, "c6.0", "fleurdelys", "h:, r:", taken),
     // Qiuyuan
     (1411, "c2.0", "sombra de bambu", "", shared),
     // 500% e 1600% do ATQ a mais no golpe, e não cinco ou dezesseis vezes ele (ver `MORE`).
@@ -106,11 +113,19 @@ const FIXES: &[Fix] = &[
         e.max = 3;
     }),
     // Aemeath
-    (1210, "c2.2", "", "", never),
-    (1210, "c2.3", "", "", never),
+    // 20% a mais a cada instância, até 5 vezes: nas 15, a média é 80%.
+    (1210, "c2.2", "instancias adicionais", "h:instancias", |e| {
+        mode(e, 0);
+        (e.max, e.seconds, e.values) = (1, None, vec![e.value(1) * 4.0]);
+    }),
+    // 400% no lugar dos 200% que o Dueto já soma.
+    (1210, "c2.3", "ainda mais para", "h:estouro", |e| {
+        mode(e, 1);
+        e.values.iter_mut().for_each(|v| *v -= 200.0);
+    }),
     (1210, "c3.0", "final", "r:final", held),
     (1210, "c3.1", "sobrecarga", "r:sobrecarga", held),
-    // Entre as Estrelas já dava 60% (3 vezes 20%, ou 2 de 30%) e os 25%: o elo só tira a espera.
+    // Os 60% e os 25% são os de Entre as Estrelas, que passam a pedir uma pessoa só (`rules::crowd`).
     (1210, "c3.2", "", "", never),
     (1210, "c3.3", "", "", never),
     (1210, "c3.4", "", "", never),
@@ -121,7 +136,10 @@ const FIXES: &[Fix] = &[
     (1210, "c6.3", "", "", never),
     // Sigrika: com o limite em 4, cada Dom Inato? vale também isto.
     (1412, "c6.0", "30%", "", taken),
-    (1412, "c6.1", "cada acumulo", "h:runic, h:verdadeiro", |e| stacks(e, 4)),
+    (1412, "c6.1", "cada acumulo", "h:runic, h:verdadeiro", |e| {
+        stacks(e, 4);
+        e.zone = Zone::Amp;
+    }),
     (1412, "c6.2", "cada acumulo", "h:runic, h:verdadeiro", |e| stacks(e, 4)),
     // Denia
     (1211, "c2.1", "cada acumulo", "", |e| {
@@ -140,8 +158,10 @@ const FIXES: &[Fix] = &[
         mode(e, 0);
         e.who = Who::Team;
     }),
+    // O texto do jogo em inglês é "40% Echo Skill DMG Bonus", e não amplificação.
     (1109, "c2.1", "eco", "", |e| {
         mode(e, 1);
+        e.zone = Zone::Bonus;
         e.who = Who::Team;
     }),
     (1109, "c6.0", "deixando ir", "r:deixando", |e| {
@@ -264,7 +284,7 @@ const FIXES: &[Fix] = &[
     (1403, "c5.0", "", "", held),
     (1404, "c5.0", "", "", |e| stacks(e, 15)),
     (1404, "c6.0", "", "", |e| stacks(e, 2)),
-    (1204, "c3.0", "", "", held),
+    (1204, "c3.0", "", "r:marcato", held),
     (1603, "c3.1", "", "", held),
     (1301, "c3.0", "", "", held),
     (1301, "c5.0", "", "i:", only),
@@ -272,7 +292,18 @@ const FIXES: &[Fix] = &[
     (1104, "c3.0", "", "", held),
     (1104, "c3.1", "", "", held),
     (1104, "c4.0", "", "", |e| on(e, Trigger::OUTRO, Who::Team)),
-    (1104, "c6.0", "", "", held),
+    // O Errante Montês liga; quem ganha é o ATQ Básico seguinte.
+    (1104, "c6.0", "", "", |e| {
+        e.moves.clear();
+        e.seconds = Some(3.0);
+    }),
+    // A Liberação liga; todo dano dela ganha.
+    (1607, "c6.1", "", "", |e| {
+        e.moves.clear();
+        e.kinds = Kinds::default();
+        on(e, Trigger::LIBERATION, Who::Me);
+    }),
+    (1512, "c6.0", "", "h:fim da", only),
     (1303, "c5.0", "", "", held),
     (1604, "c4.0", "", "", |e| {
         shared(e);
@@ -304,14 +335,28 @@ const FIXES: &[Fix] = &[
         held(e);
         e.kinds = Kinds::NEGATIVE;
     }),
-    (1508, "c6.1", "", "", held),
-    (1209, "c2.0", "", "", shared),
+    (1508, "c6.1", "", "", taken),
+    (1209, "c2.0", "", "", |e| {
+        shared(e);
+        e.needs = Status(Status::RUPTURE.0 | Status::STRAIN.0);
+        e.own = false;
+    }),
     (1309, "c5.0", "", "", held),
     (1110, "c2.0", "", "", shared),
-    (1513, "c2.0", "", "", held),
+    // Emboscada: de quem inflige Constância ou Rompimento. A da própria Lucielle vem da Intro dela.
+    (1513, "c2.0", "", "", heartforge),
 ];
 
+fn heartforge(e: &mut Effect) {
+    e.who = Who::Team;
+    (e.on, e.needs, e.own, e.each) = (Trigger::MANUAL, Status::STEADY.with(Status::RUPTURE), false, true);
+}
+
 const LINKS: &[Link] = &[
+    // 7 s a mais numa Rapsódia de 10 s: 70% mais Marcatos.
+    (1204, 4, "rapsodia ardente e estendida em 7s", 0, Zone::Mult, "r:marcato", |e| e.values.iter_mut().for_each(|v| *v *= 10.0)),
+    // 4 Marcatos pela metade do dano em cada uma das duas Habilidades, sobre os 24 da rotação.
+    (1204, 5, "4 acertos de marcato", 0, Zone::Mult, "r:marcato", |e| e.values.iter_mut().for_each(|v| *v *= 2.0 * 0.5 / 24.0 * 100.0)),
     (1212, 2, "ceifa da alma e atq pesado pisada de aura e aumentado em 46%", 0, Zone::Mult, "h:ceifa, h:pisada", |_| ()),
     (1212, 2, "e ampliado em 46%", 0, Zone::Mult, "h:ceifa, h:pisada", |_| ()),
     // Troca os 36 pontos por 1000 de HP, que a ficha já deu.
@@ -347,13 +392,25 @@ const LINKS: &[Link] = &[
     (1510, 6, "30% a mais de dano", 0, Zone::Taken, "e:aureola, e:deposito, h:martelo", |_| ()),
     (1210, 1, "aumento de dano crit", 0, Zone::CritDmg, "a:carregado, e:carregado", |_| ()),
     (1210, 6, "a mais de dano de liberacao", 0, Zone::Taken, "", |e| e.kinds = Kinds::LIBERATION),
-    // O Rompimento passa a dar crítico, com taxa e dano fixos: na média, é um multiplicador.
-    (1210, 6, "o dano de rompimento de sintonia de aemeath pode acertar criticamente", 0, Zone::Mult, "h:explosao estelar, h:instancias", |e| {
+    // O Rompimento e o Estouro passam a dar crítico, com taxa e dano fixos: na média, um fator à parte.
+    (1210, 6, "o dano de rompimento de sintonia de aemeath pode acertar criticamente", 0, Zone::Taken, "h:explosao estelar, h:instancias", |e| {
         fixed_crit(e);
         e.mode = Some(0);
     }),
+    (1210, 6, "o dano de estouro termico ativado em alvos", 0, Zone::Taken, "h:estouro", |e| {
+        fixed_crit(e);
+        e.mode = Some(1);
+    }),
+    // Cada Rastro de Fusão passa de 10% para 15%.
+    (1210, 2, "cada acumulo de rastro de fusao removido", 0, Zone::Mult, "h:estouro", |e| {
+        (e.mode, e.needs, e.trail) = (Some(1), Status::BURST, true);
+        e.values.iter_mut().for_each(|v| *v -= 10.0);
+    }),
     (1412, 1, "os multiplicadores de dano de atq basico: elucidada", 0, Zone::Mult, "a:elucidada, a:decifracao, e:grande, e:solispirito", |_| ()),
     (1211, 6, "60% de aumento de atq", 0, Zone::Atk, "", |_| ()),
+    (1513, 2, "sua taxa de acumulo de dissonancia aumenta em 20%", 0, Zone::Pace, "", heartforge),
+    (1209, 2, "taxa de acumulo de dissonancia de todos os ressonantes", 0, Zone::Pace, "", shared),
+    (1213, 2, "no modo ressonante: constancia de sintonia, apos aplicar", 3, Zone::Boost, "", |e| bloodied(e, 0)),
     (1108, 3, "e aumentado em 488%", 1, Zone::Mult, "n:mordida", |_| ()),
     (1108, 6, "o dano mordida criogenica total", 1, Zone::Taken, "n:mordida", |_| ()),
     (1311, 6, "a mais de dano de habilidade", 0, Zone::Taken, "", |e| e.kinds = Kinds::SKILL),
@@ -373,6 +430,8 @@ const LINKS: &[Link] = &[
 ];
 
 const MORE: &[More] = &[
+    (1610, 1, "invoca a sombra de xuanling: inabalavel", 0, "h:fluxo", 1.0),
+    (1610, 6, "calma impassivel para atacar", 0, "h:queda", 5.0),
     (1107, 3, "executa 1 golpe adicional", 1, "o:consideracoes", 1.0),
     // 150 de Chama levam o último golpe ao limite da frase.
     (1507, 3, "ate um maximo de 1200%", 2, "r:ultimo suspiro", 1.0),

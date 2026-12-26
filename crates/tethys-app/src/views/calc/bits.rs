@@ -6,10 +6,10 @@ use super::draft;
 use crate::app::Store;
 use crate::motion::QUICK;
 use egui::{pos2, vec2, FontId, Id, Key};
-use tethys_calc::effect::{Effect, Kinds, Trigger, Who};
+use tethys_calc::effect::{Effect, Kinds, Status, Trigger, Who};
 use tethys_calc::formula::Zone;
 use tethys_calc::kit::Src;
-use tethys_calc::run::Piece;
+use tethys_calc::run::{Piece, Run};
 use tethys_sync::model::{Echo, Library, Weapon};
 
 // ---------------------------------------------------------------------------
@@ -315,6 +315,7 @@ pub fn zone_name(z: Zone) -> &'static str {
         Zone::Er => "Regen. de Energia",
         Zone::Heal => "Bônus de cura",
         Zone::Boost => "Bônus de Ruptura",
+        Zone::Pace => "Acúmulo de Dissonância",
     }
 }
 
@@ -360,6 +361,14 @@ pub fn effect_name(lib: &Library, e: &Effect) -> String {
         s += if e.moves.len() == 1 { " · um golpe" } else { " · alguns golpes" };
     }
     s
+}
+
+/// Por que o golpe não sai neste time, se não sai.
+pub fn missing(run: &Run, o: usize, key: &str) -> Option<String> {
+    let (s, n) = run.lacks(o, key)?;
+    let names: Vec<&str> = [(Status::RUPTURE, "Rompimento de Sintonia"), (Status::STEADY, "Constância de Sintonia"), (Status::CHAFE, "Esfoladura Criogênica"), (Status::BANE, "Ruína Aniquilante")].into_iter().filter(|x| s.has(x.0)).map(|x| x.1).collect();
+    let who = if n > 1 { format!("{n} pessoas do time aplicarem") } else { "alguém do time aplicar".into() };
+    Some(format!("Não sai neste time: só se {who} {}.", names.join(" ou ")))
 }
 
 /// Quando o bônus vale.

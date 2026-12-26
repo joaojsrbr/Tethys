@@ -111,19 +111,22 @@ impl SavedTeam {
     }
 }
 
-/// Quem entra antes: cura (0), depois suporte e dano de apoio (1), por último quem carrega o dano (2).
-/// É a primeira etiqueta que o jogo põe na pessoa.
-pub fn role(tag: Option<&str>) -> u8 {
-    match tag {
-        Some("Sobrevivência e Cura") => 0,
-        Some("DPS Principal") => 2,
-        _ => 1,
+/// Quem entra antes: quem só cura (0), quem cura e também bate (1), suporte e dano de apoio (2), por último
+/// quem carrega o dano (3). Sai das etiquetas que o jogo põe na pessoa; a primeira é a função dela.
+///
+/// Entre duas que curam a ordem conta: a Chisa dá ATQ e DEF ignorada a quem entra depois, e a Suisui não
+/// faz nada com isso.
+pub fn role<'a>(mut tags: impl Iterator<Item = &'a str>) -> u8 {
+    match tags.next() {
+        Some("Sobrevivência e Cura") => tags.any(|t| t.starts_with("Dano de") || t == "Eficiência de Concerto") as u8,
+        Some("DPS Principal") => 3,
+        _ => 2,
     }
 }
 
 /// A função de cada vaga do time.
 pub fn ranks(store: &Store, t: &SavedTeam) -> [u8; SLOTS] {
-    std::array::from_fn(|i| t.slot(i).and_then(|id| store.detail(id)).map_or(1, |d| role(d.tags.first().map(|t| t.name.as_str()))))
+    std::array::from_fn(|i| t.slot(i).and_then(|id| store.detail(id)).map_or(2, |d| role(d.tags.iter().map(|t| t.name.as_str()))))
 }
 
 /// As vagas por função. Empate: o principal do time fecha.
@@ -981,7 +984,9 @@ mod tests {
 
     #[test]
     fn ordem_pela_funcao() {
-        let [cure, sub, dps] = ["Sobrevivência e Cura", "Eficiência de Concerto", "DPS Principal"].map(|t| role(Some(t)));
+        let [cure, sub, dps] = ["Sobrevivência e Cura", "Eficiência de Concerto", "DPS Principal"].map(|t| role([t].into_iter()));
+        let chisa = role(["Sobrevivência e Cura", "Dano de Liberação de Ressonância"].into_iter());
+        assert_eq!(SavedTeam { main: Some(1), mates: [Some(2), Some(3)], ..Default::default() }.order([dps, chisa, cure]), [2, 1, 0]);
         let mut t = SavedTeam { main: Some(1), mates: [Some(2), Some(3)], ..Default::default() };
         // Cura, suporte e dano, em qualquer vaga que estejam.
         assert_eq!(t.order([dps, cure, sub]), [1, 2, 0]);

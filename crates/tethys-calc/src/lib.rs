@@ -20,4 +20,6 @@ pub mod routes;
 pub mod rules;
 pub mod run;
 pub mod text;
+#[cfg(test)]
+mod squads;
 pub mod tune;
