@@ -334,7 +334,10 @@ fn facts(ui: &mut egui::Ui, st: &mut CalcState, w: &mut Work, i: usize, res: &Re
                 st.crew.teams[sel].shift(i, 1, w.ranks);
             }
             ui.add_space(S1);
-            let when = if at == 0 { "abre a rotação" } else if at + 1 == order.len() { "fecha a rotação" } else { "entra no meio" };
+            let (when, short) = if at == 0 { ("abre a rotação", "abre") } else if at + 1 == order.len() { ("fecha a rotação", "fecha") } else { ("entra no meio", "meio") };
+            // Coluna estreita: a frase curta, com o resto na dica.
+            let wide = ui.painter().layout_no_wrap(when.to_owned(), bits::sans(FS_LABEL), MUTED).size().x;
+            let when = if wide + S2 <= ui.available_width() { when } else { short };
             let run = (1..=order.len()).rev().map(|n| n.to_string()).collect::<Vec<_>>().join(" → ");
             action_tip(ui.label(RichText::new(when).size(FS_LABEL).color(MUTED)), &format!("A rotação corre {run}: quem cura abre, quem carrega o dano fecha."), None);
         });
