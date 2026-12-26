@@ -15,6 +15,7 @@
 ```
 crates/
   tethys-sync/   motor único de sincronização (fontes → pasta do app). Biblioteca.
+  tethys-calc/   a conta de dano: fórmula do jogo, bônus, rotação e afinação dos ecos. Só contas. Biblioteca.
   tethys-scene/  leitor das cenas animadas do convene (esqueleto 2D com malhas). Só contas. Biblioteca.
   tethys-app/    o app (egui/eframe): tethys.exe no Windows e WebAssembly na web
   tethys-input/  o painel de botões da Rotação ao vivo. Binário à parte: tethys-input.exe
@@ -37,9 +38,10 @@ A única exceção são quatro emblemas de facção (`crates/tethys-app/assets/e
 ## `tethys-sync`
 - `source.rs`: trait `Source`. Cada fonte devolve um `Batch` (entidades normalizadas + `AssetRequest{url, path}`).
 - `encore.rs`: primeira fonte (Resonators, detalhes com custos, armas). `encore_more.rs`: materiais (inclui sempre os de EXP, tipos 11 e 12), Echoes + Sonatas e inimigos.
-- `nanoka.rs`: fonte **complementar** (liga/desliga em Configurações → Fontes de dados; `SyncOptions.sources`). Usa a versão `live` do manifesto e só preenche campos vazios: `recommended_weapons` e `level_exp` da ficha e `Item.exp` das poções/núcleos. Se falhar, vira aviso e o sync segue com a Encore.
+- `nanoka.rs`: fonte **complementar** (liga/desliga em Configurações → Fontes de dados; `SyncOptions.sources`). Usa a versão `live` do manifesto e só preenche campos vazios: `recommended_weapons`, `level_exp` e `damage` (a tabela de danos) da ficha e `Item.exp` das poções/núcleos. Se falhar, vira aviso e o sync segue com a Encore.
 - `kuro_guides.rs`: fonte complementar com todos os guias da plataforma oficial da Kuro (`ResonatorDetail.guides`, do mais curtido ao menos) e a equipe recomendada (`ResonatorDetail.team`). Para a equipe, guarda o time do guia mais curtido e, em `TeamRec.second`, o do guia mais curtido com outros titulares. Os `mayRoleGbId` publicados viram `Batch.id_aliases`, e `lib.rs` canoniza ids de variantes (ex.: Rover) antes de juntar. Também liga/desliga e também é tolerante a falha.
-- `echo_tables.rs`: fonte complementar com as tabelas do cliente do jogo (dump público `BinData`). Dá o sistema de ecos dourados da tela Builds: atributos principais por custo, sub-atributos com os valores fixos e os níveis. Também liga/desliga ("Tabelas do jogo").
+- `dpr_sheet.rs`: fonte complementar com os times que a comunidade mediu (planilha "DPR Calc Results"): lê as abas em CSV, casa os nomes e apelidos com a biblioteca e guarda em `Library::measured`.
+- `echo_tables.rs`: fonte complementar com as tabelas do cliente do jogo (dump público `BinData`). Dá o sistema de ecos dourados da Oficina: atributos principais por custo, sub-atributos com os valores fixos e os níveis. Também liga/desliga ("Tabelas do jogo").
 - `convene.rs`: histórico de convocações da conta. Acha a URL no log do jogo, busca na API oficial e **soma** ao que já está no `conta.db`. Também faz o pity, o 50/50 e a agenda de banners (`Schedule`, do tide-tracker, em cache no `banners.json`).
 - `update.rs`: o manifesto `latest.json`, a comparação de versões e o download conferido (tamanho e sha256). A troca dos arquivos fica no app (`updater.rs`).
 - `text.rs`: normaliza o texto rico das fontes (tags HTML e Unity) para quebras reais e destaques `**…**`.
@@ -95,8 +97,10 @@ A única exceção são quatro emblemas de facção (`crates/tethys-app/assets/e
 - `views/farm.rs`: **Mesa de farm** e **Plano de farm**. A mesa escolhe o nível atual → alvo, cada habilidade atual → alvo, as habilidades inerentes e os nós de atributo, e soma só o que falta (itens, créditos e o EXP de nível do Resonator, com a Nanoka ligada). A página da arma tem a sua mesa (ascensão e créditos; o EXP da arma fica de fora porque nenhuma fonte traz a tabela, e a tela diz isso). "Quem mais usa" mostra quem compartilha o material. O Plano (`--view farm`) lista Resonators e armas acompanhados, com edição no próprio card e o total geral. Persistido em `Persisted.farm`.
 - `views/weapons.rs`: catálogo de armas (busca, tipo, raridade, ordenação) e página da arma. O hero segue o do Echo (arte com gradiente arredondado, fatos no nível escolhido). Uma barra de ajuste (nível + R1–R5), passiva e história, crescimento por nível com gráfico e **ascensão como tabela** material × etapa com coluna Total e linha de Créditos.
 - `views/echoes.rs`: Echoes e Sonatas (filtro por Sonata com efeitos de 2/5 peças, elemento, classe, busca; página do Echo) e Inimigos (elemento, classe, busca, descrição).
-- `views/builds.rs` e `views/builds/`: **Builds**, com o sistema de ecos do jogo. A coluna da esquerda lista os Resonators. A **bancada** (`bench.rs`) mostra personagem, arma, os cinco encaixes, as sonatas, a soma dos atributos e a ordem das habilidades. O **inspetor** (`inspect.rs`) edita o encaixe escolhido e compara com as metas do guia. A **folha** (`sheet.rs`) abre os ecos e as armas numa grade larga. `draft.rs` tem a build e as contas, sem interface; o ponto de partida é a build do guia mais curtido.
-- `views/teams.rs` e `views/teams/stage.rs`: **Equipes**. Monta times com quem você tem (`roster.rs`), e quem combina vem só dos guias da Kuro (`TeamRec`). O palco desenha o time como uma constelação.
+- `views/calc.rs` e `views/calc/`: **Oficina**, a tela única de time, build e dano. Quem chega de outra tela (ficha, arma, Echo, guia, Céu, `#build/<nome>`) cai nela já com a pessoa aberta.
+  - Sem interface: `draft.rs` (a build editável; o ponto de partida é a do guia escolhido) e `model.rs` (a ponte para o `tethys-calc`; refaz a conta só quando algo muda).
+  - Na tela: `team.rs` (as três lâminas do time), `meter.rs` (dano em 4 rotações e em 1, e a régua dos ecos), `measured.rs` (os times medidos pela comunidade), `echoes.rs` (os cinco ecos e o editor), `moves.rs` (golpes e a conta aberta), `buffs.rs` (bônus), `rotation.rs` (a volta e a sequência), `stats.rs` (atributos) e `pick.rs` (escolher pessoa, arma ou eco, com o ganho de cada um).
+- `views/teams.rs`: os times guardados e quem combina com quem, que vem só dos guias da Kuro (`TeamRec`). Não tem tela própria: a Oficina e o Céu usam.
 - `roster.rs`: quem você tem, por três origens em ordem de força: o que você marcou à mão (`owned_manual`), o histórico de convocações e o Rover, que vem com a conta. Quem veio de evento ou de antes do histórico só aparece depois de marcado.
 - `views/convene.rs`: **Convene e pity** ([CONVENE.md](CONVENE.md)). Pity por banner, histórico, planejador de Astrite e importação pelo log do jogo. Um trecho que começou antes do histórico guardado desenha a faixa do que ficou de fora (`seg_span`).
 - `views/news.rs`: **Novidades**, o `CHANGELOG.md` embutido no executável. Abre sozinha depois de uma atualização (`news_seen`).
@@ -114,6 +118,14 @@ A única exceção são quatro emblemas de facção (`crates/tethys-app/assets/e
 - `views/runs.rs`: a aba **Histórico** dela. Lista as lutas de `<dados>/overlay/lutas/`, toca cada uma com `tethys_input::rec::Player` e importa, exporta e faz backup em `.tethysrun`. Também corta, anota, divide em voltas (`run::Stats::laps`) e compara duas lutas.
 - `views/target.rs`: a aba **Rotação alvo**, onde a sequência é montada e ajustada.
 - `assoc.rs`: dois cliques num `.tethysrun`. O registro fica em `HKCU\Software\Classes` (o instalador grava as mesmas chaves). O segundo `tethys.exe` deixa o pedido em `overlay/abrir.json`, traz a janela aberta para a frente e sai.
+
+## `tethys-calc`
+A conta de dano. Não lê arquivo, não faz rede e não desenha: recebe as fichas da biblioteca e devolve números.
+- `formula.rs`: atributo e golpe como o cliente do jogo calcula, inclusive onde ele arredonda e onde usa precisão simples. Porcentagem é inteiro em décimos de milésimo.
+- `effect.rs`: lê os bônus nos textos do jogo (parcela, elemento, gatilho, quem recebe, acúmulos). O que a frase não deixa claro fica desligado, e a tela mostra a frase. `rules.rs` diz só a **estrutura** dos textos que a leitura comum não separa; o valor continua vindo da fonte.
+- `kit.rs`: golpes, atributos e bônus de cada personagem, arma, eco e sonata. Junta o texto da ficha com a tabela de danos.
+- `run.rs`: joga as rotações do time, golpe por golpe (`Team::laps` seguidas, com os bônus passando de uma para a outra; as que saem iguais são contadas uma vez e multiplicadas), e responde "e se" sem jogar de novo. Não há tempo: nenhuma fonte diz quanto dura cada animação.
+- `tune.rs`: quanto rende cada sorteio e cada atributo principal, e o teto dos ecos.
 
 ## `tethys-input`
 O overlay de botões, um executável à parte que roda como administrador: o jogo roda elevado, e o Windows só entrega as teclas a outro processo elevado. É também uma biblioteca, que o app usa na prévia.

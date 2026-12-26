@@ -1,8 +1,8 @@
 //! Os guias na ficha: a escolha do guia e, com ele, a equipe e a build que ele recomenda.
 
 use super::*;
-use crate::views::builds::draft::{element_of_key, skill_kind_pt, stat_short};
-use crate::views::builds::echo_art;
+use crate::views::calc::bits::echo_art;
+use crate::views::calc::draft::{element_of_key, skill_kind_pt, stat_short};
 use crate::views::{balanced, guides, plural, segmented, two_cols};
 use tethys_sync::model::{GuideBuild, GuideEchoes, StatRef, TeamRec};
 
@@ -52,7 +52,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, r: &Resonator, d: &R
 /// "Build do guia": ecos e armas em cima, metas de atributo e ordem das habilidades embaixo.
 fn build(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, r: &Resonator, d: &ResonatorDetail, g: &GuideBuild) {
     let b = head_link(ui, "Build do guia", "Montar esta build");
-    if super::super::action_tip(b, &format!("Abre Builds com {} e este guia de ponto de partida", loc(&r.name)), None).clicked() {
+    if super::super::action_tip(b, &format!("Abre a Oficina com {} e este guia de ponto de partida", loc(&r.name)), None).clicked() {
         cx.actions.push(Action::OpenBuild(r.id));
     }
     let mut go: Option<Action> = None;

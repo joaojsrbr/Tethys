@@ -20,9 +20,9 @@ pub enum Section {
     Weapons,
     Echoes,
     Enemies,
-    Builds,
-    Teams,
-    Damage,
+    /// Time, builds e dano na mesma tela. Os três nomes antigos vêm de sessões guardadas.
+    #[serde(alias = "Builds", alias = "Teams", alias = "Damage")]
+    Calc,
     Convene,
     Factions,
     Regions,
@@ -38,9 +38,7 @@ impl Section {
             Section::Weapons => "Armas",
             Section::Echoes => "Echoes e Sonatas",
             Section::Enemies => "Inimigos",
-            Section::Builds => "Builds",
-            Section::Teams => "Equipes",
-            Section::Damage => "Calculadora de dano",
+            Section::Calc => "Oficina",
             Section::Convene => "Convene e pity",
             Section::Factions => "Facções",
             Section::Regions => "Regiões",
@@ -55,9 +53,7 @@ impl Section {
             Section::Weapons => theme::icon::SWORDS,
             Section::Echoes => theme::icon::AUDIO_WAVEFORM,
             Section::Enemies => theme::icon::SKULL,
-            Section::Builds => theme::icon::HAMMER,
-            Section::Teams => theme::icon::USERS,
-            Section::Damage => theme::icon::CALCULATOR,
+            Section::Calc => theme::icon::SLIDERS,
             Section::Convene => theme::icon::GEM,
             Section::Factions => theme::icon::FLAG,
             Section::Regions => theme::icon::MAP,
@@ -148,12 +144,14 @@ pub enum Action {
     OpenSonata(u32),
     /// Inimigos com o painel de um inimigo aberto.
     OpenMonster(u32),
-    /// Equipes, montando um time com este Resonator de principal.
+    /// Oficina, montando um time com este Resonator de principal.
     BuildTeam(u32),
-    /// Builds, com este Resonator aberto.
+    /// Oficina, com a build deste Resonator aberta.
     OpenBuild(u32),
-    /// Equipes, com um time já completo (laço no Céu): principal e colegas.
+    /// Oficina, com um time já completo (laço no Céu): principal e colegas.
     NewTeam(u32, Vec<u32>),
+    /// Oficina, com esta arma na mão de quem a usa.
+    TryWeapon(u32),
     /// Escala da interface escolhida pelo usuário (1.0 = automática pura).
     SetScale(f32),
     /// Atualização: verificar agora, aplicar a versão pronta (reinicia), ligar/desligar a
@@ -388,7 +386,7 @@ impl Store {
     }
 
     /// Pré-carrega as fichas dos Resonators aos poucos, até `budget` por quadro. Abrir uma ficha
-    /// custa ~2 ms no desktop (mais na web), e o Céu, a lista de Builds e Equipes leem todas no
+    /// custa ~2 ms no desktop (mais na web), e o Céu, a lista de pessoas da Oficina leem todas no
     /// mesmo quadro: sem isto, a primeira entrada nessas telas travava ~130 ms. Devolve `true`
     /// enquanto falta ficha.
     pub fn warm_details(&self, budget: std::time::Duration) -> bool {
@@ -527,10 +525,9 @@ pub struct TethysApp {
     weapon_page: views::weapons::WeaponPage,
     sky_view: views::sky::SkyState,
     convene: views::convene::ConveneState,
-    teams: views::teams::TeamsState,
     #[cfg(not(target_arch = "wasm32"))]
     overlay: views::overlay::OverlayState,
-    builds: views::builds::BuildsState,
+    calc: views::calc::CalcState,
     sources: SourcesState,
     page: views::resonator::PageState,
     palette: Palette,
@@ -693,7 +690,7 @@ fn start_view_from_args() -> Option<View> {
             "weapons" => Some(View::Weapons),
             "echoes" => Some(View::Echoes),
             "monsters" => Some(View::Monsters),
-            "teams" => Some(View::Section(Section::Teams)),
+            "calc" | "teams" | "builds" => Some(View::Section(Section::Calc)),
             "overlay" => Some(View::Section(Section::Overlay)),
             _ => None,
         },
@@ -852,10 +849,9 @@ impl TethysApp {
             weapon_page: Default::default(),
             sky_view: Default::default(),
             convene: Default::default(),
-            teams: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             overlay: Default::default(),
-            builds: Default::default(),
+            calc: Default::default(),
             page: Default::default(),
             palette: Palette::default(),
             actions: vec![],
@@ -885,7 +881,7 @@ impl TethysApp {
 
     /// Endereço da tela aberta (`#resonator/yangyang`); `None` no Início/Céu.
     fn route_hash(&self) -> Option<String> {
-        crate::route::encode(&self.view, self.store.library.as_deref(), self.echoes.sonata, self.monsters.selected, self.builds.sel)
+        crate::route::encode(&self.view, self.store.library.as_deref(), self.echoes.sonata, self.monsters.selected, self.calc.open_id())
     }
 
     /// Barra de endereço (web) ou `--link` (desktop): abre a tela pedida e mantém o endereço em dia.
@@ -915,8 +911,7 @@ impl TethysApp {
         self.saved_favorites = self.favorites.clone();
         self.saved_farm = self.farm.clone();
         self.convene = Default::default();
-        self.teams = Default::default();
-        self.builds = Default::default();
+        self.calc = Default::default();
         self.sky_view = Default::default();
         crate::roster::forget(ctx);
     }
@@ -1030,19 +1025,24 @@ impl TethysApp {
                     self.go(View::Monsters);
                 }
                 Action::NewTeam(main, mates) => {
-                    self.teams.start_with_team(ctx, &self.store.data_dir, main, &mates);
+                    self.calc.open_team(ctx, &self.store, main, &mates);
                     self.sky_menu = false;
-                    self.go(View::Section(Section::Teams));
+                    self.go(View::Section(Section::Calc));
                 }
                 Action::OpenBuild(id) => {
-                    self.builds.open(id);
+                    self.calc.open(ctx, &self.store, id);
                     self.sky_menu = false;
-                    self.go(View::Section(Section::Builds));
+                    self.go(View::Section(Section::Calc));
                 }
                 Action::BuildTeam(id) => {
-                    self.teams.start_with(ctx, &self.store.data_dir, id);
+                    self.calc.new_team(ctx, &self.store, id);
                     self.sky_menu = false;
-                    self.go(View::Section(Section::Teams));
+                    self.go(View::Section(Section::Calc));
+                }
+                Action::TryWeapon(id) => {
+                    self.calc.try_weapon(ctx, &self.store, id);
+                    self.sky_menu = false;
+                    self.go(View::Section(Section::Calc));
                 }
                 Action::SetScale(s) => {
                     self.ui_scale = s;
@@ -1607,7 +1607,10 @@ impl TethysApp {
             entry(Kind::Command, "Configurações", "Ir para · fundo e efeitos".into(), Action::Go(View::Settings)),
             entry(Kind::Command, "Novidades", "Ir para · o que mudou em cada versão".into(), Action::Go(View::News)),
             entry(Kind::Command, "Plano de farm", "Ir para · materiais que faltam".into(), Action::Go(View::Farm)),
-            entry(Kind::Command, "Equipes", "Ir para · times com quem você tem".into(), Action::Go(View::Section(Section::Teams))),
+            entry(Kind::Command, "Oficina", "Ir para · time, builds e dano golpe por golpe".into(), Action::Go(View::Section(Section::Calc))),
+            entry(Kind::Command, "Equipes", "Ir para · os times, na Oficina".into(), Action::Go(View::Section(Section::Calc))),
+            entry(Kind::Command, "Builds", "Ir para · armas e ecos, na Oficina".into(), Action::Go(View::Section(Section::Calc))),
+            entry(Kind::Command, "Calculadora de dano", "Ir para · o dano do time, na Oficina".into(), Action::Go(View::Section(Section::Calc))),
             #[cfg(not(target_arch = "wasm32"))]
             entry(Kind::Command, "Rotação ao vivo", "Ir para · overlay com os botões que você aperta no jogo".into(), Action::Go(View::Section(Section::Overlay))),
             entry(Kind::Command, "Sincronizar agora", "Ctrl+Shift+S".into(), Action::Sync { force_assets: false }),
@@ -2229,8 +2232,7 @@ impl eframe::App for TethysApp {
                 View::Farm => views::farm::show_plan(ui, &mut cx),
                 View::News => views::news::show(ui, &mut cx, &mut self.news),
                 View::Section(Section::Convene) => views::convene::show(ui, &mut cx, &mut self.convene),
-                View::Section(Section::Teams) => views::teams::show(ui, &mut cx, &mut self.teams),
-                View::Section(Section::Builds) => views::builds::show(ui, &mut cx, &mut self.builds),
+                View::Section(Section::Calc) => views::calc::show(ui, &mut cx, &mut self.calc),
                 #[cfg(not(target_arch = "wasm32"))]
                 View::Section(Section::Overlay) => views::overlay::show(ui, &mut cx, &mut self.overlay),
                 View::Section(s) => views::section(ui, s),

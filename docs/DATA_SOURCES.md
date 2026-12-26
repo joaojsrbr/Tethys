@@ -47,13 +47,14 @@ Observações do formato:
 - `/ww/{live}/en/character/{id}.json`:
   - `recommend.weapon` → `recommended_weapons`: armas que o jogo recomenda, na ordem dele. Os ids batem com os da Encore. Não é "assinatura": para um 4★ a lista começa por uma 5★ padrão.
   - `level_exp` → `level_exp`: EXP de cada nível para o próximo (100 entradas).
+  - `skill_trees[].skill.damage` → `damage`: cada dano da tabela do jogo, com elemento, atributo de que escala, tipo de golpe e a taxa inteira por nível. A ficha da Encore mostra o mesmo golpe como texto ("24.44%*2"), sem dizer nada disso. Sem esta fonte, a Oficina deduz pelo nome da habilidade.
 - `/ww/{live}/en/item_all.json`: o EXP de cada poção/núcleo (tag 11 = Resonator, 12 = arma) é lido do texto "Provides 20,000 Resonator EXP." → `Item.exp`. Os nomes em português dos mesmos itens vêm da Encore.
 - Ainda não usados, mas disponíveis: `tag` (rótulos de função), `stats_weakness` (quebra), `forte` (guia do circuito), `source` dos itens (onde farmar). Todos só em inglês.
 - Não traz tabela de EXP de arma: a Mesa de farm converte só o EXP de Resonator.
 
 ## Guias oficiais da Kuro — em uso (complementar)
 
-`https://guide-server.aki-game.net`, a plataforma oficial de guias (escritos pela comunidade). Liga/desliga em **Configurações → Fontes de dados** (padrão: ligada; na CLI, `--no-guides`). De cada guia usamos os ids, o título, o idioma, o autor, as curtidas e a data. O texto livre não é usado. Em 2026-12-24: 537 guias de 62 Resonators (5 a 18 por pessoa), em inglês, japonês, coreano e chinês; nenhum em português.
+`https://guide-server.aki-game.net`, a plataforma oficial de guias (escritos pela comunidade). Liga/desliga em **Configurações → Fontes de dados** (padrão: ligada; na CLI, `--no-guides`). De cada guia usamos os ids, o título, o idioma, o autor, as curtidas, a data e a sequência de golpes. O texto livre não é usado. Em 2026-12-24: 537 guias de 62 Resonators (5 a 18 por pessoa), em inglês, japonês, coreano e chinês; nenhum em português.
 
 - `/role/avatar/list`: ids dos personagens (`roleGbId`, os mesmos ids do jogo).
 - `/introduction/list?roleGbId={id}` com o cabeçalho `x-language`: guias do personagem. Cada um traz `teammateRecommends`, duas vagas com `main` + `spares`.
@@ -63,16 +64,27 @@ Observações do formato:
   - A lista traz `modifiedAt`: o guia que não mudou desde o último sync vem da `raw/`, sem ir à rede.
   - formações de ecos (custos de cada encaixe, atributo principal, eco principal e sonatas com o número de peças);
   - armas na ordem do guia, metas de atributo e a ordem de evolução das habilidades;
-  - autor, curtidas, quantos guias e a data da última edição.
-  - O guia **não** diz nível nem sub-atributos dos ecos: na tela Builds eles começam vazios e são seus.
+  - autor, curtidas, quantos guias e a data da última edição;
+  - a sequência de golpes (`role.texts[].skillDisplay` → `GuideBuild.combos`), que tem um formato fixo nos cinco idiomas. Se um passo não é reconhecido, a sequência inteira fica de fora. O guia diz "Ataque básico ×3", não qual golpe da ficha é: a Oficina casa pelo tipo e pela ordem, e dá para trocar.
+  - O guia **não** diz nível nem sub-atributos dos ecos: na Oficina eles começam vazios e são seus.
   - Na web, o `web-guides.js` espelha a resposta em `guides/info-{id}.json`.
 - `TeamRec` na ficha:
   - a equipe do guia **mais curtido** (`slots`);
   - autor e curtidas desse guia;
   - quantos guias existem;
   - `presence`, em quantos guias cada colega aparece.
-- A ficha mostra "Guias da comunidade" no topo da seção **Equipe e armas**, com o mais curtido selecionado. O escolhido monta a equipe e a build, e é o ponto de partida em Builds. Equipes, Céu e Echoes seguem o mais curtido de cada um. Ids que a biblioteca não tem (algumas variantes do Rover) ficam de fora.
+- A ficha mostra "Guias da comunidade" no topo da seção **Equipe e armas**, com o mais curtido selecionado. O escolhido monta a equipe e a build, e é o ponto de partida na Oficina. Céu e Echoes seguem o mais curtido de cada um. Ids que a biblioteca não tem (algumas variantes do Rover) ficam de fora.
 - "O que a equipe cobre" soma as funções oficiais (`tags` da Encore) dos três membros. Não é dado desta fonte, só o cruzamento das duas.
+
+## DPR Calc Results (planilha da comunidade) — em uso
+
+[DPR Calc Results](https://docs.google.com/spreadsheets/d/1eoCTrwYIsRpacvL3KrcQpR5rwY3pbJ6gEljZdBj_DHs), de Riley, gamergirl69420_, Sbin, yolitme0, Mane, Anto Crasher e Wind, com rotações de yessys, sidew37 e Anto Crasher. Liga/desliga em **Configurações → Fontes de dados** (padrão: ligada; na CLI, `--no-dpr`). Não tem licença declarada: guardamos só fatos (quem está no time, cadeias, total), a tela cita a planilha e abre a aba de origem, e nada dela vai para o repositório.
+
+- `/htmlview`: nome e `gid` de cada aba. `/export?format=csv&gid={aba}`: o conteúdo.
+- Em cada tabela com `Setup` e `Total`, a linha vira um `MeasuredTeam`. Em 2026-12-25: 443 linhas, cerca de 380 times e cadeias diferentes.
+- **O que o número é:** dano do time por rotação, na média de 4 seguidas (25 a 30 s cada, perto de 2 minutos), em um alvo, com 17 sorteios bons por pessoa. O total às vezes soma Ruptura de Sintonia e efeitos negativos, que a conta da Oficina não faz. Alguns times foram medidos com a versão de teste de uma pessoa.
+- Usos: o mesmo time ao lado da nossa conta, e os colegas dos times medidos ao preencher uma vaga.
+- Fica de fora o que não fecha três pessoas conhecidas, a contribuição individual, lutas com mais de um chefe, e as sequências de golpes, que são texto livre.
 
 ## Tabelas do jogo (sistema de ecos) — em uso
 
@@ -86,6 +98,16 @@ Observações do formato:
 - `phantom/phantomsubproperty`: quais sub-atributos existem. **Os valores possíveis de cada sub-atributo não estão nas tabelas** (o jogo sorteia de uma tabela no servidor). Por isso vêm de uma tabela da comunidade (wuwa.uk, conferida com wutheringwaves.party), fixa no código (`SUB_ROLLS`), e a tela diz a origem.
 - O custo de cada eco vem do `MainProp.RandGroupId` da Encore (ou da classe, quando faltar). Só ecos de qualidade 5 que vão na formação entram na escolha.
 
+## A conta de dano
+
+A fórmula do `tethys-calc` não vem de uma API. Foi lida do cliente do jogo e conferida com números publicados.
+
+- **Fórmula, arredondamentos, DEF e RES:** [SphinX2k6/wuwa_c-script](https://github.com/SphinX2k6/wuwa_c-script), os scripts do cliente. Cada golpe arredonda para cima, um por um.
+- **Conferência:** um golpe medido no jogo e publicado pela comunidade (o teste `numero_medido_no_jogo`), a DEF do inimigo contra a tabela do cliente nos 240 níveis, e a leitura da fórmula em outras calculadoras ([Game8](https://game8.co/games/Wuthering-Waves/archives/454216), [wuwa_calc](https://github.com/Riley31415/wuwa_calc), [thewuwacalculator.com](https://thewuwacalculator.com)). Nenhuma luta foi medida por nós.
+- **Bônus:** o valor sai sempre do texto da Encore.
+- **Inimigo:** a biblioteca não traz nível nem resistência por monstro. Os dois são campos da tela, com o nível 90 e 10% de resistência de partida.
+- **Fora da conta:** os efeitos negativos (Erosão Pneumática, Clarão e outros) e os poucos danos com fórmula própria. A tela diz quando um golpe é assim.
+
 ## Fontes candidatas (não integradas)
 
 - [wuwa-character-build-db](https://github.com/TheInternetUse7/wuwa-character-build-db): JSON com atributos, multiplicadores e recomendações de build.
@@ -94,4 +116,4 @@ Observações do formato:
 
 ## Seções sem fonte
 
-Calculadora de dano, Facções, Regiões, Linha do tempo e Glossário aparecem no app com o estado "Sem dados nesta versão" até uma fonte cobri-las.
+Facções, Regiões, Linha do tempo e Glossário aparecem no app com o estado "Sem dados nesta versão" até uma fonte cobri-las.

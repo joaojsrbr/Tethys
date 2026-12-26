@@ -112,12 +112,18 @@ pub struct Move {
     pub kinds: Kinds,
     /// A tabela do jogo confirma o tipo de todos os pedaços.
     pub sure: bool,
+    /// Golpe da forma que a Liberação abre ("Lança Qingloong: Fase 2"): sai dos botões de sempre,
+    /// então não é usar a Liberação de novo.
+    pub form: bool,
 }
 
 impl Move {
     /// O que usar este golpe liga.
     pub fn triggers(&self) -> Trigger {
-        let mut t = self.group.trigger();
+        let mut t = if self.form { Trigger::ALWAYS } else { self.group.trigger() };
+        if self.form && self.kinds.has(Kinds::SKILL) {
+            t = Trigger::SKILL;
+        }
         for h in &self.hits {
             for (k, x) in [(Kinds::BASIC, Trigger::BASIC), (Kinds::HEAVY, Trigger::HEAVY), (Kinds::ECHO, Trigger::ECHO)] {
                 if h.kinds.has(k) {
@@ -278,6 +284,11 @@ fn is_damage(name: &str) -> bool {
     !re!(r"cura|escudo|recupera|restaura|regen|reducao|taxa|bonus|aumento|amplifica|velocidade|ignora|def |res |custo|duracao|recarga|multiplicador adicional|\bhp\b").is_match(name) && re!(r"dano|fase|estagio|atq|ataque|golpe").is_match(name)
 }
 
+/// O número da fase no nome de um golpe ("Fase 2").
+fn stage_of(name: &str) -> Option<usize> {
+    re!(r"(?:fase|estagio) (\d)").captures(&fold(name)).and_then(|c| c.get(1).and_then(|x| x.as_str().parse().ok()))
+}
+
 fn moves_of(d: &ResonatorDetail, element: u32) -> Vec<Move> {
     let mut out: Vec<Move> = vec![];
     for s in &d.skills {
@@ -326,13 +337,29 @@ fn moves_of(d: &ResonatorDetail, element: u32) -> Vec<Move> {
                 name = c.to_uppercase().chain(name.chars().skip(1)).collect();
             }
             let i = out.iter().filter(|m| m.group == g).count();
-            out.push(Move { key: format!("{}{i}", g.code()), name, group: g, hits, kinds: main, sure });
+            out.push(Move { key: format!("{}{i}", g.code()), name, group: g, hits, kinds: main, sure, form: false });
+        }
+    }
+    // A Liberação que troca os básicos por outros golpes numera as fases deles: da primeira em
+    // diante, tudo naquela habilidade é da forma.
+    if out.iter().any(|m| m.group == Group::Liberation && stage_of(&m.name) == Some(2)) {
+        let from = out.iter().position(|m| m.group == Group::Liberation && stage_of(&m.name).is_some());
+        for m in out.iter_mut().skip(from.unwrap_or(usize::MAX)).filter(|m| m.group == Group::Liberation) {
+            m.form = true;
+        }
+    }
+    // Habilidade que não causa dano ao ser usada (cura, campo, troca de forma) ainda liga bônus.
+    for (g, kinds) in [(Group::Skill, Kinds::SKILL), (Group::Liberation, Kinds::LIBERATION)] {
+        if !out.iter().any(|m| m.group == g && !m.form) {
+            if let Some(s) = d.skills.iter().find(|s| Group::of(&s.kind) == Some(g)) {
+                out.push(Move { key: format!("{}u", g.code()), name: s.name.clone(), group: g, hits: vec![], kinds, sure: true, form: false });
+            }
         }
     }
     // O golpe de quem sai está no texto, e não numa tabela de níveis.
     if let Some((s, h)) = d.skills.iter().filter(|s| Group::of(&s.kind) == Some(Group::Outro)).find_map(|s| Some((s, outro_hit(s, element)?))) {
         if !out.iter().any(|m| m.group == Group::Outro) {
-            out.push(Move { key: "outro0".into(), name: s.name.clone(), group: Group::Outro, hits: vec![h], kinds: Kinds::OUTRO, sure: true });
+            out.push(Move { key: "outro0".into(), name: s.name.clone(), group: Group::Outro, hits: vec![h], kinds: Kinds::OUTRO, sure: true, form: false });
         }
     }
     out
@@ -534,9 +561,7 @@ impl Kit {
         let g = if forte { Group::Forte } else { Group::Basic };
         let mut out: Vec<&Move> = vec![];
         for m in self.group(g).filter(|m| m.kinds.has(Kinds::BASIC) || !forte) {
-            let f = fold(&m.name);
-            let stage = re!(r"(?:fase|estagio) (\d)").captures(&f).and_then(|c| c.get(1).and_then(|x| x.as_str().parse::<usize>().ok()));
-            if stage == Some(out.len() + 1) {
+            if stage_of(&m.name) == Some(out.len() + 1) {
                 out.push(m);
             } else if !out.is_empty() {
                 break;
@@ -544,6 +569,15 @@ impl Kit {
         }
         if out.is_empty() {
             out.extend(self.group(g).find(|m| m.kinds.has(Kinds::BASIC)));
+        }
+        out
+    }
+
+    /// As fases da forma que a Liberação abre, na ordem. Vazio para quem não tem uma.
+    fn form(&self) -> Vec<&Move> {
+        let mut out: Vec<&Move> = vec![];
+        while let Some(m) = self.moves.iter().find(|m| m.form && stage_of(&m.name) == Some(out.len() + 1)) {
+            out.push(m);
         }
         out
     }
@@ -560,8 +594,9 @@ impl Kit {
     ///
     /// O guia fala em botões ("E", "básico aprimorado ×3") e a ficha em golpes. Básicos andam pelas
     /// fases; as prensas seguidas de Habilidade e Liberação andam pelas linhas delas, e a última cai
-    /// na última linha; o que é aprimorado procura no Circuito Ressonante o mesmo tipo. É uma
-    /// aproximação, e a tela deixa trocar cada passo.
+    /// na última linha; o que é aprimorado procura no Circuito Ressonante o mesmo tipo. Depois de uma
+    /// Liberação que muda a forma, os básicos andam pelas fases dela. É uma aproximação, e a tela
+    /// deixa trocar cada passo.
     pub fn route(&self, steps: &[ComboStep]) -> Vec<(String, u32)> {
         let mut out: Vec<(String, u32)> = vec![];
         let push = |out: &mut Vec<(String, u32)>, key: &str, n: u32| match out.last_mut() {
@@ -571,6 +606,9 @@ impl Kit {
         let presses = |a: ComboAct| steps.iter().filter(|s| s.act == a && !s.enhanced).map(|s| s.n.max(1)).sum::<u32>() as usize;
         let (mut stage, mut forte_stage) = (0usize, 0usize);
         let mut seen = HashMap::<ComboAct, usize>::new();
+        // Depois da Liberação que muda a forma, os mesmos botões soltam os golpes dela.
+        let form = self.form();
+        let mut inside = false;
         let strongest = |g: Group, k: Kinds| {
             let l = || self.group(g).filter(move |m| m.kinds.has(k));
             let named = l().filter(|m| !re!(r"fase \d|estagio \d|basico").is_match(&fold(&m.name)));
@@ -581,6 +619,31 @@ impl Kit {
             // Outro botão no meio recomeça as fases do básico.
             if s.act != ComboAct::Basic {
                 (stage, forte_stage) = (0, 0);
+            }
+            if inside && !s.enhanced {
+                let other = |k: Kinds, word: &str| self.moves.iter().find(|m| m.form && stage_of(&m.name).is_none() && (k.any() || m.kinds.has(k)) && fold(&m.name).contains(word));
+                let phases = match s.act {
+                    ComboAct::Basic => true,
+                    ComboAct::Heavy => other(Kinds::default(), "pesado").is_none() && form[0].kinds.has(Kinds::HEAVY),
+                    _ => false,
+                };
+                if phases {
+                    // Segurar o botão passa por todas as fases.
+                    for _ in 0..if s.hold { n * form.len() as u32 } else { n } {
+                        push(&mut out, &form[stage % form.len()].key, 1);
+                        stage += 1;
+                    }
+                    continue;
+                }
+                let own = match s.act {
+                    ComboAct::Heavy => other(Kinds::default(), "pesado"),
+                    ComboAct::Skill => other(Kinds::SKILL, ""),
+                    _ => None,
+                };
+                if let Some(m) = own {
+                    push(&mut out, &m.key, n);
+                    continue;
+                }
             }
             match s.act {
                 ComboAct::Basic => {
@@ -615,7 +678,10 @@ impl Kit {
                             continue;
                         }
                     }
-                    let l: Vec<&Move> = self.group(g).collect();
+                    inside |= s.act == ComboAct::Liberation && !form.is_empty();
+                    let l: Vec<&Move> = self.group(g).filter(|m| !m.form).collect();
+                    // A Habilidade sem dano só conta quando o Circuito não tem uma que cause.
+                    let l = if l.iter().all(|m| m.hits.is_empty()) && self.group(Group::Forte).any(|m| m.kinds.has(k)) && form.is_empty() { vec![] } else { l };
                     let l = if l.is_empty() { self.group(Group::Forte).filter(|m| m.kinds.has(k)).collect() } else { l };
                     if l.is_empty() {
                         continue;
@@ -641,8 +707,9 @@ impl Kit {
         let mut out = vec![];
         out.extend(self.group(Group::Skill).next().map(|m| (m.key.clone(), 1)));
         out.push(("eco".into(), 1));
-        out.extend(self.group(Group::Liberation).next().map(|m| (m.key.clone(), 1)));
-        out.extend(self.chain_of(false).iter().map(|m| (m.key.clone(), 1)));
+        out.extend(self.group(Group::Liberation).find(|m| !m.form).map(|m| (m.key.clone(), 1)));
+        let form = self.form();
+        out.extend(if form.is_empty() { self.chain_of(false) } else { form }.iter().map(|m| (m.key.clone(), 1)));
         out.extend(self.heavy(true).map(|m| (m.key.clone(), 1)));
         out
     }
@@ -851,6 +918,29 @@ mod tests {
             assert!(!is_damage(n), "{n}");
         }
         assert!(is_damage("dano de fase 1") && is_damage("atq basico: fase 2"));
+    }
+
+    /// Depois da Liberação que muda a forma, os botões do guia soltam os golpes dela.
+    #[test]
+    fn a_forma_da_liberacao_troca_os_basicos() {
+        use tethys_sync::model::SkillAttribute;
+        let row = |name: &str, v: &str| SkillAttribute { name: name.into(), values: vec![v.into(); 10] };
+        let skill = |kind: &str, name: &str, attributes: Vec<SkillAttribute>| Skill { kind: kind.into(), name: name.into(), description: String::new(), icon: None, attributes, cost: vec![] };
+        let d = ResonatorDetail {
+            skills: vec![
+                skill("ATQ Normal", "Lança", vec![row("Dano de Fase 1", "10%"), row("Dano de Fase 2", "20%")]),
+                skill("Habilidade de Ressonância", "Cura", vec![row("Cura", "50%")]),
+                skill("Liberação de Ressonância", "Prelúdio", vec![row("Dano de Dragão: Fase 1", "30%"), row("Dano de Dragão: Fase 2", "40%"), row("Tempo de recarga", "20")]),
+            ],
+            ..Default::default()
+        };
+        let k = Kit::new(&d, "Teste", 4, 1);
+        let step = |act, hold, n| ComboStep { act, enhanced: false, hold, n };
+        let keys = |s: &[ComboStep]| k.route(s).into_iter().map(|x| x.0).collect::<Vec<_>>();
+        assert_eq!(keys(&[step(ComboAct::Basic, false, 1), step(ComboAct::Liberation, false, 1), step(ComboAct::Basic, true, 1), step(ComboAct::Skill, false, 1), step(ComboAct::Basic, false, 1)]), ["a0", "ru", "r0", "r1", "eu", "r0"]);
+        // Usar a Liberação liga o que espera por ela; bater na forma, não.
+        assert!(k.mv("ru").unwrap().triggers().has(Trigger::LIBERATION) && k.mv("ru").unwrap().hits.is_empty());
+        assert!(!k.mv("r0").unwrap().triggers().has(Trigger::LIBERATION));
     }
 
     #[test]

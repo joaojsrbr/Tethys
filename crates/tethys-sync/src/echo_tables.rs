@@ -1,7 +1,7 @@
 //! Fonte complementar: tabelas do cliente do jogo, do dump público
 //! [Arikatsu/WutheringWaves_Data](https://github.com/Arikatsu/WutheringWaves_Data) (`BinData`).
 //!
-//! Daqui sai o sistema de ecos dourados (5★) que a tela Builds usa:
+//! Daqui sai o sistema de ecos dourados (5★) que a Oficina usa:
 //! - atributo principal possível em cada custo (grupos 501 = custo 4, 502 = 3, 503 = 1) e o
 //!   atributo fixo que sempre vem junto;
 //! - crescimento do valor por nível, nível máximo e os níveis que liberam sub-atributo;

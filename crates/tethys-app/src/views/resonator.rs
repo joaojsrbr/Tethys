@@ -799,8 +799,8 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
     // Atalhos ao lado do favorito, sempre à mão (o cabeçalho é fixo): a build e o time dele.
     let mut tools_left = fr.left();
     for (key, glyph, tip, act) in [
-        ("hero_team", theme::icon::USERS, "Montar time com este principal", Action::BuildTeam(r.id)),
-        ("hero_build", theme::icon::HAMMER, "Abrir a build em Builds", Action::OpenBuild(r.id)),
+        ("hero_team", theme::icon::USERS, "Montar time na Oficina", Action::BuildTeam(r.id)),
+        ("hero_build", theme::icon::HAMMER, "Abrir a build e o dano na Oficina", Action::OpenBuild(r.id)),
     ] {
         let br = fr.translate(vec2(tools_left - S2 - fr.right(), 0.0));
         let resp = super::action_tip(ui.interact(br, ui.scope_id().with((key, id)), Sense::click()), tip, None);
@@ -2550,7 +2550,7 @@ fn team_block(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, r: &Resonator, t: 
     }
     let b = head_link(ui, "Equipe do guia", "Montar esta equipe");
     let names: Vec<&str> = slots.iter().map(|(m, _)| loc(&m.name)).collect();
-    if super::action_tip(b, &format!("Abre Equipes com {}, {}", loc(&r.name), names.join(" e ")), None).clicked() {
+    if super::action_tip(b, &format!("Abre a Oficina com {}, {}", loc(&r.name), names.join(" e ")), None).clicked() {
         cx.actions.push(Action::NewTeam(r.id, slots.iter().map(|(m, _)| m.id).collect()));
     }
     let seen = |id: u32| t.presence.iter().find(|(x, _)| *x == id).map_or(0, |p| p.1);

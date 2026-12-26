@@ -36,6 +36,9 @@ pub struct Library {
     /// Sistema de ecos do jogo (tabelas do cliente). `None` sem essa fonte no sync.
     #[serde(default)]
     pub echo_system: Option<EchoSystem>,
+    /// Times medidos pela comunidade, do maior dano por rotação ao menor (`dpr_sheet`).
+    #[serde(default)]
+    pub measured: Vec<MeasuredTeam>,
     /// Posição de cada id nas listas (montado ao carregar; não é gravado).
     #[serde(skip)]
     pub index: LibIndex,
@@ -599,6 +602,28 @@ pub struct Region {
 // ---------------------------------------------------------------------------
 // Builds — sistema de ecos (tabelas do cliente) e build dos guias da Kuro
 // ---------------------------------------------------------------------------
+
+/// Um time que a comunidade mediu: dano por rotação, na média de quatro seguidas.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct MeasuredTeam {
+    /// Sempre três pessoas diferentes.
+    pub members: Vec<MeasuredMember>,
+    /// A linha como a pessoa escreveu ("Lucilla S0R1, SK S0R1").
+    pub setup: String,
+    pub total: f64,
+    /// Aba da planilha (`gid`).
+    pub page: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct MeasuredMember {
+    pub id: u32,
+    /// Cadeia e refinamento, quando a linha diz.
+    #[serde(default)]
+    pub chain: Option<u8>,
+    #[serde(default)]
+    pub rank: Option<u8>,
+}
 
 /// Sistema de ecos dourados (5★) do jogo. Fonte: tabelas do cliente (`echo_tables`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

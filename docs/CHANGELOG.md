@@ -6,6 +6,19 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ## [Não lançado]
 
+### Adicionado
+- **Oficina:** time, build e dano numa tela só, no lugar de Builds e Equipes. Seus times e suas builds continuam lá.
+  - **O dano do time em 4 rotações e em 1**, com a parte de cada pessoa. As quatro são jogadas em sequência: os bônus passam de uma para a outra, e quem abre entra com Intro a partir da segunda. A conta segue a do jogo, inclusive onde ele arredonda.
+  - **Os cinco ecos à vista:** cada atributo diz quanto rende. Clique nele para escolher outro numa lista, só com os valores que o jogo permite; o principal cresce com o nível do eco, até o 25. A régua mostra onde os seus ecos estão entre nenhum eco e o melhor que eles podem dar.
+  - **Armas e ecos com o ganho ao lado:** ao trocar, cada opção diz quanto o time ganha ou perde com ela.
+  - **Golpes:** abra um e veja a conta dele, fator por fator. O jogo mostrou outro número? Digite, e a tela procura o que explica a diferença.
+  - **Bônus:** de onde vem cada um, quando vale e quanto rende. Dá para desligar, mudar o valor ou criar um. O que depende de situação começa desligado.
+  - **Rotação:** a sequência do guia em colunas de dano, para tocar, arrastar, trocar e tirar golpes.
+  - **Times medidos pela comunidade:** ao escolher um colega, os times que mais renderam com o principal na planilha DPR Calc Results. Se o seu time está nela, o número aparece ao lado do seu.
+  - **Atributos:** os mesmos da ficha do jogo, com a meta do guia. Digite o que o jogo mostra, e a conta usa o seu número.
+  - Para ter os golpes completos e os times medidos, sincronize a biblioteca uma vez.
+- **"Testar na Oficina"** na página de cada arma. Ficha, Echoes, guias e o Céu também levam a ela.
+
 ### Mudado
 - **O Céu abre em Constelações:** antes, quem deixava a Galáxia ligada caía nela ao abrir o app. A Galáxia continua no seletor do Céu e na tecla O.
 

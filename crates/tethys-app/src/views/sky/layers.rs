@@ -78,7 +78,7 @@ impl Layer {
             Layer::Orbits => "O céu gira devagar em volta do centro. Desligue para ele ficar parado.",
             Layer::Meteors => "As suas 5★ do histórico de convocações: um anel por cópia, com uma rachadura se alguma veio depois de um 50/50 perdido.",
             Layer::Horizon => "Halo em quem está em banner agora, anel tracejado em quem já tem banner marcado.",
-            Layer::Fog => "Névoa sobre quem você ainda não tem (histórico de convocações, Rover e o que você marcou em Equipes).",
+            Layer::Fog => "Névoa sobre quem você ainda não tem (histórico de convocações, Rover e o que você marcou na Oficina).",
             Layer::Belt => "Os materiais dos seus planos de farm em volta do céu, com um fio até quem os gasta.",
             Layer::Trend => "Quem ganhou ou perdeu guias com time desde o último sync. Precisa de dois syncs guardados.",
             Layer::Team => "Os dois times dos guias oficiais de quem está em foco. Tracejado: as alternativas de cada vaga.",
@@ -86,7 +86,7 @@ impl Layer {
             Layer::Weapons => "As armas que o jogo recomenda, em volta da estrela, e quem tem recomendação em comum.",
             Layer::Farm => "Quem gasta os mesmos materiais de ascensão e de habilidades.",
             Layer::Favorites => "Um coração junto dos seus favoritos.",
-            Layer::Mine => "Os times que você montou em Equipes: linha cheia entre quem você tem, tracejada até quem falta.",
+            Layer::Mine => "Os times que você montou na Oficina: linha cheia entre quem você tem, tracejada até quem falta.",
             Layer::Builds => "Quem usa o mesmo Echo principal ou a mesma sonata de 5 peças no guia.",
         }
     }

@@ -1,6 +1,6 @@
 //! Views e componentes compartilhados do Bloom 8.
 
-pub mod builds;
+pub mod calc;
 pub mod catalog;
 pub mod convene;
 pub mod news;

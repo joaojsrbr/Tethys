@@ -2,7 +2,7 @@
 //! parceiros que mais aparecem com ela nos guias saem do lugar e voam até o anel de fora, com o
 //! retrato à mostra. Os dois escolhidos descem para o anel de dentro e formam o trio (linhas de
 //! luz). Clicar num parceiro do anel troca a escolha; quando o trio chega perto do melhor
-//! possível, o instrumento trava e acende em ouro. "Salvar em Equipes" cria o time.
+//! possível, o instrumento trava e acende em ouro. "Abrir na Oficina" cria o time.
 //!
 //! A afinidade é só o que os guias dizem: quantas vezes cada par aparece junto (principal com
 //! cada parceiro e os dois parceiros entre si). Não é dano nem pontuação inventada.
@@ -270,7 +270,7 @@ pub(super) fn controls(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut 
     p.galley(pos2(center.x - hint.size().x / 2.0, card.top() + 54.0), hint, with_alpha(FAINT, w));
     let mut close_now = false;
     let by = card.top() + 90.0;
-    for (j, (label, tip)) in [("Salvar em Equipes", "Cria o time em Equipes com estas três"), ("Fechar", "As estrelas voltam ao lugar (Esc)")].into_iter().enumerate() {
+    for (j, (label, tip)) in [("Abrir na Oficina", "Guarda o time com estas três e mostra o dano"), ("Fechar", "As estrelas voltam ao lugar (Esc)")].into_iter().enumerate() {
         let g = p.layout_no_wrap(label.into(), FontId::proportional(FS_LABEL), Color32::PLACEHOLDER);
         let bw = g.size().x + 26.0;
         let bx = if j == 0 { center.x - bw - 4.0 } else { center.x + 4.0 };
@@ -287,7 +287,7 @@ pub(super) fn controls(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut 
         if super::action_tip(br, tip, None).clicked() {
             if primary {
                 cx.actions.push(crate::app::Action::NewTeam(main, vec![x, y]));
-                st.feats.toast = Some((format!("Time salvo em Equipes: {} + {} + {}", nm(main), nm(x), nm(y)), now));
+                st.feats.toast = Some((format!("Time salvo na Oficina: {} + {} + {}", nm(main), nm(x), nm(y)), now));
             }
             close_now = true;
         }

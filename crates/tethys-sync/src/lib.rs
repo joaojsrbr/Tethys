@@ -18,6 +18,7 @@ pub mod encore;
 pub mod game_input;
 mod encore_more;
 pub mod http;
+pub mod dpr_sheet;
 pub mod echo_tables;
 pub mod kuro_guides;
 pub mod model;
@@ -231,13 +232,15 @@ pub struct SourceSet {
     pub nanoka: bool,
     /// Guias da plataforma oficial da Kuro: equipes e builds recomendadas.
     pub kuro_guides: bool,
-    /// Tabelas do cliente do jogo (dump público): o sistema de ecos da tela Builds.
+    /// Tabelas do cliente do jogo (dump público): o sistema de ecos da Oficina.
     pub echo_tables: bool,
+    /// Planilha da comunidade com o dano por rotação de cada time.
+    pub dpr_sheet: bool,
 }
 
 impl Default for SourceSet {
     fn default() -> Self {
-        Self { nanoka: true, kuro_guides: true, echo_tables: true }
+        Self { nanoka: true, kuro_guides: true, echo_tables: true, dpr_sheet: true }
     }
 }
 
@@ -273,6 +276,9 @@ pub fn default_sources(set: SourceSet) -> Vec<Box<dyn Source>> {
     }
     if set.echo_tables {
         sources.push(Box::new(echo_tables::EchoTables::default()));
+    }
+    if set.dpr_sheet {
+        sources.push(Box::new(dpr_sheet::DprSheet::default()));
     }
     sources
 }
@@ -411,6 +417,7 @@ pub fn collect(
         monsters: vec![],
         regions: vec![],
         echo_system: None,
+        measured: vec![],
         index: Default::default(),
     };
     let mut details: Vec<ResonatorDetail> = vec![];
@@ -421,6 +428,7 @@ pub fn collect(
     let mut extras: Vec<source::ResonatorExtra> = vec![];
     let mut aliases: Vec<(u32, u32)> = vec![];
     let mut item_exp = vec![];
+    let mut measured = vec![];
     for (i, src) in sources.iter().enumerate() {
         let src_info = src.info(langs);
         let src_name = src_info.name.clone();
@@ -445,6 +453,7 @@ pub fn collect(
         extras.extend(batch.resonator_extras);
         aliases.extend(batch.id_aliases);
         item_exp.extend(batch.item_exp);
+        measured.extend(batch.measured);
         lib.elements.extend(batch.elements);
         lib.weapon_types.extend(batch.weapon_types);
         lib.resonators.extend(batch.resonators);
@@ -512,6 +521,8 @@ pub fn collect(
             it.exp.get_or_insert(exp);
         }
     }
+    // A planilha escreve nomes: só com todo mundo na lista dá para saber quem é quem.
+    lib.measured = dpr_sheet::resolve(measured, &lib.resonators);
     Ok(Collected { library: lib, details, details_failed, weapon_details, echo_details, wanted: wanted.into_values().collect() })
 }
 
@@ -890,7 +901,7 @@ mod tests {
         collect(&langs, &sources, &rec, &sink, &|_| {}).unwrap();
         raw::save_index(&dir, &rec.index(&written.into_inner())).unwrap();
 
-        let opts = SyncOptions { data_dir: dir.clone(), langs, force_assets: false, concurrency: 1, sources: SourceSet { nanoka: false, kuro_guides: false, echo_tables: false } };
+        let opts = SyncOptions { data_dir: dir.clone(), langs, force_assets: false, concurrency: 1, sources: SourceSet { nanoka: false, kuro_guides: false, echo_tables: false, dpr_sheet: false } };
         let s = rebuild_offline(&opts, &sources, Instant::now(), &|_| {}).unwrap();
         assert!(db::load_library(&db::open(&dir).unwrap()).unwrap().is_some());
         assert_eq!(s.assets_downloaded, 0);
@@ -960,7 +971,7 @@ mod tests {
     fn ficha_que_nao_veio_fica_a_do_sync_anterior() {
         let dir = std::env::temp_dir().join(format!("tethys-keep-detail-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        let opts = SyncOptions { data_dir: dir.clone(), langs: vec!["pt".into()], force_assets: false, concurrency: 1, sources: SourceSet { nanoka: false, kuro_guides: false, echo_tables: false } };
+        let opts = SyncOptions { data_dir: dir.clone(), langs: vec!["pt".into()], force_assets: false, concurrency: 1, sources: SourceSet { nanoka: false, kuro_guides: false, echo_tables: false, dpr_sheet: false } };
         let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
         let sources: Vec<Box<dyn Source>> = vec![Box::new(FlakySource { with_detail: flag.clone() })];
         sync_with(&opts, &sources, &|_| {}).unwrap();
@@ -997,7 +1008,7 @@ mod tests {
             langs: vec!["pt".into()],
             force_assets: false,
             concurrency: 1,
-            sources: SourceSet { nanoka: false, kuro_guides: false, echo_tables: false },
+            sources: SourceSet { nanoka: false, kuro_guides: false, echo_tables: false, dpr_sheet: false },
         };
         let events: Mutex<Vec<(String, usize)>> = Mutex::new(vec![]);
         let sources: Vec<Box<dyn Source>> = vec![Box::new(FakeSource)];

@@ -1,8 +1,8 @@
 //! Os guias da comunidade de um Resonator (plataforma oficial da Kuro) e qual deles está em uso.
 //!
-//! O escolhido vale para a ficha (equipe e build) e para Builds (ponto de partida). Sem escolha,
+//! O escolhido vale para a ficha (equipe e build) e para a Oficina (ponto de partida). Sem escolha,
 //! é o mais curtido; a escolha fica no `conta.db` (`user_kv`, chave [`KEY_PICK`]). As telas que
-//! olham todos os Resonators juntos (Equipes, Céu, Echoes) seguem o mais curtido de cada um.
+//! olham todos os Resonators juntos (times, Céu, Echoes) seguem o mais curtido de cada um.
 
 use super::*;
 use crate::app::Store;
@@ -214,7 +214,7 @@ fn visible(list: &[GuideBuild], n: usize, sel: u32) -> Vec<&GuideBuild> {
     out
 }
 
-/// A mesma lista num menu preso a `button` (o cabeçalho de Builds). Devolve o guia clicado.
+/// A mesma lista num menu preso a `button` (a lâmina da Oficina). Devolve o guia clicado.
 pub fn menu(button: &Response, store: &Store, lib: &Library, list: &[GuideBuild], sel: u32) -> Option<u32> {
     let mut go = None;
     egui::Popup::menu(button).width(CARD_W + 2.0 * S2).show(|ui| {

@@ -5,12 +5,15 @@
 //!
 //! - Habilidade, Liberação, Intro e Eco ligam o bônus **antes** do golpe; básico e pesado, **depois**.
 //! - Bônus em si mesma acaba quando ela sai; o de "quem entra" acaba quando essa pessoa sai; o do
-//!   time vale até o fim da volta.
-//! - Quem abre a volta não tem Intro. A Outro sai em cada troca.
+//!   time vale até o fim da rotação.
+//! - Quem abre a primeira rotação não tem Intro. A Outro sai em cada troca.
+//! - Com mais de uma rotação ([`Team::laps`]) elas são jogadas **em sequência**: a última pessoa passa
+//!   a Outro para a primeira, que agora entra com Intro, e o bônus que dura uma rotação inteira
+//!   ([`LAP_SECONDS`]) ou não tem prazo chega à seguinte.
 //! - Bônus de time com o mesmo nome não soma duas vezes, como o jogo avisa em cada texto.
 //!
 //! O jogo não publica quanto dura cada animação. Por isso não há tempo aqui: o prazo de cada bônus
-//! aparece na tela, e a conta é de **dano por volta**, não por segundo.
+//! aparece na tela, e a conta é de **dano por rotação**, não por segundo.
 
 use crate::effect::{Effect, Kinds, Trigger, Who};
 use crate::formula::{average, factors, hit, Base, Enemy, Factors, Stat, Zone, Zones};
@@ -18,6 +21,10 @@ use crate::kit::{zone_of_key, Dex, EchoKit, Group, Kit, Move, Src, WeaponKit};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use tethys_sync::model::EchoSystem;
+
+/// Quanto a comunidade conta por rotação: quatro cabem em dois minutos. Só decide que bônus de time
+/// passa de uma rotação para a outra.
+pub const LAP_SECONDS: f64 = 30.0;
 
 /// O eco de um encaixe.
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -100,6 +107,8 @@ pub struct Team {
     pub enemy: Enemy,
     pub tweaks: Tweaks,
     pub extras: Vec<Extra>,
+    /// Quantas rotações seguidas a conta soma (0 = uma).
+    pub laps: u32,
 }
 
 /// Uma parcela da conta, ligada ou não.
@@ -157,6 +166,8 @@ pub struct Shot {
     pub hits: Vec<(u32, f64, u32)>,
     /// Quantas vezes o golpe sai igual a este.
     pub times: u32,
+    /// Em quantas rotações este pedaço se repete sem mudar nada.
+    pub laps: u32,
     /// Soma fixa, separada por quem dá o bônus.
     zones: Vec<Zones>,
     /// As peças que entram: (peça, acúmulos).
@@ -179,6 +190,13 @@ pub struct Step {
     pub shots: std::ops::Range<usize>,
     /// Bônus que este aperto ligou.
     pub lit: Vec<u16>,
+}
+
+/// Uma rotação, ou várias seguidas que saem iguais.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Lap {
+    pub steps: std::ops::Range<usize>,
+    pub times: u32,
 }
 
 struct Growing {
@@ -206,7 +224,7 @@ impl Delta {
     }
 }
 
-/// A volta jogada.
+/// As rotações jogadas.
 pub struct Run {
     pub kits: Vec<Arc<Kit>>,
     pub weapons: Vec<Option<Arc<WeaponKit>>>,
@@ -217,6 +235,7 @@ pub struct Run {
     pub pieces: Vec<Piece>,
     pub shots: Vec<Shot>,
     pub steps: Vec<Step>,
+    pub laps: Vec<Lap>,
     growing: Vec<Growing>,
     /// O que vale sempre para cada pessoa (a ficha dela), sem os bônus que crescem.
     sheet: Vec<Zones>,
@@ -369,6 +388,7 @@ fn pieces_of(dex: &Dex, es: Option<&EchoSystem>, team: &Team, kits: &[Arc<Kit>],
 }
 
 /// Um bônus ligado agora: a peça, para quem (`None` = time) e quantos acúmulos.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Live {
     piece: usize,
     to: Option<usize>,
@@ -395,11 +415,11 @@ impl Run {
             })
             .collect();
         let growing = pieces.iter().enumerate().filter(|(_, p)| p.effect.scale.is_some() && !p.edited).map(|(i, p)| Growing { piece: i as u16, owner: p.owner }).collect();
-        let mut run = Run { sheet: vec![Zones::default(); members.len()], kits, weapons, echoes, members, enemy: team.enemy, bases, pieces, shots: vec![], steps: vec![], growing, total: 0.0 };
+        let mut run = Run { sheet: vec![Zones::default(); members.len()], kits, weapons, echoes, members, enemy: team.enemy, bases, pieces, shots: vec![], steps: vec![], laps: vec![], growing, total: 0.0 };
         run.sheet = (0..run.members.len()).map(|o| run.sheet_of(o, |_| true)).collect();
         run.settle_growing();
-        run.play();
-        run.total = run.shots.iter().map(|s| run.shot(s)).sum();
+        run.play(team.laps.max(1));
+        run.total = run.shots.iter().map(|s| run.whole(s)).sum();
         run
     }
 
@@ -431,44 +451,75 @@ impl Run {
         s.value(sheet.get(s.from) as f64 / 100.0)
     }
 
-    fn play(&mut self) {
+    fn play(&mut self, rounds: u32) {
         let n = self.members.len();
         let mut live: Vec<Live> = vec![];
         let mut steps: Vec<Step> = vec![];
         let mut shots: Vec<Shot> = vec![];
-        for o in 0..n {
-            if o > 0 {
-                let was = o - 1;
-                let lit = self.fire(&mut live, was, Trigger::OUTRO, "outro0", Some(o), true);
-                let keys: Vec<String> = self.kits[was].moves.iter().filter(|m| m.group == Group::Outro).map(|m| m.key.clone()).collect();
-                let name = self.kits[was].buffs.iter().find(|b| b.src == Src::Outro).map(|b| b.label.clone());
-                match keys.first().cloned() {
-                    Some(k) => self.press(&mut steps, &mut shots, &live, was, None, &k, 1, lit),
-                    None => {
-                        let at = shots.len();
-                        steps.push(Step { owner: was, at: None, key: "outro".into(), name: name.unwrap_or_else(|| "Outro".into()), kinds: Kinds::OUTRO, times: 1, shots: at..at, lit });
+        let mut laps: Vec<Lap> = vec![];
+        let mut was: Vec<Live> = vec![];
+        for lap in 0..rounds {
+            if lap > 0 {
+                // Quem ainda está em campo guarda os seus até a troca.
+                let last = (n > 1).then(|| n - 1);
+                live.retain(|l| (last.is_some() && l.to == last) || self.pieces[l.piece].effect.seconds.is_none_or(|s| s >= LAP_SECONDS));
+                let mut now = live.clone();
+                now.sort_unstable();
+                // Começa igual à anterior: as que faltam saem todas iguais. A primeira não serve de
+                // medida, porque quem abre entra sem Intro.
+                if now == was && (lap > 1 || n < 2) {
+                    if let Some(l) = laps.last_mut() {
+                        l.times += rounds - lap;
                     }
+                    break;
                 }
-                live.retain(|l| l.to != Some(was));
-                let mut lit = self.fire(&mut live, o, Trigger::INTRO, "intro0", None, false);
-                if self.kits[o].heals.contains(&Group::Intro) {
-                    lit.extend(self.fire(&mut live, o, Trigger::HEAL, "intro0", None, false));
+                was = now;
+            }
+            let start = steps.len();
+            for o in 0..n {
+                if o > 0 || (lap > 0 && n > 1) {
+                    self.swap(&mut steps, &mut shots, &mut live, (o + n - 1) % n, o);
                 }
-                let intro = self.kits[o].moves.iter().find(|m| m.group == Group::Intro).map(|m| m.key.clone());
-                match intro {
-                    Some(k) => self.press(&mut steps, &mut shots, &live, o, None, &k, 1, lit),
-                    None => {
-                        let at = shots.len();
-                        steps.push(Step { owner: o, at: None, key: "intro".into(), name: "Intro".into(), kinds: Kinds::INTRO, times: 1, shots: at..at, lit });
-                    }
+                for (at, (key, times)) in self.members[o].route.iter().enumerate() {
+                    self.act(&mut steps, &mut shots, &mut live, o, at, key, (*times).clamp(1, 60));
                 }
             }
-            for (at, (key, times)) in self.members[o].route.clone().into_iter().enumerate() {
-                self.act(&mut steps, &mut shots, &mut live, o, at, &key, times.clamp(1, 60));
+            laps.push(Lap { steps: start..steps.len(), times: 1 });
+        }
+        for l in &laps {
+            for s in &steps[l.steps.clone()] {
+                shots[s.shots.clone()].iter_mut().for_each(|x| x.laps = l.times);
             }
         }
         self.steps = steps;
         self.shots = shots;
+        self.laps = laps;
+    }
+
+    /// `was` sai com a Outro e `o` entra com a Intro.
+    fn swap(&self, steps: &mut Vec<Step>, shots: &mut Vec<Shot>, live: &mut Vec<Live>, was: usize, o: usize) {
+        let lit = self.fire(live, was, Trigger::OUTRO, "outro0", Some(o), true);
+        let kit = &self.kits[was];
+        match kit.moves.iter().find(|m| m.group == Group::Outro) {
+            Some(m) => self.press(steps, shots, live, was, None, &m.key, 1, lit),
+            None => {
+                let at = shots.len();
+                let name = kit.buffs.iter().find(|b| b.src == Src::Outro).map_or_else(|| "Outro".into(), |b| b.label.clone());
+                steps.push(Step { owner: was, at: None, key: "outro".into(), name, kinds: Kinds::OUTRO, times: 1, shots: at..at, lit });
+            }
+        }
+        live.retain(|l| l.to != Some(was));
+        let mut lit = self.fire(live, o, Trigger::INTRO, "intro0", None, false);
+        if self.kits[o].heals.contains(&Group::Intro) {
+            lit.extend(self.fire(live, o, Trigger::HEAL, "intro0", None, false));
+        }
+        match self.kits[o].moves.iter().find(|m| m.group == Group::Intro) {
+            Some(m) => self.press(steps, shots, live, o, None, &m.key, 1, lit),
+            None => {
+                let at = shots.len();
+                steps.push(Step { owner: o, at: None, key: "intro".into(), name: "Intro".into(), kinds: Kinds::INTRO, times: 1, shots: at..at, lit });
+            }
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -532,7 +583,7 @@ impl Run {
                 h.element = self.kits[o].element;
             }
         }
-        Some(Move { key: "eco".into(), name: e.name.clone(), group: Group::Echo, hits, kinds: Kinds::ECHO, sure: true })
+        Some(Move { key: "eco".into(), name: e.name.clone(), group: Group::Echo, hits, kinds: Kinds::ECHO, sure: true, form: false })
     }
 
     /// Liga os bônus de `o` que esperam por `t`. `next` = quem entra; `outro` = é a troca.
@@ -601,7 +652,7 @@ impl Run {
                 let p = &self.pieces[*i as usize];
                 zones[p.owner].add(p.effect.zone, p.effect.zone.units(p.value) * *n as i64);
             }
-            out.push(Shot { owner: o, key: m.key.clone(), name: m.name.clone(), kinds: h.kinds, element: h.element, stat: h.stat, hits: vec![term], times: 1, zones, pieces, step });
+            out.push(Shot { owner: o, key: m.key.clone(), name: m.name.clone(), kinds: h.kinds, element: h.element, stat: h.stat, hits: vec![term], times: 1, laps: 1, zones, pieces, step });
         }
         out
     }
@@ -619,9 +670,14 @@ impl Run {
         s.hits.iter().map(|(rate, flat, n)| average(&f, *rate, *flat) * *n as f64).sum::<f64>() * s.times as f64
     }
 
-    /// O dano médio de um pedaço de golpe, em todas as vezes que ele sai.
+    /// O dano médio de um pedaço de golpe, em todas as vezes que ele sai na rotação.
     pub fn shot(&self, s: &Shot) -> f64 {
         self.eval(s, &self.zones(s))
+    }
+
+    /// O mesmo em todas as rotações em que ele se repete.
+    fn whole(&self, s: &Shot) -> f64 {
+        self.shot(s) * s.laps as f64
     }
 
     /// A conta aberta de um pedaço de golpe.
@@ -636,8 +692,62 @@ impl Run {
         (sum(false), sum(true))
     }
 
+    /// Cada acerto como aparece na tela do jogo: (taxa, quantos iguais, sem crítico, com crítico).
+    pub fn terms(&self, s: &Shot) -> Vec<(u32, u32, f64, f64)> {
+        let f = self.factors(s);
+        s.hits.iter().map(|(r, x, n)| (*r, *n, hit(&f, *r, *x, false), hit(&f, *r, *x, true))).collect()
+    }
+
+    /// Os mesmos acertos com uma peça a mais (ou a menos): serve para descobrir o que explica um
+    /// número que a pessoa viu no jogo.
+    pub fn terms_if(&self, s: &Shot, piece: u16, on: bool) -> Vec<(u32, u32, f64, f64)> {
+        let p = &self.pieces[piece as usize];
+        let now = s.pieces.iter().find(|x| x.0 == piece).map_or(0, |x| x.1) as i64;
+        let want = if on { p.full() as i64 } else { 0 };
+        let mut z = self.zones(s);
+        z.add(p.effect.zone, p.effect.zone.units(p.value) * (want - now));
+        let f = factors(s.stat, &self.bases[s.owner], &z, self.members[s.owner].level, &self.enemy);
+        s.hits.iter().map(|(r, x, n)| (*r, *n, hit(&f, *r, *x, false), hit(&f, *r, *x, true))).collect()
+    }
+
+    /// Bônus que serviriam para este golpe e não estão valendo nele.
+    pub fn idle(&self, s: &Shot) -> Vec<u16> {
+        let fits = |p: &Piece| p.fits(&s.key, s.kinds, s.element) && match p.effect.who {
+            Who::Me => p.owner == s.owner,
+            Who::Team => true,
+            Who::Next => p.owner != s.owner,
+        };
+        (0..self.pieces.len() as u16).filter(|i| fits(&self.pieces[*i as usize]) && !s.pieces.iter().any(|x| x.0 == *i)).collect()
+    }
+
+    /// O bônus chega a esta pessoa?
+    pub fn reaches(&self, piece: usize, o: usize) -> bool {
+        let p = &self.pieces[piece];
+        match p.effect.who {
+            Who::Me => p.owner == o,
+            Who::Team => true,
+            Who::Next => p.owner != o,
+        }
+    }
+
+    /// O dano médio de todas as rotações somadas.
     pub fn total(&self) -> f64 {
         self.total
+    }
+
+    /// Quantas rotações a conta somou.
+    pub fn rounds(&self) -> u32 {
+        self.laps.iter().map(|l| l.times).sum::<u32>().max(1)
+    }
+
+    /// O dano de uma das rotações diferentes.
+    pub fn lap_total(&self, lap: usize) -> f64 {
+        self.laps.get(lap).map_or(0.0, |l| self.steps[l.steps.clone()].iter().map(|s| self.step_total(s)).sum())
+    }
+
+    /// Um golpe da ficha fora da rotação, só com o que vale sempre.
+    pub fn still(&self, o: usize, key: &str) -> Vec<Shot> {
+        self.move_of(o, key).map(|m| self.shots_of(&[], o, &m, usize::MAX)).unwrap_or_default()
     }
 
     pub fn step_total(&self, s: &Step) -> f64 {
@@ -648,7 +758,7 @@ impl Run {
     pub fn dealt(&self) -> Vec<f64> {
         let mut out = vec![0.0; self.members.len()];
         for s in &self.shots {
-            out[s.owner] += self.shot(s);
+            out[s.owner] += self.whole(s);
         }
         out
     }
@@ -660,8 +770,8 @@ impl Run {
         let mut out = vec![0.0; n];
         for s in &self.shots {
             let others: Vec<usize> = (0..n).filter(|o| *o != s.owner).collect();
-            let with = |set: &[usize]| self.eval(s, &set.iter().fold(s.zones[s.owner], |z, o| z.plus(&s.zones[*o])));
-            let full = self.shot(s);
+            let with = |set: &[usize]| self.eval(s, &set.iter().fold(s.zones[s.owner], |z, o| z.plus(&s.zones[*o]))) * s.laps as f64;
+            let full = self.whole(s);
             let mut mine = full;
             match others.as_slice() {
                 [a] => {
@@ -695,7 +805,7 @@ impl Run {
             if let Some((_, n)) = s.pieces.iter().find(|x| x.0 as usize == piece) {
                 let mut z = self.zones(s);
                 z.add(p.effect.zone, -p.effect.zone.units(p.value) * *n as i64);
-                t += self.eval(s, &z) - self.shot(s);
+                t += (self.eval(s, &z) - self.shot(s)) * s.laps as f64;
             }
         }
         t
@@ -705,7 +815,7 @@ impl Run {
         self.growing.iter().any(|g| g.owner == owner && self.pieces[g.piece as usize].effect.scale.is_some_and(|s| s.from == zone))
     }
 
-    /// Total do time com mudanças nos atributos de `who`, sem jogar a volta de novo.
+    /// Total do time com mudanças nos atributos de `who`, sem jogar as rotações de novo.
     pub fn total_with(&self, who: usize, deltas: &[Delta]) -> f64 {
         // O que cresce com o atributo que mudou.
         let mut sheet = self.sheet[who];
@@ -726,7 +836,7 @@ impl Run {
             .iter()
             .map(|s| {
                 if s.owner != who && moved.is_empty() {
-                    return self.shot(s);
+                    return self.whole(s);
                 }
                 let mut z = self.zones(s);
                 if s.owner == who {
@@ -741,7 +851,7 @@ impl Run {
                         z.add(*zone, u * *n as i64);
                     }
                 }
-                self.eval(s, &z)
+                self.eval(s, &z) * s.laps as f64
             })
             .sum()
     }
@@ -790,7 +900,7 @@ pub(crate) mod tests {
     use crate::kit::{Curve, Hit};
 
     fn mv(key: &str, group: Group, kinds: Kinds, rate: u32, n: u32) -> Move {
-        Move { key: key.into(), name: key.into(), group, hits: vec![Hit { rates: vec![rate], n, flat: 0.0, element: 2, stat: Stat::Atk, kinds }], kinds, sure: true }
+        Move { key: key.into(), name: key.into(), group, hits: vec![Hit { rates: vec![rate], n, flat: 0.0, element: 2, stat: Stat::Atk, kinds }], kinds, sure: true, form: false }
     }
 
     fn kit(id: u32, buffs: Vec<crate::kit::Buff>) -> Arc<Kit> {
@@ -868,6 +978,53 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn quatro_rotacoes_seguidas() {
+        let mut dex = Dex::default();
+        // A primeira liga um bônus curto e um que dura a rotação inteira; a segunda passa a Outro.
+        let team_buff = |id: &str, n, on, secs| buff(id, Src::Inherent(n), |e| {
+            e.on = on;
+            e.who = Who::Team;
+            e.seconds = secs;
+        });
+        dex.kits.insert(1, kit(1, vec![]));
+        dex.kits.insert(2, kit(2, vec![buff("outro.0", Src::Outro, |e| e.who = Who::Next), team_buff("in1.0", 1, Trigger::SKILL, Some(14.0)), team_buff("in2.0", 2, Trigger::LIBERATION, Some(30.0))]));
+        let mut t = team(vec![who(1, &[("e0", 1)]), who(2, &[("e0", 1), ("r0", 1)])]);
+        let one = Run::new(&dex, None, &t);
+        let second = plain(100.0, 0.0) + plain(100.0, 0.5) + 2.0 * plain(200.0, 1.0);
+        assert!((one.total() - plain(100.0, 0.0) - second).abs() < 1e-6);
+        assert_eq!((one.laps.len(), one.rounds()), (1, 1));
+        t.laps = 4;
+        let run = Run::new(&dex, None, &t);
+        // Da segunda em diante: Intro, com a Outro e o bônus de 30 s da rotação de antes. O de 14 s acabou.
+        let open = 2.0 * plain(100.0, 1.0);
+        let rest = plain(100.0, 0.5) + plain(100.0, 1.0) + 2.0 * plain(200.0, 1.0);
+        assert_eq!(run.laps.iter().map(|l| l.times).collect::<Vec<_>>(), [1, 3]);
+        assert!((run.lap_total(0) - one.total()).abs() < 1e-6);
+        assert!((run.lap_total(1) - open - rest).abs() < 1e-6, "{} {}", run.lap_total(1), open + rest);
+        assert!((run.total() - run.lap_total(0) - 3.0 * run.lap_total(1)).abs() < 1e-6);
+        // As leituras somam as quatro.
+        assert!((run.dealt().iter().sum::<f64>() - run.total()).abs() < 1e-6);
+        assert!((run.credit().iter().sum::<f64>() - run.total()).abs() < 1e-6);
+        assert!((run.total_with(0, &[]) - run.total()).abs() < 1e-6);
+        for i in 0..run.pieces.len() {
+            let mut off = t.clone();
+            off.tweaks.insert(run.pieces[i].id.clone(), Tweak { on: Some(false), ..Default::default() });
+            assert!((run.without(i) - Run::new(&dex, None, &off).total()).abs() < 1e-6, "{}", run.pieces[i].id);
+        }
+    }
+
+    #[test]
+    fn sozinha_as_rotacoes_saem_iguais() {
+        let mut dex = Dex::default();
+        dex.kits.insert(1, kit(1, vec![]));
+        let mut t = team(vec![who(1, &[("e0", 1)])]);
+        t.laps = 4;
+        let run = Run::new(&dex, None, &t);
+        assert_eq!((run.laps.len(), run.rounds(), run.steps.len()), (1, 4, 1));
+        assert!((run.total() - 4.0 * plain(100.0, 0.0)).abs() < 1e-6);
+    }
+
+    #[test]
     fn experimentar_um_atributo_da_o_mesmo_que_jogar_de_novo() {
         let mut dex = Dex::default();
         dex.kits.insert(1, kit(1, vec![buff("in1.0", Src::Inherent(1), |e| {
@@ -902,6 +1059,29 @@ pub(crate) mod tests {
         assert!((total(&t) - plain(100.0, 0.2)).abs() < 1e-6);
         t.tweaks.insert("1:base.9%".into(), Tweak { on: Some(false), ..Default::default() });
         assert!(total(&t) < plain(100.0, 0.2));
+    }
+
+    #[test]
+    fn numero_visto_no_jogo_acha_o_bonus_que_falta() {
+        let mut dex = Dex::default();
+        dex.kits.insert(1, kit(1, vec![buff("in1.0", Src::Inherent(1), |e| {
+            e.on = Trigger::MANUAL;
+            e.max = 2;
+        })]));
+        let mut t = team(vec![who(1, &[("e0", 1)])]);
+        let run = Run::new(&dex, None, &t);
+        let s = &run.shots[0];
+        let i = run.pieces.iter().position(|p| p.id == "1:in1.0").unwrap() as u16;
+        assert_eq!(run.idle(s), [i]);
+        // Ligada na mão, a volta dá os mesmos acertos que a tentativa previu.
+        let guess = run.terms_if(s, i, true);
+        t.tweaks.insert("1:in1.0".into(), Tweak { on: Some(true), ..Default::default() });
+        let on = Run::new(&dex, None, &t);
+        assert_eq!(guess, on.terms(&on.shots[0]));
+        assert!(on.idle(&on.shots[0]).is_empty());
+        // E tirar a peça volta ao número de antes.
+        assert_eq!(on.terms_if(&on.shots[0], i, false), run.terms(s));
+        assert_eq!(on.still(0, "e0").len(), 1);
     }
 
     #[test]

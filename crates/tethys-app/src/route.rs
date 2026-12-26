@@ -20,12 +20,13 @@ pub enum Route {
     Monster(u32),
     /// Echoes filtrados por esta Sonata.
     Sonata(u32),
-    /// Builds com a build deste Resonator aberta.
+    /// Oficina com a build deste Resonator aberta.
     Build(u32),
 }
 
-/// Telas sem id: (chave no endereço, tela).
-fn pages() -> [(&'static str, View); 13] {
+/// Telas sem id: (chave no endereço, tela). Na escrita vale a primeira chave da tela; as outras são
+/// endereços antigos que continuam abrindo.
+fn pages() -> [(&'static str, View); 15] {
     [
         ("resonators", View::Catalog),
         ("armas", View::Weapons),
@@ -35,9 +36,11 @@ fn pages() -> [(&'static str, View); 13] {
         ("fontes", View::Sources),
         ("configuracoes", View::Settings),
         ("novidades", View::News),
-        ("equipes", View::Section(Section::Teams)),
+        ("oficina", View::Section(Section::Calc)),
+        ("calculadora", View::Section(Section::Calc)),
+        ("equipes", View::Section(Section::Calc)),
+        ("builds", View::Section(Section::Calc)),
         ("convocacoes", View::Section(Section::Convene)),
-        ("builds", View::Section(Section::Builds)),
         ("faccoes", View::Section(Section::Factions)),
         ("regioes", View::Section(Section::Regions)),
     ]
@@ -111,7 +114,7 @@ pub fn encode(view: &View, lib: Option<&Library>, sonata: Option<u32>, monster: 
             let m = lib.monster(monster?)?;
             kind("inimigo", name_key(m.id, &m.name, lib.monsters.iter().map(|x| &x.name)))
         }
-        View::Section(Section::Builds) if build.is_some() => {
+        View::Section(Section::Calc) if build.is_some() => {
             let lib = lib?;
             let r = lib.resonator(build?)?;
             kind("build", name_key(r.id, &r.name, lib.resonators.iter().map(|x| &x.name)))
@@ -312,8 +315,10 @@ mod tests {
     #[test]
     fn telas_sem_id_vao_e_voltam() {
         for (k, v) in pages() {
-            assert_eq!(encode(&v, None, None, None, None).as_deref(), Some(format!("#{k}").as_str()));
-            assert_eq!(parse(&format!("#{k}"), None), Parsed::Route(Route::View(v)));
+            assert_eq!(parse(&format!("#{k}"), None), Parsed::Route(Route::View(v.clone())));
+            // Os endereços antigos abrem, mas a barra mostra o novo.
+            let shown = if ["calculadora", "equipes", "builds"].contains(&k) { "oficina" } else { k };
+            assert_eq!(encode(&v, None, None, None, None), Some(format!("#{shown}")));
         }
         assert_eq!(encode(&View::Home, None, None, None, None), None);
         assert_eq!(parse("#ceu?modo=linha", None), Parsed::None);
