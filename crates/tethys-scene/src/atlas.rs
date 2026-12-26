@@ -21,8 +21,11 @@ pub struct Region {
 
 #[derive(Debug, Default)]
 pub struct Atlas {
-    /// Tamanho declarado da página (a imagem publicada pode ser menor, na mesma proporção).
+    /// Tamanho declarado da folha (a imagem publicada pode ser menor, na mesma proporção). Com mais de uma
+    /// página, é o das páginas empilhadas, a primeira em cima.
     pub page: (f32, f32),
+    /// O arquivo de cada página, na ordem da pilha.
+    pub pages: Vec<String>,
     pub regions: HashMap<String, Region>,
 }
 
@@ -42,7 +45,7 @@ impl Region {
 }
 
 impl Atlas {
-    /// Só uma página: é o que as cenas do convene usam.
+    /// Lê todas as páginas como uma folha só, empilhada: quem carrega as imagens monta a mesma pilha.
     pub fn parse(text: &str) -> Result<Atlas> {
         let mut out = Atlas::default();
         let mut now: Option<(String, Region)> = None;
@@ -55,16 +58,23 @@ impl Atlas {
             }
         };
         let mut lines = text.trim_start_matches('\u{feff}').lines().map(str::trim_end).skip_while(|l| l.trim().is_empty());
-        if lines.next().is_none() {
-            return bad("recorte vazio");
-        }
-        let mut page = (0.0, 0.0);
+        let Some(first) = lines.next() else { return bad("recorte vazio") };
+        let mut pages = vec![first.trim().to_owned()];
+        // A página que está sendo lida, e a altura das que ficaram acima dela.
+        let (mut page, mut above) = ((0.0, 0.0), 0.0);
+        let mut width = 0.0;
+        let mut turning = false;
         for line in lines {
             if line.trim().is_empty() {
-                // Linha vazia separa páginas: a segunda não é usada.
-                if now.is_some() {
-                    break;
-                }
+                // Linha vazia separa as páginas.
+                turning = now.is_some();
+                continue;
+            }
+            if std::mem::take(&mut turning) {
+                close(now.take());
+                pages.push(line.trim().to_owned());
+                above += page.1;
+                page = (0.0, 0.0);
                 continue;
             }
             let entry = line.split_once(':').map(|(k, v)| (k.trim(), v.trim()));
@@ -73,12 +83,16 @@ impl Atlas {
                 (Some(("size", v)), None) => {
                     if let [w, h] = nums(v)[..] {
                         page = (w, h);
+                        if width != 0.0 && w != width {
+                            return bad("páginas de larguras diferentes");
+                        }
+                        width = w;
                     }
                 }
                 (Some(("format" | "filter" | "repeat" | "pma" | "scale", _)), None) => {}
                 (Some(("bounds", v)), Some((_, r))) => {
                     if let [x, y, w, h] = nums(v)[..] {
-                        (r.x, r.y, r.w, r.h) = (x, y, w, h);
+                        (r.x, r.y, r.w, r.h) = (x, y + above, w, h);
                     }
                 }
                 (Some(("offsets", v)), Some((_, r))) => {
@@ -98,7 +112,11 @@ impl Atlas {
             }
         }
         close(now.take());
-        out.page = page;
+        if page.1 <= 0.0 {
+            return bad("recorte sem o tamanho da página");
+        }
+        out.page = (width, above + page.1);
+        out.pages = pages;
         if out.page.0 <= 0.0 || out.page.1 <= 0.0 {
             return bad("recorte sem o tamanho da página");
         }
@@ -132,6 +150,16 @@ mod tests {
         let r = a.regions["corpo"];
         let (u, v) = r.map(a.page, 2.0 / 24.0, (16.0 - 3.0 - 10.0) / 16.0);
         assert!((u - 0.5).abs() < 1e-6 && (v - 80.0 / 200.0).abs() < 1e-6, "{u} {v}");
+    }
+
+    #[test]
+    fn a_segunda_pagina_fica_embaixo_da_primeira() {
+        let a = Atlas::parse(&format!("{T}\nfolha_2.webp\nsize:100,50\nfilter:Linear,Linear\npé\nbounds:5,6,7,8\n")).unwrap();
+        assert_eq!((a.page, a.pages.len()), ((100.0, 250.0), 2));
+        assert_eq!(a.pages[1], "folha_2.webp");
+        assert_eq!((a.regions["corpo"].y, a.regions["pé"].y), (60.0, 206.0));
+        // Sem a mesma largura não há pilha.
+        assert!(Atlas::parse(&format!("{T}\nb.webp\nsize:90,50\npé\nbounds:5,6,7,8\n")).is_err());
     }
 
     #[test]

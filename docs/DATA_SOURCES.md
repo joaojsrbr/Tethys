@@ -16,7 +16,8 @@ Toda informação de jogo do TETHYS vem destas fontes, pelo motor `tethys-sync`.
 | `GET /api/{lang}/monster[/id]` | Inimigos | lista: `RarityId` (classe 1–4), `Element{Name,Icon}`, `Icon`; detalhe: `DiscoveredDes` |
 | `GET /api/{lang}/item` | Nomes e ícones dos materiais | `Id`, `Name`, `QualityId`, `Icon` (só os itens usados em algum custo entram na biblioteca) |
 | `GET /resource/Data/<caminho do jogo>.webp` | assets (retratos, ícones de elemento e de arma) | — |
-| `GET /resource/Data/Game/Aki/UI/UIResources/UiLuckdraw/Spine/Character/<pasta>/<nome>` | cena animada da ficha (`.skel`, `.atlas` e a imagem) | baixada só quando alguém abre a pessoa, fora do sync (`tethys-app/src/scene/`) |
+| `GET /resource/Data/Game/Aki/UI/UIResources/UiLuckdraw/Spine/Character/<pasta>/<nome>` | cena animada da ficha e do Convene (`.skel`, `.atlas` e a imagem) | baixada só quando alguém abre a pessoa, fora do sync (`tethys-app/src/scene/`) |
+| `GET /resource/Data/Game/Aki/UI/UIResources/Common/Spine/Portraits/<pasta>/<nome>` | retrato animado das 5★ sem cena, no topo do Convene (`.skel`, `.atlas` e uma ou mais imagens) | igual à cena; o da Lucielle dá 404 e ela fica com a arte parada |
 
 Observações do formato:
 - Os campos `Icon` vêm como caminho do jogo sem extensão (`/Game/Aki/UI/.../T_IconElementWind2`). O asset fica em `/resource/Data` + caminho + `.webp`. Não existe `.png`.
