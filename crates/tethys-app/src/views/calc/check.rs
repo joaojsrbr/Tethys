@@ -5,6 +5,8 @@
 //! cargo test -p tethys-app planilha -- --ignored --nocapture
 //! TIME=1311,1312,1512 cargo test -p tethys-app planilha -- --ignored --nocapture   (golpe por golpe)
 //! CADEIA=1311:6 com o TIME: a mesma conta com ela em S6
+//! PLANO=1210:1 com o TIME: a segunda rotação dela, que costuma ser o outro modo
+//! cargo test -p tethys-app modos -- --ignored --nocapture   (cada modo, em cada time)
 //! ```
 //!
 //! Joga cada time com as premissas que a planilha declara: nível 90, habilidades no 10, a primeira
@@ -51,20 +53,61 @@ fn sheet_subs(kit: &Kit, kind: &str, i: usize) -> Vec<(String, f64)> {
 }
 
 fn play(store: &Store, lib: &Library, es: &EchoSystem, lab: &mut Lab, ids: &[u32], m: Option<&MeasuredTeam>, chain: Option<(u32, u8)>) -> Option<Run> {
+    play_as(store, lib, es, lab, ids, m, chain, None)
+}
+
+/// A sonata que a linha da planilha cita para `id`, pelas iniciais ("HoSR") ou pelo começo do nome ("Moonlit").
+fn set_of(lib: &Library, setup: &str, id: u32) -> Option<u32> {
+    let en = |n: &tethys_sync::model::Localized| n.get("en").cloned().unwrap_or_default();
+    let name = en(&lib.resonator(id)?.name);
+    let last = name.rsplit([' ', ':']).next()?.to_lowercase();
+    // "(Denia on RoSM Set)" vale para quem está dentro do parêntese.
+    let setup = setup.replace(" on ", " ").replace(['(', ')'], ",");
+    let part = setup.split([',', '+', '|']).map(str::trim).find(|p| {
+        let w = p.split(' ').next().unwrap_or_default().to_lowercase();
+        // "SRover", "ERover", "AeRover": o elemento vem grudado no nome.
+        let rover = w.strip_suffix("rover").is_some_and(|x| !x.is_empty() && name.starts_with("Rover") && last.starts_with(x));
+        w.len() > 1 && (name.to_lowercase().contains(&w) || last.contains(&w) || (id == 1505 && w == "sk") || rover)
+    })?;
+    let words: Vec<&str> = part.split([' ', '/', '(', ')']).skip(1).collect();
+    lib.sonatas.iter().find(|s| {
+        let n = en(&s.name);
+        let short: String = n.split(' ').filter_map(|w| w.chars().next()).collect();
+        words.iter().any(|w| (w.len() > 1 && *w == short) || (w.len() > 3 && n.starts_with(w)))
+    }).map(|s| s.id)
+}
+
+/// `plan` = a rotação escolhida para alguém, que decide o modo dela.
+#[allow(clippy::too_many_arguments)]
+fn play_as(store: &Store, lib: &Library, es: &EchoSystem, lab: &mut Lab, ids: &[u32], m: Option<&MeasuredTeam>, chain: Option<(u32, u8)>, plan: Option<(u32, usize)>) -> Option<Run> {
     let roster = Roster::default();
     let mut people = vec![];
     for id in ids {
         let guides = lab.guides(store, *id);
-        let mut d = model::fresh(lib, Some(es), guides.first());
+        let mut d = model::start(lib, Some(es), guides.first(), *id);
         let said = m.and_then(|m| m.members.iter().find(|x| x.id == *id));
         d.chain = said.and_then(|x| x.chain);
         if let Some((_, n)) = chain.filter(|c| c.0 == *id) {
             d.chain = Some(n);
         }
-        // "R0" é a arma que não é a assinatura.
+        d.plan = plan.filter(|p| p.0 == *id).map(|p| p.1);
+        // A planilha dá a assinatura a todo mundo; "R0" é outra arma.
+        let own = store.library.as_ref().and_then(|l| l.resonator(*id)).zip(store.detail(*id)).and_then(|(r, x)| store.signature_weapon(r, &x));
         if said.is_some_and(|x| x.chain.is_some() && x.rank.is_none()) {
-            if let Some(w) = guides.first().and_then(|g| g.weapons.get(1)) {
+            if let Some(w) = guides.first().and_then(|g| g.weapons.iter().find(|w| Some(**w) != own)) {
                 d.weapon = Some(*w);
+            }
+        } else if own.is_some() {
+            d.weapon = own;
+        }
+        // "Chisa S0R1 Moonlit": a sonata que a planilha pôs nela, no lugar da do guia.
+        // A Anna da planilha usa o Pacto do Salto Neonluz, e só um guia novo dá o outro.
+        if let Some(s) = m.and_then(|m| set_of(lib, &m.setup, *id).or((*id == 1213).then_some(24))) {
+            d.slots.iter_mut().for_each(|x| x.sonata = Some(s));
+            // O Rover Fotônico só cura, e só liga o Brilho Rejuvenescente, com a quarta constelação. É
+            // o do jogador, que a tem completa.
+            if *id == 1501 && s == 7 && d.chain.is_none() {
+                d.chain = Some(6);
             }
         }
         let p = Person { id: *id, d, guide: (!guides.is_empty()).then_some(0), guides, mine: false };
@@ -123,7 +166,8 @@ fn planilha() {
         let m = lib.measured.iter().filter(|t| t.members.iter().all(|m| ids.contains(&m.id))).min_by_key(|t| t.members.iter().map(|m| m.chain.unwrap_or(0)).sum::<u8>());
         let ids = order(&store, &ids);
         let chain = std::env::var("CADEIA").ok().and_then(|c| c.split_once(':').and_then(|(who, n)| Some((who.parse().ok()?, n.parse().ok()?))));
-        let run = play(&store, &lib, es, &mut lab, &ids, m, chain).expect("time");
+        let plan = std::env::var("PLANO").ok().and_then(|c| c.split_once(':').and_then(|(who, n)| Some((who.parse().ok()?, n.parse().ok()?))));
+        let run = play_as(&store, &lib, es, &mut lab, &ids, m, chain, plan).expect("time");
         println!("planilha: {:?}", m.map(|m| (mil(m.total), &m.setup)));
         detail(&run, &name);
         return;
@@ -166,6 +210,83 @@ fn planilha() {
     println!("\n{n} times · metade abaixo de {:.2} · 10% abaixo de {:.2} · 10% acima de {:.2} · {}% entre 0,8 e 1,25", all[n / 2].0, all[n / 10].0, all[n * 9 / 10].0, near(0.8, 1.25));
 }
 
+/// Cada pessoa com modos, em todos os times dela da planilha, com um modo e com o outro. O modo que não
+/// é o do time tem de render menos. `QUEM=1210` para uma só.
+#[test]
+#[ignore]
+fn modos() {
+    let dir = data_dir();
+    let store = Store::load(dir.clone());
+    let lib = store.library.clone().expect("biblioteca");
+    let es = lib.echo_system.as_ref().expect("sistema de ecos");
+    let mut lab = Lab::default();
+    lab.sync(&dir, &lib);
+    let only: Option<u32> = std::env::var("QUEM").ok().and_then(|q| q.parse().ok());
+    let name = |id: u32| lib.resonator(id).and_then(|r| r.name.get("en")).cloned().unwrap_or_default();
+    let mut seen: Vec<Vec<u32>> = vec![];
+    for t in &lib.measured {
+        let ids = order(&store, &t.members.iter().map(|m| m.id).collect::<Vec<_>>());
+        let Some(run) = play(&store, &lib, es, &mut lab, &ids, Some(t), None) else { continue };
+        let with_modes: Vec<usize> = (0..ids.len()).filter(|o| run.kits[*o].modes.len() > 1 && only.is_none_or(|id| id == ids[*o])).collect();
+        for o in with_modes {
+            let id = ids[o];
+            let picked = run.members[o].mode;
+            let all: Vec<String> = (0..model::choices(None, &run.kits[o]).len())
+                .filter_map(|i| {
+                    let r = play_as(&store, &lib, es, &mut lab, &ids, Some(t), None, Some((id, i)))?;
+                    let m = r.members[o].mode;
+                    let n = r.rounds() as f64;
+                    Some(format!("{}{} time {} ela {}", if m == picked { "*" } else { " " }, m.and_then(|m| r.kits[o].modes.get(m as usize)).map_or("—", |m| &m.name), mil(r.total() / n), mil(r.dealt()[o] / n)))
+                })
+                .collect();
+            let mut key = ids.clone();
+            key.sort_unstable();
+            key.push(id);
+            if seen.contains(&key) {
+                continue;
+            }
+            println!("{} | {} | planilha {} | {}", name(id), t.members.iter().map(|m| name(m.id)).collect::<Vec<_>>().join(" + "), mil(t.total), all.join(" | "));
+            seen.push(key);
+        }
+    }
+}
+
+/// Quanto do dano de uma pessoa sai de cada habilidade e de cada tipo de golpe, em S0 com a assinatura:
+/// é assim que as abas da planilha dividem o dano da dona. `TIMES="1210,1509,1209;1610,1508,1110"`, com a
+/// pessoa medida na frente.
+#[test]
+#[ignore]
+fn fatias() {
+    let dir = data_dir();
+    let store = Store::load(dir.clone());
+    let lib = store.library.clone().expect("biblioteca");
+    let es = lib.echo_system.as_ref().expect("sistema de ecos");
+    let mut lab = Lab::default();
+    lab.sync(&dir, &lib);
+    let name = |id: u32| lib.resonator(id).and_then(|r| r.name.get("en")).cloned().unwrap_or_default();
+    for t in std::env::var("TIMES").unwrap_or_default().split(';') {
+        let ids: Vec<u32> = t.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+        let Some(main) = ids.first().copied() else { continue };
+        let order = order(&store, &ids);
+        let Some(run) = play(&store, &lib, es, &mut lab, &order, None, None) else { continue };
+        let at = order.iter().position(|i| *i == main).unwrap_or(0);
+        let mut groups: Vec<(String, f64)> = vec![];
+        let mut kinds: Vec<(String, f64)> = vec![];
+        for s in run.shots.iter().filter(|s| s.owner == at) {
+            let v = run.shot(s) * s.laps as f64 / run.rounds() as f64;
+            for (list, key) in [(&mut groups, s.key.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.').to_string()), (&mut kinds, bits::kinds_name(s.kinds).to_string())] {
+                match list.iter_mut().find(|x| x.0 == key) {
+                    Some(x) => x.1 += v,
+                    None => list.push((key, v)),
+                }
+            }
+        }
+        let show = |l: &[(String, f64)]| l.iter().map(|(k, v)| format!("{k} {}", mil(*v))).collect::<Vec<_>>().join(", ");
+        println!("## {} | {}{} | total dela {}, do time {}", name(main), ids[1..].iter().map(|i| name(*i)).collect::<Vec<_>>().join(" + "), run.kits[at].modes.get(run.members[at].mode.unwrap_or(9) as usize).map_or(String::new(), |m| format!(" · {}", m.name)), mil(run.dealt()[at] / run.rounds() as f64), mil(run.total() / run.rounds() as f64));
+        println!("    {}\n    {}", show(&groups), show(&kinds));
+    }
+}
+
 /// Quanto cada constelação rende a quem é a dona da aba, de S0 a S6, no melhor time dela da planilha.
 #[test]
 #[ignore]
@@ -193,6 +314,11 @@ fn cadeias() {
 
 /// Quem cura entra primeiro, quem carrega o dano por último.
 fn order(store: &Store, ids: &[u32]) -> Vec<u32> {
+    // Na aba da Anna o principal é a primeira colega: "Setup, Slot 1, Anna, Slot 3".
+    let mut ids = ids.to_vec();
+    if ids.len() > 1 && ids[0] == 1213 {
+        ids.swap(0, 1);
+    }
     let at = |i: usize| ids.get(i).copied();
     let t = SavedTeam { main: at(0), mates: [at(1), at(2)], ..Default::default() };
     t.order(teams::ranks(store, &t)).into_iter().filter_map(|i| t.slot(i)).collect()
@@ -219,6 +345,129 @@ fn detail(run: &Run, name: &dyn Fn(u32) -> String) {
         let state = if p.off() { "igual" } else if p.waiting() { "MÃO" } else if used { "ok" } else { "nunca" };
         let e = &p.effect;
         println!("  [{state:<5}] {:<14} {:?} {} x{} el{:?} k{:?} {:?} on{:?} {:?}s mv{:?} when{:?} | {}", p.id, e.zone, p.value, e.max, e.element, e.kinds.0, e.who, e.on.0, e.seconds, e.moves, e.when, e.text.chars().take(150).collect::<String>());
+    }
+}
+
+/// Todo par de pessoas do jogo, com e sem curandeira e em todos os modos: nenhum bônus de outro modo, de
+/// estado que ninguém aplica, de colega ausente ou de outra pessoa pode chegar a um golpe.
+#[test]
+#[ignore]
+fn misturas() {
+    let dir = data_dir();
+    let store = Store::load(dir.clone());
+    let lib = store.library.clone().expect("biblioteca");
+    let es = lib.echo_system.as_ref().expect("sistema de ecos");
+    let mut lab = Lab::default();
+    lab.sync(&dir, &lib);
+    let ids: Vec<u32> = lib.resonators.iter().map(|r| r.id).collect();
+    let mut draft = |id: u32| {
+        let guides = lab.guides(&store, id);
+        let mut d = model::start(&lib, Some(es), guides.first(), id);
+        d.weapon = lib.resonator(id).zip(store.detail(id)).and_then(|(r, x)| store.signature_weapon(r, &x)).or(d.weapon);
+        lab.need(&store, &lib, id, &d);
+        Person { id, d, guide: (!guides.is_empty()).then_some(0), guides, mine: false }
+    };
+    let people: Vec<Person> = ids.iter().map(|id| draft(*id)).collect();
+    let roster = Roster::default();
+    let healer = people.iter().find(|p| p.id == 1505);
+    let mut teams = vec![];
+    for (i, a) in people.iter().enumerate() {
+        let plans = lab.dex.kits.get(&a.id).map_or(1, |k| model::choices(a.guide(), k).len());
+        for b in people.iter().enumerate().filter(|(j, _)| *j != i).map(|x| x.1) {
+            for plan in 0..plans {
+                for healer in [None, healer.filter(|h| a.id != h.id && b.id != h.id)] {
+                    let mut a = a.clone();
+                    a.d.plan = Some(plan);
+                    let mut all: Vec<Person> = healer.cloned().into_iter().chain([b.clone(), a]).collect();
+                    for chain in [0, 6] {
+                        all.iter_mut().for_each(|p| p.d.chain = Some(chain));
+                        teams.push(model::team_of(&lib, Some(es), &roster, &lab.dex, Enemy::default(), all.iter()));
+                    }
+                }
+            }
+        }
+    }
+    let parts = std::thread::available_parallelism().map_or(4, |n| n.get().min(8));
+    let bad: Vec<String> = std::thread::scope(|sc| {
+        let (teams, dex) = (&teams, &lab.dex);
+        let jobs: Vec<_> = (0..parts)
+            .map(|k| {
+                sc.spawn(move || {
+                    let mut bad = vec![];
+                    teams.iter().skip(k).step_by(parts).for_each(|t| wrong(&Run::new(dex, Some(es), t), dex, &mut bad));
+                    bad
+                })
+            })
+            .collect();
+        jobs.into_iter().flat_map(|j| j.join().unwrap()).collect()
+    });
+    println!("{} times", teams.len());
+    let mut count: std::collections::BTreeMap<String, u32> = Default::default();
+    bad.into_iter().for_each(|b| *count.entry(b).or_default() += 1);
+    count.iter().take(60).for_each(|(b, n)| println!("{n:>5} {b}"));
+    assert!(count.is_empty());
+}
+
+/// O que não pode acontecer numa conta, em frases.
+fn wrong(run: &Run, dex: &tethys_calc::kit::Dex, out: &mut Vec<String>) {
+    use tethys_calc::effect::{Status, Trigger, Who};
+    let own: Vec<Status> = run.members.iter().map(|m| dex.kits[&m.id].applied(m.mode)).collect();
+    let team = own.iter().fold(Status::default(), |a, s| a.with(*s));
+    let names = || run.members.iter().map(|m| m.id.to_string()).collect::<Vec<_>>().join("+");
+    if !run.total().is_finite() || run.total() <= 0.0 {
+        out.push(format!("dano {} em {}", run.total(), names()));
+    }
+    for s in &run.shots {
+        for (i, _) in &s.pieces {
+            let (p, e) = (&run.pieces[*i as usize], &run.pieces[*i as usize].effect);
+            let mut say = |what: &str| out.push(format!("{what}: {}", p.id));
+            if e.mode.is_some_and(|m| run.members[p.owner].mode != Some(m)) {
+                say("outro modo");
+            }
+            if e.who == Who::Me && p.owner != s.owner {
+                say("só de quem dá");
+            }
+            if e.others && p.owner == s.owner {
+                say("menos quem dá");
+            }
+            if e.beside.is_some_and(|id| run.members.iter().all(|m| m.id != id)) {
+                say("colega ausente");
+            }
+            if e.element.is_some_and(|x| x != s.element) {
+                say("outro elemento");
+            }
+            let solo = [Status::MONO, Status::NEGATIVE, Status::TUNE];
+            if !e.needs.any() && !solo.contains(&e.needs) {
+                let who = if e.who == Who::Next { (p.owner + 1) % own.len() } else { p.owner };
+                let has = if e.own && !e.each { own[who] } else { team };
+                if !has.has(e.needs) && e.on != Trigger::ALWAYS {
+                    say("estado que ninguém aplica");
+                }
+                if e.each && !own[s.owner].has(e.needs) {
+                    say("só de quem aplica");
+                }
+            }
+        }
+    }
+}
+
+/// A build com que cada pessoa começa e os atributos dela sozinha.
+#[test]
+#[ignore]
+fn fichas() {
+    let dir = data_dir();
+    let store = Store::load(dir.clone());
+    let lib = store.library.clone().expect("biblioteca");
+    let es = lib.echo_system.as_ref().expect("sistema de ecos");
+    let mut lab = Lab::default();
+    lab.sync(&dir, &lib);
+    for r in &lib.resonators {
+        let guides = lab.guides(&store, r.id);
+        let d = model::start(&lib, Some(es), guides.first(), r.id);
+        let Some(run) = play_as(&store, &lib, es, &mut lab, &[r.id], None, None, None) else { continue };
+        let s = run.sheet(0);
+        let mains: Vec<_> = d.slots.iter().map(|s| format!("{}{}", s.cost, s.main.clone().unwrap_or("?".into()))).collect();
+        println!("{} {:<16} guia {:<5} {:?} {:?} ATQ {:.0} HP {:.0} DEF {:.0} crít. {:.0}/{:.0} regen. {:.0}", r.id, r.name.get("en").cloned().unwrap_or_default(), guides.len(), run.weapons[0].as_ref().map(|w| w.name.clone()).unwrap_or_default(), mains, s.atk, s.hp, s.def, s.crit as f64 / 100.0, s.crit_dmg as f64 / 100.0, s.er as f64 / 100.0);
     }
 }
 
@@ -295,7 +544,7 @@ fn elos() {
     for r in &lib.resonators {
         lab.need(&store, &lib, r.id, &Default::default());
         let Some(k) = lab.dex.kits.get(&r.id) else { continue };
-        println!("== {} {}", r.id, r.name.get("en").cloned().unwrap_or_default());
+        println!("== {} {} aplica{:?} modos{:?} portas{:?} inflige{:?}", r.id, r.name.get("en").cloned().unwrap_or_default(), k.applies, k.modes.iter().map(|m| &m.name).collect::<Vec<_>>(), k.gates, k.inflicts);
         for b in k.buffs.iter().filter(|b| std::env::var("BASE").is_ok() || matches!(b.src, tethys_calc::kit::Src::Chain(_))) {
             let e = &b.effect;
             println!("  {} [{}] {:?} {} x{} el{:?} k{} {:?} {:?}s need{:?} own{} modo{:?} mv{:?} when{:?} | {}", b.id, if e.on == tethys_calc::effect::Trigger::MANUAL { "MAO" } else { "ok" }, e.zone, e.scale.map_or(e.value(1), |s| s.cap), e.max, e.element, e.kinds.0, e.who, e.seconds, e.needs, e.own, e.mode, e.moves, e.when, e.text.replace('\n', " "));
@@ -307,6 +556,34 @@ fn elos() {
             for c in &d.chain {
                 println!("  # {} {}", c.index, tethys_calc::text::clean(&c.description).replace('\n', " / "));
             }
+        }
+    }
+}
+
+/// O que cada arma e cada sonata virou na conta, com o texto inteiro.
+#[test]
+#[ignore]
+fn armas() {
+    let dir = data_dir();
+    let store = Store::load(dir.clone());
+    let lib = store.library.clone().expect("biblioteca");
+    let mut lab = Lab::default();
+    lab.sync(&dir, &lib);
+    let line = |id: &str, e: &tethys_calc::effect::Effect| println!("  {id} {:?} {} x{} el{:?} k{} {:?} on{} {:?}s need{} own{}", e.zone, e.scale.map_or(e.value(1), |s| s.cap), e.max, e.element, e.kinds.0, e.who, e.on.0, e.seconds, e.needs.0, e.own);
+    for w in lib.weapons.iter().filter(|w| w.rarity >= 4) {
+        lab.weapon(&store, &lib, w.id);
+        let Some(k) = lab.dex.weapons.get(&w.id) else { continue };
+        println!("== ARMA {} {}", w.id, k.name);
+        for (i, e) in k.effects.iter().enumerate() {
+            line(&i.to_string(), e);
+        }
+    }
+    let mut s: Vec<_> = lab.dex.sonatas.values().collect();
+    s.sort_by_key(|s| s.id);
+    for k in s {
+        println!("== SONATA {} {}", k.id, k.name);
+        for (i, (p, e)) in k.effects.iter().enumerate() {
+            line(&format!("{i} ({p})"), e);
         }
     }
 }

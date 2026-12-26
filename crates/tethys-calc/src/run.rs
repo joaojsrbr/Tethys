@@ -154,13 +154,13 @@ impl Piece {
     fn on_leave(&self) -> bool {
         (self.src == Src::Outro && (self.effect.on.always() || self.met)) || (self.met && self.effect.who == Who::Next)
     }
-    fn full(&self) -> u32 {
+    pub(crate) fn full(&self) -> u32 {
         self.stacks.unwrap_or(self.effect.max.max(1))
     }
     fn fits(&self, key: &str, kinds: Kinds, element: u32, stat: Stat) -> bool {
         let e = &self.effect;
         let own = match stat {
-            Stat::Negative(..) => e.kinds.has(Kinds::NEGATIVE),
+            Stat::Negative(..) => e.kinds.has(Kinds::NEGATIVE) || !e.moves.is_empty(),
             _ => e.kinds.has(Kinds::TUNE.with(Kinds::HACK).with(Kinds::STEADY)) || !e.moves.is_empty(),
         };
         stat.takes(e.zone, own) && e.element.is_none_or(|x| x == element) && (e.kinds.any() || e.kinds.has(kinds)) && (e.moves.is_empty() || e.moves.iter().any(|m| m == key))
@@ -339,7 +339,11 @@ fn pieces_of(dex: &Dex, es: Option<&EchoSystem>, team: &Team, kits: &[Arc<Kit>],
                 b.stat(o, m.id, "arma.sub", Src::Weapon, &w.name, key, c.at(m.weapon_level));
             }
             for (i, e) in w.effects.iter().enumerate() {
-                b.put(o, m.id, &format!("arma.{i}"), Src::Weapon, &w.name, e.clone(), e.value(m.rank), None);
+                let mut e = e.clone();
+                if rules::wields(m.id, w.id, &mut e) {
+                    let v = e.value(m.rank);
+                    b.put(o, m.id, &format!("arma.{i}"), Src::Weapon, &w.name, e, v, None);
+                }
             }
         }
         for (i, e) in m.echoes.iter().enumerate() {
@@ -363,12 +367,13 @@ fn pieces_of(dex: &Dex, es: Option<&EchoSystem>, team: &Team, kits: &[Arc<Kit>],
                 }
             }
         }
+        let coordinated = k.moves.iter().any(|x| x.kinds.has(Kinds::COORD));
         for (s, n) in sonata_pieces(&m.echoes) {
             let Some(k) = dex.sonatas.get(&s) else { continue };
             for (j, (need, x)) in k.effects.iter().enumerate() {
                 if n >= *need {
                     let mut x = x.clone();
-                    rules::wears(m.id, s, &mut x);
+                    rules::wears(m.id, s, coordinated, &mut x);
                     let v = x.value(1);
                     b.put(o, m.id, &format!("son{s}.{j}"), Src::Sonata(s), &k.name, x, v, None);
                 }
@@ -398,16 +403,68 @@ fn pieces_of(dex: &Dex, es: Option<&EchoSystem>, team: &Team, kits: &[Arc<Kit>],
     if kits.len() > 2 && kits.iter().all(|k| k.element == kits[0].element) {
         team_has = team_has.with(Status::MONO);
     }
+    for p in out.iter_mut() {
+        rules::forge(&p.id, &mut p.effect, members[p.owner].chain, team_has);
+    }
     for p in out.iter_mut().filter(|p| p.effect.on == Trigger::MANUAL) {
         let e = &p.effect;
         // "Se quem entra aplicar…": vale o que a próxima da ordem aplica.
         let who = if e.who == Who::Next { (p.owner + 1) % own.len() } else { p.owner };
         p.met = if e.needs.any() { e.mode.is_some() } else { (if e.own { own[who] } else { team_has }).has(e.needs) };
     }
+    // Um acúmulo por pessoa que aplica o estado. Sem ninguém (ou com menos gente do que a frase pede), o
+    // bônus não existe neste time, tenha o gatilho que tiver: é o que faz o modo errado perder dano.
+    for p in out.iter_mut().filter(|p| !p.effect.needs.any()) {
+        let e = &p.effect;
+        let m = &members[p.owner];
+        let heads = rules::crowd(m.id, m.chain, rules::heads(kits, &own, e.needs));
+        let who = if e.who == Who::Next { (p.owner + 1) % own.len() } else { p.owner };
+        let here = if e.own && !e.each { own[who].has(e.needs) } else { team_has.has(e.needs) };
+        if !here || heads < e.least {
+            p.effect.on = Trigger::MANUAL;
+            p.met = false;
+        } else if e.heads {
+            p.effect.max = e.max.min(heads).max(1);
+        }
+    }
+    // Um acúmulo por colega do mesmo elemento; sozinha no elemento, o bônus não existe.
+    for p in out.iter_mut().filter(|p| p.effect.kin) {
+        let kin = kits.iter().enumerate().filter(|(o, k)| *o != p.owner && k.element == kits[p.owner].element).count() as u32;
+        if kin == 0 {
+            (p.effect.on, p.met) = (Trigger::MANUAL, false);
+        }
+        p.effect.max = p.effect.max.min(kin).max(1);
+    }
+    // O que cresce com os acúmulos de Erosão no alvo.
+    let depth = rules::erosion(members, &own);
+    for p in out.iter_mut() {
+        let Some(n) = rules::by_erosion(&p.id, depth) else { continue };
+        if n == 0 {
+            (p.effect.on, p.met) = (Trigger::MANUAL, false);
+        }
+        p.effect.max = n.max(1);
+    }
+    for p in out.iter_mut().filter(|p| p.effect.trail) {
+        let n = rules::trail(members, kits, &own, p.owner, p.effect.needs);
+        if n == 0 {
+            (p.effect.on, p.met) = (Trigger::MANUAL, false);
+        }
+        p.effect.max = n.max(1);
+    }
+    // A mesma Ruína no mesmo alvo: quem mais a aplica não a soma de novo.
+    let mut bane = out.iter_mut().filter(|p| p.effect.needs == Status::BANE && p.id.ends_with(rules::BANE));
+    if let Some(p) = bane.next() {
+        p.effect.max = rules::bane_cap(members);
+    }
+    bane.for_each(|p| p.twin = true);
     // Quantas Dádivas do Uníssono o time junta, e o que cresce com elas.
     let gifts: u32 = members.iter().zip(&own).filter(|(_, s)| s.has(Status::UNISON)).map(|(m, _)| rules::gifts(m.id, m.chain)).sum();
     for p in out.iter_mut().filter(|p| p.effect.needs == Status::UNISON && !p.effect.own && (p.effect.who == Who::Team || matches!(p.src, Src::Chain(_)))) {
         p.effect.max = gifts.clamp(1, 4);
+        // Só responde quem entra com uma colega em Uníssono: sozinha ninguém ganha a Dádiva.
+        if p.effect.who == Who::Team && own.iter().filter(|s| s.has(Status::UNISON)).count() < 2 {
+            p.met = false;
+        }
     }
     if let Some(p) = out.iter_mut().find(|p| gifts == 1 && !p.edited && p.id == "1312:in2.0") {
         p.value = 50.0;
@@ -477,7 +534,7 @@ impl Run {
             .collect();
         let growing = pieces.iter().enumerate().filter(|(_, p)| p.effect.scale.is_some() && !p.edited).map(|(i, p)| {
             // O que cresce com o Bônus de Ruptura de quem entra olha a ficha dela, e não a de quem sai.
-            let next = p.effect.who == Who::Next && p.effect.scale.is_some_and(|s| s.from == Zone::Boost);
+            let next = p.effect.who == Who::Next && p.effect.scale.is_some_and(|s| matches!(s.from, Zone::Boost | Zone::Pace));
             Growing { piece: i as u16, owner: if next { (p.owner + 1) % members.len() } else { p.owner } }
         }).collect();
         let mut run = Run { sheet: vec![Zones::default(); members.len()], kits, weapons, echoes, members, enemy: team.enemy, bases, pieces, shots: vec![], steps: vec![], laps: vec![], growing, total: 0.0 };
@@ -502,19 +559,34 @@ impl Run {
     }
 
     /// Põe nas peças que crescem o valor de agora.
+    ///
+    /// Primeiro o que sai da Dissonância: ele dá Bônus de Ruptura, de que os outros crescem.
     fn settle_growing(&mut self) {
-        for g in &self.growing {
-            let v = self.grown(g, &self.sheet[g.owner]);
-            let p = &mut self.pieces[g.piece as usize];
-            p.value = v;
-            p.source = v;
+        let by_pace = |r: &Run, g: &Growing| r.pieces[g.piece as usize].effect.scale.is_some_and(|s| s.from == Zone::Pace);
+        for first in [true, false] {
+            for i in 0..self.growing.len() {
+                let g = &self.growing[i];
+                if by_pace(self, g) != first {
+                    continue;
+                }
+                let v = self.grown(g, &self.sheet[g.owner]);
+                let p = &mut self.pieces[g.piece as usize];
+                p.value = v;
+                p.source = v;
+            }
+            if first {
+                let got: Vec<(usize, i64)> = self.pieces.iter().filter(|p| p.always() && !p.off() && p.effect.zone == Zone::Boost && p.effect.scale.is_some()).flat_map(|p| (0..self.members.len()).filter(|o| self.reach(p, *o)).map(|o| (o, Zone::Boost.units(p.value))).collect::<Vec<_>>()).collect();
+                for (o, v) in got {
+                    self.sheet[o].add(Zone::Boost, v);
+                }
+            }
         }
     }
 
     fn grown(&self, g: &Growing, sheet: &Zones) -> f64 {
         let Some(s) = self.pieces[g.piece as usize].effect.scale else { return 0.0 };
         // HP conta em milhares de pontos, que é como as fichas falam.
-        s.value(if s.from.flat() { sheet.get(s.from) as f64 } else if s.from == Zone::Hp { self.bases[g.owner].hp * (1.0 + sheet.get(Zone::Hp) as f64 / 1e4) / 1000.0 + sheet.get(Zone::HpFlat) as f64 / 1000.0 } else { sheet.get(s.from) as f64 / 100.0 })
+        s.value(if s.from == Zone::Pace { 100.0 + sheet.get(Zone::Pace) as f64 / 100.0 } else if s.from.flat() { sheet.get(s.from) as f64 } else if s.from == Zone::Hp { self.bases[g.owner].hp * (1.0 + sheet.get(Zone::Hp) as f64 / 1e4) / 1000.0 + sheet.get(Zone::HpFlat) as f64 / 1000.0 } else { sheet.get(s.from) as f64 / 100.0 })
     }
 
     /// Quem entra a cada vez, numa rotação: (pessoa, pedaço da sequência dela). Quem volta a campo
@@ -649,6 +721,11 @@ impl Run {
         }
         let start = shots.len();
         let mut all = vec![];
+        // A Resposta a um estado que ninguém do time põe no alvo não sai.
+        if !self.allowed(o, key) {
+            steps.push(Step { owner: o, at: Some(at), key: key.into(), name: m.name.clone(), kinds: m.kinds, times, shots: start..start, lit: vec![] });
+            return;
+        }
         for _ in 0..times {
             let mut lit = if before.always() { vec![] } else { self.fire(live, o, before, key, None, false) };
             let from = shots.len();
@@ -684,10 +761,25 @@ impl Run {
         steps.push(Step { owner: o, at, key: key.into(), name: m.name.clone(), kinds: m.kinds, times, shots: start..shots.len(), lit });
     }
 
+    /// O golpe pode sair neste time? Alguns só existem com gente que aplique um estado (ver
+    /// [`Kit::gates`]).
+    pub fn allowed(&self, o: usize, key: &str) -> bool {
+        self.lacks(o, key).is_none()
+    }
+
+    /// O que falta para o golpe sair: (o estado, quantas pessoas têm de aplicá-lo).
+    pub fn lacks(&self, o: usize, key: &str) -> Option<(Status, u32)> {
+        let (_, needs, least) = self.kits.get(o)?.gates.iter().find(|g| g.0 == key)?;
+        let heads = self.kits.iter().zip(&self.members).filter(|(k, m)| k.applied(m.mode).has(*needs)).count() as u32;
+        let m = &self.members[o];
+        (rules::crowd(m.id, m.chain, heads) < *least).then_some((*needs, *least))
+    }
+
     /// Um golpe da ficha, o do eco do encaixe principal, a Ruptura de todos ou um efeito negativo.
     pub fn move_of(&self, o: usize, key: &str) -> Option<Move> {
         if let Some(m) = crate::negative::move_of(key) {
-            return Some(m);
+            let raised = rules::bite(self.members.get(o)?.id, key, &self.members).and_then(|k| crate::negative::move_of(&k));
+            return Some(raised.map_or(m, |r| Move { key: key.into(), ..r }));
         }
         if key == TUNE_BREAK {
             return Some(tune_break(self.kits.get(o)?.element));
@@ -727,8 +819,8 @@ impl Run {
             };
             let cap = p.effect.max.max(1);
             match live.iter_mut().find(|l| l.piece == i && l.to == to) {
-                Some(l) => l.n = (l.n + 1).min(cap),
-                None => live.push(Live { piece: i, to, n: 1 }),
+                Some(l) => l.n = (l.n + p.effect.gain).min(cap),
+                None => live.push(Live { piece: i, to, n: p.effect.gain.min(cap) }),
             }
             lit.push(i as u16);
         }
@@ -843,8 +935,12 @@ impl Run {
         }
     }
 
-    /// Num bônus que cada uma ganha por si, `o` aplica o que ele pede?
+    /// O bônus de time é para `o`? O que não vale para quem o dá pula essa pessoa; o que cada uma ganha
+    /// por si só chega a quem aplica o que ele pede.
     fn chosen(&self, p: &Piece, o: usize) -> bool {
+        if p.effect.others && p.owner == o {
+            return false;
+        }
         !p.effect.each || self.kits[o].applied(self.members[o].mode).has(p.effect.needs)
     }
 

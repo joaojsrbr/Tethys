@@ -304,7 +304,7 @@ impl CalcState {
             None => {
                 let want = guides::picked(ctx, id, &guides).map(|g| g.guide_id);
                 let guide = guides.iter().position(|g| Some(g.guide_id) == want);
-                let d = model::fresh(lib, es, guide.map(|i| &guides[i]));
+                let d = model::start(lib, es, guide.map(|i| &guides[i]), id);
                 Person { id, d, guides, guide, mine: false }
             }
         }

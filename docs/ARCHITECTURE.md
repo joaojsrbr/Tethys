@@ -127,6 +127,7 @@ A conta de dano. Não lê arquivo, não faz rede e não desenha: recebe as ficha
 - `negative.rs`: o dano próprio dos efeitos negativos, por acúmulo.
 - `kit.rs`: golpes, atributos e bônus de cada personagem, arma, eco e sonata. Junta o texto da ficha com a tabela de danos.
 - `run.rs`: joga as rotações do time, golpe por golpe (`Team::laps` seguidas, com os bônus passando de uma para a outra; as que saem iguais são contadas uma vez e multiplicadas), e responde "e se" sem jogar de novo. Não há tempo: nenhuma fonte diz quanto dura cada animação.
+- `squads.rs`: os testes do que depende do time: modos, estados e bônus de colega.
 - `tune.rs`: quanto rende cada sorteio e cada atributo principal, e o teto dos ecos.
 
 ## `tethys-input`

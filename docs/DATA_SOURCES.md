@@ -131,10 +131,13 @@ A fórmula do `tethys-calc` não vem de uma API. Foi lida do cliente do jogo e c
 - **Fórmula, arredondamentos, DEF e RES:** [SphinX2k6/wuwa_c-script](https://github.com/SphinX2k6/wuwa_c-script), os scripts do cliente. Cada golpe arredonda para cima, um por um.
 - **Conferência:** um golpe medido no jogo e publicado pela comunidade (o teste `numero_medido_no_jogo`), a DEF do inimigo contra a tabela do cliente nos 240 níveis, e a leitura da fórmula em outras calculadoras ([Game8](https://game8.co/games/Wuthering-Waves/archives/454216), [wuwa_calc](https://github.com/Riley31415/wuwa_calc), [thewuwacalculator.com](https://thewuwacalculator.com)). Nenhuma luta foi medida por nós.
 - **Ruptura de Sintonia, Rompimento, Hack, Constância e efeitos negativos:** a documentação do [The Wuwa Calculator](https://thewuwacalculator.com/docs/negative-effects) e a página [Modulation](https://thewuwacalculator.com/modulation), com a tabela por nível. Quatro golpes conferidos lá deram o mesmo número (o teste `bonus_de_ruptura`). O Bônus de Ruptura de base de cada pessoa vem da Nanoka (`stats_weakness.weakness_mastery`).
-- **Bônus:** o valor sai sempre do texto da Encore.
+- **Bônus:** o valor sai sempre do texto da Encore. Quando o português não deixa claro se é Bônus, Amplificação, Dano Recebido ou multiplicador, vale o texto em inglês da Nanoka.
+- **Ruína Aniquilante:** cada acúmulo tira 2% da DEF do alvo, até 3 (6 com a Chisa) ([Game8](https://game8.co/games/Wuthering-Waves/archives/558014), [wiki](https://wutheringwaves.fandom.com/wiki/Negative_Status)). Vale para o time todo.
+- **Constância de Sintonia:** a resposta gasta 5 acúmulos e bate uma vez por acúmulo ([Game8](https://game8.co/games/Wuthering-Waves/archives/649943)).
+- **Build de partida:** a do guia mais curtido. A Lucielle ainda não tem guia, e começa com a build que a planilha usa.
 - **Inimigo:** a biblioteca não traz nível nem resistência por monstro. Os dois são campos da tela, com o nível 100 e 20% de resistência de partida, como a planilha da comunidade.
-- **Contra a planilha:** em 384 times, metade fica acima de 77% do dano medido e 40% ficam entre 80% e 125%. Os testes de `check.rs` refazem a comparação.
-- **Fora da conta automática:** quantas vezes um efeito negativo age numa rotação (nenhuma fonte diz; a pessoa põe como passo), o Bônus de Ruptura que depende da taxa de Dissonância, e os poucos danos com fórmula própria. A tela diz quando é assim.
+- **Contra a planilha:** em 384 times, metade fica acima de 94% do dano medido e 80% ficam entre 80% e 125%. Os testes de `check.rs` refazem a comparação. O teste `misturas` monta todos os pares de Resonators em todos os modos e confere que nenhum bônus chega a quem não devia.
+- **Fora da conta automática:** quantas vezes um efeito negativo age numa rotação (nenhuma fonte diz; a pessoa põe como passo, e só o Estouro Térmico da Aemeath e a Mordida Criogênica da Hiyuki entram sozinhos), e os poucos danos com fórmula própria. A tela diz quando é assim.
 
 ## Fontes candidatas (não integradas)
 
