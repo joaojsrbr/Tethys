@@ -18,8 +18,13 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
   - **Atributos:** os mesmos da ficha do jogo, com a meta do guia. Digite o que o jogo mostra, e a conta usa o seu número.
   - Para ter os golpes completos e os times medidos, sincronize a biblioteca uma vez.
 - **"Testar na Oficina"** na página de cada arma. Ficha, Echoes, guias e o Céu também levam a ela.
+- **Banner vivo no Convene:** o topo da tela mostra a cena animada da sua última 5★, a mesma da ficha. As setas passam pelas outras, e o nome abre a ficha.
+  - Lingyang, Encore, Anna, Calcharo, Jianxin e Verina não têm cena publicada e usam o retrato animado do jogo. Quem não tem nenhum dos dois fica com a arte parada.
+- **Régua de pity:** no topo do Convene, um traço por tiro até o pity máximo, com as 5★ que já vieram em cima do tiro em que saíram, a sua média e até onde os seus tiros chegam.
 
 ### Mudado
+- **Convene, aba por aba:** o topo resume a aba aberta. Em tela larga, clicar num banner o mostra no topo. Na Sorte, as barras trazem o número de tiros. Na Linha do tempo, os retratos não se cobrem mais. Arma sem imagem na fonte mostra o símbolo do tipo.
+- **Convene no celular:** o nome das 5★ aparece inteiro no Histórico e na Coleção.
 - **O Céu abre em Constelações:** antes, quem deixava a Galáxia ligada caía nela ao abrir o app. A Galáxia continua no seletor do Céu e na tecla O.
 
 ## [0.4.0 · 2026-12-25] — Cenas vivas e a galáxia espiral

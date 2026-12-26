@@ -132,6 +132,24 @@ pub fn has(id: u32) -> bool {
     role(id).is_some() && draw::ready() && !load::failed(id)
 }
 
+/// O que há de animado de uma pessoa: a cena do convene ou, sem ela, o retrato vivo (só a figura, sem
+/// cenário). O id que volta serve para [`paint`] e [`presence`].
+pub fn living(id: u32) -> Option<Living> {
+    let portrait = id | cast::PORTRAIT;
+    if role(id).is_some() {
+        has(id).then_some(Living { id, set: true })
+    } else {
+        has(portrait).then_some(Living { id: portrait, set: false })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Living {
+    pub id: u32,
+    /// Tem cenário e enche a área; sem ele, é preciso pintar um fundo atrás.
+    pub set: bool,
+}
+
 /// Quanto da cena de `id` já apareceu depois de carregar (0–1). A arte parada sai na mesma medida.
 pub fn presence(ctx: &Context, id: u32) -> f32 {
     let on = role(id).filter(|_| has(id)).and_then(|r| load::want(ctx, r)).is_some_and(|l| l.on_gpu());

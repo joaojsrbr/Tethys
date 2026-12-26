@@ -169,6 +169,8 @@ pub struct PageState {
     docked: bool,
     /// Último retângulo e retrato do avatar (ponto de partida do voo cruzado).
     last_fly: Option<Rect>,
+    /// O último quadro em que a ficha apareceu: se ele não é o anterior, a pessoa veio de outra tela.
+    last_pass: u64,
     last_face: Option<String>,
     swap: Option<Swap>,
     /// Pedido de "voltar ao topo" (clique no item atual em Recentes).
@@ -321,11 +323,13 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
     // Entrada nova só quando a navegação abriu a ficha (outra ficha ou volta de outra tela);
     // minimizar e restaurar a janela não conta.
     let fresh = page.id != id || page.seen != cx.entered;
-    if page.id != id && crate::shutter::busy(ui.ctx()) {
-        // Veio da grade ou do Céu, não de outra ficha: quem estava aberto antes não aparece na chegada.
+    let pass = ui.ctx().cumulative_pass_nr();
+    if page.id != id && (crate::shutter::busy(ui.ctx()) || page.last_pass + 1 < pass) {
+        // Veio da grade, do Céu ou do Convene, não de outra ficha: quem estava aberto antes não aparece na chegada.
         (page.last_fly, page.bg) = (None, None);
     }
     page.reset_for(id, now);
+    page.last_pass = pass;
     if fresh {
         page.opened = now;
         stage::opened(ui.ctx(), now);
