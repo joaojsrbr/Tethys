@@ -25,6 +25,9 @@ eframe = { version = "0.38", default-features = false, features = ["persistence"
 # Imagens: carregador próprio (`src/assets.rs`) lendo do tethys.db; `image` decodifica e reduz.
 image.workspace = true
 rusqlite.workspace = true
+# GIF da Vitrine: o formato do arquivo e a compressão. A paleta e o que muda de um quadro para o outro são
+# nossos (`src/gif.rs`).
+gif = { version = "0.14", default-features = false, features = ["std"] }
 # Relógio que funciona também no navegador (no desktop é o do `std`).
 web-time = "1"
 

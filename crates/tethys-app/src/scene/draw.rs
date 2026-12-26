@@ -5,7 +5,7 @@
 use super::cast::Role;
 use super::load::{self, Loaded, Sheet};
 use super::Shot;
-use crate::gpu::{bytes, compile, log_err, rgba};
+use crate::gpu::{bytes, clamp, compile, log_err, rgba, Canvas};
 use eframe::egui_glow;
 use eframe::glow::{self, HasContext};
 use egui::Rect;
@@ -18,7 +18,8 @@ use web_time::Instant;
 static BROKEN: AtomicBool = AtomicBool::new(false);
 static STUDIO: Mutex<Option<Studio>> = Mutex::new(None);
 
-/// A tela à parte não passa disto: numa janela 4K a cena é reduzida aqui e ampliada na hora de entrar.
+/// A tela à parte não passa disto (lado maior, lado menor): numa janela 4K a cena é reduzida aqui e
+/// ampliada na hora de entrar.
 const CANVAS_MAX: [f32; 2] = [2560.0, 1440.0];
 /// Linhas da folha de imagem por quadro: subir tudo de uma vez engasgaria a transição.
 #[cfg(not(target_arch = "wasm32"))]
@@ -26,13 +27,31 @@ const ROWS: u32 = 512;
 /// Cenas na placa ao mesmo tempo, e quanto uma fica sem uso (s).
 const KEEP: usize = 3;
 const IDLE: f32 = 45.0;
+/// Quanto uma tela à parte fica sem uso (s).
+const SPARE: f32 = 5.0;
 
 pub fn ready() -> bool {
     crate::gpu::ready() && !BROKEN.load(Ordering::Relaxed)
 }
 
+/// Em que tela à parte a cena é montada. Cada uma guarda o tamanho dela: com uma só, quem mostra várias
+/// cenas no mesmo quadro a refaria a cada uma.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Screen {
+    /// A cena que acompanha a pessoa pelas telas do app.
+    Live,
+    /// Uma de várias lado a lado.
+    Side(u8),
+    /// Uma miniatura: só é montada de novo quando o enquadramento ou o instante muda.
+    Still(u8),
+    /// O que vira arquivo.
+    File(u8),
+}
+
 /// O que desenhar neste quadro.
+#[derive(Clone)]
 pub struct Take {
+    pub screen: Screen,
     pub role: &'static Role,
     pub loaded: Arc<Loaded>,
     pub rect: Rect,
@@ -48,21 +67,21 @@ pub fn shape(take: Take) -> egui::Shape {
         if BROKEN.load(Ordering::Relaxed) {
             return;
         }
-        let Ok(mut slot) = STUDIO.lock() else { return };
-        let gl = painter.gl();
-        if slot.is_none() {
-            match unsafe { Studio::new(gl) } {
-                Ok(s) => *slot = Some(s),
-                Err(e) => return give_up(&e),
-            }
-        }
-        let Some(s) = slot.as_mut() else { return };
-        let r = unsafe { s.show(gl, &info, painter.intermediate_fbo(), &take) };
-        if let Err(e) = r {
+        if let Err(e) = unsafe { render(painter.gl(), &info, painter.intermediate_fbo(), &take) } {
             give_up(&e);
         }
     });
     egui::Shape::Callback(egui::PaintCallback { rect, callback: Arc::new(cb) })
+}
+
+/// Desenha a cena em `frame` (`None` = a tela).
+pub unsafe fn render(gl: &glow::Context, info: &egui::PaintCallbackInfo, frame: Option<glow::Framebuffer>, take: &Take) -> Result<(), String> {
+    let Ok(mut slot) = STUDIO.lock() else { return Ok(()) };
+    let s = match slot.as_mut() {
+        Some(s) => s,
+        None => slot.insert(unsafe { Studio::new(gl) }?),
+    };
+    unsafe { s.show(gl, info, frame, take) }
 }
 
 fn give_up(e: &str) {
@@ -84,9 +103,11 @@ pub fn gc(gl: &glow::Context) {
             load::forget(id);
         }
     }
-    if s.sheets.is_empty() {
-        if let Some(c) = s.canvas.take() {
-            unsafe { c.drop(gl) };
+    let none = s.sheets.is_empty();
+    let old: Vec<Screen> = s.stands.iter().filter(|(_, c)| none || c.used.elapsed().as_secs_f32() > SPARE).map(|(k, _)| *k).collect();
+    for k in old {
+        if let Some(c) = s.stands.remove(&k) {
+            unsafe { c.canvas.free(gl) };
         }
     }
 }
@@ -99,44 +120,12 @@ struct OnGpu {
     rows: Option<u32>,
 }
 
-struct Canvas {
-    fbo: glow::Framebuffer,
-    tex: glow::Texture,
-    size: [i32; 2],
-}
-
-impl Canvas {
-    unsafe fn new(gl: &glow::Context, size: [i32; 2]) -> Result<Self, String> {
-        unsafe {
-            let tex = gl.create_texture()?;
-            gl.bind_texture(glow::TEXTURE_2D, Some(tex));
-            gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::RGBA8 as i32, size[0], size[1], 0, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelUnpackData::Slice(None));
-            clamp(gl);
-            let fbo = gl.create_framebuffer()?;
-            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
-            gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(tex), 0);
-            let status = gl.check_framebuffer_status(glow::FRAMEBUFFER);
-            if status != glow::FRAMEBUFFER_COMPLETE {
-                return Err(format!("tela à parte incompleta ({status:#x})"));
-            }
-            Ok(Self { fbo, tex, size })
-        }
-    }
-
-    unsafe fn drop(self, gl: &glow::Context) {
-        unsafe {
-            gl.delete_framebuffer(self.fbo);
-            gl.delete_texture(self.tex);
-        }
-    }
-}
-
-unsafe fn clamp(gl: &glow::Context) {
-    unsafe {
-        for (k, v) in [(glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE), (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE), (glow::TEXTURE_MAG_FILTER, glow::LINEAR), (glow::TEXTURE_MIN_FILTER, glow::LINEAR)] {
-            gl.tex_parameter_i32(glow::TEXTURE_2D, k, v as i32);
-        }
-    }
+/// Uma tela à parte e o que está nela.
+struct Stand {
+    canvas: Canvas,
+    used: Instant,
+    /// O enquadramento e o instante desenhados, para as que ficam paradas.
+    holds: Option<[f32; 7]>,
 }
 
 struct Studio {
@@ -146,7 +135,7 @@ struct Studio {
     vertices: glow::Buffer,
     indices: glow::Buffer,
     tri: glow::Buffer,
-    canvas: Option<Canvas>,
+    stands: HashMap<Screen, Stand>,
     sheets: HashMap<u32, OnGpu>,
     pose: Pose,
     mesh: Mesh,
@@ -223,7 +212,7 @@ impl Studio {
             gl.bind_buffer(glow::ARRAY_BUFFER, Some(tri));
             gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, &bytes(&[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]), glow::STATIC_DRAW);
             gl.bind_buffer(glow::ARRAY_BUFFER, None);
-            Ok(Self { actors, lens, vao, vertices, indices, tri, canvas: None, sheets: HashMap::new(), pose: Pose::default(), mesh: Mesh::default() })
+            Ok(Self { actors, lens, vao, vertices, indices, tri, stands: HashMap::new(), sheets: HashMap::new(), pose: Pose::default(), mesh: Mesh::default() })
         }
     }
 
@@ -263,30 +252,12 @@ impl Studio {
         Ok(None)
     }
 
-    unsafe fn show(&mut self, gl: &glow::Context, info: &egui::PaintCallbackInfo, frame: Option<glow::Framebuffer>, take: &Take) -> Result<(), String> {
+    /// As malhas do instante na tela à parte.
+    unsafe fn actors(&mut self, gl: &glow::Context, take: &Take, sheet: glow::Texture, fbo: glow::Framebuffer, size: [i32; 2]) {
         unsafe {
-            gl.active_texture(glow::TEXTURE0);
-            let Some(sheet) = self.sheet(gl, take)? else { return Ok(()) };
-            if take.alpha <= 0.0 || !take.rect.is_positive() {
-                return Ok(());
-            }
-            let full = take.rect.size() * info.pixels_per_point;
-            let k = (CANVAS_MAX[0] / full.x).min(CANVAS_MAX[1] / full.y).min(1.0);
-            let size = [(full.x * k).round().max(1.0) as i32, (full.y * k).round().max(1.0) as i32];
-            if self.canvas.as_ref().is_none_or(|c| c.size != size) {
-                if let Some(c) = self.canvas.take() {
-                    c.drop(gl);
-                }
-                let c = Canvas::new(gl, size);
-                gl.bind_framebuffer(glow::FRAMEBUFFER, frame);
-                self.canvas = Some(c?);
-            }
-            let Some(canvas) = &self.canvas else { return Ok(()) };
-
-            // 1. As malhas do instante na tela à parte.
             self.pose.seek(&take.loaded.scene, take.loaded.idle, take.t);
             self.pose.mesh(&take.loaded.scene, &mut self.mesh);
-            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(canvas.fbo));
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
             gl.disable(glow::SCISSOR_TEST);
             gl.viewport(0, 0, size[0], size[1]);
             gl.clear_color(0.0, 0.0, 0.0, 0.0);
@@ -319,8 +290,42 @@ impl Studio {
                 gl.disable_vertex_attrib_array(i);
             }
             gl.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, None);
+        }
+    }
 
-            // 2. A tela à parte no quadro.
+    unsafe fn show(&mut self, gl: &glow::Context, info: &egui::PaintCallbackInfo, frame: Option<glow::Framebuffer>, take: &Take) -> Result<(), String> {
+        unsafe {
+            gl.active_texture(glow::TEXTURE0);
+            let Some(sheet) = self.sheet(gl, take)? else { return Ok(()) };
+            if take.alpha <= 0.0 || !take.rect.is_positive() {
+                return Ok(());
+            }
+            let full = take.rect.size() * info.pixels_per_point;
+            let k = (CANVAS_MAX[0] / full.max_elem()).min(CANVAS_MAX[1] / full.min_elem()).min(1.0);
+            let size = [(full.x * k).round().max(1.0) as i32, (full.y * k).round().max(1.0) as i32];
+            if self.stands.get(&take.screen).is_none_or(|c| c.canvas.size != size) {
+                if let Some(c) = self.stands.remove(&take.screen) {
+                    c.canvas.free(gl);
+                }
+                let canvas = Canvas::new(gl, size);
+                gl.bind_framebuffer(glow::FRAMEBUFFER, frame);
+                self.stands.insert(take.screen, Stand { canvas: canvas?, used: Instant::now(), holds: None });
+            }
+            let Some(stand) = self.stands.get_mut(&take.screen) else { return Ok(()) };
+            stand.used = Instant::now();
+            let face = take.shot.face - take.rect.min;
+            let now = [take.role.id as f32, take.t, face.x, face.y, take.shot.tall, take.rect.width(), take.rect.height()];
+            let held = matches!(take.screen, Screen::Still(_)) && stand.holds == Some(now);
+            stand.holds = Some(now);
+            let (fbo, tex) = (stand.canvas.fbo, stand.canvas.tex);
+
+            gl.bind_vertex_array(Some(self.vao));
+            gl.enable(glow::BLEND);
+            if !held {
+                self.actors(gl, take, sheet, fbo, size);
+            }
+
+            // A tela à parte no quadro.
             gl.bind_framebuffer(glow::FRAMEBUFFER, frame);
             let v = info.viewport_in_pixels();
             gl.viewport(v.left_px, v.from_bottom_px, v.width_px, v.height_px);
@@ -328,7 +333,7 @@ impl Studio {
             gl.enable(glow::SCISSOR_TEST);
             gl.scissor(c.left_px, c.from_bottom_px, c.width_px, c.height_px);
             gl.blend_func_separate(glow::ONE, glow::ONE_MINUS_SRC_ALPHA, glow::ONE_MINUS_DST_ALPHA, glow::ONE);
-            gl.bind_texture(glow::TEXTURE_2D, Some(canvas.tex));
+            gl.bind_texture(glow::TEXTURE_2D, Some(tex));
             let p = self.lens;
             let at = |n: &str| gl.get_uniform_location(p, n);
             let (s, veil) = (&take.shot, &take.shot.veil);
@@ -345,6 +350,7 @@ impl Studio {
             gl.uniform_1_f32(at("u_soft").as_ref(), 1.0 - s.feather.clamp(0.01, 1.0));
             gl.uniform_1_f32(at("u_alpha").as_ref(), take.alpha.min(1.0));
             gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.tri));
+            gl.enable_vertex_attrib_array(0);
             gl.vertex_attrib_pointer_f32(0, 2, glow::FLOAT, false, 8, 0);
             gl.draw_arrays(glow::TRIANGLES, 0, 3);
             gl.disable_vertex_attrib_array(0);

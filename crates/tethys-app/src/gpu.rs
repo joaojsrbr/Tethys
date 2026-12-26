@@ -99,6 +99,48 @@ pub fn log_err(e: &str) {
     eprintln!("[gpu] {e} — usando o desenho em malhas");
 }
 
+/// Uma tela à parte: o que se pinta nela pode entrar no quadro depois, ou virar arquivo.
+pub struct Canvas {
+    pub fbo: glow::Framebuffer,
+    pub tex: glow::Texture,
+    pub size: [i32; 2],
+}
+
+impl Canvas {
+    pub unsafe fn new(gl: &glow::Context, size: [i32; 2]) -> Result<Self, String> {
+        unsafe {
+            let tex = gl.create_texture()?;
+            gl.bind_texture(glow::TEXTURE_2D, Some(tex));
+            gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::RGBA8 as i32, size[0], size[1], 0, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelUnpackData::Slice(None));
+            clamp(gl);
+            let fbo = gl.create_framebuffer()?;
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
+            gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(tex), 0);
+            let status = gl.check_framebuffer_status(glow::FRAMEBUFFER);
+            if status != glow::FRAMEBUFFER_COMPLETE {
+                return Err(format!("tela à parte incompleta ({status:#x})"));
+            }
+            Ok(Self { fbo, tex, size })
+        }
+    }
+
+    pub unsafe fn free(self, gl: &glow::Context) {
+        unsafe {
+            gl.delete_framebuffer(self.fbo);
+            gl.delete_texture(self.tex);
+        }
+    }
+}
+
+/// A textura ligada agora não repete e é suavizada.
+pub unsafe fn clamp(gl: &glow::Context) {
+    unsafe {
+        for (k, v) in [(glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE), (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE), (glow::TEXTURE_MAG_FILTER, glow::LINEAR), (glow::TEXTURE_MIN_FILTER, glow::LINEAR)] {
+            gl.tex_parameter_i32(glow::TEXTURE_2D, k, v as i32);
+        }
+    }
+}
+
 struct Gpu {
     neb: glow::Program,
     glow: glow::Program,

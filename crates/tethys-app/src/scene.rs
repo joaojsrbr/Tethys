@@ -18,6 +18,7 @@ mod load;
 use crate::motion::{self, glide, HERO};
 use crate::{shutter, theme};
 use cast::role;
+pub use draw::{render, Screen, Take};
 use egui::{lerp, Context, Id, Painter, Pos2, Rect};
 
 /// Quanto a cena leva para aparecer depois de carregar, e para sumir quando troca de pessoa (s).
@@ -260,7 +261,31 @@ fn film(p: &Painter, id: u32, area: Rect, shot: Shot, alpha: f32) -> f32 {
         motion::ambient(ctx, 16);
     }
     let alpha = alpha * seen;
-    p.add(draw::shape(draw::Take { role, loaded, rect: area, shot, t, alpha }));
+    p.add(draw::shape(draw::Take { screen: Screen::Live, role, loaded, rect: area, shot, t, alpha }));
+    alpha
+}
+
+/// Quanto dura a volta da cena de `id` (s), se ela já está pronta para aparecer. Pede os arquivos se
+/// ainda não estiverem aqui.
+pub fn period(ctx: &Context, id: u32) -> Option<f32> {
+    let role = role(id).filter(|_| has(id))?;
+    load::want(ctx, role).filter(|l| l.on_gpu()).map(|l| l.period)
+}
+
+/// Um instante escolhido da cena de `id`, sem a viagem entre telas: quem pede manda no relógio. Serve para
+/// pintar ([`pose`]) e para virar arquivo (`offscreen`).
+pub fn take(ctx: &Context, screen: Screen, id: u32, area: Rect, shot: Shot, t: f32) -> Option<Take> {
+    let role = role(id).filter(|_| has(id))?;
+    Some(Take { screen, role, loaded: load::want(ctx, role)?, rect: area, shot, t, alpha: 1.0 })
+}
+
+/// Pinta `take` com a opacidade `alpha`, na medida em que a cena já apareceu, e devolve quanto se vê.
+pub fn pose(p: &Painter, take: Take, alpha: f32) -> f32 {
+    if !take.loaded.on_gpu() {
+        p.ctx().request_repaint();
+    }
+    let alpha = alpha * presence(p.ctx(), take.role.id);
+    p.add(draw::shape(Take { alpha, ..take }));
     alpha
 }
 

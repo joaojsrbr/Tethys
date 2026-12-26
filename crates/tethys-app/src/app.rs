@@ -2060,6 +2060,7 @@ impl eframe::App for TethysApp {
         whole.lap("início do quadro");
         crate::assets::gc(&ctx);
         crate::scene::gc(frame);
+        crate::offscreen::gc(frame);
         whole.lap("imagens (fila)");
         crate::perf::trim_when_away(&ctx);
         if self.sync.take_finished().is_some() {

@@ -7,6 +7,7 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Adicionado
+- **Vitrine na Oficina:** o time ou a pessoa aberta vira um cartão para compartilhar, em quatro formatos (Deitado, Em pé, Quadrado e Trio). Dá para escolher o que aparece, enquadrar a cena, salvar ou copiar a imagem e salvar um GIF da cena animada.
 - **Todas as fontes na tela Fontes de dados:** faltavam a agenda de banners, o histórico de convocações, as cenas animadas, os arquivos do jogo, o sorteio dos sub-atributos, a conta de dano e a wiki. Cada uma diz para que serve, de onde vem e o que trouxe.
 - **Quando cada coisa chega:** as fontes ficam em três grupos: na sincronização, fora dela e o que já vem no app.
 
