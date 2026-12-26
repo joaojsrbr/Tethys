@@ -27,6 +27,8 @@ pub struct Gains {
 }
 
 const LINE_H: f32 = 23.0;
+/// A mesma linha no celular, com altura para o dedo.
+const LINE_TOUCH: f32 = 36.0;
 const ART: f32 = 92.0;
 
 pub fn show(ui: &mut egui::Ui, cx: &Ctx, st: &mut CalcState, w: &mut Work) {
@@ -193,7 +195,7 @@ fn card(ui: &mut egui::Ui, store: &Store, st: &mut CalcState, w: &mut Work, i: u
         level_pick(ui, es, &mut p.d, i, id.with("lv"), pos2(lx, y));
     }
     y += 24.0;
-    lines(ui, lib, es, &mut p.d, id, i, Rect::from_min_max(pos2(x0, y), pos2(x1, rect.bottom())), &worth, gains, peak, tint);
+    lines(ui, lib, es, &mut p.d, id, i, Rect::from_min_max(pos2(x0, y), pos2(x1, rect.bottom())), LINE_H, &worth, gains, peak, tint);
     crate::motion::focus_ring(ui, &resp, rect.shrink(4.0), R_CONTROL);
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, format!("Eco {}: {name}", i + 1)));
     if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
@@ -235,12 +237,14 @@ fn level_pick(ui: &mut egui::Ui, es: &EchoSystem, d: &mut Draft, i: usize, id: I
     });
 }
 
-/// Altura de uma linha de lista.
-const ROW_H: f32 = 27.0;
+/// Altura de uma linha de lista; no celular, com espaço para o dedo.
+fn row_h(ui: &egui::Ui) -> f32 {
+    if theme::compact(ui.ctx()) { 34.0 } else { 27.0 }
+}
 
 /// Uma linha de lista: o nome, o valor e o quanto rende. A escolhida leva o visto no lugar do ganho.
 fn choice(ui: &mut egui::Ui, name: &str, value: &str, gain: Option<f64>, on: bool, enabled: bool, color: Color32) -> Response {
-    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), if enabled { Sense::click() } else { Sense::hover() });
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h(ui)), if enabled { Sense::click() } else { Sense::hover() });
     let hov = if enabled { bits::wash(ui, &resp, r, on) } else { 0.0 };
     let r = r.shrink2(vec2(8.0, 0.0));
     let p = ui.painter();
@@ -322,9 +326,10 @@ fn sub_list(ui: &mut egui::Ui, lib: &Library, es: &EchoSystem, d: &mut Draft, i:
         ui.add_space(S1);
     }
     // Os 13 à vista; em tela baixa a última linha fica cortada, para mostrar que a lista rola.
-    let all = ROW_H * es.subs.len() as f32;
+    let rh = row_h(ui);
+    let all = rh * es.subs.len() as f32;
     let room = ui.ctx().content_rect().height() * 0.5;
-    let h = if all <= room { all } else { ((room / ROW_H).floor() - 0.5) * ROW_H };
+    let h = if all <= room { all } else { ((room / rh).floor() - 0.5) * rh };
     egui::ScrollArea::vertical().max_height(h).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         for (k, st) in es.subs.iter().enumerate() {
@@ -377,7 +382,7 @@ struct Line<'a> {
 
 /// Os atributos de um eco, um por linha: nome, valor, quanto rende, e a barra do ganho.
 #[allow(clippy::too_many_arguments)]
-fn lines(ui: &mut egui::Ui, lib: &Library, es: Option<&EchoSystem>, d: &mut Draft, id: Id, i: usize, area: Rect, worth: &EchoWorth, gains: &Gains, peak: f64, tint: Color32) {
+fn lines(ui: &mut egui::Ui, lib: &Library, es: Option<&EchoSystem>, d: &mut Draft, id: Id, i: usize, area: Rect, line_h: f32, worth: &EchoWorth, gains: &Gains, peak: f64, tint: Color32) {
     let Some(es) = es else {
         text_elided(ui.painter(), area.min, "Sincronize as tabelas do jogo", bits::sans(FS_LABEL), SIGNAL, area.width());
         return;
@@ -386,8 +391,9 @@ fn lines(ui: &mut egui::Ui, lib: &Library, es: Option<&EchoSystem>, d: &mut Draf
     let cost = draft::slot_cost(lib, &s);
     let gain_w = 42.0;
     let row = |ui: &mut egui::Ui, y: f32, n: usize, l: Line| -> Response {
-        let r = Rect::from_min_size(pos2(area.left(), y), vec2(area.width(), LINE_H));
-        let hit = Rect::from_min_max(r.min - vec2(5.0, 1.0), pos2(r.right() + 5.0, r.bottom() - 1.0));
+        let pad = (line_h - LINE_H) / 2.0;
+        let r = Rect::from_min_size(pos2(area.left(), y + pad), vec2(area.width(), LINE_H));
+        let hit = Rect::from_min_max(r.min - vec2(5.0, 1.0 + pad), pos2(r.right() + 5.0, r.bottom() - 1.0 + pad));
         let resp = ui.interact(hit, id.with(("line", n)), if l.pick { Sense::click() } else { Sense::hover() });
         let hov = if l.pick { bits::wash(ui, &resp, hit, egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&resp))) } else { 0.0 };
         let fl = bits::flash(ui.ctx(), id.with(("fl", n)), l.key);
@@ -429,13 +435,13 @@ fn lines(ui: &mut egui::Ui, lib: &Library, es: Option<&EchoSystem>, d: &mut Draf
         None => row(ui, y, 0, Line { name: "Escolher principal", value: "", gain: None, aside: None, key: 0, pick: true }),
     };
     list(&line, |ui| main_list(ui, lib, es, d, i, gains), egui::PopupCloseBehavior::CloseOnClick);
-    y += LINE_H;
+    y += line_h;
     if let Some(m) = es.cost(cost).map(|c| &c.fixed) {
         let v = echo_value(es, m, s.level);
         let line = row(ui, y, 1, Line { name: &bits::tiny_name(lib, &m.key), value: &bits::stat_value(&m.key, v), gain: Some(worth.fixed), aside: None, key: hash(&m.key, v), pick: false });
         action_tip(line, &format!("Vem sempre com um eco de custo {cost}, e cresce com o nível"), None);
     }
-    y += LINE_H + 2.0;
+    y += line_h + 2.0;
     ui.painter().hline(area.x_range(), y, Stroke::new(1.0, LINE));
     y += 6.0;
     let open = es.open_subs(s.level);
@@ -458,7 +464,7 @@ fn lines(ui: &mut egui::Ui, lib: &Library, es: Option<&EchoSystem>, d: &mut Draf
             None => row(ui, y, 2 + n, Line { name: &format!("Libera no +{at}"), value: "", gain: None, aside: None, key: 0, pick: true }),
         };
         list(&line, |ui| sub_list(ui, lib, es, d, i, n, gains), egui::PopupCloseBehavior::CloseOnClickOutside);
-        y += LINE_H;
+        y += line_h;
     }
 }
 
@@ -526,12 +532,16 @@ fn editor(ui: &mut egui::Ui, cx: &Ctx, st: &mut CalcState, w: &mut Work, i: usiz
             let c = full - a - b - 2.0 * gap;
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = gap;
-                column(ui, a, |ui| identity(ui, cx, st, w, es, i));
+                column(ui, a, |ui| {
+                    identity(ui, cx, st, w, es, i);
+                    nature(ui, cx, w, i);
+                });
                 column(ui, b, |ui| mains(ui, st, w, es, i));
                 column(ui, c, |ui| subs(ui, st, w, es, i));
             });
         } else if full >= 560.0 {
             identity(ui, cx, st, w, es, i);
+            nature(ui, cx, w, i);
             ui.add_space(S4);
             let a = ((full - gap) * 0.4).floor();
             ui.horizontal_top(|ui| {
@@ -544,14 +554,15 @@ fn editor(ui: &mut egui::Ui, cx: &Ctx, st: &mut CalcState, w: &mut Work, i: usiz
             ui.add_space(S4);
             part(ui, "Atributos", "toque para escolher");
             ui.add_space(S1);
-            let (area, _) = ui.allocate_exact_size(vec2(full, 7.0 * LINE_H + 10.0), Sense::hover());
+            let (area, _) = ui.allocate_exact_size(vec2(full, 7.0 * LINE_TOUCH + 10.0), Sense::hover());
             let (worth, peak, lib) = (worth_of(w, i), peak(w), w.lib);
             let Some((pid, tint)) = w.me().map(|p| (p.id, w.tint(p.id))) else { return };
             if let Some(p) = w.me_mut() {
-                lines(ui, lib, Some(es), &mut p.d, Id::unique(("calc_echo", pid, i)), i, area, &worth, &st.echoes[i.min(tune::SUBS - 1)], peak, tint);
+                lines(ui, lib, Some(es), &mut p.d, Id::unique(("calc_echo", pid, i)), i, area, LINE_TOUCH, &worth, &st.echoes[i.min(tune::SUBS - 1)], peak, tint);
             }
             ui.add_space(S3);
             fill_row(ui, w, es, i);
+            nature(ui, cx, w, i);
         }
     });
 }
@@ -611,7 +622,6 @@ fn part(ui: &mut egui::Ui, title: &str, aside: &str) {
 fn identity(ui: &mut egui::Ui, cx: &Ctx, st: &mut CalcState, w: &mut Work, es: &EchoSystem, i: usize) {
     let lib = w.lib;
     let now = w.now;
-    let guide = w.me().and_then(|p| p.guide().cloned());
     let Some(p) = w.me_mut() else { return };
     let e: Option<&Echo> = p.d.slots[i].echo.and_then(|x| lib.echo(x));
     let cost = draft::slot_cost(lib, &p.d.slots[i]);
@@ -668,7 +678,15 @@ fn identity(ui: &mut egui::Ui, cx: &Ctx, st: &mut CalcState, w: &mut Work, es: &
     part(ui, "Nível", &format!("{open} de {} sorteios", es.sub_unlock.len()));
     level(ui, es, &mut p.d, i, Id::unique(("calc_elevel", p.id, i)));
 
-    // De que sonata a peça é: as do eco, ou as que o guia pede.
+}
+
+/// De onde a peça vem: a sonata e, no primeiro encaixe, o bônus do eco.
+fn nature(ui: &mut egui::Ui, cx: &Ctx, w: &mut Work, i: usize) {
+    let lib = w.lib;
+    let guide = w.me().and_then(|p| p.guide().cloned());
+    let Some(p) = w.me_mut() else { return };
+    let e: Option<&Echo> = p.d.slots[i].echo.and_then(|x| lib.echo(x));
+    // As sonatas do eco, ou as que o guia pede.
     let opts: Vec<u32> = match e {
         Some(e) => e.sonatas.clone(),
         None => {

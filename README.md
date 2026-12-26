@@ -40,14 +40,14 @@
 **A Oficina** junta time, build e dano na mesma tela. Ela parte de um guia e segue as regras do jogo: custo, sonata, atributo principal, sub-atributos e nível. Em cima, o dano do time em 4 rotações e em 1, com a conta do jogo. Cada arma, eco e atributo diz quanto rende.
 
 <p align="center">
-  <a href="https://joaojsrbr.github.io/Tethys/#build/jinhsi"><img src="docs/media/tela-build.webp" alt="A build de Jinhsi: a arma, os cinco encaixes de eco, a sonata Luz Celestial e quanto falta para as metas de Taxa e Dano crítico" width="100%"></a>
+  <a href="https://joaojsrbr.github.io/Tethys/#build/jinhsi"><img src="docs/media/tela-build.webp" alt="Jinhsi, Zhezhi e Guardiã da Costa na Oficina: o dano do time em 4 rotações e em 1, os cinco ecos com o quanto cada atributo rende, e os golpes" width="100%"></a>
 </p>
 
 **São mais de 500 guias** da plataforma oficial da Kuro, e o mais curtido vem escolhido. Trocar de guia troca o time, os ecos, as armas e a ordem das habilidades. Na vaga vazia, os colegas vêm na ordem dos guias, e os times mais fortes já medidos pela comunidade aparecem primeiro.
 
 <p align="center">
   <img src="docs/media/guias.webp" alt="Seis guias de Jinhsi em ordem de curtidas, com o time do guia escolhido ao lado" width="410">
-  <img src="docs/media/equipes.webp" alt="Um time com Jiyan, Mortefi e Guardiã da Costa lado a lado" width="410">
+  <img src="docs/media/equipes.webp" alt="Os times medidos pela comunidade com Augusta, do maior dano ao menor, e os colegas que os guias citam" width="410">
 </p>
 
 ## Planeje antes de gastar

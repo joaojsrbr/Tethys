@@ -71,8 +71,10 @@ fn blade(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState, w: &mut Work, i: u
     if k > 0.0 {
         let foot = Rect::from_min_max(pos2(r.left(), (r.bottom() - FOOT - 90.0).max(r.top())), r.max);
         let mid = pos2(r.right(), (foot.top() + 120.0).min(r.bottom()));
-        vgradient(&p, Rect::from_min_max(foot.min, mid), clear, with_alpha(SHELL, 0.90 * k));
-        p.rect_filled(Rect::from_min_max(pos2(r.left(), mid.y), r.max), 0.0, with_alpha(SHELL, 0.90 * k));
+        let night = with_alpha(SHELL, 0.90 * k);
+        vgradient(&p, Rect::from_min_max(foot.min, mid), clear, night);
+        // Também em malha: um retângulo tem borda suavizada, e ela riscaria a arte na emenda.
+        vgradient(&p, Rect::from_min_max(pos2(r.left(), mid.y), r.max), night, night);
     }
     if k < 0.5 {
         crate::motion::with_opacity(ui, ease_in_out(1.0 - 2.0 * k), |ui| shut(ui, cx, w, i, r, res, tint, hov));
@@ -292,13 +294,17 @@ fn chain(ui: &mut egui::Ui, cx: &Ctx, w: &mut Work, r: Rect, id: u32) {
     let have = model::chain(&p.d, roster, id);
     let from_history = roster.sequence(id).unwrap_or(0).min(6) as u8;
     let room = (r.height() - FOOT - 2.0 * S3).max(0.0);
-    let step = (room / 6.0).clamp(24.0, 38.0);
+    // Lâmina baixa (celular): em pé os nós cobririam o nome, então vão deitados, no topo.
+    let row = room < 6.0 * 24.0;
+    let step = if row { 32.0 } else { (room / 6.0).clamp(24.0, 38.0) };
     let size = (step - 6.0).min(30.0);
-    let hot = ui.input(|i| i.pointer.hover_pos()).is_some_and(|q| r.contains(q) && q.x < r.left() + S3 + size + S3);
+    let zone = if row { vec2(S3 + 6.0 * step, S3 + size + S3) } else { vec2(S3 + size + S3, r.height()) };
+    let hot = ui.input(|i| i.pointer.hover_pos()).is_some_and(|q| Rect::from_min_size(r.min, zone).contains(q));
     let hov = ui.ctx().animate_bool_with_time(Id::unique("calc_chain_hot"), hot, QUICK);
     for c in d.chain.iter().filter(|c| (1..=6).contains(&c.index)) {
         let n = c.index as u8;
-        let at = pos2(r.left() + S3 + size / 2.0, r.top() + S3 + size / 2.0 + step * (n - 1) as f32);
+        let along = step * (n - 1) as f32;
+        let at = r.min + Vec2::splat(S3 + size / 2.0) + if row { vec2(along, 2.0) } else { vec2(0.0, along) };
         let q = Rect::from_center_size(at, Vec2::splat(size));
         let resp = ui.interact(q, Id::unique(("calc_chain", id, n)), Sense::click());
         let on = ui.ctx().animate_bool_with_time(resp.id.with("on"), n <= have, SETTLE);

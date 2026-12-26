@@ -8,7 +8,7 @@
 // Worker troca os pedidos ao servidor por esses arquivos (`mirror` em crates/tethys-worker).
 //
 // Fica só o que o app usa de cada guia: título, autor, idioma, curtidas, titulares e reservas, e a
-// build (ids, custos, peças, níveis, nomes de atributo em inglês). O texto dos guias não é
+// build (ids, custos, peças, níveis, nomes de atributo em inglês, sequência de golpes). O texto dos guias não é
 // copiado. Falhas não quebram o build: guia sem a cópia da build segue só com o time, e sem cópia
 // nenhuma o sync web segue sem os guias.
 const fs = require('fs');
@@ -59,11 +59,14 @@ const slim = {
       attribute2: slim.named(a.attribute2),
     })),
   },
+  combo: s => String(s || '').split('\n').map(l => l.trim()).filter(l => l.includes('→')).join('\n'),
   // Guia sem build (o servidor responde `data: null`): a cópia responde igual.
   info: d => d && ({
     id: d.id,
     likeCount: d.likeCount,
     baseTexts: (d.baseTexts || []).map(t => pick(t, ['language', 'introductionSource'])),
+    // Da sequência de golpes ficam só as linhas dela ("Intro → Liberação → …"); o texto em volta, não.
+    role: { texts: ((d.role && d.role.texts) || []).map(t => ({ skillDisplay: slim.combo(t.skillDisplay) })).filter(t => t.skillDisplay) },
     echo: { main: slim.block(d.echo && d.echo.main), spare: slim.block(d.echo && d.echo.spare) },
     weapon: { items: ((d.weapon && d.weapon.items) || []).map(w => pick(w, ['gbId'])) },
     roleAttribute: { items: ((d.roleAttribute && d.roleAttribute.items) || []).map(a => ({ ...slim.named(a), recommendAmount: a.recommendAmount })) },
