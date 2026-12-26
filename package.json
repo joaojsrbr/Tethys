@@ -16,5 +16,5 @@
     "release:minor": "node scripts/release.js --bump minor",
     "sync": "node scripts/cargo.js run -p tethys-cli --"
   },
-  "version": "0.5.0"
+  "version": "0.6.0"
 }
