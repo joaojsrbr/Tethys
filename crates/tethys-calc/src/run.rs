@@ -406,7 +406,7 @@ fn pieces_of(dex: &Dex, es: Option<&EchoSystem>, team: &Team, kits: &[Arc<Kit>],
     }
     // Quantas Dádivas do Uníssono o time junta, e o que cresce com elas.
     let gifts: u32 = members.iter().zip(&own).filter(|(_, s)| s.has(Status::UNISON)).map(|(m, _)| rules::gifts(m.id, m.chain)).sum();
-    for p in out.iter_mut().filter(|p| p.effect.needs == Status::UNISON && !p.effect.own && p.effect.who == Who::Team) {
+    for p in out.iter_mut().filter(|p| p.effect.needs == Status::UNISON && !p.effect.own && (p.effect.who == Who::Team || matches!(p.src, Src::Chain(_)))) {
         p.effect.max = gifts.clamp(1, 4);
     }
     if let Some(p) = out.iter_mut().find(|p| gifts == 1 && !p.edited && p.id == "1312:in2.0") {
@@ -422,7 +422,8 @@ fn pieces_of(dex: &Dex, es: Option<&EchoSystem>, team: &Team, kits: &[Arc<Kit>],
     let mut best: HashMap<(String, usize), usize> = HashMap::new();
     for i in 0..out.len() {
         let p = &out[i];
-        let gift = p.effect.zone == Zone::Taken && p.effect.each && p.effect.needs == Status::UNISON;
+        // O sexto elo da Suoming aumenta a Dádiva: soma com ela.
+        let gift = p.effect.zone == Zone::Taken && p.effect.each && p.effect.needs == Status::UNISON && !matches!(p.src, Src::Chain(_));
         if p.effect.who == Who::Me || !(gift || matches!(p.src, Src::Weapon | Src::Sonata(_))) || p.forced == Some(false) {
             continue;
         }

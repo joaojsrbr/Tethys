@@ -11,6 +11,7 @@
 //!
 //! Só contas: não lê arquivo, não faz rede e não desenha.
 
+mod chains;
 pub mod effect;
 pub mod formula;
 pub mod kit;

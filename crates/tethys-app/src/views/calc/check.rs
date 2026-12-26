@@ -4,6 +4,7 @@
 //! ```text
 //! cargo test -p tethys-app planilha -- --ignored --nocapture
 //! TIME=1311,1312,1512 cargo test -p tethys-app planilha -- --ignored --nocapture   (golpe por golpe)
+//! CADEIA=1311:6 com o TIME: a mesma conta com ela em S6
 //! ```
 //!
 //! Joga cada time com as premissas que a planilha declara: nível 90, habilidades no 10, a primeira
@@ -49,7 +50,7 @@ fn sheet_subs(kit: &Kit, kind: &str, i: usize) -> Vec<(String, f64)> {
     s
 }
 
-fn play(store: &Store, lib: &Library, es: &EchoSystem, lab: &mut Lab, ids: &[u32], m: Option<&MeasuredTeam>) -> Option<Run> {
+fn play(store: &Store, lib: &Library, es: &EchoSystem, lab: &mut Lab, ids: &[u32], m: Option<&MeasuredTeam>, chain: Option<(u32, u8)>) -> Option<Run> {
     let roster = Roster::default();
     let mut people = vec![];
     for id in ids {
@@ -57,6 +58,9 @@ fn play(store: &Store, lib: &Library, es: &EchoSystem, lab: &mut Lab, ids: &[u32
         let mut d = model::fresh(lib, Some(es), guides.first());
         let said = m.and_then(|m| m.members.iter().find(|x| x.id == *id));
         d.chain = said.and_then(|x| x.chain);
+        if let Some((_, n)) = chain.filter(|c| c.0 == *id) {
+            d.chain = Some(n);
+        }
         // "R0" é a arma que não é a assinatura.
         if said.is_some_and(|x| x.chain.is_some() && x.rank.is_none()) {
             if let Some(w) = guides.first().and_then(|g| g.weapons.get(1)) {
@@ -118,7 +122,8 @@ fn planilha() {
         let ids: Vec<u32> = want.split(',').filter_map(|x| x.trim().parse().ok()).collect();
         let m = lib.measured.iter().filter(|t| t.members.iter().all(|m| ids.contains(&m.id))).min_by_key(|t| t.members.iter().map(|m| m.chain.unwrap_or(0)).sum::<u8>());
         let ids = order(&store, &ids);
-        let run = play(&store, &lib, es, &mut lab, &ids, m).expect("time");
+        let chain = std::env::var("CADEIA").ok().and_then(|c| c.split_once(':').and_then(|(who, n)| Some((who.parse().ok()?, n.parse().ok()?))));
+        let run = play(&store, &lib, es, &mut lab, &ids, m, chain).expect("time");
         println!("planilha: {:?}", m.map(|m| (mil(m.total), &m.setup)));
         detail(&run, &name);
         return;
@@ -126,7 +131,7 @@ fn planilha() {
     let mut all: Vec<(f64, String)> = vec![];
     for t in &lib.measured {
         let ids = order(&store, &t.members.iter().map(|m| m.id).collect::<Vec<_>>());
-        let Some(run) = play(&store, &lib, es, &mut lab, &ids, Some(t)) else { continue };
+        let Some(run) = play(&store, &lib, es, &mut lab, &ids, Some(t), None) else { continue };
         let ours = run.total() / run.rounds() as f64;
         if std::env::var("LINHAS").is_ok() {
             let d = run.dealt();
@@ -159,6 +164,31 @@ fn planilha() {
     let n = all.len();
     let near = |lo: f64, hi: f64| all.iter().filter(|x| x.0 >= lo && x.0 <= hi).count() * 100 / n.max(1);
     println!("\n{n} times · metade abaixo de {:.2} · 10% abaixo de {:.2} · 10% acima de {:.2} · {}% entre 0,8 e 1,25", all[n / 2].0, all[n / 10].0, all[n * 9 / 10].0, near(0.8, 1.25));
+}
+
+/// Quanto cada constelação rende a quem é a dona da aba, de S0 a S6, no melhor time dela da planilha.
+#[test]
+#[ignore]
+fn cadeias() {
+    let dir = data_dir();
+    let store = Store::load(dir.clone());
+    let lib = store.library.clone().expect("biblioteca");
+    let es = lib.echo_system.as_ref().expect("sistema de ecos");
+    let mut lab = Lab::default();
+    lab.sync(&dir, &lib);
+    let mut pages: Vec<u32> = lib.measured.iter().map(|t| t.page).collect();
+    pages.sort_unstable();
+    pages.dedup();
+    for page in pages {
+        let teams: Vec<&MeasuredTeam> = lib.measured.iter().filter(|t| t.page == page).collect();
+        // A dona da aba está em todos os times dela.
+        let Some(main) = teams[0].members.iter().map(|m| m.id).find(|id| teams.iter().all(|t| t.members.iter().any(|m| m.id == *id))) else { continue };
+        let Some(t) = teams.iter().filter(|t| t.members.iter().all(|m| m.id == main || m.chain.unwrap_or(0) == 0)).max_by(|a, b| a.total.total_cmp(&b.total)).or(teams.first()) else { continue };
+        let ids = order(&store, &t.members.iter().map(|m| m.id).collect::<Vec<_>>());
+        let at = ids.iter().position(|i| *i == main).unwrap_or(0);
+        let own: Vec<String> = (0..=6).filter_map(|c| play(&store, &lib, es, &mut lab, &ids, Some(t), Some((main, c)))).map(|r| format!("{:.0}", r.dealt()[at] / r.rounds() as f64)).collect();
+        println!("C\t{page}\t{main}\t{}\t{}\t{}", lib.resonator(main).and_then(|r| r.name.get("en")).cloned().unwrap_or_default(), t.setup, own.join("\t"));
+    }
 }
 
 /// Quem cura entra primeiro, quem carrega o dano por último.
@@ -248,6 +278,34 @@ fn golpes() {
             let sum = shots.iter().map(|x| run.span(x)).fold((0.0, 0.0), |a, x| (a.0 + x.0, a.1 + x.1));
             if sum.0 > 0.0 {
                 println!("{}\t{:.0}\t{:.0}\t{}\t{}", m.key, sum.0, sum.1, m.name, shots.iter().map(|x| format!("{}/{}", bits::kinds_name(x.kinds), x.element)).collect::<Vec<_>>().join(" + "));
+            }
+        }
+    }
+}
+
+/// O que cada constelação virou na conta, com a frase inteira.
+#[test]
+#[ignore]
+fn elos() {
+    let dir = data_dir();
+    let store = Store::load(dir.clone());
+    let lib = store.library.clone().expect("biblioteca");
+    let mut lab = Lab::default();
+    lab.sync(&dir, &lib);
+    for r in &lib.resonators {
+        lab.need(&store, &lib, r.id, &Default::default());
+        let Some(k) = lab.dex.kits.get(&r.id) else { continue };
+        println!("== {} {}", r.id, r.name.get("en").cloned().unwrap_or_default());
+        for b in k.buffs.iter().filter(|b| std::env::var("BASE").is_ok() || matches!(b.src, tethys_calc::kit::Src::Chain(_))) {
+            let e = &b.effect;
+            println!("  {} [{}] {:?} {} x{} el{:?} k{} {:?} {:?}s need{:?} own{} modo{:?} mv{:?} when{:?} | {}", b.id, if e.on == tethys_calc::effect::Trigger::MANUAL { "MAO" } else { "ok" }, e.zone, e.scale.map_or(e.value(1), |s| s.cap), e.max, e.element, e.kinds.0, e.who, e.seconds, e.needs, e.own, e.mode, e.moves, e.when, e.text.replace('\n', " "));
+        }
+        if let Some(d) = store.detail(r.id) {
+            for s in d.skills.iter().filter(|_| std::env::var("BASE").is_ok()) {
+                println!("  * {} | {}", s.kind, tethys_calc::text::clean(&s.description).replace('\n', " / "));
+            }
+            for c in &d.chain {
+                println!("  # {} {}", c.index, tethys_calc::text::clean(&c.description).replace('\n', " / "));
             }
         }
     }

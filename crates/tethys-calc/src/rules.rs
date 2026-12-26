@@ -220,24 +220,24 @@ pub fn weapon(id: u32, text: &str) -> Vec<Effect> {
 type Fix = (u32, &'static str, &'static str, &'static str, fn(&mut Effect));
 
 /// Os números de uma frase, na ordem. "12.5%", "1,5%" e "25000" contam; o "2" de "Fase 2" também.
-fn figures(t: &str) -> Vec<f64> {
+pub(crate) fn figures(t: &str) -> Vec<f64> {
     re!(r"\d+(?:[.,]\d+)?").find_iter(t).map(|m| num(m.as_str())).collect()
 }
 
 /// Vale o tempo todo: a rotação mantém ligado, ou a condição é a própria luta.
-fn held(e: &mut Effect) {
+pub(crate) fn held(e: &mut Effect) {
     e.on = Trigger::ALWAYS;
 }
 /// Sai com a Outro, para quem a frase diz.
 fn leaving(e: &mut Effect) {
     e.on = Trigger::OUTRO;
 }
-fn stacks(e: &mut Effect, n: u32) {
+pub(crate) fn stacks(e: &mut Effect, n: u32) {
     e.on = Trigger::ALWAYS;
     e.max = n;
 }
 /// O bônus vale para o time inteiro.
-fn shared(e: &mut Effect) {
+pub(crate) fn shared(e: &mut Effect) {
     held(e);
     e.who = Who::Team;
 }
@@ -248,13 +248,22 @@ fn bloodied(e: &mut Effect, m: u8) {
     e.mode = Some(m);
 }
 /// Aumenta o multiplicador do golpe, e não o ATQ ou o bônus de quem bate.
-fn rate(e: &mut Effect) {
+pub(crate) fn rate(e: &mut Effect) {
     held(e);
     e.zone = Zone::Mult;
 }
 fn in_mode(e: &mut Effect, m: u8) {
     held(e);
     e.mode = Some(m);
+}
+/// "Aumentado para 20%", quando a frase anterior já deu a metade: só para quem aplica `s`.
+fn doubled(e: &mut Effect, m: u8, s: Status) {
+    e.on = Trigger::OUTRO;
+    e.who = Who::Next;
+    e.mode = Some(m);
+    e.needs = s;
+    e.own = true;
+    e.values.iter_mut().for_each(|v| *v /= 2.0);
 }
 /// "Cada 1000 pontos de HP Máx. dá X%, até Y%".
 fn per_hp(e: &mut Effect) {
@@ -347,7 +356,6 @@ const FIXES: &[Fix] = &[
     (1409, "in2.0", "erosao", "", held),
     (1409, "hab-r.0", "erosao", "", held),
     (1409, "hab-r.1", "reduz o intervalo", "", |e| e.on = Trigger::MANUAL),
-    (1409, "c2.0", "multiplicador", "a:, h:, i:", rate),
     (1409, "outro.0", "estados negativos", "", leaving),
     (1306, "outro.1", "", "", held),
     (1410, "hab-h.0", "10 vezes", "", held),
@@ -393,6 +401,9 @@ const FIXES: &[Fix] = &[
     (1210, "in2.3", "", "r:final", |e| in_mode(e, 1)),
     (1210, "outro.0", "", "", leaving),
     (1210, "outro.2", "", "", leaving),
+    // 10% que viram 20% para quem aplica o mesmo: a frase anterior já deu os 10.
+    (1210, "outro.1", "aumentado para 20%", "", |e| doubled(e, 0, Status::RUPTURE)),
+    (1210, "outro.3", "aumentado para 20%", "", |e| doubled(e, 1, Status::BURST)),
     (1412, "in1.0", "bencao de runas", "", |e| {
         stacks(e, 6);
         e.who = Who::Team;
@@ -453,6 +464,9 @@ const FIXES: &[Fix] = &[
     }),
     (1413, "in1.0", "2%", "", |e| stacks(e, 7)),
     (1413, "in1.1", "5%", "", |e| stacks(e, 7)),
+    // A mesma frase em dois golpes: cada uma vale para o seu.
+    (1413, "hab-h.0", "100%", "h:basico", held),
+    (1413, "hab-h.1", "100%", "h:contra", held),
     (1413, "hab-h.2", "2%", "", |e| {
         stacks(e, 7);
         e.who = Who::Me;
@@ -500,6 +514,8 @@ const FIXES: &[Fix] = &[
         // Uma Dádiva é da própria Suoming; a segunda precisa de quem dê mais.
         e.values = vec![70.0];
     }),
+    // Mestra dos Selos: começa no Corta-Fendas. A frase também cita os golpes que ele abre.
+    (1312, "in2.1", "mestra dos selos", "a:aberto, a:trovao > e:corta-fendas", held),
     (1312, "hab-h.0", "dano final", "", gift),
     (1311, "hab-h.1", "dano final", "", gift),
     // Só com a Rover: Voltaico no time, e no Clarão Voltaico.
@@ -512,10 +528,19 @@ const FIXES: &[Fix] = &[
         e.who = Who::Me;
     }),
     (1311, "outro.1", "", "", leaving),
+    // A Coroa de Vontades é dela, e não de quem entra.
+    (1306, "outro.1", "15%", "", |e| {
+        held(e);
+        e.who = Who::Me;
+    }),
     (1512, "hab-r.0", "atq", "", |e| {
         shared(e);
         e.max = 4;
     }),
+    (1512, "hab-h.0", "taxa crit", "h:fim da fabula", held),
+    (1512, "hab-h.1", "dano crit", "h:fim da fabula", held),
+    (1512, "hab-h.2", "taxa crit", "h:fim da sombra", held),
+    (1512, "hab-h.3", "dano crit", "h:fim da sombra", held),
     (1512, "hab-h.4", "atq", "", |e| {
         e.needs = Status::UNISON;
         e.own = false;
@@ -527,9 +552,12 @@ const FIXES: &[Fix] = &[
 ];
 
 /// Os golpes que `text` aponta: `habilidade:palavras do nome`, separados por vírgula.
-fn pointed<'a>(moves: &'a [Move], text: &'a str) -> impl Iterator<Item = &'a Move> {
+pub(crate) fn pointed<'a>(moves: &'a [Move], text: &'a str) -> impl Iterator<Item = &'a Move> {
     moves.iter().filter(move |m| {
-        text.split(',').filter_map(|t| t.trim().split_once(':')).any(|(g, w)| crate::routes::group(g) == Some(m.group) && w.split_whitespace().all(|w| fold(&m.name).contains(w)))
+        text.split(',').filter_map(|t| t.trim().split_once(':')).any(|(g, w)| crate::routes::group(g) == Some(m.group) && {
+            // `!palavra` tira os golpes que a têm no nome.
+            w.split_whitespace().all(|w| w.strip_prefix('!').map_or_else(|| fold(&m.name).contains(w), |w| !fold(&m.name).contains(w)))
+        })
     })
 }
 
@@ -539,6 +567,8 @@ fn pointed<'a>(moves: &'a [Move], text: &'a str) -> impl Iterator<Item = &'a Mov
 type Extra = (u32, &'static str, usize, Zone, &'static str, fn(&mut Effect));
 
 const EXTRA: &[Extra] = &[
+    // Ímpeto Ardente dura 4 s e quase todo golpe dela o renova.
+    (1208, "resistencia a interrupcoes e atq de galbrena", 1, Zone::Atk, "", |_| ()),
     (1208, "aumenta o multiplicador de dano em 85%", 0, Zone::Mult, "h:execucao, h:veredicto, h:infernal, h:flagelo > r:", |_| ()),
     // 40 pontos de Recaída, o máximo: já é o teto da frase.
     (1208, "cada ponto de recaida aumenta", 1, Zone::Bonus, "h:execucao, h:veredicto, h:infernal, h:flagelo, h:devastacao > r:", |_| ()),
@@ -566,10 +596,7 @@ const EXTRA: &[Extra] = &[
     (1213, "no modo ressonante: rompimento de sintonia de anna, apos o ressonante com banhado", 3, Zone::Boost, "", |e| bloodied(e, 1)),
     (1409, "amplifica o dano em 20% para cada acumulo", 0, Zone::Amp, "r:lamina", |e| e.max = 5),
     (1509, "bonus de ruptura de sintonia de todos os ressonantes", 1, Zone::Boost, "", shared),
-    (1304, "habilidade intro halo de loong", 0, Zone::Mult, "i:", |_| ()),
-    (1501, "ecos ressonantes e aumentado", 0, Zone::Bonus, "h:ecos", |_| ()),
     (1603, "cada broto carmesim aumenta", 1, Zone::Mult, "a:, e: > h:efemero", |_| ()),
-    (1312, "os multiplicadores de dano de atq basico: dossel aberto", 1, Zone::Mult, "a:aberto, a:trovao > e:corta-fendas", |_| ()),
     // "Cada 1000 pontos de HP Máx. concedem 36 pontos de ATQ, até 1800."
     (1212, "concedem 36 pontos de atq", 1, Zone::AtkFlat, "", |e| e.scale = Some(Scale { from: Zone::Hp, over: 0.0, per: 1.0, gain: e.value(1), cap: figures(&e.text)[2] })),
     // 50 acúmulos de 0,05% por 1000 de HP, cada um até 2,5%.
@@ -583,7 +610,7 @@ const EXTRA: &[Extra] = &[
 ];
 
 /// O endereço e os golpes de `alvos > gatilhos`.
-fn aim(e: &mut Effect, moves: &[Move], of: &str) {
+pub(crate) fn aim(e: &mut Effect, moves: &[Move], of: &str) {
     let (of, by) = of.split_once('>').unwrap_or((of, ""));
     let keys = |t: &str| pointed(moves, t).map(|m| m.key.clone()).collect::<Vec<_>>();
     e.moves = keys(of);
@@ -668,6 +695,7 @@ pub fn resonator(d: &ResonatorDetail, buffs: &mut Vec<Buff>, moves: &[Move]) {
         }
     }
     extras(d, buffs, moves);
+    crate::chains::resonator(d, buffs, moves);
 }
 
 /// Os ajustes que não acharam a frase ou o golpe deles, para conferir as tabelas com a biblioteca de
@@ -678,7 +706,7 @@ pub fn loose(d: &ResonatorDetail, buffs: &[Buff], moves: &[Move]) -> Vec<String>
     let mut said = d.skills.iter().flat_map(|s| crate::text::sentences(&clean(&s.description))).map(|x| fold(&x)).collect::<Vec<_>>();
     said.sort();
     let extras = EXTRA.iter().filter(|x| x.0 == d.id).filter(|x| !said.iter().any(|s| s.contains(x.1)) || !aimed(x.4)).map(|x| format!("mais \"{}\" {}", x.1, x.4));
-    fixes.chain(extras).collect()
+    fixes.chain(extras).chain(crate::chains::loose(d, buffs, moves)).collect()
 }
 
 /// Modos que a ficha não chama de "Modo Ressonante".

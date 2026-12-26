@@ -24,6 +24,8 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ### Corrigido
 - **Oficina, bônus lidos errado ou deixados de fora:** o texto de armas, sonatas, habilidades e cadeias foi revisto, e a conta chega mais perto da planilha da comunidade.
+- **Oficina, as constelações rendiam pouco:** muitas não entravam na conta ou caíam no golpe errado. Do S1 ao S6, o ganho agora chega perto do que a planilha mostra.
+- **Oficina, bônus contados duas vezes:** Suoming, Jinhsi, Rover, Qingxiao, Lily e a Outro da Aemeath tinham um bônus em dobro, mesmo sem constelação.
 - **Oficina, dano de quem está sem colegas:** a conta dava a uma pessoa sozinha bônus que só existem na troca de personagem.
 - **Oficina, a arte em coluna alta:** a personagem aparece inteira, em vez de uma tira ampliada.
 - **Fonte que falhou agora aparece:** antes, se uma fonte inteira não respondia, a tela não dizia nada.

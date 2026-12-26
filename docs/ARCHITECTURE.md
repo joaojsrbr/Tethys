@@ -122,7 +122,7 @@ A única exceção são quatro emblemas de facção (`crates/tethys-app/assets/e
 ## `tethys-calc`
 A conta de dano. Não lê arquivo, não faz rede e não desenha: recebe as fichas da biblioteca e devolve números.
 - `formula.rs`: atributo e golpe como o cliente do jogo calcula, inclusive onde ele arredonda e onde usa precisão simples. Porcentagem é inteiro em décimos de milésimo.
-- `effect.rs`: lê os bônus nos textos do jogo (parcela, elemento, gatilho, quem recebe, acúmulos). O que a frase não deixa claro fica desligado, e a tela mostra a frase. `rules.rs` diz só a **estrutura** dos textos que a leitura comum não separa; o valor continua vindo da fonte.
+- `effect.rs`: lê os bônus nos textos do jogo (parcela, elemento, gatilho, quem recebe, acúmulos). O que a frase não deixa claro fica desligado, e a tela mostra a frase. `rules.rs` diz só a **estrutura** dos textos que a leitura comum não separa; o valor continua vindo da fonte. `chains.rs` faz o mesmo com as constelações.
 - `routes.rs`: a sequência escrita de cada Resonator, por modo. O teste avisa quando a ficha muda o nome de um golpe.
 - `negative.rs`: o dano próprio dos efeitos negativos, por acúmulo.
 - `kit.rs`: golpes, atributos e bônus de cada personagem, arma, eco e sonata. Junta o texto da ficha com a tabela de danos.
