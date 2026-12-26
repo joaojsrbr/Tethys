@@ -15,18 +15,18 @@ use tethys_calc::kit::zone_of_key;
 use tethys_calc::run::{Delta, Extra, Run};
 
 /// Uma linha da ficha: a chave do atributo nos ecos diz tudo dela.
-struct Line {
+pub(super) struct Line {
     /// Chave que o jogo usa para este atributo num eco.
-    key: String,
+    pub key: String,
     /// Onde cai o que a pessoa digita.
-    zone: Zone,
-    element: Option<u32>,
-    kinds: Kinds,
+    pub zone: Zone,
+    pub element: Option<u32>,
+    pub kinds: Kinds,
     /// Fora de luta, sem o que foi posto à mão.
-    sheet: f64,
+    pub sheet: f64,
 }
 
-fn lines(run: &Run, who: usize) -> Vec<Line> {
+pub(super) fn lines(run: &Run, who: usize) -> Vec<Line> {
     let s = run.sheet(who);
     let el = run.kits[who].element;
     let bonus = |e: Option<u32>, k: Kinds| s.bonus.iter().filter(|x| x.0 == e && x.1 == k).map(|x| x.2).sum::<i64>() as f64 / 100.0;
@@ -69,7 +69,7 @@ fn in_fight(run: &Run, who: usize, l: &Line) -> Option<(f64, String)> {
     run.shots.iter().filter(|s| s.owner == who).filter_map(|s| Some((read(s)?, s))).max_by(|a, b| a.0.total_cmp(&b.0)).map(|(v, s)| (v, s.name.clone()))
 }
 
-fn slot_of(key: &str) -> u32 {
+pub(super) fn slot_of(key: &str) -> u32 {
     FROM_SHEET + key.trim_end_matches('%').parse::<u32>().unwrap_or(0)
 }
 

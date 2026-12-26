@@ -7,6 +7,7 @@
 //!   golpes com a conta aberta, rotação, atributos e bônus.
 //! - **Escolher** arma, eco ou pessoa troca só o lado direito (`calc/pick.rs`), com o quanto cada
 //!   opção rende.
+//! - **Vitrine** (`calc/vitrine.rs`): a mesma build como um cartão, em imagem ou GIF.
 //!
 //! A conta é do `tethys-calc`; a ponte entre ela e o que a pessoa guardou é [`model`]. Times ficam em
 //! `teams` e builds em `builds`, no `conta.db`.
@@ -26,6 +27,7 @@ mod pick;
 mod rotation;
 mod stats;
 mod team;
+mod vitrine;
 
 use super::teams::{SavedTeam, TeamsState, SLOTS};
 use super::*;
@@ -54,6 +56,8 @@ const WIDE: f32 = 940.0;
 enum Page {
     #[default]
     Team,
+    /// O cartão da build aberta.
+    Show,
     Owned,
     When,
     New,
@@ -128,6 +132,7 @@ pub struct CalcState {
     /// A rotação à vista. `None` = a que se repete, que é a última.
     lap: Option<usize>,
     pending_weapon: Option<u32>,
+    vitrine: vitrine::Vitrine,
     glance: glance::Cache,
 }
 
@@ -408,7 +413,9 @@ impl CalcState {
             self.sheet = None;
             self.crew.query.clear();
         }
-        self.page = Page::Team;
+        if self.page != Page::Show {
+            self.page = Page::Team;
+        }
     }
 }
 
@@ -449,7 +456,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState) {
     }
     let roster = roster::get(&ctx, cx.store, cx.entered);
     let now = ui.input(|i| i.time);
-    if st.crew.teams.is_empty() && st.page == Page::Team {
+    if st.crew.teams.is_empty() && matches!(st.page, Page::Team | Page::Show) {
         st.page = Page::New;
     }
     st.crew.sel = st.crew.sel.min(st.crew.teams.len().saturating_sub(1));
@@ -465,7 +472,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState) {
     ui.scope_builder(egui::UiBuilder::new().max_rect(body).scope_id(Id::unique("calc_body")), |ui| {
         ui.shrink_clip_rect(body);
         match st.page {
-            Page::Team => team_page(ui, cx, st, &lib, &roster, now),
+            Page::Team | Page::Show => team_page(ui, cx, st, &lib, &roster, now),
             page => {
                 egui::ScrollArea::vertical().id_salt(("calc_page", page as u8)).auto_shrink([false, false]).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
                     page_frame(ui).show(ui, |ui| {
@@ -517,11 +524,11 @@ fn keyboard(ctx: &egui::Context, st: &mut CalcState, now: f64) {
             if let Some(s) = &mut st.sheet {
                 s.q.clear();
             }
-        } else if st.sheet.take().is_none() && st.play.take().is_none() && st.edit.take().is_none() && st.page != Page::Team && !st.crew.teams.is_empty() {
+        } else if !(st.page == Page::Show && st.vitrine.cancel()) && st.sheet.take().is_none() && st.play.take().is_none() && st.edit.take().is_none() && st.page != Page::Team && !st.crew.teams.is_empty() {
             st.go(Page::Team, now);
         }
     }
-    if st.page == Page::Team && st.sheet.is_none() && ctx.memory(|m| m.focused().is_none()) {
+    if matches!(st.page, Page::Team | Page::Show) && st.sheet.is_none() && !st.vitrine.busy() && ctx.memory(|m| m.focused().is_none()) {
         let step = ctx.input(|i| i.key_pressed(Key::ArrowDown) as i32 - i.key_pressed(Key::ArrowUp) as i32);
         if step != 0 && st.crew.teams.get(st.crew.sel).is_some_and(|t| t.slot(st.crew.slot).is_some()) {
             crate::motion::keyboard_on(ctx);
@@ -529,7 +536,11 @@ fn keyboard(ctx: &egui::Context, st: &mut CalcState, now: f64) {
             st.select(st.crew.sel, slot);
         }
         if ctx.input(|i| i.key_pressed(Key::Space)) {
-            toggle_play(st, now);
+            if st.page == Page::Show {
+                st.vitrine.toggle_play(ctx);
+            } else {
+                toggle_play(st, now);
+            }
         }
     }
 }
@@ -559,13 +570,30 @@ fn top_bar(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState, lib: &Library, r
     };
     let mut c = row(ui, a, "title", false);
     c.spacing_mut().item_spacing.x = S3;
-    c.label(theme::title("Oficina", FS_READOUT));
+    // No celular a linha não cabe tudo: a barra do app já diz em que tela se está.
+    if bar.width() >= 480.0 {
+        c.label(theme::title("Oficina", FS_READOUT));
+    }
+    let has = !st.crew.teams.is_empty();
+    let busy = st.vitrine.busy();
+    if has {
+        let sel = match st.page {
+            Page::Team => Some(0),
+            Page::Show => Some(1),
+            _ => None,
+        };
+        let off = busy.then_some("Gravando");
+        if let Some(i) = choice(&mut c, &Choice { id: "calc_page", labels: &["Montar", "Vitrine"], sel, height: 34.0, off, ..Default::default() }) {
+            st.go(if i == 0 { Page::Team } else { Page::Show }, now);
+        }
+    }
     let title_right = c.min_rect().right();
 
     let mut c = row(ui, a, "tools", true);
     c.spacing_mut().item_spacing.x = S1;
-    let has = !st.crew.teams.is_empty();
-    if st.page != Page::Team && has {
+    if st.page == Page::Show {
+        people(&mut c, cx, st, lib, two_rows);
+    } else if st.page != Page::Team && has {
         if pill_small(&mut c, &with_icon(theme::icon::X, if st.page == Page::New { "Voltar ao time" } else { "Fechar" }), Btn::Ghost, true).clicked() {
             st.go(Page::Team, now);
         }
@@ -596,11 +624,11 @@ fn top_bar(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState, lib: &Library, r
             ui.spacing_mut().item_spacing.x = S1;
             for i in 0..st.crew.teams.len() {
                 let star = st.crew.teams.len() > 1 && st.crew.star() == Some(i);
-                if team_tab(ui, cx, lib, &st.crew.teams[i], st.page != Page::New && i == st.crew.sel, star).clicked() {
+                if team_tab(ui, cx, lib, &st.crew.teams[i], st.page != Page::New && i == st.crew.sel, star).clicked() && !busy {
                     go = Some(i);
                 }
             }
-            if icon_btn(ui, theme::icon::PLUS, "Outro time", None, true).clicked() {
+            if icon_btn(ui, theme::icon::PLUS, "Outro time", None, !busy).clicked() {
                 st.go(Page::New, now);
             }
         });
@@ -609,6 +637,40 @@ fn top_bar(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState, lib: &Library, r
         let slot = if i == st.crew.sel { st.crew.slot } else { 0 };
         st.select(i, slot);
         st.play = None;
+    }
+}
+
+/// Na Vitrine: de quem é o cartão. No cartão do time estão todas, e clicar leva ao de uma só.
+fn people(ui: &mut egui::Ui, cx: &Ctx, st: &mut CalcState, lib: &Library, narrow: bool) {
+    let t = st.crew.teams[st.crew.sel].clone();
+    let team = st.vitrine.is_team(narrow);
+    let mut go = None;
+    // A linha corre da direita para a esquerda.
+    for slot in (0..SLOTS).rev() {
+        let Some(r) = t.slot(slot).and_then(|id| lib.resonator(id)) else { continue };
+        let name = loc(&r.name);
+        let on = team || slot == st.crew.slot;
+        let g = ui.painter().layout_no_wrap(name.to_owned(), if on { bits::bold(FS_CONTROL) } else { bits::sans(FS_CONTROL) }, Color32::PLACEHOLDER);
+        let size = if narrow { Vec2::splat(44.0) } else { vec2(5.0 + 26.0 + 8.0 + g.size().x + 11.0, 36.0) };
+        let live = !st.vitrine.busy();
+        let (rect, resp) = ui.allocate_exact_size(size, if live { Sense::click() } else { Sense::hover() });
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, live, on, format!("Cartão de {name}")));
+        let hov = bits::wash(ui, &resp, rect, on);
+        let c = if narrow { rect.center() } else { pos2(rect.left() + 5.0 + 13.0, rect.center().y) };
+        avatar(ui, cx.store, Rect::from_center_size(c, Vec2::splat(26.0)), r.icon.as_deref(), with_alpha(element_color(&element_key(lib, r)), if on { 1.0 } else { 0.4 + 0.4 * hov }));
+        if !narrow {
+            ui.painter().galley(pos2(rect.left() + 39.0, rect.center().y - g.size().y / 2.0), g, if on { STAR } else { mix(MUTED, STAR, hov) });
+        }
+        if resp.clicked() {
+            go = Some(slot);
+        }
+        if narrow {
+            action_tip(resp, name, None);
+        }
+    }
+    if let Some(slot) = go {
+        st.select(st.crew.sel, slot);
+        st.vitrine.person(narrow);
     }
 }
 
@@ -831,7 +893,11 @@ fn team_page(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState, lib: &Library,
 
     let before = people.clone();
     let mut w = Work { lib, es, roster, lab: &mut lab, people, foe: st.foe, report, focus, best, slot, ranks, now, reduced: theme::reduced(&ctx), playing, lap };
-    layout(ui, cx, st, &mut w);
+    if st.page == Page::Show {
+        vitrine::show(ui, cx, st, &mut w);
+    } else {
+        layout(ui, cx, st, &mut w);
+    }
 
     st.foe = w.foe;
     let people = std::mem::take(&mut w.people);

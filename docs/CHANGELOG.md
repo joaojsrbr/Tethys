@@ -7,6 +7,7 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Adicionado
+- **Vitrine na Oficina:** o time ou a pessoa aberta vira um cartão para compartilhar, em quatro formatos (Deitado, Em pé, Quadrado e Trio). Dá para escolher o que aparece, enquadrar a cena, salvar ou copiar a imagem e salvar um GIF da cena animada.
 - **Oficina no topo do menu, com o seu time principal:** os três retratos, a parte do dano de cada um e o dano por rotação ficam à vista em qualquer tela. Clique num retrato para abrir a build. A estrela na Oficina escolhe qual time é o principal.
 - **Pôr no time sem sair da tela:** o botão está no card de Resonators e na ficha. O retrato vai até a vaga e o dano conta até o número novo. Com o time cheio, você escolhe quem sai, e dá para desfazer.
 - **Resonators, dois filtros:** "No time" e "Combinam com" quem é o principal, pelos guias da Kuro.

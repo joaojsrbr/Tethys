@@ -475,6 +475,26 @@ pub fn content_bounds(ctx: &Context, uri: &str) -> Option<Rect> {
     shared(ctx)?.bounds.lock().unwrap().get(p.sha).copied()
 }
 
+/// A imagem já está na resolução certa para `size` e inteira à vista? Quem vai gravar um arquivo espera por
+/// isto. Imagem que falhou ou não existe conta como pronta: não há o que esperar.
+pub fn settled(ctx: &Context, uri: &str, size: Vec2, fit: Fit) -> bool {
+    if base(uri) == MISSING {
+        return true;
+    }
+    let trim = if fit == Fit::Trim { content_bounds(ctx, uri) } else { None };
+    let want = sized(ctx, uri, trim.map_or(size, |b| size / b.size().max(Vec2::splat(0.01))), fit);
+    match ctx.try_load_texture(&want, TextureOptions::LINEAR, SizeHint::default()) {
+        Ok(TexturePoll::Pending { .. }) => false,
+        Ok(TexturePoll::Ready { .. }) => {
+            let now = ctx.input(|i| i.time);
+            // Recém-chegada, a caixa do conteúdo pode ter mudado o tamanho pedido.
+            let same = fit != Fit::Trim || trim.is_some();
+            same && shared(ctx).is_none_or(|s| s.shown.lock().unwrap().get(base(uri)).is_none_or(|t0| now - t0 >= FADE_IN))
+        }
+        Err(_) => true,
+    }
+}
+
 /// Texturas sem uso há tanto tempo (s) saem da memória de vídeo (ex.: faixas intermediárias
 /// de um hero que encolheu, cards que saíram da tela há muito).
 const IDLE_EVICT: f64 = 30.0;

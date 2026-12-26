@@ -142,11 +142,43 @@ pub fn dashed_circle(p: &egui::Painter, c: Pos2, r: f32, stroke: Stroke) {
 
 /// Segmentado com o marcador deslizando entre as opções; devolve o índice escolhido.
 pub fn segmented(ui: &mut egui::Ui, id: &str, labels: &[&str], sel: usize) -> Option<usize> {
-    let font = FontId::proportional(FS_CONTROL);
-    let ws: Vec<f32> = labels.iter().map(|l| ui.painter().layout_no_wrap((*l).to_owned(), font.clone(), TEXT).size().x + 28.0).collect();
-    let (rect, _) = ui.allocate_exact_size(vec2(ws.iter().sum::<f32>() + 6.0, 36.0), Sense::hover());
-    let p = ui.painter();
-    p.rect(rect, 18.0, with_alpha(BASE, 0.6), Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
+    choice(ui, &Choice { id, labels, sel: Some(sel), ..Default::default() })
+}
+
+/// Um segmentado sob medida.
+pub struct Choice<'a> {
+    pub id: &'a str,
+    pub labels: &'a [&'a str],
+    /// `None` = nenhuma das opções descreve o que está em uso.
+    pub sel: Option<usize>,
+    /// Largura a dividir entre as opções. `None` = cada uma do tamanho do texto.
+    pub width: Option<f32>,
+    pub height: f32,
+    pub size: f32,
+    /// Por que não dá para escolher agora.
+    pub off: Option<&'a str>,
+}
+
+impl Default for Choice<'_> {
+    fn default() -> Self {
+        Choice { id: "", labels: &[], sel: None, width: None, height: 36.0, size: FS_CONTROL, off: None }
+    }
+}
+
+/// [`segmented`] com medida própria, sem escolha ou desligado. Em foco, ← e → escolhem a opção vizinha.
+pub fn choice(ui: &mut egui::Ui, c: &Choice) -> Option<usize> {
+    let font = FontId::proportional(c.size);
+    let n = c.labels.len();
+    let pad = c.size * 1.08;
+    let mut ws: Vec<f32> = c.labels.iter().map(|l| ui.painter().layout_no_wrap((*l).to_owned(), font.clone(), TEXT).size().x + 2.0 * pad).collect();
+    if let Some(w) = c.width {
+        let more = (w - 6.0 - ws.iter().sum::<f32>()) / n as f32;
+        ws.iter_mut().for_each(|x| *x += more);
+    }
+    let (rect, _) = ui.allocate_exact_size(vec2(ws.iter().sum::<f32>() + 6.0, c.height), Sense::hover());
+    let a = if c.off.is_some() { 0.4 } else { 1.0 };
+    let round = c.height / 2.0;
+    ui.painter().rect(rect, round, with_alpha(BASE, 0.6), Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
     let xs: Vec<f32> = ws
         .iter()
         .scan(rect.left() + 3.0, |x, w| {
@@ -155,37 +187,62 @@ pub fn segmented(ui: &mut egui::Ui, id: &str, labels: &[&str], sel: usize) -> Op
             Some(at)
         })
         .collect();
-    let k = ui.ctx().animate_value_with_time(egui::Id::unique(("teams_seg", id)), sel as f32, crate::motion::SETTLE);
-    let i0 = (k.floor() as usize).min(labels.len() - 1);
-    let i1 = (i0 + 1).min(labels.len() - 1);
+    let key = egui::Id::unique(("teams_seg", c.id));
+    // Sem escolha o marcador some onde estava, e volta já no lugar novo.
+    let shown = ui.ctx().animate_bool_with_time(key.with("on"), c.sel.is_some(), crate::motion::QUICK);
+    let last = ui.ctx().data(|d| d.get_temp::<usize>(key.with("last"))).unwrap_or(0).min(n - 1);
+    let sel = c.sel.unwrap_or(last);
+    ui.ctx().data_mut(|d| d.insert_temp(key.with("last"), sel));
+    let k = ui.ctx().animate_value_with_time(key, sel as f32, if shown < 0.5 { 0.0 } else { crate::motion::SETTLE });
+    let i0 = (k.floor() as usize).min(n - 1);
+    let i1 = (i0 + 1).min(n - 1);
     let f = k - i0 as f32;
     let mx = egui::lerp(xs[i0]..=xs[i1], f);
     let mw = egui::lerp(ws[i0]..=ws[i1], f);
-    ui.painter().rect_filled(Rect::from_min_size(pos2(mx, rect.top() + 3.0), vec2(mw, rect.height() - 6.0)), 15.0, ACTIVE);
+    ui.painter().rect_filled(Rect::from_min_size(pos2(mx, rect.top() + 3.0), vec2(mw, rect.height() - 6.0)), round - 3.0, with_alpha(ACTIVE, shown * a));
     let mut out = None;
-    for (i, l) in labels.iter().enumerate() {
+    for (i, l) in c.labels.iter().enumerate() {
         let r = Rect::from_min_size(pos2(xs[i], rect.top()), vec2(ws[i], rect.height()));
-        let resp = ui.interact(r, egui::Id::unique(("teams_seg_btn", id, i)), Sense::click());
-        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, i == sel, *l));
-        let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
-        let on = (1.0 - (k - i as f32).abs()).clamp(0.0, 1.0);
-        ui.painter().text(r.center(), Align2::CENTER_CENTER, *l, font.clone(), mix(mix(MUTED, TEXT, hov), STAR, on));
-        crate::motion::focus_ring(ui, &resp, r.shrink2(vec2(2.0, 4.0)), 13);
-        if resp.clicked() && i != sel {
+        let on = c.sel == Some(i);
+        let id = |i: usize| egui::Id::unique(("teams_seg_btn", c.id, i));
+        let resp = ui.interact(r, id(i), if c.off.is_some() { Sense::hover() } else { Sense::click() });
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, c.off.is_none(), on, *l));
+        let hov = ui.ctx().animate_bool_with_time(resp.id, c.off.is_none() && resp.hovered(), crate::motion::QUICK);
+        let lit = (1.0 - (k - i as f32).abs()).clamp(0.0, 1.0) * shown;
+        ui.painter().text(r.center(), Align2::CENTER_CENTER, *l, font.clone(), with_alpha(mix(mix(MUTED, TEXT, hov), STAR, lit), a));
+        crate::motion::focus_ring(ui, &resp, r.shrink2(vec2(2.0, 4.0)), (round - 5.0) as u8);
+        if resp.clicked() && !on {
             out = Some(i);
+        }
+        if resp.has_focus() {
+            let filter = egui::EventFilter { horizontal_arrows: true, ..Default::default() };
+            ui.memory_mut(|m| m.set_focus_lock_filter(resp.id, filter));
+            let step = ui.input(|i| i.key_pressed(egui::Key::ArrowRight) as usize + (n - 1) * i.key_pressed(egui::Key::ArrowLeft) as usize) % n;
+            if step > 0 {
+                let to = (i + step) % n;
+                ui.memory_mut(|m| m.request_focus(id(to)));
+                out = Some(to);
+            }
+        }
+        if let Some(why) = c.off {
+            super::action_tip(resp, why, None);
         }
     }
     out
+}
+
+/// O desenho do interruptor em `r`, com `k` de 0 (desligado) a 1.
+pub fn paint_switch(p: &egui::Painter, r: Rect, k: f32, a: f32) {
+    let round = r.height() / 2.0;
+    p.rect(r, round, with_alpha(mix(CONTROL, STAR, k), a), Stroke::new(1.0, LINE_STRONG), egui::StrokeKind::Inside);
+    p.circle_filled(pos2(egui::lerp((r.left() + round)..=(r.right() - round), k), r.center().y), round - 3.0, with_alpha(mix(MUTED, ON_SKY, k), a));
 }
 
 /// O interruptor; devolve true se mudou.
 pub fn switch(ui: &mut egui::Ui, on: &mut bool) -> bool {
     let (r, resp) = ui.allocate_exact_size(vec2(38.0, 22.0), Sense::click());
     let k = ui.ctx().animate_bool_with_time(resp.id, *on, 0.15);
-    let a = if ui.is_enabled() { 1.0 } else { 0.4 };
-    let p = ui.painter();
-    p.rect(r, 11.0, with_alpha(mix(CONTROL, STAR, k), a), Stroke::new(1.0, LINE_STRONG), egui::StrokeKind::Inside);
-    p.circle_filled(pos2(egui::lerp((r.left() + 11.0)..=(r.right() - 11.0), k), r.center().y), 8.0, with_alpha(mix(MUTED, ON_SKY, k), a));
+    paint_switch(ui.painter(), r, k, if ui.is_enabled() { 1.0 } else { 0.4 });
     crate::motion::focus_ring(ui, &resp, r, 11);
     if resp.clicked() {
         *on = !*on;
