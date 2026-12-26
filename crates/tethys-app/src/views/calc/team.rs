@@ -156,9 +156,11 @@ fn shut(ui: &egui::Ui, cx: &Ctx, w: &Work, i: usize, r: Rect, res: &Resonator, t
     let mut c = pos2(x + 9.0, r.bottom() - 18.0);
     let mut dot = |icon: Option<&str>, back: Color32| {
         let q = Rect::from_center_size(c, Vec2::splat(20.0));
-        ui.painter().circle_filled(c, 10.5, back);
-        if let Some(i) = icon {
-            paint_object(ui, &cx.store.asset_uri(i), q.shrink(1.0), Color32::WHITE);
+        match icon {
+            Some(i) => bits::medal(ui, cx.store, i, q, back, Color32::WHITE),
+            None => {
+                ui.painter().circle_filled(c, 10.0, back);
+            }
         }
         c.x += 24.0;
     };
@@ -427,12 +429,12 @@ fn weapon(ui: &mut egui::Ui, cx: &Ctx, st: &mut CalcState, w: &mut Work, res: &R
     match wp {
         Some(x) => bits::weapon_art(ui, cx.store, x, art),
         None => {
-            dashed_rect(ui.painter(), art, Stroke::new(1.0, LINE_STRONG));
+            dashed_circle(ui.painter(), art.center(), art.width() / 2.0 - 0.5, Stroke::new(1.0, LINE_STRONG));
             theme::paint_icon(ui.painter(), art.center(), theme::icon::PLUS, 16.0, MUTED);
         }
     }
-    ui.painter().rect_stroke(art, R_CONTROL, Stroke::new(1.0, with_alpha(STAR, 0.6 * hov)), egui::StrokeKind::Inside);
-    crate::motion::focus_ring(ui, &resp, art, R_CONTROL);
+    ui.painter().circle_stroke(art.center(), art.width() / 2.0, Stroke::new(1.0, with_alpha(STAR, 0.6 * hov)));
+    crate::motion::focus_ring(ui, &resp, art, (art.width() / 2.0) as u8);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Trocar a arma"));
     let mut open = resp.clicked();
     let passive = kit.as_ref().and_then(|_| cx.store.weapon_detail(wp?.id)).and_then(|d| d.passive.clone()).map(|t| unfilled_params(&t).0).unwrap_or_default();

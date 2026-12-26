@@ -17,6 +17,7 @@ mod buffs;
 mod check;
 pub mod draft;
 mod echoes;
+mod glance;
 mod measured;
 mod meter;
 pub mod model;
@@ -127,6 +128,7 @@ pub struct CalcState {
     /// A rotação à vista. `None` = a que se repete, que é a última.
     lap: Option<usize>,
     pending_weapon: Option<u32>,
+    glance: glance::Cache,
 }
 
 /// Tudo o que os painéis leem e mudam num quadro.
@@ -570,6 +572,7 @@ fn top_bar(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState, lib: &Library, r
     } else {
         if st.page == Page::Team && has {
             team_menu(&mut c, cx, st, lib, roster);
+            star_btn(&mut c, st);
         }
         if icon_btn(&mut c, theme::icon::CLOCK, "Quando cada time fecha, pela agenda de banners", None, has).clicked() {
             st.go(Page::When, now);
@@ -592,7 +595,8 @@ fn top_bar(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState, lib: &Library, r
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = S1;
             for i in 0..st.crew.teams.len() {
-                if team_tab(ui, cx, lib, &st.crew.teams[i], st.page != Page::New && i == st.crew.sel).clicked() {
+                let star = st.crew.teams.len() > 1 && st.crew.star() == Some(i);
+                if team_tab(ui, cx, lib, &st.crew.teams[i], st.page != Page::New && i == st.crew.sel, star).clicked() {
                     go = Some(i);
                 }
             }
@@ -608,8 +612,22 @@ fn top_bar(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState, lib: &Library, r
     }
 }
 
-/// Um time guardado: os três rostos e, no aberto, o nome de quem comanda.
-fn team_tab(ui: &mut egui::Ui, cx: &Ctx, lib: &Library, t: &SavedTeam, on: bool) -> Response {
+/// Faz do time aberto o principal, o que o menu e as outras telas mostram.
+fn star_btn(ui: &mut egui::Ui, st: &mut CalcState) {
+    let sel = st.crew.sel;
+    let on = st.crew.star() == Some(sel);
+    let tip = if on { "Este é o time principal: o que aparece no menu e em Resonators" } else { "Tornar este o time principal" };
+    let resp = icon_btn(ui, theme::icon::STAR, tip, None, true);
+    if on {
+        theme::paint_icon(ui.painter(), resp.rect.center(), theme::icon::STAR, 14.0, SIGNAL);
+    }
+    if resp.clicked() && !on {
+        st.crew.set_star(sel);
+    }
+}
+
+/// Um time guardado: os três rostos e, no aberto, o nome de quem comanda. O principal leva a estrela.
+fn team_tab(ui: &mut egui::Ui, cx: &Ctx, lib: &Library, t: &SavedTeam, on: bool, star: bool) -> Response {
     let who: Vec<&Resonator> = t.members().filter_map(|id| lib.resonator(id)).collect();
     let name = who.first().map_or("Time vazio", |r| loc(&r.name));
     // O último rosto termina em 20 + 17·(n − 1) + 12.
@@ -630,12 +648,18 @@ fn team_tab(ui: &mut egui::Ui, cx: &Ctx, lib: &Library, t: &SavedTeam, on: bool)
     if who.is_empty() {
         ui.painter().circle_stroke(pos2(rect.left() + 20.0, rect.center().y), 11.0, Stroke::new(1.0, LINE_STRONG));
     }
+    if star {
+        let c = pos2(rect.left() + 11.0, rect.top() + 9.0);
+        ui.painter().circle_filled(c, 7.0, if on { ACTIVE } else { BASE });
+        theme::paint_icon(ui.painter(), c, theme::icon::STAR, 10.0, SIGNAL);
+    }
     if k > 0.01 {
         let p = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
         p.galley(pos2(rect.left() + faces + 8.0, rect.center().y - g.size().y / 2.0), g, with_alpha(STAR, k));
     }
     let all = who.iter().map(|r| loc(&r.name)).collect::<Vec<_>>().join(", ");
-    action_tip(resp, if all.is_empty() { "Time vazio" } else { &all }, None)
+    let all = if all.is_empty() { "Time vazio".to_owned() } else { all };
+    action_tip(resp, &if star { format!("Time principal: {all}") } else { all }, None)
 }
 
 /// O que se faz com o time inteiro.
@@ -685,6 +709,7 @@ fn team_menu(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState, lib: &Library,
         if item(ui, theme::icon::COPY, "Duplicar o time", "Para comparar outra ideia", !members.is_empty()) {
             let mut x = t.clone();
             x.loose = false;
+            x.star = false;
             st.crew.teams.insert(sel + 1, x);
             st.crew.sel = sel + 1;
         }
@@ -699,7 +724,7 @@ fn team_menu(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState, lib: &Library,
 }
 
 /// Linha de menu com ícone, nome e o que ela faz.
-pub(super) fn menu_item(ui: &mut egui::Ui, glyph: &str, text: &str, sub: &str, on: bool) -> Response {
+pub fn menu_item(ui: &mut egui::Ui, glyph: &str, text: &str, sub: &str, on: bool) -> Response {
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), if sub.is_empty() { 34.0 } else { 46.0 }), if on { Sense::click() } else { Sense::hover() });
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, on, text));
     let hov = if on { bits::wash(ui, &resp, r, false) } else { 0.0 };
@@ -721,12 +746,7 @@ pub(super) fn menu_item(ui: &mut egui::Ui, glyph: &str, text: &str, sub: &str, o
 fn team_page(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState, lib: &Library, roster: &Roster, now: f64) {
     let ctx = ui.ctx().clone();
     let es = lib.echo_system.as_ref();
-    let mut lab = std::mem::take(&mut st.lab);
-    if lab.sync(&cx.store.data_dir, lib) {
-        st.report = None;
-        st.focus = None;
-        st.best = None;
-    }
+    let mut lab = st.take_lab(cx.store, lib);
     let t = st.crew.teams[st.crew.sel].clone();
 
     // A pessoa em cada vaga, com a build dela ou a do guia.

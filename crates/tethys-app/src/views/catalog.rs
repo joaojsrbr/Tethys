@@ -1,5 +1,6 @@
 //! Catálogo de Resonators: busca, filtros com contagem e grade de cards com a arte de corpo.
 
+use super::crew::Place;
 use super::*;
 use crate::app::{Action, Ctx, View};
 use serde::{Deserialize, Serialize};
@@ -25,6 +26,10 @@ pub struct CatalogState {
     pub only_favorites: bool,
     /// Só quem você tem (histórico de convocações, marcações e Rover).
     pub only_owned: bool,
+    /// Só quem está no time principal.
+    pub only_team: bool,
+    /// Só quem os guias do principal do time levam com ele.
+    pub only_match: bool,
     pub sort: Sort,
     pub descending: bool,
     pub selected: Option<u32>,
@@ -41,6 +46,8 @@ impl Default for CatalogState {
             rarities: BTreeSet::new(),
             only_favorites: false,
             only_owned: false,
+            only_team: false,
+            only_match: false,
             sort: Sort::Release,
             descending: true,
             selected: None,
@@ -51,7 +58,7 @@ impl Default for CatalogState {
 
 impl CatalogState {
     fn has_filters(&self) -> bool {
-        !self.query.is_empty() || !self.elements.is_empty() || !self.weapons.is_empty() || !self.rarities.is_empty() || self.only_favorites || self.only_owned
+        !self.query.is_empty() || !self.elements.is_empty() || !self.weapons.is_empty() || !self.rarities.is_empty() || self.only_favorites || self.only_owned || self.only_team || self.only_match
     }
     fn clear(&mut self) {
         self.query.clear();
@@ -60,6 +67,8 @@ impl CatalogState {
         self.rarities.clear();
         self.only_favorites = false;
         self.only_owned = false;
+        self.only_team = false;
+        self.only_match = false;
     }
 }
 
@@ -84,10 +93,19 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CatalogState) {
     if !knows {
         st.only_owned = false;
     }
+    // O time principal e quem os guias do principal dele levam junto.
+    let crew = super::crew::read(ui.ctx());
+    let lead = crew.lead.and_then(|id| lib.resonator(id));
+    let store = cx.store;
+    let pair = |id: u32| lead.and_then(|m| super::teams::presence(store, m.id, id)).map(|(n, of)| super::teams::pct(n, of));
+    let matches = lib.resonators.iter().filter(|r| pair(r.id).is_some()).count();
+    st.only_team &= crew.count() > 0;
+    st.only_match &= matches > 0;
     let base: Vec<&Resonator> = lib
         .resonators
         .iter()
         .filter(|r| matches_query(r) && (!st.only_favorites || cx.favorites.contains(&r.id)) && (!st.only_owned || ro.has(r.id)))
+        .filter(|r| (!st.only_team || crew.has(r.id)) && (!st.only_match || pair(r.id).is_some()))
         .collect();
     let pass = |r: &Resonator, skip: u8| {
         (skip == 0 || st.elements.is_empty() || st.elements.contains(&r.element_id))
@@ -124,7 +142,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CatalogState) {
 
     // ----- barra de ferramentas -----
     let mut hdr = ListHeader::begin(ui.ctx(), "resonators");
-    let active = st.elements.len() + st.weapons.len() + st.rarities.len() + st.only_favorites as usize + st.only_owned as usize;
+    let active = st.elements.len() + st.weapons.len() + st.rarities.len() + [st.only_favorites, st.only_owned, st.only_team, st.only_match].iter().filter(|x| **x).count();
     egui::Panel::top("catalog-toolbar")
         .frame(hdr.frame())
         .show(ui, |ui| {
@@ -178,6 +196,17 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CatalogState) {
                         st.only_owned = !st.only_owned;
                     }
                 }
+                if crew.count() > 0 && chip(ui, cx.store, st.only_team, None, None, "No time", Some(crew.count())).clicked() {
+                    st.only_team = !st.only_team;
+                }
+                if let Some(m) = lead.filter(|_| matches > 0) {
+                    let name = loc(&m.name);
+                    let resp = chip(ui, cx.store, st.only_match, None, None, &format!("Combinam com {name}"), Some(matches));
+                    let resp = super::rich_tip(resp, None, &format!("Combinam com {name}"), "Quem os guias da comunidade levam no time de quem carrega o seu time principal. O card diz em quantos guias.", None);
+                    if resp.clicked() {
+                        st.only_match = !st.only_match;
+                    }
+                }
             });
             });
         });
@@ -193,13 +222,15 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CatalogState) {
             hdr.end::<()>(ui, None);
             return;
         }
-        let own = Own { roster: &ro, knows };
+        let pairs = items.iter().filter(|_| st.only_match).filter_map(|r| Some((r.id, pair(r.id)?))).collect();
+        let own = Own { roster: &ro, knows, crew: &crew, pairs };
         grid(ui, cx, &lib, &items, st, hdr, card_w, &own, cons.as_deref().map(|c| c.as_slice()));
     });
 }
 
-fn open_menu(resp: &Response, cx: &mut Ctx, id: u32) {
+fn open_menu(resp: &Response, cx: &mut Ctx, id: u32, face: Rect) {
     resp.context_menu(|ui| {
+        super::crew::context(ui, cx.store, cx.actions, id, face);
         if ui.button("Abrir página").clicked() {
             cx.actions.push(Action::Go(View::Resonator(id)));
             ui.close();
@@ -220,6 +251,10 @@ pub struct Own<'a> {
     pub roster: &'a crate::roster::Roster,
     /// Há de onde saber (histórico ou marcação): sem isso nada fica apagado.
     pub knows: bool,
+    /// Quem está no time principal.
+    crew: &'a super::crew::Glance,
+    /// Em quantos por cento dos guias cada um combina, com o filtro ligado.
+    pairs: std::collections::HashMap<u32, u32>,
 }
 
 impl Own<'_> {
@@ -298,14 +333,30 @@ fn grid(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, items: &[&Resonator], st
                     // Vindo do Céu, o card acende quando a estrela dele pousa (e fica registrado para
                     // a volta).
                     let a = a * super::sky::handoff::card(ui.ctx(), r.id, rect, element_color(&super::element_key(lib, r)));
-                    let (hov, grow, rect) = crate::motion::card(ui, &resp, rect);
+                    // O ponteiro no botão do time ainda está no card.
+                    let mut over = resp.clone();
+                    if resp.contains_pointer() || super::crew::open(ui.ctx(), r.id, Place::Card) {
+                        over.flags.insert(egui::response::Flags::HOVERED);
+                    }
+                    let (hov, grow, rect) = crate::motion::card(ui, &over, rect);
                     let selected = st.selected == Some(r.id);
                     // Quem você não tem fica apagado e acende no hover (a grade continua inteira).
                     let has = own.has(r.id);
                     let a = if has == Some(false) { a * (0.38 + 0.62 * hov) } else { a };
                     let seq = if has == Some(true) { own.roster.sequence(r.id) } else { None };
-                    let mark = Mark { selected, fav: cx.favorites.contains(&r.id), seq };
+                    let mark = Mark { selected, fav: cx.favorites.contains(&r.id), seq, pair: own.pairs.get(&r.id).copied() };
                     crate::motion::with_opacity(ui, a, |ui| resonator_card(ui, cx.store, lib, r, rect, hov, grow, &mark));
+                    // Quem está no time leva o número dele; nos outros, o botão aparece com o ponteiro (no
+                    // toque, sempre, e só o ícone).
+                    let face = Rect::from_center_size(egui::pos2(rect.center().x, rect.top() + rect.height() * 0.32), Vec2::splat(rect.width() * 0.4));
+                    let (inside, touch) = (own.crew.has(r.id), theme::compact(ui.ctx()));
+                    let show = if inside || touch { a } else { a * hov };
+                    if show > 0.01 {
+                        let place = if touch && !inside { Place::Icon } else { Place::Card };
+                        let size = super::crew::size(ui.painter(), r.id, place);
+                        let at = egui::pos2(rect.left() + 10.0, rect.bottom() - 60.0 - size.y);
+                        super::crew::control(ui, cx.store, cx.actions, r.id, at, place, face, show);
+                    }
                     crate::motion::focus_ring(ui, &resp, rect, R_PANEL);
                     if resp.hovered() {
                         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -330,7 +381,7 @@ fn grid(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, items: &[&Resonator], st
                         (None, Some(note)) => super::rich_tip(resp, None, loc(&r.name), note, None),
                         (None, None) => resp,
                     };
-                    open_menu(&resp, cx, r.id);
+                    open_menu(&resp, cx, r.id, face);
                 }
             });
         }
@@ -348,6 +399,8 @@ struct Mark {
     selected: bool,
     fav: bool,
     seq: Option<u32>,
+    /// Em quantos por cento dos guias do principal do time esta pessoa aparece.
+    pair: Option<u32>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -424,6 +477,9 @@ fn resonator_card(ui: &mut egui::Ui, store: &Store, lib: &Library, r: &Resonator
     // Sequência pelo histórico: S6 na cor da raridade (completo), as outras em texto.
     if let Some(s) = mark.seq {
         badge(&format!("S{s}"), if s >= 6 { rc } else { STAR }, Some(right + 4.0));
+    }
+    if let Some(n) = mark.pair {
+        super::ui::badge(&cp, egui::pos2(rect.left() + 8.0, rect.top() + 34.0), &format!("em {n}% dos guias"), TEXT);
     }
     // Favorito: só a estrela do ícone (a palavra não cabia ao lado da raridade e da sequência).
     if fav {

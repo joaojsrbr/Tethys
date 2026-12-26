@@ -7,6 +7,9 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Adicionado
+- **Oficina no topo do menu, com o seu time principal:** os três retratos, a parte do dano de cada um e o dano por rotação ficam à vista em qualquer tela. Clique num retrato para abrir a build. A estrela na Oficina escolhe qual time é o principal.
+- **Pôr no time sem sair da tela:** o botão está no card de Resonators e na ficha. O retrato vai até a vaga e o dano conta até o número novo. Com o time cheio, você escolhe quem sai, e dá para desfazer.
+- **Resonators, dois filtros:** "No time" e "Combinam com" quem é o principal, pelos guias da Kuro.
 - **Oficina, a ordem do time sai pronta:** quem carrega o dano fica em cima, com o número 1, e a rotação corre do 3 para o 1: cura, dano de apoio e dano principal. As setas mudam a ordem.
 - **Oficina, a escolha do modo à vista:** quem tem dois modos (Hsin, Aemeath, Denia e outros) mostra os dois embaixo do nome. Sem escolher, vale o que combina com o time.
 - **Oficina, dano pelas fórmulas ou pela planilha:** um botão troca entre a conta com a sua build e o que a comunidade mediu com o mesmo time.
@@ -30,6 +33,7 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 - **Oficina, golpe que o time não permite:** uma Resposta de Sintonia sem ninguém que aplique o estado não conta dano, e a rotação diz o que falta.
 - **Oficina, bônus contados duas vezes:** Suoming, Jinhsi, Rover, Qingxiao, Lily e a Outro da Aemeath tinham um bônus em dobro, mesmo sem constelação.
 - **Oficina, dano de quem está sem colegas:** a conta dava a uma pessoa sozinha bônus que só existem na troca de personagem.
+- **Oficina, ecos e armas sem cara de quadrado:** as artes ficam em medalhas redondas, como os retratos.
 - **Oficina, a arte em coluna alta:** a personagem aparece inteira, em vez de uma tira ampliada.
 - **Fonte que falhou agora aparece:** antes, se uma fonte inteira não respondia, a tela não dizia nada.
 - **Tamanho no disco:** a tela contava só as imagens. Agora conta a pasta toda.

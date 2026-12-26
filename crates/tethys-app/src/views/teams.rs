@@ -42,6 +42,9 @@ pub struct SavedTeam {
     /// uma (ver [`ranks`]).
     #[serde(rename = "entrada", skip_serializing_if = "Option::is_none")]
     pub turn: Option<[u8; SLOTS]>,
+    /// O time principal: o que o resto do app mostra. Sem nenhum marcado, vale o primeiro.
+    #[serde(rename = "principal", skip_serializing_if = "std::ops::Not::not")]
+    pub star: bool,
     /// Só uma pessoa, aberta de outra tela para ver a build: vira time guardado com o primeiro colega.
     #[serde(skip)]
     pub loose: bool,
@@ -99,6 +102,14 @@ impl SavedTeam {
         if let Ok(t) = <[usize; SLOTS]>::try_from(o) {
             self.turn = Some(t.map(|x| x as u8));
         }
+    }
+    /// A vaga em que `id` está.
+    pub fn place(&self, id: u32) -> Option<usize> {
+        (0..SLOTS).find(|s| self.slot(*s) == Some(id))
+    }
+    /// A primeira vaga sem ninguém.
+    pub fn free(&self) -> Option<usize> {
+        (0..SLOTS).find(|s| self.slot(*s).is_none())
     }
     /// O mesmo trio, com o mesmo principal.
     pub fn same(&self, o: &SavedTeam) -> bool {
@@ -186,11 +197,47 @@ impl TeamsState {
 
     /// Abre a build de `id`: no time aberto, em outro time dela, ou sozinha.
     pub fn start_build(&mut self, id: u32) {
-        let place = |t: &SavedTeam| (0..SLOTS).find(|s| t.slot(*s) == Some(id));
+        let place = |t: &SavedTeam| t.place(id);
         let here = self.teams.get(self.sel).and_then(place).map(|s| (self.sel, s));
         let main = || self.teams.iter().position(|t| t.main == Some(id)).map(|i| (i, 0));
         let any = || self.teams.iter().enumerate().find_map(|(i, t)| Some((i, place(t)?)));
         (self.sel, self.slot) = here.or_else(main).or_else(any).unwrap_or_else(|| (self.push(SavedTeam { main: Some(id), loose: true, ..Default::default() }), 0));
+    }
+
+    /// O time principal: o marcado, ou o primeiro guardado.
+    pub fn star(&self) -> Option<usize> {
+        self.teams.iter().position(|t| t.star && !t.loose).or_else(|| self.teams.iter().position(|t| !t.loose))
+    }
+
+    pub fn set_star(&mut self, i: usize) {
+        for (k, t) in self.teams.iter_mut().enumerate() {
+            t.star = k == i;
+        }
+        if let Some(t) = self.teams.get_mut(i) {
+            t.loose = false;
+        }
+    }
+
+    /// Põe `id` no time principal: na vaga pedida ou na primeira livre. Sem time nenhum, começa um.
+    /// Devolve `false` se não havia lugar ou a pessoa já estava lá.
+    pub fn join(&mut self, id: u32, slot: Option<usize>) -> bool {
+        let Some(i) = self.star() else {
+            self.sel = self.push(SavedTeam { main: Some(id), ..Default::default() });
+            self.slot = 0;
+            return true;
+        };
+        let t = &mut self.teams[i];
+        let Some(s) = slot.or_else(|| t.free()).filter(|_| t.place(id).is_none()) else { return false };
+        t.set(s, Some(id));
+        true
+    }
+
+    /// Tira `id` do time principal.
+    pub fn leave(&mut self, id: u32) -> bool {
+        let Some(t) = self.star().and_then(|i| self.teams.get_mut(i)) else { return false };
+        let Some(s) = t.place(id) else { return false };
+        t.set(s, None);
+        true
     }
 
     /// Guarda no fim e devolve a posição. Só há um solto por vez.
@@ -958,7 +1005,30 @@ pub fn when_tab(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Libr
 
 #[cfg(test)]
 mod tests {
-    use super::{rank_starters, role, SavedTeam, Starter};
+    use super::{rank_starters, role, SavedTeam, Starter, TeamsState};
+
+    #[test]
+    fn time_principal() {
+        let mut st = TeamsState::default();
+        assert_eq!(st.star(), None);
+        // Sem time nenhum, a pessoa começa um.
+        assert!(st.join(1, None));
+        assert!(st.join(2, None) && st.join(3, None));
+        assert_eq!((st.teams.len(), st.teams[0].mates), (1, [Some(2), Some(3)]));
+        // Cheio: só entra no lugar de alguém, e ninguém entra duas vezes.
+        assert!(!st.join(4, None) && !st.join(3, Some(0)));
+        assert!(st.join(4, Some(2)) && st.leave(2));
+        assert_eq!((st.teams[0].place(4), st.teams[0].free()), (Some(2), Some(1)));
+        // Só um é o principal; apagado, vale o primeiro. A build solta nunca é.
+        st.push(SavedTeam { main: Some(9), ..Default::default() });
+        st.set_star(1);
+        assert_eq!((st.star(), st.teams.iter().filter(|t| t.star).count()), (Some(1), 1));
+        st.teams.remove(1);
+        st.teams.insert(0, SavedTeam { main: Some(7), loose: true, ..Default::default() });
+        assert_eq!(st.star(), Some(1));
+        // Só o marcado grava a marca.
+        assert!(!serde_json::to_string(&st.teams[1]).unwrap().contains("principal"));
+    }
 
     #[test]
     fn ordem_de_entrada() {
