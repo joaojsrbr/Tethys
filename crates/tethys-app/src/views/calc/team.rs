@@ -1,5 +1,6 @@
 //! O time em três lâminas. A aberta mostra a pessoa na cena dela, com nível, cadeia, arma e guia
-//! editáveis ali mesmo; as fechadas dizem quanto do dano é de cada uma. Clicar troca a aberta.
+//! editáveis ali mesmo; as fechadas dizem quanto do dano é de cada uma. Clicar troca a aberta. Quem
+//! fecha a rotação fica em cima, com o número 1: a rotação corre do maior número para o 1.
 
 use super::super::teams::SLOTS;
 use super::bits::{self, Field};
@@ -8,12 +9,32 @@ use super::super::*;
 use crate::app::{Action, Ctx, View};
 use crate::motion::{ease_in_out, QUICK, SETTLE};
 use egui::{pos2, vec2, Align, Align2, Id, Layout, UiBuilder};
+use tethys_calc::kit::Plan as Choice;
 use tethys_sync::model::Resonator;
 
 /// Altura de uma lâmina fechada.
 pub const SHUT: f32 = 84.0;
+/// Altura da arte na lâmina aberta, em larguras dela. O tamanho da pessoa sai daqui, e não da altura
+/// da coluna: em coluna alta ela crescia até só caber uma tira. Abaixo da arte fica a noite dos dados.
+const TALL: f32 = 2.25;
 /// Altura que os dados da aberta ocupam, de baixo para cima.
 const FOOT: f32 = 236.0;
+/// Altura da escolha de modo, para quem tem mais de um.
+const MODES: f32 = 28.0 + S2;
+
+/// Os modos ou jeitos de jogar de quem está em `i`, quando há o que escolher.
+fn ways(w: &Work, i: usize) -> Vec<Choice> {
+    let Some(kit) = w.people[i].as_ref().and_then(|p| w.lab.dex.kits.get(&p.id)) else { return vec![] };
+    if kit.modes.is_empty() && kit.plans.len() < 2 {
+        return vec![];
+    }
+    model::choices(w.people[i].as_ref().and_then(|p| p.guide()), kit)
+}
+
+/// Quanto a lâmina aberta precisa a mais por causa da escolha de modo.
+pub fn more(w: &Work) -> f32 {
+    if ways(w, w.slot).is_empty() { 0.0 } else { MODES }
+}
 
 pub fn column(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState, w: &mut Work, area: Rect) {
     let extra = (area.height() - SLOTS as f32 * SHUT).max(0.0);
@@ -21,15 +42,23 @@ pub fn column(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState, w: &mut Work,
     let sel = st.crew.sel;
     let k: [f32; SLOTS] = std::array::from_fn(|i| ui.ctx().animate_bool_with_time(Id::unique(("calc_blade", sel, i)), i == w.slot, t));
     let sum = k.iter().sum::<f32>().max(0.001);
-    let mut y = area.top();
+    // Quem entra por último fica em cima; as vagas vazias, no fim. Mudar a ordem faz a lâmina correr.
+    let mut order = st.crew.teams[sel].order(w.ranks);
+    order.reverse();
+    order.extend((0..SLOTS).filter(|i| st.crew.teams[sel].slot(*i).is_none()));
+    let at: [f32; SLOTS] = std::array::from_fn(|i| {
+        let to = order.iter().position(|x| *x == i).unwrap_or(i) as f32;
+        ui.ctx().animate_value_with_time(Id::unique(("calc_blade_at", sel, i)), to, t)
+    });
+    let high = |i: usize| SHUT + extra * k[i] / sum;
     let mut open = None;
-    for (i, k) in k.into_iter().enumerate() {
-        let r = Rect::from_min_size(pos2(area.left(), y), vec2(area.width(), SHUT + extra * k / sum));
-        y = r.bottom();
-        if blade(ui, cx, st, w, i, r, k) {
+    for i in order.iter().copied() {
+        let above: f32 = (0..SLOTS).filter(|j| *j != i).map(|j| high(j) * ((at[i] - at[j] + 1.0) / 2.0).clamp(0.0, 1.0)).sum();
+        let r = Rect::from_min_size(pos2(area.left(), area.top() + above), vec2(area.width(), high(i)));
+        if blade(ui, cx, st, w, i, r, k[i]) {
             open = Some(i);
         }
-        if i > 0 {
+        if above > 0.5 {
             ui.painter().hline(r.x_range(), r.top(), Stroke::new(1.0, LINE));
         }
     }
@@ -52,29 +81,37 @@ fn blade(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState, w: &mut Work, i: u
     let tint = w.tint(pid);
     let has = w.roster.has(pid);
     let hov = ui.ctx().animate_bool_with_time(id.with("h"), resp.hovered() || resp.has_focus(), QUICK);
+    // Onde a arte vai: a lâmina toda, ou só o alto dela quando a coluna é alta demais.
+    let pic = Rect::from_min_size(r.min, vec2(r.width(), r.height().min(r.width() * TALL)));
     // A cena viva cobre a arte parada na lâmina aberta.
     let seen = if on { crate::scene::cover(ui.ctx(), pid) } else { 0.0 };
     let art = cx.store.detail(pid).and_then(|d| d.art.card.clone()).or_else(|| res.icon.clone());
     if let Some(a) = art.filter(|_| seen < 1.0) {
         let shade = if has { Color32::WHITE } else { Color32::from_gray(190) };
-        let zoom = r.expand2(r.size() * 0.02 * hov * (1.0 - k));
-        paint_cover(ui, &cx.store.asset_uri(&a), zoom, r, vec2(0.5, 0.16), with_alpha(shade, (0.72 + 0.28 * k.max(hov)) * (1.0 - seen)));
+        let zoom = pic.expand2(pic.size() * 0.02 * hov * (1.0 - k));
+        paint_cover(ui, &cx.store.asset_uri(&a), zoom, pic, vec2(0.5, 0.16), with_alpha(shade, (0.72 + 0.28 * k.max(hov)) * (1.0 - seen)));
     }
+    let base = FOOT + more(w);
     if on {
-        let face = pos2(r.left() + r.width() * 0.54, r.top() + (r.height() - FOOT * 0.5).max(120.0) * 0.36);
-        crate::scene::paint(&p, "calc", pid, r, crate::scene::Shot::full(r, face, (r.height() * 0.86).max(r.width())), k);
+        let face = pos2(pic.left() + pic.width() * 0.54, pic.top() + (pic.height() - base * 0.5).max(120.0) * 0.36);
+        crate::scene::paint(&p, "calc", pid, pic, crate::scene::Shot::full(pic, face, (pic.height() * 0.86).max(pic.width())), k);
     }
     // Fechada, a noite vem da esquerda, atrás do nome; aberta, de baixo, atrás dos dados.
     let clear = with_alpha(SHELL, 0.0);
     let left = Rect::from_min_max(r.min, pos2(r.left() + r.width() * 0.72, r.bottom()));
     hgradient(&p, left, with_alpha(SHELL, 0.92 * (1.0 - k)), clear);
     if k > 0.0 {
-        let foot = Rect::from_min_max(pos2(r.left(), (r.bottom() - FOOT - 90.0).max(r.top())), r.max);
+        let foot = Rect::from_min_max(pos2(r.left(), (r.bottom() - base - 90.0).max(r.top())), r.max);
         let mid = pos2(r.right(), (foot.top() + 120.0).min(r.bottom()));
         let night = with_alpha(SHELL, 0.90 * k);
         vgradient(&p, Rect::from_min_max(foot.min, mid), clear, night);
         // Também em malha: um retângulo tem borda suavizada, e ela riscaria a arte na emenda.
         vgradient(&p, Rect::from_min_max(pos2(r.left(), mid.y), r.max), night, night);
+    }
+    if pic.bottom() < r.bottom() {
+        // O fim da arte some por inteiro na noite: sem isto, a borda dela apareceria atrás dos dados.
+        let end = Rect::from_min_max(pos2(pic.left(), pic.bottom() - pic.height() * 0.3), pic.max);
+        vgradient(&p, end, clear, SHELL);
     }
     if k < 0.5 {
         crate::motion::with_opacity(ui, ease_in_out(1.0 - 2.0 * k), |ui| shut(ui, cx, w, i, r, res, tint, hov));
@@ -98,8 +135,17 @@ fn blade(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState, w: &mut Work, i: u
 fn shut(ui: &egui::Ui, cx: &Ctx, w: &Work, i: usize, r: Rect, res: &Resonator, tint: Color32, hov: f32) {
     let p = ui.painter();
     let x = r.left() + S4;
-    text_elided(p, pos2(x, r.top() + 12.0), loc(&res.name), bits::bold(FS_BODY), mix(TEXT, STAR, hov), r.width() * 0.6);
-    let share = w.report.who(res.id).map(|o| if w.report.total > 0.0 { w.report.credit[o] / w.report.total } else { 0.0 });
+    // O número dela na rotação, que corre do maior para o 1.
+    let order: Vec<u32> = w.report.team.members.iter().map(|m| m.id).collect();
+    let nth = order.iter().rev().position(|x| *x == res.id).filter(|_| order.len() > 1);
+    let nw = nth.map_or(0.0, |n| {
+        let g = p.layout_no_wrap(format!("{}", n + 1), bits::sans(FS_BODY), MUTED);
+        let nw = g.size().x + 6.0;
+        p.galley(pos2(x, r.top() + 12.0), g, MUTED);
+        nw
+    });
+    text_elided(p, pos2(x + nw, r.top() + 12.0), loc(&res.name), bits::bold(FS_BODY), mix(TEXT, STAR, hov), r.width() * 0.6 - nw);
+    let share = w.report.who(res.id).map(|o| if w.report.total > 0.0 { w.report.run.dealt()[o] / w.report.total } else { 0.0 });
     if let Some(s) = share {
         let g = p.layout_no_wrap(format!("{}%", bits::short(s * 100.0)), bits::bold(FS_CONTROL), tint);
         let gw = g.size().x;
@@ -207,7 +253,7 @@ fn opened(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState, w: &mut Work, i: 
     }
     chain(ui, cx, w, r, res.id);
 
-    let foot = Rect::from_min_max(pos2(r.left() + S4, r.bottom() - FOOT), pos2(r.right() - S4, r.bottom() - S3));
+    let foot = Rect::from_min_max(pos2(r.left() + S4, r.bottom() - FOOT - more(w)), pos2(r.right() - S4, r.bottom() - S3));
     // Quem a pessoa não tem: quando volta, e quem dela entra no lugar.
     if !w.roster.has(res.id) {
         let t = st.crew.teams[sel].clone();
@@ -229,10 +275,18 @@ fn opened(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState, w: &mut Work, i: 
 
     ui.scope_builder(UiBuilder::new().scope_id(base.with("foot")).max_rect(foot).layout(Layout::top_down(Align::Min)), |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
-        ui.add(egui::Label::new(RichText::new(loc(&res.name)).size(FS_PAGE - 2.0).family(theme::display()).color(STAR)).truncate());
+        let order = st.crew.teams[sel].order(w.ranks);
+        let mut name = egui::text::LayoutJob::default();
+        let part = |size: f32, family, color| egui::TextFormat { font_id: egui::FontId::new(size, family), color, ..Default::default() };
+        if let Some(n) = order.iter().rev().position(|x| *x == i).filter(|_| order.len() > 1) {
+            name.append(&format!("{} ", n + 1), 0.0, part(FS_PAGE - 2.0, theme::display(), MUTED));
+        }
+        name.append(loc(&res.name), 0.0, part(FS_PAGE - 2.0, theme::display(), STAR));
+        ui.add(egui::Label::new(name).truncate());
         ui.add_space(4.0);
         facts(ui, st, w, i, res);
         ui.add_space(S2);
+        modes(ui, w, i);
         rule(ui);
         ui.add_space(S2);
         weapon(ui, cx, st, w, res);
@@ -253,7 +307,7 @@ fn facts(ui: &mut egui::Ui, st: &mut CalcState, w: &mut Work, i: usize, res: &Re
     let sel = st.crew.sel;
     let tint = w.tint(res.id);
     let el = w.lib.element(res.element_id).map(|e| loc(&e.name).to_owned()).unwrap_or_default();
-    let order = st.crew.teams[sel].order();
+    let order = st.crew.teams[sel].order(w.ranks);
     let at = order.iter().position(|x| *x == i).unwrap_or(0);
     ui.horizontal(|ui| {
         ui.set_height(24.0);
@@ -273,16 +327,45 @@ fn facts(ui: &mut egui::Ui, st: &mut CalcState, w: &mut Work, i: usize, res: &Re
                 return;
             }
             ui.spacing_mut().item_spacing.x = 2.0;
-            if icon_btn(ui, theme::icon::CHEVRON_RIGHT, "Entrar em campo depois", None, at + 1 < order.len()).clicked() {
-                st.crew.teams[sel].shift(i, 1);
+            if icon_btn(ui, theme::icon::CHEVRON_DOWN, "Descer: entra em campo mais cedo", None, at > 0).clicked() {
+                st.crew.teams[sel].shift(i, -1, w.ranks);
             }
-            if icon_btn(ui, theme::icon::CHEVRON_LEFT, "Entrar em campo antes", None, at > 0).clicked() {
-                st.crew.teams[sel].shift(i, -1);
+            if icon_btn(ui, theme::icon::CHEVRON_UP, "Subir: entra em campo mais tarde", None, at + 1 < order.len()).clicked() {
+                st.crew.teams[sel].shift(i, 1, w.ranks);
             }
             ui.add_space(S1);
-            ui.label(RichText::new(format!("entra em {}º", at + 1)).size(FS_LABEL).color(MUTED));
+            let when = if at == 0 { "abre a rotação" } else if at + 1 == order.len() { "fecha a rotação" } else { "entra no meio" };
+            let run = (1..=order.len()).rev().map(|n| n.to_string()).collect::<Vec<_>>().join(" → ");
+            action_tip(ui.label(RichText::new(when).size(FS_LABEL).color(MUTED)), &format!("A rotação corre {run}: quem cura abre, quem carrega o dano fecha."), None);
         });
     });
+}
+
+/// Os modos lado a lado. Sem escolha vale o que combina com o time; clicar nele volta a isso.
+fn modes(ui: &mut egui::Ui, w: &mut Work, i: usize) {
+    let all = ways(w, i);
+    let ids: Vec<u32> = w.report.team.members.iter().map(|m| m.id).collect();
+    let Some((id, now, auto)) = w.people[i].as_ref().filter(|_| !all.is_empty()).and_then(|p| {
+        let kit = w.lab.dex.kits.get(&p.id)?;
+        let m = model::mates(&w.lab.dex, &ids, p.id);
+        Some((p.id, model::choice(kit, &p.d, &all, &m), model::suits(kit, &all, &m)))
+    }) else {
+        return;
+    };
+    let tint = w.tint(id);
+    // O que vem depois de "de Sintonia" não distingue um modo do outro.
+    let list: Vec<bits::Way> = all
+        .iter()
+        .enumerate()
+        .map(|(n, c)| bits::Way { short: c.name.trim_end_matches(" de Sintonia"), name: &c.name, tip: if n == auto { "É o que combina com o time de agora." } else { "Muda a sequência de golpes e os bônus que valem." } })
+        .collect();
+    let width = ui.available_width();
+    if let (Some(n), Some(p)) = (bits::choose(ui, Id::unique(("calc_mode", id)), "Modo", &list, now, tint, width), w.people[i].as_mut()) {
+        p.d.plan = Some(n).filter(|n| *n != auto);
+        // Uma sequência montada à mão era do outro modo.
+        p.d.route = None;
+    }
+    ui.add_space(S2);
 }
 
 /// Os seis nós da cadeia sobre a arte. Clicar num nó liga até ele; clicar no último ligado o tira.
@@ -290,10 +373,11 @@ fn chain(ui: &mut egui::Ui, cx: &Ctx, w: &mut Work, r: Rect, id: u32) {
     let Some(d) = cx.store.detail(id) else { return };
     let tint = w.tint(id);
     let roster = w.roster;
+    let more = more(w);
     let Some(p) = w.me_mut() else { return };
     let have = model::chain(&p.d, roster, id);
     let from_history = roster.sequence(id).unwrap_or(0).min(6) as u8;
-    let room = (r.height() - FOOT - 2.0 * S3).max(0.0);
+    let room = (r.height() - FOOT - more - 2.0 * S3).max(0.0);
     // Lâmina baixa (celular): em pé os nós cobririam o nome, então vão deitados, no topo.
     let row = room < 6.0 * 24.0;
     let step = if row { 32.0 } else { (room / 6.0).clamp(24.0, 38.0) };

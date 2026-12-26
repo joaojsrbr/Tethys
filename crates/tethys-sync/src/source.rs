@@ -61,6 +61,7 @@ pub struct ResonatorExtra {
     pub build: Option<GuideBuild>,
     pub guides: Vec<GuideBuild>,
     pub damage: Vec<DamageRow>,
+    pub tune_boost: u32,
 }
 
 /// `raw_sink(caminho_relativo, bytes)` guarda a resposta bruta para auditoria e proveniência.

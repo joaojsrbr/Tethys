@@ -514,6 +514,7 @@ pub fn collect(
             if d.damage.is_empty() {
                 d.damage = x.damage;
             }
+            d.tune_boost = d.tune_boost.max(x.tune_boost);
         }
     }
     for (id, exp) in item_exp {

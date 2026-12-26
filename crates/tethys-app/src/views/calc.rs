@@ -13,6 +13,8 @@
 
 pub mod bits;
 mod buffs;
+#[cfg(test)]
+mod check;
 pub mod draft;
 mod echoes;
 mod measured;
@@ -37,6 +39,7 @@ use tethys_calc::formula::Enemy;
 use tethys_sync::model::{EchoSystem, Library};
 
 const KEY_FOE: &str = "calc_foe";
+const KEY_SHEET: &str = "calc_planilha";
 /// Forma das builds guardadas. 2 = o eco principal mora no primeiro encaixe, como no jogo.
 const KEY_BUILDS_V: &str = "builds_v";
 /// Quanto a tela espera parada antes de procurar o teto e a melhor troca (s).
@@ -95,6 +98,9 @@ pub struct CalcState {
     saved_builds: Saved,
     foe: Enemy,
     saved_foe: Enemy,
+    /// O medidor mostra o que a planilha mediu, e não a conta.
+    measured: bool,
+    saved_measured: bool,
     page: Page,
     tab: Tab,
     /// Encaixe de eco aberto no editor.
@@ -137,6 +143,8 @@ pub(super) struct Work<'a> {
     pub best: Option<Best>,
     /// Vaga aberta.
     pub slot: usize,
+    /// A função de cada vaga, de onde sai a ordem de entrada.
+    pub ranks: [u8; SLOTS],
     pub now: f64,
     pub reduced: bool,
     /// Até que passo a rotação já tocou, e quanto do seguinte.
@@ -256,6 +264,8 @@ impl CalcState {
         self.saved_builds = self.builds.clone();
         self.foe = crate::user::get(ctx, KEY_FOE).unwrap_or_default();
         self.saved_foe = self.foe;
+        self.measured = crate::user::get(ctx, KEY_SHEET).unwrap_or_default();
+        self.saved_measured = self.measured;
         let old = crate::user::get::<u32>(ctx, KEY_BUILDS_V).unwrap_or(1) < 2;
         self.builds.retain(|id, d| {
             tidy(d);
@@ -373,6 +383,10 @@ impl CalcState {
         if self.foe != self.saved_foe {
             crate::user::set(ctx, KEY_FOE, &self.foe);
             self.saved_foe = self.foe;
+        }
+        if self.measured != self.saved_measured {
+            crate::user::set(ctx, KEY_SHEET, &self.measured);
+            self.saved_measured = self.measured;
         }
     }
 
@@ -665,6 +679,9 @@ fn team_menu(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState, lib: &Library,
         if !cfg!(target_arch = "wasm32") && item(ui, theme::icon::PLAY, "Usar na Rotação ao vivo", "Leva o time para o overlay", !members.is_empty()) {
             cx.actions.push(Action::LiveTeam([t.main, t.mates[0], t.mates[1]]));
         }
+        if item(ui, theme::icon::ROTATE, "Voltar à ordem automática", "Cura, suporte e dano, nessa ordem", t.turn.is_some()) {
+            st.crew.teams[sel].turn = None;
+        }
         if item(ui, theme::icon::COPY, "Duplicar o time", "Para comparar outra ideia", !members.is_empty()) {
             let mut x = t.clone();
             x.loose = false;
@@ -729,7 +746,8 @@ fn team_page(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState, lib: &Library,
     }
 
     // As rotações, jogadas de novo só quando algo mudou.
-    let order = t.order();
+    let ranks = teams::ranks(cx.store, &t);
+    let order = t.order(ranks);
     let team = model::team_of(lib, es, roster, &lab.dex, st.foe, order.iter().filter_map(|i| people[*i].as_ref()));
     let report = match &st.report {
         Some(r) if r.team == team => r.clone(),
@@ -792,7 +810,7 @@ fn team_page(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState, lib: &Library,
     let best = st.best.as_ref().filter(|b| people[slot].as_ref().is_some_and(|p| p.id == b.0)).map(|b| b.1.clone());
 
     let before = people.clone();
-    let mut w = Work { lib, es, roster, lab: &mut lab, people, foe: st.foe, report, focus, best, slot, now, reduced: theme::reduced(&ctx), playing, lap };
+    let mut w = Work { lib, es, roster, lab: &mut lab, people, foe: st.foe, report, focus, best, slot, ranks, now, reduced: theme::reduced(&ctx), playing, lap };
     layout(ui, cx, st, &mut w);
 
     st.foe = w.foe;
@@ -845,7 +863,7 @@ fn layout(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState, w: &mut Work) {
         return;
     }
     scroll(("calc_one", st.crew.sel)).show(ui, |ui| {
-        let (r, _) = ui.allocate_exact_size(vec2(full.width(), 330.0 + 2.0 * team::SHUT), Sense::hover());
+        let (r, _) = ui.allocate_exact_size(vec2(full.width(), 330.0 + team::more(w) + 2.0 * team::SHUT), Sense::hover());
         team::column(ui, cx, st, w, r);
         ui.painter().hline(full.x_range(), r.bottom(), Stroke::new(1.0, LINE));
         let m = side(ui);
@@ -960,7 +978,7 @@ mod tests {
         assert_eq!((st.foe.level, st.past.len(), st.future.len()), (70, 2, 0));
         st.step_back(false);
         st.step_back(false);
-        assert_eq!(st.foe.level, 90);
+        assert_eq!(st.foe.level, Enemy::default().level);
         // Mudar depois de voltar apaga o que havia para refazer.
         st.foe.level = 60;
         st.remember(&ctx);

@@ -7,15 +7,25 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Adicionado
+- **Oficina, a ordem do time sai pronta:** quem carrega o dano fica em cima, com o número 1, e a rotação corre do 3 para o 1: cura, dano de apoio e dano principal. As setas mudam a ordem.
+- **Oficina, a escolha do modo à vista:** quem tem dois modos (Hsin, Aemeath, Denia e outros) mostra os dois embaixo do nome. Sem escolher, vale o que combina com o time.
+- **Oficina, dano pelas fórmulas ou pela planilha:** um botão troca entre a conta com a sua build e o que a comunidade mediu com o mesmo time.
+- **Oficina, golpes que faltavam:** Ruptura de Sintonia, respostas de Sintonia com o Bônus de Ruptura, Hack e efeitos negativos (Clarão, Erosão, Esfoladura e outros). Para o Bônus de Ruptura de cada pessoa, sincronize a biblioteca uma vez.
 - **Todas as fontes na tela Fontes de dados:** faltavam a agenda de banners, o histórico de convocações, as cenas animadas, os arquivos do jogo, o sorteio dos sub-atributos, a conta de dano e a wiki. Cada uma diz para que serve, de onde vem e o que trouxe.
 - **Quando cada coisa chega:** as fontes ficam em três grupos: na sincronização, fora dela e o que já vem no app.
 
 ### Mudado
+- **Oficina, o número grande é o de uma rotação:** é o mesmo que a planilha da comunidade publica. O das 4 rotações fica ao lado.
+- **Oficina, a parte de cada pessoa conta só os golpes dela.** O que os bônus rendem nas colegas aparece na dica.
+- **Oficina, sequências escritas para quase todos os Resonators**, com os golpes da ficha, a partir dos guias e da planilha.
 - **Fontes de dados mostra o que cada fonte trouxe:** as armas recomendadas da Nanoka, os guias mais curtidos, os ecos por custo e os times de maior dano, com imagem. Clique para abrir a ficha, a lista ou a planilha.
 - **Liga e desliga ali mesmo:** cada fonte tem a sua chave, diz o que some sem ela e avisa quando falta sincronizar para a escolha valer.
 - **Sua conta e a pasta do app:** quantas convocações, Resonators, favoritos e planos você tem guardados, e o que ocupa espaço no disco.
 
 ### Corrigido
+- **Oficina, bônus lidos errado ou deixados de fora:** o texto de armas, sonatas, habilidades e cadeias foi revisto, e a conta chega mais perto da planilha da comunidade.
+- **Oficina, dano de quem está sem colegas:** a conta dava a uma pessoa sozinha bônus que só existem na troca de personagem.
+- **Oficina, a arte em coluna alta:** a personagem aparece inteira, em vez de uma tira ampliada.
 - **Fonte que falhou agora aparece:** antes, se uma fonte inteira não respondia, a tela não dizia nada.
 - **Tamanho no disco:** a tela contava só as imagens. Agora conta a pasta toda.
 

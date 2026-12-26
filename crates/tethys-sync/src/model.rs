@@ -253,6 +253,9 @@ pub struct ResonatorDetail {
     /// `skill_trees[].skill.damage`). Vazio sem essa fonte.
     #[serde(default)]
     pub damage: Vec<DamageRow>,
+    /// Pontos de Bônus de Ruptura de Sintonia de partida (Nanoka, `stats_weakness.weakness_mastery`).
+    #[serde(default)]
+    pub tune_boost: u32,
 }
 
 /// Um dano da tabela do jogo. A ficha mostra o mesmo golpe como texto ("24.44%*2"), sem dizer com

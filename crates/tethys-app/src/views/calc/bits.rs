@@ -5,7 +5,7 @@ use super::super::*;
 use super::draft;
 use crate::app::Store;
 use crate::motion::QUICK;
-use egui::{vec2, FontId, Id, Key};
+use egui::{pos2, vec2, FontId, Id, Key};
 use tethys_calc::effect::{Effect, Kinds, Trigger, Who};
 use tethys_calc::formula::Zone;
 use tethys_calc::kit::Src;
@@ -314,6 +314,7 @@ pub fn zone_name(z: Zone) -> &'static str {
         Zone::Mult => "Multiplicador",
         Zone::Er => "Regen. de Energia",
         Zone::Heal => "Bônus de cura",
+        Zone::Boost => "Bônus de Ruptura",
     }
 }
 
@@ -329,6 +330,8 @@ fn kind_name(k: Kinds) -> &'static str {
         Kinds::TUNE => "Ruptura de Sintonia",
         Kinds::COORD => "Ataque coordenado",
         Kinds::HACK => "Hack",
+        Kinds::NEGATIVE => "Efeito negativo",
+        Kinds::STEADY => "Constância de Sintonia",
         _ => "Outro tipo",
     }
 }
@@ -477,6 +480,42 @@ pub fn flash(ctx: &egui::Context, id: Id, key: u64) -> f32 {
 /// O valor de um atributo de eco com a unidade dele.
 pub fn stat_value(key: &str, v: f64) -> String {
     if key.ends_with('%') { format!("{}%", dec(v, 1)) } else { full(v) }
+}
+
+/// Uma opção de [`choose`]: o que aparece, o nome inteiro e a frase da dica.
+pub struct Way<'a> {
+    pub short: &'a str,
+    pub name: &'a str,
+    pub tip: &'a str,
+}
+
+/// Opções lado a lado, em partes iguais, com o marcador correndo de uma para a outra. Devolve a
+/// escolhida quando muda.
+pub fn choose(ui: &mut egui::Ui, id: Id, title: &str, all: &[Way], now: usize, tint: Color32, width: f32) -> Option<usize> {
+    let (area, _) = ui.allocate_exact_size(vec2(width, 28.0), Sense::hover());
+    ui.painter().rect(area, R_CONTROL, with_alpha(BASE, 0.62), Stroke::new(1.0, with_alpha(STAR, 0.10)), egui::StrokeKind::Inside);
+    let cell = area.width() / all.len().max(1) as f32;
+    let t = if theme::reduced(ui.ctx()) { 0.0 } else { crate::motion::SETTLE };
+    let x = ui.ctx().animate_value_with_time(id.with("x"), now as f32, t);
+    let mark = Rect::from_min_size(pos2(area.left() + cell * x, area.top()), vec2(cell, area.height())).shrink(3.0);
+    ui.painter().rect_filled(mark, R_CONTROL - 2, with_alpha(tint, 0.24));
+    let mut out = None;
+    for (n, w) in all.iter().enumerate() {
+        let r = Rect::from_min_size(pos2(area.left() + cell * n as f32, area.top()), vec2(cell, area.height()));
+        let resp = ui.interact(r, id.with(n), Sense::click());
+        let on = n == now;
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, format!("{title}: {}", w.name)));
+        let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered() || resp.has_focus(), QUICK);
+        let color = if on { STAR } else { mix(MUTED, TEXT, hov) };
+        let g = ui.painter().layout_no_wrap(w.short.to_owned(), sans(FS_LABEL), color);
+        let gw = g.size().x.min(cell - 12.0);
+        text_elided(ui.painter(), pos2(r.center().x - gw / 2.0, r.center().y - g.size().y / 2.0), w.short, sans(FS_LABEL), color, gw + 1.0);
+        crate::motion::focus_ring(ui, &resp, r.shrink(2.0), R_CONTROL);
+        if rich_tip(resp.on_hover_cursor(egui::CursorIcon::PointingHand), Some(title), w.name, w.tip, None).clicked() && !on {
+            out = Some(n);
+        }
+    }
+    out
 }
 
 #[cfg(test)]

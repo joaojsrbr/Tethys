@@ -428,6 +428,7 @@ impl Encore {
             build: None,
             guides: vec![],
             damage: vec![],
+            tune_boost: 0,
         }
     }
 }

@@ -114,7 +114,7 @@ impl Source for Nanoka {
         let failed = Mutex::new(vec![]);
         crate::http::par_for_each(ids, 8, |id| {
             match self.get(http, &format!("/ww/{v}/{LANG}/character/{id}.json"), &format!("raw/nanoka/character/{id}.json"), raw_sink) {
-                Ok(d) => extras.lock().unwrap().push(ResonatorExtra { id, recommended_weapons: u32s(&d["recommend"]["weapon"]), level_exp: u32s(&d["level_exp"]), damage: damage_rows(&d), ..Default::default() }),
+                Ok(d) => extras.lock().unwrap().push(ResonatorExtra { id, recommended_weapons: u32s(&d["recommend"]["weapon"]), level_exp: u32s(&d["level_exp"]), damage: damage_rows(&d), tune_boost: d["stats_weakness"]["weakness_mastery"].as_u64().unwrap_or(0) as u32, ..Default::default() }),
                 Err(e) => failed.lock().unwrap().push(format!("nanoka {id}: {e:#}")),
             }
         });

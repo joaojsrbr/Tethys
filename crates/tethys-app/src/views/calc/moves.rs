@@ -8,8 +8,8 @@ use crate::app::Ctx;
 use crate::motion::{QUICK, SETTLE};
 use egui::{pos2, vec2, Align, Align2, Id, Layout, UiBuilder};
 use tethys_calc::effect::Kinds;
-use tethys_calc::formula::Zone;
-use tethys_calc::kit::Group;
+use tethys_calc::formula::{Stat, Zone};
+use tethys_calc::kit::{Group, TUNE_BREAK};
 use tethys_calc::run::{Run, Shot};
 
 #[derive(Default)]
@@ -83,6 +83,7 @@ pub fn group_name(g: Group) -> &'static str {
         Group::Tune => "Ruptura de Sintonia",
         Group::Inherent => "Habilidade Inerente",
         Group::Echo => "Eco principal",
+        Group::Negative => "Dano de efeito negativo",
     }
 }
 
@@ -148,6 +149,21 @@ fn list(ui: &mut egui::Ui, st: &mut CalcState, w: &mut Work, who: usize, inline:
     }
     if let Some(m) = run.move_of(who, "eco").filter(|m| !m.hits.is_empty()) {
         rows.push((Group::Echo, vec![(m.key, m.name)]));
+    }
+    if let (Some(m), false) = (run.move_of(who, TUNE_BREAK), rows.iter().any(|r| r.0 == Group::Tune)) {
+        rows.push((Group::Tune, vec![(m.key, m.name)]));
+    } else if let Some(r) = rows.iter_mut().find(|r| r.0 == Group::Tune) {
+        r.1.extend(run.move_of(who, TUNE_BREAK).map(|m| (m.key, m.name)));
+    }
+    // Os efeitos negativos só existem na sequência.
+    let mut own: Vec<(String, String)> = vec![];
+    for m in run.members[who].route.iter().filter_map(|x| tethys_calc::negative::move_of(&x.0)) {
+        if !own.iter().any(|x| x.0 == m.key) {
+            own.push((m.key, m.name));
+        }
+    }
+    if !own.is_empty() {
+        rows.push((Group::Negative, own));
     }
     // Quanto cada golpe dá na rotação inteira, para a barra.
     let steps = report.steps(w.lap);
@@ -246,7 +262,7 @@ fn list(ui: &mut egui::Ui, st: &mut CalcState, w: &mut Work, who: usize, inline:
 }
 
 /// O que cada fator junta, na ordem em que a conta multiplica.
-const FACTORS: [(&str, &[Zone]); 8] = [
+const FACTORS: [(&str, &[Zone]); 9] = [
     ("Atributo", &[Zone::Atk, Zone::AtkFlat]),
     ("Golpe", &[Zone::Mult]),
     ("Bônus de dano", &[Zone::Bonus]),
@@ -255,6 +271,7 @@ const FACTORS: [(&str, &[Zone]); 8] = [
     ("Defesa do alvo", &[Zone::Ignore, Zone::DefDown]),
     ("Resistência do alvo", &[Zone::ResDown]),
     ("Alvo recebe mais", &[Zone::Taken]),
+    ("Bônus de Ruptura", &[Zone::Boost]),
 ];
 
 fn account(ui: &mut egui::Ui, st: &mut CalcState, w: &mut Work, who: usize, frame: bool) {
@@ -349,7 +366,7 @@ fn factors(ui: &mut egui::Ui, st: &mut CalcState, w: &mut Work, s: &Shot) {
     let rate = s.hits.iter().map(|(r, _, n)| *r as f64 * *n as f64).sum::<f64>() / 100.0;
     let x = |v: f64| format!("{}×", bits::dec(v, 2));
     let avg = 1.0 + f.crit * (f.crit_dmg - 1.0);
-    let values = [bits::full(f.attr), format!("{}%", bits::short(rate * f.mult)), x(f.bonus), x(f.amp), x(avg), x(f.def), x(f.res), x(f.taken)];
+    let values = [bits::full(f.attr), format!("{}%", bits::short(rate * f.mult)), x(f.bonus), x(f.amp), x(avg), x(f.def), x(f.res), x(f.taken), x(f.boost)];
     for (n, (name, zones)) in FACTORS.iter().enumerate() {
         let zones: Vec<Zone> = if n == 0 { vec![pct, flat] } else { zones.to_vec() };
         let inside = |i: &u16| zones.contains(&run.pieces[*i as usize].effect.zone);
@@ -357,10 +374,21 @@ fn factors(ui: &mut egui::Ui, st: &mut CalcState, w: &mut Work, s: &Shot) {
         live.sort_by_key(|x| buffs::by_source(&run.pieces[x.0 as usize]));
         let off: Vec<u16> = idle.iter().copied().filter(inside).collect();
         // Fator neutro em que nada poderia entrar não ocupa linha.
-        if n >= 3 && n != 4 && n != 5 && n != 6 && live.is_empty() && off.is_empty() {
+        let shown = match n {
+            0..=2 => true,
+            4 => !s.stat.fixed(),
+            5 | 6 => s.stat != Stat::Steady,
+            _ => false,
+        };
+        if !shown && live.is_empty() && off.is_empty() {
             continue;
         }
-        let name = if n == 0 { bits::zone_name(pct) } else { name };
+        let name = match s.stat {
+            _ if n > 0 => name,
+            Stat::Tune | Stat::Steady => "Nível de quem bate",
+            Stat::Negative(..) => "Acúmulos no alvo",
+            _ => bits::zone_name(pct),
+        };
         let open = st.moves.factor == Some(n);
         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
         let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered() || resp.has_focus(), QUICK);
@@ -419,15 +447,18 @@ fn factors(ui: &mut egui::Ui, st: &mut CalcState, w: &mut Work, s: &Shot) {
 fn explain(ui: &mut egui::Ui, w: &mut Work, run: &Run, s: &Shot, n: usize, f: &tethys_calc::formula::Factors, rate: f64) {
     let owner = run.members[s.owner].id;
     let text = match n {
+        0 if s.stat == Stat::Steady => "Este dano não usa ATQ, HP nem DEF: a base sai de uma tabela por nível, com a Dissonância cheia de um Soberano. Ele também passa por cima da DEF e da resistência do alvo.".into(),
+        0 if s.stat == Stat::Tune => "Este dano não usa ATQ, HP nem DEF: a base sai de uma tabela por nível, com a Dissonância cheia de um Soberano.".into(),
+        0 if s.stat.fixed() => "Este dano não usa ATQ, HP nem DEF: a base sai dos acúmulos no alvo. Crítico e bônus comuns também não entram.".into(),
         0 => {
             // O valor base também se edita: a ficha do jogo arredonda, e a fonte tem erro de ±1.
             ui.horizontal(|ui| {
                 ui.set_height(26.0);
                 ui.spacing_mut().item_spacing.x = 4.0;
                 let code = match s.stat {
-                    tethys_calc::formula::Stat::Atk => "atk",
-                    tethys_calc::formula::Stat::Hp => "hp",
-                    tethys_calc::formula::Stat::Def => "def",
+                    Stat::Hp => "hp",
+                    Stat::Def => "def",
+                    _ => "atk",
                 };
                 let kit = &run.kits[s.owner];
                 let level = run.members[s.owner].level;
@@ -464,7 +495,8 @@ fn explain(ui: &mut egui::Ui, w: &mut Work, run: &Run, s: &Shot, n: usize, f: &t
         }
         5 => format!("Nível {} contra nível {}. Ignorar ou reduzir a DEF sobe este fator.", run.members[s.owner].level, run.enemy.level),
         6 => format!("O alvo tem {}% de resistência a este elemento. Abaixo de zero, cada ponto vale metade.", bits::short(run.enemy.res)),
-        _ => "Vale para todo dano que o alvo sofre.".into(),
+        7 => "Vale para todo dano que o alvo sofre.".into(),
+        _ => "Cada ponto dá 1% ao dano de Ruptura de Sintonia, de Hack e de Constância. Nos outros golpes ele não entra.".into(),
     };
     bits::note(ui, &text, MUTED);
     ui.add_space(S1);

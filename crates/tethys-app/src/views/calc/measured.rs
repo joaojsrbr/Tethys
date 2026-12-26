@@ -41,27 +41,65 @@ fn with(all: &[MeasuredTeam], main: u32) -> Vec<&MeasuredTeam> {
     out
 }
 
-/// Este time na planilha, no canto do medidor. Clicar abre a aba de onde veio.
-pub fn note(ui: &mut egui::Ui, w: &Work) {
+/// O medidor pela planilha: o que ela mediu com este time, ou que ela não o mediu.
+pub fn meter(ui: &mut egui::Ui, w: &Work, r: Rect) {
     let run = &w.report.run;
     let ids: Vec<u32> = run.members.iter().map(|m| m.id).collect();
     let chain = |id: u32| run.members.iter().find(|m| m.id == id).map_or(0, |m| m.chain);
-    let Some(t) = closest(&w.lib.measured, &ids, chain) else { return };
-    let text = format!("Planilha, 1 rotação: {}", bits::dmg(t.total));
-    let g = ui.painter().layout_no_wrap(text.clone(), bits::sans(FS_LABEL), Color32::PLACEHOLDER);
-    if ui.available_width() < g.size().x + S3 {
+    let found = closest(&w.lib.measured, &ids, chain);
+    let rounds = run.rounds();
+    let mut c = ui.new_child(egui::UiBuilder::new().scope_id(Id::unique("calc_measured_m")).max_rect(r).layout(egui::Layout::top_down(egui::Align::Min)));
+    c.spacing_mut().item_spacing.y = 0.0;
+    let p = c.painter().clone();
+    p.text(r.min, Align2::LEFT_TOP, "Dano por rotação", bits::sans(FS_LABEL), MUTED);
+    let big = |size| egui::FontId::new(size, theme::display());
+    let y = r.top() + 46.0;
+    let Some(t) = found else {
+        p.text(pos2(r.left(), y), Align2::LEFT_CENTER, "—", big(46.0), MUTED);
+        c.add_space(80.0);
+        let text = if w.lib.measured.is_empty() {
+            "Sua biblioteca ainda não tem a planilha. Ligue a DPR Calc Results em Fontes de dados e sincronize."
+        } else if ids.len() < 3 { "A planilha só mede times de três pessoas." } else { "A planilha não mediu este time. Em Fórmulas, o app calcula com a sua build." };
+        bits::note(&mut c, text, MUTED);
         return;
+    };
+    let one = p.layout_no_wrap(bits::full(t.total * rounds as f64), big(30.0), STAR);
+    let all = bits::full(t.total);
+    let room = r.width() - one.size().x.max(60.0) - S5;
+    let mut g = p.layout_no_wrap(all.clone(), big(46.0), STAR);
+    if g.size().x > room {
+        g = p.layout_no_wrap(all, big((46.0 * room / g.size().x).max(26.0).floor()), STAR);
     }
-    let tip = format!(
-        "A comunidade mediu **{}** por rotação neste time, na média de 4.\nLinha da planilha: {}\n\nEla joga a rotação completa de quem treina, com 17 sorteios bons em cada pessoa, e às vezes soma efeitos negativos e Ruptura de Sintonia. Aqui conta a sequência da aba Rotação, com os ecos que você pôs.",
-        bits::full(t.total),
-        t.setup
-    );
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        if rich_tip(link(ui, &text), Some("DPR Calc Results"), "O mesmo time na planilha", &tip, Some("Clique para abrir a planilha")).clicked() {
-            ui.ctx().open_url(egui::OpenUrl::new_tab(format!("{SHEET}/edit?gid={0}#gid={0}", t.page)));
-        }
-    });
+    // Os dois números na mesma linha de base.
+    let up = |g: &egui::Galley| g.rows.first().and_then(|x| x.glyphs.first()).map_or(0.0, |c| c.pos.y);
+    let top = y - g.size().y / 2.0;
+    let foot = top + up(&g);
+    let x = r.left() + g.size().x + S5;
+    p.galley(pos2(r.left() - 1.0, top), g, STAR);
+    p.text(pos2(x, r.top()), Align2::LEFT_TOP, format!("{rounds} rotações"), bits::sans(FS_LABEL), MUTED);
+    p.galley(pos2(x - 1.0, foot - up(&one)), one, STAR);
+
+    c.add_space(78.0);
+    // Quanto a conta se afasta dela.
+    let ours = w.report.total / rounds as f64;
+    if ours > 0.0 {
+        let d = (ours / t.total - 1.0) * 100.0;
+        let gap = if d.abs() < 0.5 { "A conta com a sua build dá o mesmo.".to_owned() } else { format!("A conta com a sua build dá {}: {}% a {}.", bits::dmg(ours), bits::short(d.abs().round()), if d < 0.0 { "menos" } else { "mais" }) };
+        // A build do guia chega sem sorteios, e isso sozinho derruba a conta pela metade.
+        let bare = w.people.iter().flatten().filter(|p| p.d.slots.iter().all(|s| s.subs.is_empty())).count();
+        let gap = if bare > 0 && d < 0.0 { format!("{gap} Ecos sem sorteios: {}.", plural(bare, "pessoa", "pessoas")) } else { gap };
+        bits::note(&mut c, &gap, TEXT);
+    }
+    c.add_space(S1);
+    let far = off(t, chain);
+    let line = if far > 0 { format!("Linha mais parecida: {}", t.setup) } else { format!("Linha: {}", t.setup) };
+    let tip = "A comunidade joga a rotação completa de quem treina, com 17 sorteios bons em cada pessoa, e tira a média de 4. Às vezes soma efeitos negativos e Ruptura de Sintonia. A planilha só publica o total do time, não a parte de cada pessoa.";
+    let (lr, resp) = c.allocate_exact_size(vec2(r.width(), 20.0), Sense::hover());
+    text_elided(c.painter(), lr.min, &line, bits::sans(FS_LABEL), MUTED, lr.width());
+    rich_tip(resp, Some("DPR Calc Results"), &t.setup, tip, None);
+    if link(&mut c, "Abrir na planilha").clicked() {
+        c.ctx().open_url(egui::OpenUrl::new_tab(format!("{SHEET}/edit?gid={0}#gid={0}", t.page)));
+    }
 }
 
 /// Os colegas dos times medidos com o principal. Devolve `true` quando um time foi escolhido.
