@@ -51,6 +51,14 @@ pub struct MeasuredRow {
     pub total: f64,
 }
 
+/// O nome e o texto de uma habilidade em inglês, com o tipo como o jogo o chama ("Forte Circuit").
+#[derive(Debug, Clone, PartialEq)]
+pub struct SkillText {
+    pub kind: String,
+    pub name: String,
+    pub description: Rich,
+}
+
 /// O que uma fonte secundária acrescenta à ficha de um Resonator (sem substituir nada).
 #[derive(Debug, Clone, Default)]
 pub struct ResonatorExtra {
@@ -61,6 +69,9 @@ pub struct ResonatorExtra {
     pub build: Option<GuideBuild>,
     pub guides: Vec<GuideBuild>,
     pub damage: Vec<DamageRow>,
+    /// Nome e texto das habilidades em inglês, para quem ainda não tem tradução.
+    pub skill_texts: Vec<SkillText>,
+    pub tune_boost: u32,
 }
 
 /// `raw_sink(caminho_relativo, bytes)` guarda a resposta bruta para auditoria e proveniência.

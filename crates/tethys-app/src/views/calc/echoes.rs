@@ -188,7 +188,9 @@ fn card(ui: &mut egui::Ui, store: &Store, st: &mut CalcState, w: &mut Work, i: u
     let g = ui.painter().layout_no_wrap(bits::gain(worth.all), bits::bold(FS_CONTROL), bits::gain_color(worth.all));
     let gw = g.size().x;
     ui.painter().galley(pos2(x1 - gw, y - 1.0), g, STAR);
-    let lead = ui.painter().layout_no_wrap(format!("{lead}C{cost} · "), bits::sans(FS_LABEL), MUTED);
+    let line = |lead: &str| ui.painter().layout_no_wrap(format!("{lead}C{cost} · "), bits::sans(FS_LABEL), MUTED);
+    // Cartão estreito: o nível e o ganho precisam da linha, e o primeiro já é o principal.
+    let lead = Some(line(lead)).filter(|g| x0 + g.size().x + LEVEL + gw <= x1).unwrap_or_else(|| line(""));
     let lx = x0 + lead.size().x;
     ui.painter().galley(pos2(x0, y), lead, MUTED);
     if let Some(es) = es {
@@ -210,6 +212,9 @@ fn card(ui: &mut egui::Ui, store: &Store, st: &mut CalcState, w: &mut Work, i: u
 fn w_reduced(ui: &egui::Ui) -> bool {
     theme::reduced(ui.ctx())
 }
+
+/// Largura do nível no card ("+25" e a seta), com a folga até o ganho.
+const LEVEL: f32 = 44.0;
 
 /// O nível no card: clicar abre os degraus que liberam sorteio.
 fn level_pick(ui: &mut egui::Ui, es: &EchoSystem, d: &mut Draft, i: usize, id: Id, at: egui::Pos2) {

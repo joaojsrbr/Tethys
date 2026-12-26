@@ -38,8 +38,9 @@ const CASCADE_MAX: usize = 28;
 pub struct SavedTeam {
     pub main: Option<u32>,
     pub mates: [Option<u32>; 2],
-    /// Ordem em que as vagas entram em campo. `None` = os colegas primeiro, o principal por último.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Ordem em que as vagas entram em campo, quando a pessoa a mudou. `None` = pela função de cada
+    /// uma (ver [`ranks`]).
+    #[serde(rename = "entrada", skip_serializing_if = "Option::is_none")]
     pub turn: Option<[u8; SLOTS]>,
     /// Só uma pessoa, aberta de outra tela para ver a build: vira time guardado com o primeiro colega.
     #[serde(skip)]
@@ -54,6 +55,10 @@ impl SavedTeam {
         if i == 0 { self.main } else { self.mates[i - 1] }
     }
     pub fn set(&mut self, i: usize, v: Option<u32>) {
+        // A ordem à mão era para o trio de antes.
+        if self.slot(i) != v {
+            self.turn = None;
+        }
         if i == 0 {
             self.main = v;
         } else {
@@ -66,9 +71,9 @@ impl SavedTeam {
     pub fn full(&self) -> bool {
         self.main.is_some() && self.mates.iter().all(Option::is_some)
     }
-    /// As vagas ocupadas, na ordem em que entram em campo.
-    pub fn order(&self) -> Vec<usize> {
-        let t = self.turn.unwrap_or([2, 1, 0]);
+    /// As vagas ocupadas, na ordem em que entram em campo. `ranks` é a função de cada vaga.
+    pub fn order(&self, ranks: [u8; SLOTS]) -> Vec<usize> {
+        let t = self.turn.unwrap_or_else(|| by_role(ranks));
         let mut out: Vec<usize> = t.iter().map(|x| *x as usize).filter(|i| *i < SLOTS).collect();
         out.extend(0..SLOTS);
         let mut seen = [false; SLOTS];
@@ -76,17 +81,23 @@ impl SavedTeam {
         out
     }
     /// Troca a vaga `i` de lugar com a vizinha (`by` = −1 entra antes, +1 depois).
-    pub fn shift(&mut self, i: usize, by: i32) {
-        let mut o = self.order();
+    pub fn shift(&mut self, i: usize, by: i32, ranks: [u8; SLOTS]) {
+        let mut o = self.order(ranks);
         let Some(k) = o.iter().position(|x| *x == i) else { return };
         let j = k as i32 + by;
         if j < 0 || j as usize >= o.len() {
             return;
         }
         o.swap(k, j as usize);
+        // Voltar à ordem automática à mão não guarda nada.
+        let auto = SavedTeam { turn: None, ..self.clone() }.order(ranks);
+        if o == auto {
+            self.turn = None;
+            return;
+        }
         o.extend((0..SLOTS).filter(|s| self.slot(*s).is_none()));
         if let Ok(t) = <[usize; SLOTS]>::try_from(o) {
-            self.turn = Some(t.map(|x| x as u8)).filter(|t| *t != [2, 1, 0]);
+            self.turn = Some(t.map(|x| x as u8));
         }
     }
     /// O mesmo trio, com o mesmo principal.
@@ -98,6 +109,31 @@ impl SavedTeam {
         };
         trio(self) == trio(o)
     }
+}
+
+/// Quem entra antes: quem só cura (0), quem cura e também bate (1), suporte e dano de apoio (2), por último
+/// quem carrega o dano (3). Sai das etiquetas que o jogo põe na pessoa; a primeira é a função dela.
+///
+/// Entre duas que curam a ordem conta: a Chisa dá ATQ e DEF ignorada a quem entra depois, e a Suisui não
+/// faz nada com isso.
+pub fn role<'a>(mut tags: impl Iterator<Item = &'a str>) -> u8 {
+    match tags.next() {
+        Some("Sobrevivência e Cura") => tags.any(|t| t.starts_with("Dano de") || t == "Eficiência de Concerto") as u8,
+        Some("DPS Principal") => 3,
+        _ => 2,
+    }
+}
+
+/// A função de cada vaga do time.
+pub fn ranks(store: &Store, t: &SavedTeam) -> [u8; SLOTS] {
+    std::array::from_fn(|i| t.slot(i).and_then(|id| store.detail(id)).map_or(2, |d| role(d.tags.iter().map(|t| t.name.as_str()))))
+}
+
+/// As vagas por função. Empate: o principal do time fecha.
+fn by_role(ranks: [u8; SLOTS]) -> [u8; SLOTS] {
+    let mut v = [2, 1, 0];
+    v.sort_by_key(|i| ranks[*i as usize]);
+    v
 }
 
 /// Times guardados (para o Céu desenhar "Meus times").
@@ -922,27 +958,53 @@ pub fn when_tab(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Libr
 
 #[cfg(test)]
 mod tests {
-    use super::{rank_starters, SavedTeam, Starter};
+    use super::{rank_starters, role, SavedTeam, Starter};
 
     #[test]
     fn ordem_de_entrada() {
         let mut t = SavedTeam { main: Some(1), mates: [Some(2), Some(3)], ..Default::default() };
-        // Sem escolha: os colegas preparam e o principal fecha.
-        assert_eq!(t.order(), [2, 1, 0]);
-        t.shift(0, -1);
-        assert_eq!(t.order(), [2, 0, 1]);
+        let eq = [1; 3];
+        // Mesma função: os colegas preparam e o principal fecha.
+        assert_eq!(t.order(eq), [2, 1, 0]);
+        t.shift(0, -1, eq);
+        assert_eq!(t.order(eq), [2, 0, 1]);
         // Fora da ponta não anda, e voltar ao padrão não guarda nada.
-        t.shift(2, -1);
-        assert_eq!(t.order(), [2, 0, 1]);
-        t.shift(0, 1);
+        t.shift(2, -1, eq);
+        assert_eq!(t.order(eq), [2, 0, 1]);
+        t.shift(0, 1, eq);
         assert_eq!(t.turn, None);
         // Vaga vazia não entra em campo.
         t.mates[1] = None;
-        assert_eq!(t.order(), [1, 0]);
+        assert_eq!(t.order(eq), [1, 0]);
         // Time guardado por uma versão antiga.
         let old: SavedTeam = serde_json::from_str(r#"{"main":1,"mates":[2,null]}"#).unwrap();
-        assert_eq!(old.order(), [1, 0]);
+        assert_eq!(old.order(eq), [1, 0]);
         assert_eq!(serde_json::to_string(&old).unwrap(), r#"{"main":1,"mates":[2,null]}"#);
+    }
+
+    #[test]
+    fn ordem_pela_funcao() {
+        let [cure, sub, dps] = ["Sobrevivência e Cura", "Eficiência de Concerto", "DPS Principal"].map(|t| role([t].into_iter()));
+        let chisa = role(["Sobrevivência e Cura", "Dano de Liberação de Ressonância"].into_iter());
+        assert_eq!(SavedTeam { main: Some(1), mates: [Some(2), Some(3)], ..Default::default() }.order([dps, chisa, cure]), [2, 1, 0]);
+        let mut t = SavedTeam { main: Some(1), mates: [Some(2), Some(3)], ..Default::default() };
+        // Cura, suporte e dano, em qualquer vaga que estejam.
+        assert_eq!(t.order([dps, cure, sub]), [1, 2, 0]);
+        assert_eq!(t.order([cure, dps, sub]), [0, 2, 1]);
+        assert_eq!(t.order([dps, dps, cure]), [2, 1, 0]);
+        // A ordem à mão vale até o trio mudar.
+        t.shift(0, -1, [dps, cure, sub]);
+        assert_eq!(t.order([dps, cure, sub]), [1, 0, 2]);
+        t.set(2, Some(3));
+        assert!(t.turn.is_some());
+        t.set(2, Some(4));
+        assert_eq!(t.order([dps, cure, sub]), [1, 2, 0]);
+        // Com uma vaga vazia, voltar ao automático também não guarda nada.
+        t.set(2, None);
+        t.shift(0, -1, [dps, cure, 1]);
+        assert_eq!(t.order([dps, cure, 1]), [0, 1]);
+        t.shift(0, 1, [dps, cure, 1]);
+        assert_eq!(t.turn, None);
     }
 
     #[test]
