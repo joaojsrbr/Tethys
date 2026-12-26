@@ -188,7 +188,7 @@ impl OverlayState {
         }
     }
 
-    /// O time vindo de Equipes: já fica guardado e vale para o overlay aberto.
+    /// O time vindo da Oficina: já fica guardado e vale para o overlay aberto.
     pub fn set_team(&mut self, ctx: &egui::Context, dir: &Path, team: [Option<u32>; 3]) {
         self.load(ctx, dir);
         if self.team != team {
@@ -720,7 +720,7 @@ fn team_cards(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut OverlayState, lib: &Libr
     }
 }
 
-/// Atalho: um time já montado em Equipes vira o time em campo.
+/// Atalho: um time já montado na Oficina vira o time em campo.
 fn saved_teams(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut OverlayState, lib: &Library, roster: &Roster) {
     let teams: Vec<_> = crate::views::teams::saved(ui.ctx()).into_iter().filter(|t| t.main.is_some()).collect();
     if teams.is_empty() {
@@ -729,7 +729,7 @@ fn saved_teams(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut OverlayState, lib: &Lib
     ui.add_space(S3);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(S2, S2);
-        let g = ui.painter().layout_no_wrap("Usar um time de Equipes".to_owned(), FontId::proportional(FS_LABEL), FAINT);
+        let g = ui.painter().layout_no_wrap("Usar um time da Oficina".to_owned(), FontId::proportional(FS_LABEL), FAINT);
         let (r, _) = ui.allocate_exact_size(vec2(g.size().x, 34.0), Sense::hover());
         ui.painter().galley(pos2(r.left(), r.center().y - g.size().y / 2.0), g, FAINT);
         ui.add_space(S1);

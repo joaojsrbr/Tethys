@@ -36,6 +36,19 @@ pub struct Batch {
     pub id_aliases: Vec<(u32, u32)>,
     /// Sistema de ecos do jogo (tabelas do cliente).
     pub echo_system: Option<EchoSystem>,
+    /// Times que a comunidade mediu, ainda com os nomes que ela escreveu.
+    pub measured: Vec<MeasuredRow>,
+}
+
+/// Uma linha da planilha de dano por rotação, antes de saber quem é quem.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MeasuredRow {
+    /// A aba (`gid`) e o nome dela.
+    pub page: u32,
+    pub tab: String,
+    pub title: String,
+    pub setup: String,
+    pub total: f64,
 }
 
 /// O que uma fonte secundária acrescenta à ficha de um Resonator (sem substituir nada).
@@ -47,6 +60,7 @@ pub struct ResonatorExtra {
     pub team: Option<TeamRec>,
     pub build: Option<GuideBuild>,
     pub guides: Vec<GuideBuild>,
+    pub damage: Vec<DamageRow>,
 }
 
 /// `raw_sink(caminho_relativo, bytes)` guarda a resposta bruta para auditoria e proveniência.

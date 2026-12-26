@@ -7,6 +7,32 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Adicionado
+- **Todas as fontes na tela Fontes de dados:** faltavam a agenda de banners, o histórico de convocações, as cenas animadas, os arquivos do jogo, o sorteio dos sub-atributos, a conta de dano e a wiki. Cada uma diz para que serve, de onde vem e o que trouxe.
+- **Quando cada coisa chega:** as fontes ficam em três grupos: na sincronização, fora dela e o que já vem no app.
+
+### Mudado
+- **Fontes de dados mostra o que cada fonte trouxe:** as armas recomendadas da Nanoka, os guias mais curtidos, os ecos por custo e os times de maior dano, com imagem. Clique para abrir a ficha, a lista ou a planilha.
+- **Liga e desliga ali mesmo:** cada fonte tem a sua chave, diz o que some sem ela e avisa quando falta sincronizar para a escolha valer.
+- **Sua conta e a pasta do app:** quantas convocações, Resonators, favoritos e planos você tem guardados, e o que ocupa espaço no disco.
+
+### Corrigido
+- **Fonte que falhou agora aparece:** antes, se uma fonte inteira não respondia, a tela não dizia nada.
+- **Tamanho no disco:** a tela contava só as imagens. Agora conta a pasta toda.
+
+## [0.5.0 · 2026-12-25] — Oficina e o Convene vivo
+
+### Adicionado
+- **Oficina:** time, build e dano numa tela só, no lugar de Builds e Equipes. Seus times e suas builds continuam lá.
+  - **O dano do time em 4 rotações e em 1**, com a parte de cada pessoa. As quatro são jogadas em sequência: os bônus passam de uma para a outra, e quem abre entra com Intro a partir da segunda. A conta segue a do jogo, inclusive onde ele arredonda.
+  - **Os cinco ecos à vista:** cada atributo diz quanto rende. Clique nele para escolher outro numa lista, só com os valores que o jogo permite; o principal cresce com o nível do eco, até o 25. A régua mostra onde os seus ecos estão entre nenhum eco e o melhor que eles podem dar.
+  - **Armas e ecos com o ganho ao lado:** ao trocar, cada opção diz quanto o time ganha ou perde com ela.
+  - **Golpes:** abra um e veja a conta dele, fator por fator. O jogo mostrou outro número? Digite, e a tela procura o que explica a diferença.
+  - **Bônus:** de onde vem cada um, quando vale e quanto rende. Dá para desligar, mudar o valor ou criar um. O que depende de situação começa desligado.
+  - **Rotação:** a sequência do guia em colunas de dano, para tocar, arrastar, trocar e tirar golpes.
+  - **Times medidos pela comunidade:** ao escolher um colega, os times que mais renderam com o principal na planilha DPR Calc Results. Se o seu time está nela, o número aparece ao lado do seu.
+  - **Atributos:** os mesmos da ficha do jogo, com a meta do guia. Digite o que o jogo mostra, e a conta usa o seu número.
+  - Para ter os golpes completos e os times medidos, sincronize a biblioteca uma vez.
+- **"Testar na Oficina"** na página de cada arma. Ficha, Echoes, guias e o Céu também levam a ela.
 - **Banner vivo no Convene:** o topo da tela mostra a cena animada da sua última 5★, a mesma da ficha. As setas passam pelas outras, e o nome abre a ficha.
   - Lingyang, Encore, Anna, Calcharo, Jianxin e Verina não têm cena publicada e usam o retrato animado do jogo. Quem não tem nenhum dos dois fica com a arte parada.
 - **Régua de pity:** no topo do Convene, um traço por tiro até o pity máximo, com as 5★ que já vieram em cima do tiro em que saíram, a sua média e até onde os seus tiros chegam.

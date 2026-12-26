@@ -78,6 +78,11 @@ use relations::*;
 pub use synergy::{constellations, emblem_texture, Constellation, Synergy};
 use synergy::*;
 
+/// Quem está numa constelação pela wiki: (nome em inglês, constelação, tipo).
+pub fn from_wiki() -> &'static [(&'static str, &'static str, &'static str)] {
+    PINNED
+}
+
 /// Cor da sinergia (arranjo e ligações de "aparecem juntos").
 pub const SYN: Color32 = Color32::from_rgb(0xA7, 0x8B, 0xFA);
 /// Paleta das constelações (uma cor por grupo, suaves para conviver com as cores de elemento).

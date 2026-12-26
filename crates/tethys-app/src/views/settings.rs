@@ -134,19 +134,23 @@ fn data_sources(ui: &mut egui::Ui, cx: &mut Ctx, sources: &mut tethys_sync::Sour
             ui,
             &mut sources.echo_tables,
             "Tabelas do jogo (sistema de ecos)",
-            "Atributo principal e fixo de cada custo, crescimento por nível, sub-atributos e custo máximo da formação, do dump público do cliente (Arikatsu/WutheringWaves_Data, no GitHub). Usado em Builds.",
+            "Atributo principal e fixo de cada custo, crescimento por nível, sub-atributos e custo máximo da formação, do dump público do cliente (Arikatsu/WutheringWaves_Data, no GitHub). Usado na Oficina.",
+        );
+        g.toggle(
+            ui,
+            &mut sources.dpr_sheet,
+            "Planilha da comunidade (DPR)",
+            "Dano por rotação de centenas de times, medido pela comunidade na planilha DPR Calc Results: quem está no time e o total. Serve para comparar com a conta da Oficina e para sugerir times.",
         );
     });
     ui.add_space(S3);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(S3, S2);
         // Fontes do último sync × escolha atual: avisa e oferece aplicar agora.
-        let used: Vec<&str> = cx.store.library.as_ref().map(|l| l.meta.sources.iter().map(|s| s.id.as_str()).collect()).unwrap_or_default();
-        let differs = used.contains(&"nanoka") != sources.nanoka || used.contains(&"kuro_guides") != sources.kuro_guides || used.contains(&"echo_tables") != sources.echo_tables;
         if cx.sync.running {
             ui.add(egui::Spinner::new().size(14.0).color(SKY));
             ui.label(RichText::new("Sincronizando…").color(MUTED).size(FS_LABEL));
-        } else if !used.is_empty() && differs {
+        } else if super::sources::changed(cx, sources) {
             if pill_small(ui, &with_icon(theme::icon::REFRESH, "Sincronizar agora"), Btn::Primary, true).clicked() {
                 cx.actions.push(Action::Sync { force_assets: false });
             }

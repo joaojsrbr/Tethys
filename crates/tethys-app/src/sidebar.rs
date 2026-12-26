@@ -342,7 +342,7 @@ pub fn show(
                 draw(ui, Item { icon: Icon::Glyph(theme::icon::SETTINGS), text: "Configurações", badge: None, target: View::Settings, selected: root == View::Settings, current: false, available: true });
             });
             group(ui, k, "Ferramentas", None, s.closed_groups, |ui| {
-                for sec in [Section::Convene, Section::Builds, Section::Teams, Section::Damage] {
+                for sec in [Section::Calc, Section::Convene] {
                     draw(ui, section_item(sec, &root));
                 }
                 // O overlay roda à parte, no Windows: a versão web não tem.
@@ -535,8 +535,8 @@ fn stretch_indicator(ctx: &egui::Context, r: Rect, origin: f32, reduced: bool) -
 }
 
 fn section_item(s: Section, root: &View) -> Item<'static> {
-    // Convene, Builds, Equipes e o overlay já existem; as outras seções ainda não.
-    let available = matches!(s, Section::Convene | Section::Builds | Section::Teams | Section::Overlay);
+    // Oficina, Convene e o overlay já existem; as outras seções ainda não.
+    let available = matches!(s, Section::Calc | Section::Convene | Section::Overlay);
     Item { icon: Icon::Glyph(s.icon()), text: s.title(), badge: (!available).then(|| "em breve".into()), target: View::Section(s), selected: *root == View::Section(s), current: false, available }
 }
 

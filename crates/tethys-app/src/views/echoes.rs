@@ -758,7 +758,7 @@ pub fn monsters(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut MonstersState) {
 
 /// Atributos principais que o custo pode sortear, em linhas cheias, com o fixo no fim.
 fn main_stats(ui: &mut egui::Ui, lib: &tethys_sync::model::Library, es: &tethys_sync::model::EchoSystem, cs: &tethys_sync::model::CostStats) {
-    use super::builds::draft::{fmt, stat_label};
+    use super::calc::draft::{fmt, stat_label};
     let w = ui.available_width();
     let cols = if w >= 360.0 { 2 } else { 1 };
     let cw = ((w - S4 * (cols - 1) as f32) / cols as f32).floor();

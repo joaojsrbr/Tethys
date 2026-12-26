@@ -14,7 +14,7 @@ sincronizada das fontes e guardada localmente.
 |---|---|---|
 | Início | **Céu do Tethys**: quatro arranjos (Céu, Linha do tempo, Elementos, Convocações), a **Galáxia** (uma galáxia espiral, com todos em volta do buraco negro), quatro lentes e camadas de relação, constelações por facção, zoom do céu até o sistema de cada pessoa, máquina do tempo, céu em profundidade, minijogos e descanso | [SKY.md](SKY.md) |
 | Arquivo | Resonators (catálogo e ficha completa), Armas, Echoes e Sonatas, Inimigos | [ARCHITECTURE.md](ARCHITECTURE.md) |
-| Planejamento | **Builds** (sistema de ecos do jogo, metas do guia), **Equipes** (times com quem você tem), Plano de farm | — |
+| Planejamento | **Oficina** (time, build, ecos e dano numa tela só, com a conta do jogo), Plano de farm | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Conta | **Convene e pity** (histórico importado do jogo, planejador), exportar e importar a conta | [CONVENE.md](CONVENE.md) |
 | Sistema | Fontes de dados, Configurações, Novidades, atualização automática | [DATA_SOURCES.md](DATA_SOURCES.md), [AUTO_UPDATE_PLAN.md](AUTO_UPDATE_PLAN.md) |
 
@@ -23,8 +23,9 @@ com versão nova entra no `main` ([BUILD.md](BUILD.md)). Web: [WEB.md](WEB.md).
 
 ## O que falta
 
-- **Seções "em breve"** na barra lateral: Calculadora de dano, Facções, Regiões, Linha do tempo
-  e Glossário. A calculadora precisa de fórmula de fonte documentada; sem ela, não entra.
+- **Seções "em breve"** na barra lateral: Facções, Regiões, Linha do tempo e Glossário.
+- **Oficina:** faltam os efeitos negativos (Erosão, Clarão…) e o tempo da rotação, que
+  nenhuma fonte publica. A conta foi conferida com números publicados, não dentro do jogo.
 - **O novo Céu:** as seis etapas do [CEU_NOVO.md](historico/CEU_NOVO.md) saíram na 0.3.0. Falta usar no
   dia a dia e ajustar.
 - **Conferir na tela** a revisão de todas as telas. Na web, já foram vistas em 1440 px e em 390 px.

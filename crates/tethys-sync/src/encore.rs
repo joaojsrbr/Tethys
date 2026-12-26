@@ -11,6 +11,11 @@ use std::collections::BTreeMap;
 pub const BASE_URL: &str = "https://api-v2.encore.moe";
 const RESOURCE_PREFIX: &str = "/resource/Data";
 
+/// Regiões cujo emblema a Encore não liga ao nome (a ligação vem da wiki), em português.
+pub fn wiki_regions() -> impl Iterator<Item = &'static str> {
+    crate::encore_more::WIKI_REGIONS.iter().filter_map(|r| r.1.iter().find(|n| n.0 == "pt")).map(|n| n.1)
+}
+
 #[derive(Debug, Deserialize)]
 pub struct RawRoleList {
     #[serde(rename = "roleList")]
@@ -422,6 +427,7 @@ impl Encore {
             team: None,
             build: None,
             guides: vec![],
+            damage: vec![],
         }
     }
 }

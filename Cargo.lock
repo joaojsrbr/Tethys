@@ -2993,6 +2993,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "regex-lite"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cab834c73d247e67f4fae452806d17d3c7501756d98c8808d7c9c7aa7d18f973"
+
+[[package]]
 name = "reqwest"
 version = "0.12.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3141,7 +3147,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.4.15",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3594,7 +3600,7 @@ dependencies = [
 
 [[package]]
 name = "tethys-app"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "eframe",
@@ -3606,6 +3612,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "tethys-calc",
  "tethys-input",
  "tethys-scene",
  "tethys-sync",
@@ -3617,8 +3624,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "tethys-calc"
+version = "0.5.0"
+dependencies = [
+ "regex-lite",
+ "serde",
+ "serde_json",
+ "tethys-sync",
+]
+
+[[package]]
 name = "tethys-cli"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -3629,7 +3646,7 @@ dependencies = [
 
 [[package]]
 name = "tethys-input"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "eframe",
@@ -3642,11 +3659,11 @@ dependencies = [
 
 [[package]]
 name = "tethys-scene"
-version = "0.4.0"
+version = "0.5.0"
 
 [[package]]
 name = "tethys-sync"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "flate2",
@@ -3662,7 +3679,7 @@ dependencies = [
 
 [[package]]
 name = "tethys-worker"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "futures-util",

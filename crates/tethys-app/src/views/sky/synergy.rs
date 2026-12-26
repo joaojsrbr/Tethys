@@ -730,7 +730,7 @@ struct Lore {
 /// - Lily: New Federation Resonators (o perfil dá só "Cidade da Federação").
 /// - Lucy e Rebecca: Collaboration Resonators (Cyberpunk: Edgerunners), não Lahai-Roi.
 /// - Denia e Phrolova: Fractiverso.
-const PINNED: &[(&str, &str, &str)] = &[
+pub(super) const PINNED: &[(&str, &str, &str)] = &[
     ("Hsin", "Mengzhou", "região"),
     ("Suoming", "Mengzhou", "região"),
     ("Jingran", "Mengzhou", "região"),

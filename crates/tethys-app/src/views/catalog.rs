@@ -173,7 +173,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CatalogState) {
                 if knows {
                     let n = lib.resonators.iter().filter(|r| ro.has(r.id)).count();
                     let resp = chip(ui, cx.store, st.only_owned, None, None, "O que eu tenho", Some(n));
-                    let resp = super::rich_tip(resp, None, "O que eu tenho", "Do histórico de convocações, das suas marcações e do Rover. Quem veio de evento ou de antes do histórico só conta depois de marcado em Equipes.", None);
+                    let resp = super::rich_tip(resp, None, "O que eu tenho", "Do histórico de convocações, das suas marcações e do Rover. Quem veio de evento ou de antes do histórico só conta depois de marcado na Oficina, em Quem eu tenho.", None);
                     if resp.clicked() {
                         st.only_owned = !st.only_owned;
                     }

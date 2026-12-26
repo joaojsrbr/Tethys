@@ -387,6 +387,11 @@ pub fn page(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut WeaponPage, id: u32) {
                             // Sem quebra no meio ("Nv. 90" numa linha, "· R1" na outra): desce inteiro.
                             ui.add(egui::Label::new(RichText::new(format!("Nv. {level} · R{}", page.rank + 1)).monospace().size(FS_LABEL).color(FAINT)).extend());
                         });
+                        ui.add_space(S3);
+                        let b = super::pill_small(ui, &super::with_icon(theme::icon::SLIDERS, "Testar na Oficina"), Btn::Ghost, true);
+                        if super::action_tip(b, "Abre com ela na mão de quem a usa, e mostra o quanto o dano muda", None).clicked() {
+                            cx.actions.push(Action::TryWeapon(id));
+                        }
                     }
                 });
             });

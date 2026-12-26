@@ -77,7 +77,7 @@ impl Lens {
         match self {
             Lens::None => "",
             Lens::Times => "**No céu todo:** a teia de quem aparece junto nos guias oficiais.\n**Com alguém em foco:** os dois times dos guias e os times de outros em que essa pessoa entra.",
-            Lens::Mine => "Acende quem você tem e deixa na névoa quem falta. Mostra uma cratera por cópia, os times montados em Equipes e um coração nos favoritos.",
+            Lens::Mine => "Acende quem você tem e deixa na névoa quem falta. Mostra uma cratera por cópia, os times montados na Oficina e um coração nos favoritos.",
             Lens::Now => "**Halo:** em banner agora. **Anel tracejado:** banner marcado. **Setas:** guias ganhos ou perdidos desde o último sync. O Poço dos desejos mora aqui.",
             Lens::Prep => "**No céu todo:** o cinturão com os materiais dos seus planos de farm.\n**Com alguém em foco:** as armas recomendadas e quem divide materiais, armas ou a build com essa pessoa.",
         }
@@ -233,7 +233,7 @@ pub(super) fn seats_mean(w: &Weights, by_guides: bool, compact: bool) -> &'stati
 enum Act {
     /// Astrolábio: escolher o trio ali mesmo.
     Trio,
-    /// Montar em Equipes (na Galáxia não há astrolábio).
+    /// Montar na Oficina (na Galáxia não há astrolábio).
     Team(u32),
     Convene,
     Well,
@@ -307,7 +307,7 @@ fn times(cx: &Ctx, lib: &Library, st: &SkyState, focus: Option<&Resonator>) -> A
     let act = match (pairs, st.in_galaxy()) {
         (false, _) => None,
         (true, false) => Some((theme::icon::COMPASS, "Montar trio", Act::Trio)),
-        (true, true) => Some((theme::icon::USERS, "Montar em Equipes", Act::Team(r.id))),
+        (true, true) => Some((theme::icon::USERS, "Montar time", Act::Team(r.id))),
     };
     say(text, act)
 }
@@ -316,7 +316,7 @@ fn mine(ctx: &egui::Context, lib: &Library, fd: &Data, focus: Option<&Resonator>
     let ro = &fd.roster;
     let import = Some((theme::icon::HISTORY, "Importar no Convene", Act::Convene));
     if !fd.known() {
-        return say("Ainda não dá para saber quem você tem. Importe o histórico de convocações ou marque em Equipes.", import);
+        return say("Ainda não dá para saber quem você tem. Importe o histórico de convocações ou marque na Oficina.", import);
     }
     let teams = super::super::teams::saved(ctx);
     let Some(r) = focus else {
@@ -324,12 +324,12 @@ fn mine(ctx: &egui::Context, lib: &Library, fd: &Data, focus: Option<&Resonator>
         let of = format!("{have} de {} Resonators", lib.resonators.len());
         let made = match teams.len() {
             0 => String::new(),
-            n => format!(" e {} em Equipes", plural(n, "time montado", "times montados")),
+            n => format!(" e {}", plural(n, "time montado", "times montados")),
         };
         return if ro.has_history {
             say(format!("Você tem {of}{made}."), None)
         } else {
-            say(format!("Você marcou {of} em Equipes. O histórico de convocações completa o resto."), import)
+            say(format!("Você marcou {of}. O histórico de convocações completa o resto."), import)
         };
     };
     let who = loc(&r.name);
@@ -346,7 +346,7 @@ fn mine(ctx: &egui::Context, lib: &Library, fd: &Data, focus: Option<&Resonator>
                 (crate::roster::Source::Rover, ..) => format!("{who} vem com a conta."),
                 (_, Some(n), Some(s)) if *n > 1 => format!("Você tem {who}: {n} cópias tiradas, sequência {s}."),
                 (_, Some(_), _) => format!("Você tem {who}: uma cópia tirada, sem sequência ainda."),
-                _ => format!("Você tem {who}: marcação sua em Equipes."),
+                _ => format!("Você tem {who}: marcação sua."),
             };
             say(format!("{how}{inside}"), None)
         }

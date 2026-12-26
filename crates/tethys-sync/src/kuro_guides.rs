@@ -9,8 +9,9 @@
 //! colega aparece, para a UI dizer o quanto os guias concordam.
 //!
 //! A build de cada guia vem de `/introduction/info`: sonatas e peças, eco principal, custo e
-//! atributos de cada encaixe, armas, metas de atributo e a ordem das habilidades. O texto livre do
-//! guia não é usado.
+//! atributos de cada encaixe, armas, metas de atributo e a ordem das habilidades. Do texto só sai a
+//! sequência de golpes (`skillDisplay`), que segue um formato fixo nos cinco idiomas ([`combos`]).
+//! O texto livre do guia não é usado.
 //!
 //! O servidor só entrega esse detalhe no idioma em que o guia foi escrito (`data: null` nos
 //! outros), e os nomes de atributo e de habilidade vêm nesse idioma. Por isso valem os ids
@@ -287,7 +288,63 @@ pub fn guide_from(rid: u32, info: &Value, listed: &Value, guides: u32) -> GuideB
         weapons,
         targets,
         skills,
+        combos: info["role"]["texts"].as_array().into_iter().flatten().filter_map(|t| t["skillDisplay"].as_str()).map(combos).find(|c| !c.is_empty()).unwrap_or_default(),
     }
+}
+
+/// O golpe que um passo da sequência pede. A ordem importa: "Resonance Liberation" vem antes de
+/// "Resonance Skill", e "Outro" e "Intro" antes de tudo que também diz "Skill".
+const ACTS: [(ComboAct, &[&str]); 11] = [
+    (ComboAct::Outro, &["outro", "延奏", "終奏", "반주"]),
+    (ComboAct::Intro, &["intro", "变奏", "變奏", "変奏", "변주"]),
+    (ComboAct::Echo, &["echo", "声骸", "聲骸", "音骸", "에코"]),
+    (ComboAct::Union, &["union", "同奏", "합일"]),
+    (ComboAct::Liberation, &["liberation", "解放", "해방"]),
+    (ComboAct::Skill, &["resonance skill", "共鸣技能", "共鳴技能", "共鳴スキル", "공명 스킬"]),
+    (ComboAct::Plunge, &["plung", "下落", "落下", "낙하"]),
+    (ComboAct::Heavy, &["heavy", "重击", "重擊", "重撃", "강공격"]),
+    (ComboAct::Basic, &["basic attack", "normal attack", "普攻", "普通攻", "通常攻", "常態攻", "일반 공격"]),
+    (ComboAct::Jump, &["jump", "跳", "ジャンプ", "점프"]),
+    (ComboAct::Dodge, &["dodge", "闪避", "閃避", "回避", "회피"]),
+];
+const ENHANCED: [&str; 5] = ["enhanced", "强化", "強化", "강화", "aprimorad"];
+const HOLD: [&str; 8] = ["hold", "长按", "長按", "長押し", "길게", "蓄力", "溜め", "charge"];
+
+/// Um passo ("Hold - Basic Attack*3"). Com alternativa ("A/B"), vale a primeira.
+fn combo_step(text: &str) -> Option<ComboStep> {
+    let first = text.split('/').next()?.trim().to_lowercase();
+    let (name, n) = match first.rsplit_once(['*', '×']) {
+        Some((a, b)) => (a.trim(), b.trim().parse().ok()?),
+        None => (first.as_str(), 1),
+    };
+    let has = |words: &[&str]| words.iter().any(|w| name.contains(w));
+    let act = ACTS.iter().find(|(_, w)| has(w))?.0;
+    Some(ComboStep { act, enhanced: has(&ENHANCED), hold: has(&HOLD), n })
+}
+
+/// As sequências de `skillDisplay`: uma por linha, com o nome antes dos dois-pontos. Se algum passo
+/// não é reconhecido, a sequência inteira fica de fora: faltando um golpe, ela não é a do guia.
+pub fn combos(text: &str) -> Vec<Combo> {
+    let mut out = vec![];
+    for line in text.lines().map(str::trim) {
+        if !line.contains('→') {
+            continue;
+        }
+        let head = line.split('→').next().unwrap_or_default();
+        let (name, body) = match head.rfind(['：', ':']) {
+            Some(i) => (Some(line[..i].trim()), line[i..].trim_start_matches(['：', ':'])),
+            None => (None, line),
+        };
+        let steps: Option<Vec<ComboStep>> = body.split('→').map(str::trim).filter(|s| !s.is_empty()).map(combo_step).collect();
+        if let Some(steps) = steps.filter(|s| s.len() > 1) {
+            out.push(Combo { name: name.filter(|n| !n.is_empty()).map(String::from), steps });
+        }
+    }
+    // Com uma só, o nome é o rótulo fixo do campo ("Basic Combo").
+    if let [one] = out.as_mut_slice() {
+        one.name = None;
+    }
+    out
 }
 
 /// Pares de ids equivalentes da plataforma: cada personagem pode trazer `mayRoleGbId`, o id da
@@ -469,6 +526,23 @@ mod tests {
     }
 
     /// Guia em coreano: os nomes não dizem nada, os ids do jogo sim.
+    #[test]
+    fn sequencia_igual_em_qualquer_idioma() {
+        let en = combos("Basic Combo：Intro Skill → Resonance Liberation → Hold - Basic Attack (Charge) → Enhanced Heavy Attack*2 → Basic Attack *3/Hold - Basic Attack → Echo Skill → Outro Skill");
+        let zh = combos("基础连招：变奏入场 → 共鸣解放 → 长按-普攻蓄力 → 强化重击*2 → 普攻*3 → 声骸技能 → 延奏离场");
+        let ko = combos("기본 콤보: 변주 스킬 → 공명 해방 → 일반 공격 - 길게 누르기 - 차지 → 강화된 강공격*2 → 일반 공격*3 → 에코 어빌리티 → 반주 스킬");
+        assert_eq!(en.len(), 1);
+        assert_eq!(en, zh);
+        assert_eq!(en, ko);
+        let acts: Vec<ComboAct> = en[0].steps.iter().map(|s| s.act).collect();
+        assert_eq!(acts, [ComboAct::Intro, ComboAct::Liberation, ComboAct::Basic, ComboAct::Heavy, ComboAct::Basic, ComboAct::Echo, ComboAct::Outro]);
+        assert_eq!((en[0].steps[2].hold, en[0].steps[3].enhanced, en[0].steps[3].n, en[0].steps[4].n), (true, true, 2, 3));
+        // Duas sequências: cada uma com o nome dela. Passo desconhecido derruba só a linha dele.
+        let two = combos("Basic Combo：\nSupport Combo：Intro Skill → Resonance Skill\nDPS Combo：Intro Skill → Basic Attack*5\nX：Intro Skill → Something New");
+        assert_eq!(two.iter().map(|c| c.name.as_deref()).collect::<Vec<_>>(), [Some("Support Combo"), Some("DPS Combo")]);
+        assert!(combos("sem sequência").is_empty());
+    }
+
     #[test]
     fn atributos_e_habilidades_pelo_id_em_qualquer_idioma() {
         for (gb, key) in [("81", "8%"), ("91", "9%"), ("111", "11%"), ("351", "35%"), ("221", "22%"), ("271", "27%"), ("100021", "10002"), ("100022", "10002%"), ("100071", "10007"), ("100102", "10010%")] {

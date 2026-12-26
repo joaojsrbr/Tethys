@@ -241,11 +241,11 @@ pub(super) fn inspector(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut
                 ui.spacing_mut().item_spacing = vec2(S2, S2);
                 let ghost = |ui: &mut egui::Ui, t: &str| super::pill_small(ui, t, super::Btn::Ghost, true);
                 let build = ghost(ui, "Montar time");
-                if super::action_tip(build, &format!("Abre Equipes com {} de principal e os colegas dos guias", loc(&r.name)), None).clicked() {
+                if super::action_tip(build, &format!("Abre a Oficina com {} de principal e os colegas dos guias", loc(&r.name)), None).clicked() {
                     cx.actions.push(Action::BuildTeam(r.id));
                 }
                 let ob = ghost(ui, "Montar build");
-                if super::action_tip(ob, &format!("Abre Builds com {}: ecos, sonatas, arma e habilidades do guia", loc(&r.name)), None).clicked() {
+                if super::action_tip(ob, &format!("Abre a Oficina com {}: ecos, sonatas e arma do guia, e o dano que isso dá", loc(&r.name)), None).clicked() {
                     cx.actions.push(Action::OpenBuild(r.id));
                 }
                 let picking = st.feats.picking == Some(r.id);

@@ -1,12 +1,24 @@
-//! Fontes de dados, na ordem do que importa: o estado do arquivo (com o sync), o que mudou, a sua
-//! conta, a pasta do app e, por último, de onde cada coisa vem (detalhe técnico recolhido).
+//! Fontes de dados, na ordem das perguntas: está em dia? (`archive_panel`, com o sync), de onde vem
+//! cada coisa?, e onde fica o que é seu? (a conta e a pasta do app). As fontes vêm agrupadas por
+//! quando chegam: na sincronização (`origins`, com o interruptor), em outra hora ou já dentro do
+//! app (`others`). Toda fonte de `docs/DATA_SOURCES.md` tem uma linha aqui.
+
+#[cfg(not(target_arch = "wasm32"))]
+mod disk;
+mod origins;
+mod others;
+mod row;
 
 use super::*;
-use crate::app::{Action, Ctx, View};
+use crate::app::{Action, Ctx};
 use egui::{vec2, Align, Layout};
 #[cfg_attr(target_arch = "wasm32", allow(unused_imports))]
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use tethys_sync::model::SyncSummary;
+use tethys_sync::SourceSet;
+
+pub use origins::changed;
 
 pub struct SourcesState {
     /// Pasta digitada (só no desktop; na web não há pasta).
@@ -14,87 +26,96 @@ pub struct SourcesState {
     dir_edit: String,
     /// Exportar/importar a conta.
     pub account: crate::account_io::AccountIo,
+    /// O que cada fonte trouxe, contado uma vez por biblioteca.
+    brought: Option<((usize, u64), Arc<origins::Brought>)>,
+    /// A agenda de banners pronta para a amostra, e o histórico de convocações resumido.
+    days: others::Days,
+    pulls: others::Past,
+    /// Quanto a pasta ocupa, medido fora da tela.
+    #[cfg(not(target_arch = "wasm32"))]
+    disk: disk::Gauge,
 }
 
 impl SourcesState {
     pub fn new(dir: &Path) -> Self {
-        Self { dir_edit: dir.display().to_string(), account: Default::default() }
+        Self {
+            dir_edit: dir.display().to_string(),
+            account: Default::default(),
+            brought: None,
+            days: None,
+            pulls: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            disk: Default::default(),
+        }
     }
 }
 
-pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SourcesState) {
+pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SourcesState, set: &mut SourceSet) {
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        let m = side(ui);
-        egui::Frame::new().inner_margin(egui::Margin { left: m, right: m, top: S5 as i8, bottom: S5 as i8 }).show(ui, |ui| {
+        page_frame(ui).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            page_header(ui, "Fontes de dados", "O que o TETHYS mostra vem daqui: ele busca nas fontes, guarda na pasta do app e reaproveita o que já baixou.", |ui| {
-                if pill_small(ui, "Escolher as fontes", Btn::Ghost, true).clicked() {
-                    cx.actions.push(Action::Go(View::Settings));
-                }
-            });
+            page_header(ui, "Fontes de dados", "O que o TETHYS mostra vem daqui. Ele busca, guarda e reaproveita o que já baixou.", |_| {});
             ui.add_space(S4);
-            archive_panel(ui, cx);
-            ui.add_space(S3);
-            // Conta e pasta lado a lado quando cabem, com a mesma altura.
-            let w = ui.available_width();
-            if w >= 900.0 {
-                let half = ((w - S3) / 2.0).floor();
-                let h_id = egui::Id::unique("sources_pair_h");
-                let min_h: f32 = ui.ctx().data(|d| d.get_temp(h_id)).unwrap_or(0.0);
-                let mut tallest: f32 = 0.0;
-                ui.horizontal_top(|ui| {
-                    ui.spacing_mut().item_spacing.x = S3;
-                    for i in 0..2 {
-                        ui.allocate_ui_with_layout(vec2(half, 0.0), Layout::top_down(Align::Min), |ui| {
-                            ui.set_width(half);
-                            let h = if i == 0 { account_panel(ui, cx, st, min_h) } else { folder_panel(ui, cx, st, min_h) };
-                            tallest = tallest.max(h);
-                        });
-                    }
-                });
-                if (tallest - min_h).abs() > 0.5 {
-                    ui.ctx().data_mut(|d| d.insert_temp(h_id, tallest));
-                    ui.ctx().request_repaint();
-                }
-            } else {
-                account_panel(ui, cx, st, 0.0);
-                ui.add_space(S3);
-                folder_panel(ui, cx, st, 0.0);
-            }
-            ui.add_space(S3);
-            origins_panel(ui, cx);
+            archive_panel(ui, cx, set);
+            ui.add_space(S5);
+            section_title(ui, "Na sincronização", "Ligar ou desligar uma fonte vale na próxima sincronização.");
+            origins::show(ui, cx, st, set);
+            ui.add_space(S5);
+            section_title(ui, "Fora da sincronização", "O app busca em outra hora: sozinho, ou quando você pede.");
+            others::live(ui, cx, st);
+            ui.add_space(S5);
+            section_title(ui, "Já vem no app", "Só muda com uma versão nova do TETHYS.");
+            others::built_in(ui, cx);
+            ui.add_space(S5);
+            section_title(ui, "O que é seu", "A sua conta e o lugar onde tudo fica guardado.");
+            // Os dois painéis leem o mesmo estado: um de cada vez.
+            let both = std::cell::RefCell::new((&mut *cx, &mut *st));
+            two_cols(
+                ui,
+                "sources_yours",
+                // Na web não há pasta nem medida do disco: o segundo painel é só um aviso.
+                if cfg!(target_arch = "wasm32") { 0.66 } else { 0.5 },
+                |ui, extra| {
+                    let (cx, st) = &mut *both.borrow_mut();
+                    account_panel(ui, cx, st, extra);
+                },
+                |ui, extra| {
+                    let (cx, st) = &mut *both.borrow_mut();
+                    folder_panel(ui, cx, st, extra);
+                },
+            );
         });
     });
 }
 
-/// Um painel de título e conteúdo; devolve a altura que o conteúdo pediu.
-fn panel(ui: &mut egui::Ui, title: &str, min_h: f32, add: impl FnOnce(&mut egui::Ui)) -> f32 {
-    let mut used = 0.0;
+/// Um painel de título e conteúdo; `extra` é o que falta para empatar com o do lado (`two_cols`).
+fn panel(ui: &mut egui::Ui, title: &str, extra: f32, add: impl FnOnce(&mut egui::Ui)) {
     theme::panel_frame().show(ui, |ui| {
         ui.set_width(ui.available_width());
-        // Antes do conteúdo: `set_min_height` conta do cursor para baixo.
-        ui.set_min_height(min_h);
-        let top = ui.cursor().top();
         ui.label(theme::title(title, FS_PANEL_TITLE));
-        ui.add_space(S2);
+        ui.add_space(S1);
         add(ui);
-        used = ui.cursor().top() - ui.spacing().item_spacing.y - top;
+        if extra > 0.0 {
+            ui.add_space(extra);
+        }
     });
-    used
 }
 
 // ---------------------------------------------------------------------------
 // Estado do arquivo e sync
 // ---------------------------------------------------------------------------
 
-fn archive_panel(ui: &mut egui::Ui, cx: &mut Ctx) {
+fn archive_panel(ui: &mut egui::Ui, cx: &mut Ctx, set: &mut SourceSet) {
     let last = cx.store.manifest.as_ref().and_then(|m| m.last_sync.as_ref());
     theme::panel_frame().show(ui, |ui| {
         ui.set_width(ui.available_width());
         let s = cx.sync;
         let (title, sub) = match (s.running, last) {
             (true, _) => ("Sincronizando".to_owned(), "Dá para seguir usando o app: as telas se atualizam quando terminar.".to_owned()),
-            (false, Some(sum)) => (format!("Atualizado {}", ago(sum.synced_at_unix)), format!("A última sincronização levou {}.", seconds(sum.duration_ms))),
+            (false, Some(sum)) => {
+                let news = if sum.added.is_empty() { " e não trouxe Resonator novo" } else { "" };
+                (format!("Atualizado {}", ago(sum.synced_at_unix)), format!("A última sincronização levou {}{news}.", seconds(sum.duration_ms)))
+            }
             (false, None) => ("Nunca sincronizado".to_owned(), "Sincronize para baixar os dados e as imagens das fontes para esta pasta.".to_owned()),
         };
         let mut sync = false;
@@ -109,37 +130,22 @@ fn archive_panel(ui: &mut egui::Ui, cx: &mut Ctx) {
         if s.running {
             ui.add_space(S2);
             progress(ui, cx);
-        } else if let Some(err) = &s.last_error {
-            ui.add_space(S2);
-            ui.add(egui::Label::new(RichText::new(format!("A última tentativa falhou: {err}")).color(LAMENT)).wrap());
+        } else {
+            if changed(cx, set) {
+                ui.add_space(S2);
+                ui.add(egui::Label::new(RichText::new("Há fonte para entrar ou sair. Sincronize para valer.").color(SIGNAL)).wrap());
+            }
+            if let Some(err) = &s.last_error {
+                ui.add_space(S2);
+                ui.add(egui::Label::new(RichText::new(format!("A última tentativa falhou: {err}")).color(LAMENT)).wrap());
+            }
         }
         if let Some(err) = &cx.store.error {
             ui.add_space(S2);
             ui.add(egui::Label::new(RichText::new(format!("Não foi possível ler a biblioteca: {err}")).color(LAMENT)).wrap());
         }
         let Some(sum) = last else { return };
-        ui.add_space(S4);
-        let lib = cx.store.library.as_ref();
-        let items = [
-            ("Resonators", fmt_thousands(sum.resonators as u64)),
-            ("Armas", fmt_thousands(lib.map_or(sum.weapons, |l| l.weapons.len()) as u64)),
-            ("Echoes", fmt_thousands(lib.map_or(sum.echoes, |l| l.echoes.len()) as u64)),
-            ("Inimigos", fmt_thousands(lib.map_or(sum.monsters, |l| l.monsters.len()) as u64)),
-            ("Imagens", fmt_thousands(sum.assets_total as u64)),
-            ("No disco", human_bytes(cx.store.assets_bytes())),
-        ];
-        let cols = if theme::compact(ui.ctx()) { 3 } else { items.len() };
-        let cw = (ui.available_width() / cols as f32).floor();
-        for row in items.chunks(cols) {
-            // Pelo topo: centralizado, cada leitura de duas linhas descia um pouco mais que a anterior.
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 0.0;
-                for (label, value) in row {
-                    readout(ui, label, value, cw);
-                }
-            });
-        }
-        changes(ui, sum);
+        changes(ui, cx, sum);
         details(ui, cx, sum);
     });
 }
@@ -197,22 +203,20 @@ fn progress(ui: &mut egui::Ui, cx: &Ctx) {
     }
 }
 
-/// O que a última sincronização trouxe e tirou (nomes de Resonators).
-fn changes(ui: &mut egui::Ui, sum: &SyncSummary) {
-    ui.add_space(S3);
-    if sum.added.is_empty() && sum.removed.is_empty() {
-        ui.label(RichText::new("Nenhum Resonator novo desde a sincronização anterior.").color(MUTED).size(FS_LABEL));
-        return;
+/// Quem a última sincronização trouxe (com o rosto, para abrir a ficha) e quem saiu da fonte.
+fn changes(ui: &mut egui::Ui, cx: &mut Ctx, sum: &SyncSummary) {
+    if !sum.added.is_empty() {
+        ui.add_space(S3);
+        ui.label(RichText::new(plural(sum.added.len(), "Resonator novo", "Resonators novos")).color(CALM).size(FS_CONTROL));
+        ui.add_space(S1);
+        origins::arrivals(ui, cx, &sum.added);
     }
-    for (names, one, many, color) in [(&sum.added, "Resonator novo", "Resonators novos", CALM), (&sum.removed, "Resonator saiu da fonte", "Resonators saíram da fonte", LAMENT)] {
-        if names.is_empty() {
-            continue;
-        }
-        ui.label(RichText::new(plural(names.len(), one, many)).color(color).size(FS_CONTROL));
-        columns(ui, names, |ui, n| {
+    if !sum.removed.is_empty() {
+        ui.add_space(S3);
+        ui.label(RichText::new(plural(sum.removed.len(), "Resonator saiu da fonte", "Resonators saíram da fonte")).color(LAMENT).size(FS_CONTROL));
+        columns(ui, &sum.removed, |ui, n| {
             ui.add(egui::Label::new(RichText::new(n).color(TEXT)).truncate());
         });
-        ui.add_space(S2);
     }
 }
 
@@ -241,6 +245,14 @@ fn details(ui: &mut egui::Ui, cx: &mut Ctx, sum: &SyncSummary) {
         let head = format!("{}: tenta de novo no próximo sync", plural(sum.assets_failed.len(), "imagem não baixou", "imagens não baixaram"));
         fold_panel(ui, "src_failed", &head, LAMENT, |ui| {
             columns(ui, &sum.assets_failed, asset_name);
+        });
+    }
+    if !sum.details_failed.is_empty() {
+        let head = format!("{}: tenta de novo no próximo sync", plural(sum.details_failed.len(), "consulta não respondeu", "consultas não responderam"));
+        fold_panel(ui, "src_details_failed", &head, LAMENT, |ui| {
+            for l in &sum.details_failed {
+                ui.add(egui::Label::new(RichText::new(l).color(MUTED).size(FS_LABEL)).wrap());
+            }
         });
     }
     fold_panel(ui, "src_details", "Detalhes da sincronização", MUTED, |ui| {
@@ -290,8 +302,8 @@ fn readout(ui: &mut egui::Ui, label: &str, value: &str, w: f32) {
         ui.set_width(w);
         ui.spacing_mut().item_spacing.y = 2.0;
         // Sem quebra dentro do número.
+        ui.add(egui::Label::new(RichText::new(value).family(theme::display()).size(FS_READOUT).color(STAR)).extend());
         ui.add(egui::Label::new(theme::label(label)).extend());
-        ui.add(egui::Label::new(RichText::new(value).monospace().size(FS_READOUT).color(STAR)).extend());
     });
 }
 
@@ -299,11 +311,33 @@ fn readout(ui: &mut egui::Ui, label: &str, value: &str, w: f32) {
 // Conta e pasta
 // ---------------------------------------------------------------------------
 
-/// Painel "Sua conta": exportar num arquivo e importar de volta (outro computador ou navegador).
-fn account_panel(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SourcesState, min_h: f32) -> f32 {
+/// Painel "Sua conta": o que há nela, exportar num arquivo e importar de volta (outro computador ou
+/// navegador).
+fn account_panel(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SourcesState, extra: f32) {
     use crate::account_io::Outcome;
-    panel(ui, "Sua conta", min_h, |ui| {
-        ui.add(egui::Label::new(RichText::new("Favoritos, planos de farm, times, builds, o que você já tem e o histórico de convocações. Exporte para guardar uma cópia ou levar a outro computador ou navegador.").color(MUTED)).wrap());
+    panel(ui, "Sua conta", extra, |ui| {
+        ui.add(egui::Label::new(RichText::new("O que você marcou, montou e importou, com os seus times e builds. Exporte para guardar uma cópia ou levar a outro computador ou navegador.").color(MUTED)).wrap());
+        ui.add_space(S3);
+        let roster = crate::roster::get(ui.ctx(), cx.store, cx.entered);
+        let pulls = others::pulls(cx, st).total;
+        let many = |n: usize, one: &'static str, many: &'static str| (if n == 1 { one } else { many }, fmt_thousands(n as u64));
+        let items = [
+            many(pulls as usize, "convocação", "convocações"),
+            many(roster.owned.len(), "Resonator seu", "Resonators seus"),
+            many(cx.favorites.len(), "favorito", "favoritos"),
+            many(cx.farm.values().filter(|p| p.tracked).count(), "plano de farm", "planos de farm"),
+        ];
+        let cols = if ui.available_width() >= 420.0 { 4 } else { 2 };
+        let cw = (ui.available_width() / cols as f32).floor();
+        for row in items.chunks(cols) {
+            // Pelo topo: centralizado, cada leitura de duas linhas descia um pouco mais que a anterior.
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                for (label, value) in row {
+                    readout(ui, label, value, cw);
+                }
+            });
+        }
         ui.add_space(S3);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(S2, S2);
@@ -327,68 +361,62 @@ fn account_panel(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SourcesState, min_h: 
             _ => (FAINT, format!("Importar troca a conta atual pela do arquivo; a atual fica guardada {backup_where} antes.")),
         };
         ui.add(egui::Label::new(RichText::new(text).color(color).size(FS_LABEL)).wrap());
-    })
+    });
 }
 
 /// Na web não há pasta: os bancos ficam no armazenamento do navegador.
 #[cfg(target_arch = "wasm32")]
-fn folder_panel(ui: &mut egui::Ui, _cx: &mut Ctx, _st: &mut SourcesState, min_h: f32) -> f32 {
-    panel(ui, "Dados neste navegador", min_h, |ui| {
-        ui.add(egui::Label::new(RichText::new("A biblioteca e as suas preferências ficam guardadas só neste navegador e voltam quando você abre a página de novo. Limpar os dados do site apaga tudo: a biblioteca volta com um sync, mas a sua conta só volta de um arquivo exportado.").color(MUTED)).wrap());
-    })
+fn folder_panel(ui: &mut egui::Ui, _cx: &mut Ctx, _st: &mut SourcesState, extra: f32) {
+    panel(ui, "Dados neste navegador", extra, |ui| {
+        ui.add(egui::Label::new(RichText::new("A biblioteca e as suas preferências ficam guardadas só neste navegador e voltam quando você abre a página de novo.").color(MUTED)).wrap());
+        ui.add_space(S2);
+        ui.add(egui::Label::new(RichText::new("Limpar os dados do site apaga tudo: a biblioteca volta com um sync, mas a sua conta só volta de um arquivo exportado.").color(TEXT)).wrap());
+    });
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn folder_panel(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SourcesState, min_h: f32) -> f32 {
-    panel(ui, "Pasta do app", min_h, |ui| {
-        ui.add(egui::Label::new(RichText::new("Aqui ficam a biblioteca com as imagens, a sua conta e as cópias dela. Outra pasta usa a biblioteca e a conta que estiverem nela.").color(MUTED)).wrap());
+fn folder_panel(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SourcesState, extra: f32) {
+    let synced = cx.store.library.as_ref().map_or(0, |l| l.meta.synced_at_unix);
+    st.disk.refresh(ui.ctx(), &cx.store.data_dir, (cx.entered, synced, st.account.busy));
+    panel(ui, "Pasta do app", extra, |ui| {
+        ui.add(egui::Label::new(RichText::new("Outra pasta usa a biblioteca e a conta que estiverem nela.").color(MUTED)).wrap());
         ui.add_space(S3);
-        ui.add(egui::TextEdit::singleline(&mut st.dir_edit).desired_width(ui.available_width() - 2.0 * S2).margin(egui::Margin::symmetric(S2 as i8, 6)).font(egui::TextStyle::Monospace));
-        ui.add_space(S2);
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(S2, S2);
-            if pill(ui, "Abrir no Explorer", Btn::Ghost, true).clicked() {
+        disk::show(ui, &st.disk);
+        ui.add_space(S3);
+        // O botão entra primeiro, e o campo fica com o que sobra (nunca passa da borda).
+        let open = |ui: &mut egui::Ui, cx: &mut Ctx| {
+            if pill_small(ui, "Abrir no Explorer", Btn::Ghost, true).clicked() {
                 cx.actions.push(Action::OpenFolder(cx.store.data_dir.clone()));
             }
-            let typed = st.dir_edit.trim();
-            let changed = !typed.is_empty() && *typed != cx.store.data_dir;
-            if changed {
-                if pill(ui, "Usar esta pasta", Btn::Primary, !cx.sync.running).clicked() {
+        };
+        let field = |ui: &mut egui::Ui, text: &mut String| {
+            ui.add(egui::TextEdit::singleline(text).desired_width(ui.available_width()).margin(egui::Margin::symmetric(S2 as i8, 6)).font(egui::TextStyle::Monospace));
+        };
+        if ui.available_width() >= 420.0 {
+            ui.horizontal(|ui| {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = S2;
+                    open(ui, cx);
+                    field(ui, &mut st.dir_edit);
+                });
+            });
+        } else {
+            field(ui, &mut st.dir_edit);
+            ui.add_space(S1);
+            open(ui, cx);
+        }
+        let typed = st.dir_edit.trim().to_owned();
+        if !typed.is_empty() && *typed != cx.store.data_dir {
+            ui.add_space(S1);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(S2, S2);
+                if pill_small(ui, "Usar esta pasta", Btn::Primary, !cx.sync.running).clicked() {
                     cx.actions.push(Action::SetDataDir(PathBuf::from(typed)));
                 }
-                if pill(ui, "Cancelar", Btn::Ghost, true).clicked() {
+                if pill_small(ui, "Cancelar", Btn::Ghost, true).clicked() {
                     st.dir_edit = cx.store.data_dir.display().to_string();
                 }
-            }
-        });
-    })
-}
-
-// ---------------------------------------------------------------------------
-// De onde vem
-// ---------------------------------------------------------------------------
-
-fn origins_panel(ui: &mut egui::Ui, cx: &mut Ctx) {
-    panel(ui, "De onde vem cada coisa", 0.0, |ui| {
-        let Some(lib) = &cx.store.library else {
-            ui.label(RichText::new("Nenhuma fonte sincronizada ainda.").color(MUTED));
-            return;
-        };
-        for s in &lib.meta.sources {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(theme::title(&s.name, FS_BODY));
-                ui.label(RichText::new(&s.base_url).monospace().size(FS_LABEL).color(FAINT));
             });
-            // Endpoints são detalhe técnico: ficam recolhidos (divulgação progressiva).
-            if !s.endpoints.is_empty() {
-                fold_panel(ui, &format!("src_endpoints_{}", s.id), &format!("Detalhes técnicos · {}", plural(s.endpoints.len(), "endereço consultado", "endereços consultados")), MUTED, |ui| {
-                    for e in &s.endpoints {
-                        ui.add(egui::Label::new(RichText::new(format!("GET {e}")).monospace().color(MUTED).size(FS_LABEL)).wrap());
-                    }
-                });
-            }
-            ui.add_space(S2);
         }
-        ui.label(RichText::new(format!("Idiomas guardados: {}", lib.meta.langs.join(", "))).color(FAINT).size(FS_LABEL));
     });
 }

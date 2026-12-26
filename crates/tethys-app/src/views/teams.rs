@@ -7,18 +7,16 @@
 //! - **Quando cada time fecha** cruza quem falta com a agenda de banners (só 5★ em destaque têm
 //!   data; o resto fica em "sem data", nunca num palpite).
 //!
-//! Montar: a faixa dos times guardados, o **palco** (`stage`: o time como constelação, com as
-//! três lâminas de arte e o trilho de sinergia) e a lista de quem pode entrar na vaga ativa.
+//! A tela é a Oficina (`views::calc`): daqui ela usa os times guardados, a lista de quem pode
+//! entrar em cada vaga, "Quem você tem", os times prontos dos guias e a agenda.
 //!
 //! Os times ficam no `conta.db` (`user_kv`, chave `teams`).
 
-mod stage;
-
 use super::*;
-use crate::app::{Action, Ctx, View};
-use crate::motion::{ease_in_out, ease_out, progress};
+use crate::app::Ctx;
+use crate::motion::{ease_in_out, ease_out};
 use crate::roster::{self, Roster, Source};
-use egui::{pos2, vec2, Align, Align2, FontId, Layout, Pos2};
+use egui::{pos2, vec2, Align, Align2, FontId, Layout};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use tethys_sync::convene::{Schedule, ScheduledBanner, When};
@@ -26,7 +24,7 @@ use tethys_sync::model::{Library, Resonator};
 
 pub const KEY_TEAMS: &str = "teams";
 /// Vagas de um time: o principal e dois colegas.
-const SLOTS: usize = 3;
+pub const SLOTS: usize = 3;
 /// Entrada da aba (s).
 const ENTER: f32 = 0.34;
 /// Cascata da lista de baixo: duração de cada card, atraso entre cards e quantos cards atrasam.
@@ -40,24 +38,65 @@ const CASCADE_MAX: usize = 28;
 pub struct SavedTeam {
     pub main: Option<u32>,
     pub mates: [Option<u32>; 2],
+    /// Ordem em que as vagas entram em campo. `None` = os colegas primeiro, o principal por último.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turn: Option<[u8; SLOTS]>,
+    /// Só uma pessoa, aberta de outra tela para ver a build: vira time guardado com o primeiro colega.
+    #[serde(skip)]
+    pub loose: bool,
 }
 
 impl SavedTeam {
     pub fn members(&self) -> impl Iterator<Item = u32> + '_ {
         self.main.into_iter().chain(self.mates.iter().flatten().copied())
     }
-    fn slot(&self, i: usize) -> Option<u32> {
+    pub fn slot(&self, i: usize) -> Option<u32> {
         if i == 0 { self.main } else { self.mates[i - 1] }
     }
-    fn set(&mut self, i: usize, v: Option<u32>) {
+    pub fn set(&mut self, i: usize, v: Option<u32>) {
         if i == 0 {
             self.main = v;
         } else {
             self.mates[i - 1] = v;
         }
+        if self.members().count() > 1 {
+            self.loose = false;
+        }
     }
-    fn full(&self) -> bool {
+    pub fn full(&self) -> bool {
         self.main.is_some() && self.mates.iter().all(Option::is_some)
+    }
+    /// As vagas ocupadas, na ordem em que entram em campo.
+    pub fn order(&self) -> Vec<usize> {
+        let t = self.turn.unwrap_or([2, 1, 0]);
+        let mut out: Vec<usize> = t.iter().map(|x| *x as usize).filter(|i| *i < SLOTS).collect();
+        out.extend(0..SLOTS);
+        let mut seen = [false; SLOTS];
+        out.retain(|i| !std::mem::replace(&mut seen[*i], true) && self.slot(*i).is_some());
+        out
+    }
+    /// Troca a vaga `i` de lugar com a vizinha (`by` = −1 entra antes, +1 depois).
+    pub fn shift(&mut self, i: usize, by: i32) {
+        let mut o = self.order();
+        let Some(k) = o.iter().position(|x| *x == i) else { return };
+        let j = k as i32 + by;
+        if j < 0 || j as usize >= o.len() {
+            return;
+        }
+        o.swap(k, j as usize);
+        o.extend((0..SLOTS).filter(|s| self.slot(*s).is_none()));
+        if let Ok(t) = <[usize; SLOTS]>::try_from(o) {
+            self.turn = Some(t.map(|x| x as u8)).filter(|t| *t != [2, 1, 0]);
+        }
+    }
+    /// O mesmo trio, com o mesmo principal.
+    pub fn same(&self, o: &SavedTeam) -> bool {
+        let trio = |t: &SavedTeam| {
+            let mut m: Vec<u32> = t.mates.iter().flatten().copied().collect();
+            m.sort_unstable();
+            (t.main, m)
+        };
+        trio(self) == trio(o)
     }
 }
 
@@ -66,87 +105,69 @@ pub fn saved(ctx: &egui::Context) -> Vec<SavedTeam> {
     crate::user::get(ctx, KEY_TEAMS).unwrap_or_default()
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
-enum Tab {
-    #[default]
-    Build,
-    When,
-}
-
 #[derive(Default)]
 pub struct TeamsState {
     loaded: Option<PathBuf>,
-    teams: Vec<SavedTeam>,
+    pub teams: Vec<SavedTeam>,
     saved: Vec<SavedTeam>,
-    sel: usize,
-    /// Vaga que a lista de baixo preenche (0 = principal).
-    slot: usize,
-    tab: Tab,
+    pub sel: usize,
+    /// Vaga aberta (0 = principal).
+    pub slot: usize,
+    /// Filtros de quem pode entrar.
     only_owned: bool,
-    roster_open: bool,
-    query: String,
+    only_mine: bool,
+    els: Vec<u32>,
+    pub query: String,
     /// Filtros de "Quem você tem".
     roster_query: String,
     roster_els: Vec<u32>,
     roster_todo: bool,
-    // --- Animação ---
-    /// Entrada da aba atual e do time atual.
-    tab_t0: f64,
-    stage_t0: f64,
-    shown_sel: Option<usize>,
-    /// Quem está em cada vaga e desde quando (membro novo chega com um feixe de luz).
-    slot_anim: [(Option<u32>, f64); SLOTS],
-    /// Chave da lista de baixo e quando mudou (a lista entra em cascata).
+    /// Quando a tela da agenda entrou, para as barras crescerem.
+    pub when_t0: f64,
+    /// Chave da lista de quem pode entrar e quando mudou (a lista entra em cascata).
     list_key: u64,
     list_t0: f64,
 }
 
 impl TeamsState {
     /// Abre a tela já montando um time com `id` como principal (vem do Céu).
-    pub fn start_with(&mut self, ctx: &egui::Context, dir: &std::path::Path, id: u32) {
-        self.load(ctx, dir);
-        let i = match self.teams.iter().position(|t| t.main == Some(id)) {
-            Some(i) => i,
-            None => {
-                self.teams.push(SavedTeam { main: Some(id), ..Default::default() });
-                self.teams.len() - 1
-            }
-        };
-        self.sel = i;
-        self.slot = (1..SLOTS).find(|s| self.teams[i].slot(*s).is_none()).unwrap_or(1);
-        self.tab = Tab::Build;
+    pub fn start_with(&mut self, id: u32) {
+        self.sel = self.teams.iter().position(|t| t.main == Some(id)).unwrap_or_else(|| self.push(SavedTeam { main: Some(id), ..Default::default() }));
+        self.teams[self.sel].loose = false;
+        self.slot = 0;
     }
 
-    /// Abre a tela com um time novo já completo (o laço do Céu): `main` de principal e até dois
-    /// colegas. Se o mesmo trio já existe, só o seleciona.
-    pub fn start_with_team(&mut self, ctx: &egui::Context, dir: &std::path::Path, main: u32, mates: &[u32]) {
-        self.load(ctx, dir);
+    /// Abre um time já completo (o laço do Céu, os prontos dos guias): `main` de principal e até
+    /// dois colegas. Se o mesmo trio já existe, só o seleciona.
+    pub fn start_with_team(&mut self, main: u32, mates: &[u32]) {
         let mut t = SavedTeam { main: Some(main), ..Default::default() };
         for (k, m) in mates.iter().take(2).enumerate() {
             t.mates[k] = Some(*m);
         }
-        let same = |a: &SavedTeam| {
-            let mut x: Vec<u32> = a.mates.iter().flatten().copied().collect();
-            let mut y: Vec<u32> = t.mates.iter().flatten().copied().collect();
-            x.sort_unstable();
-            y.sort_unstable();
-            a.main == t.main && x == y
-        };
-        let i = match self.teams.iter().position(same) {
-            Some(i) => i,
-            None => {
-                self.teams.push(t);
-                self.teams.len() - 1
-            }
-        };
-        self.sel = i;
-        self.slot = (1..SLOTS).find(|s| self.teams[i].slot(*s).is_none()).unwrap_or(1);
-        self.tab = Tab::Build;
+        self.sel = self.teams.iter().position(|x| x.same(&t)).unwrap_or_else(|| self.push(t));
+        self.slot = 0;
     }
 
-    fn load(&mut self, ctx: &egui::Context, dir: &std::path::Path) {
+    /// Abre a build de `id`: no time aberto, em outro time dela, ou sozinha.
+    pub fn start_build(&mut self, id: u32) {
+        let place = |t: &SavedTeam| (0..SLOTS).find(|s| t.slot(*s) == Some(id));
+        let here = self.teams.get(self.sel).and_then(place).map(|s| (self.sel, s));
+        let main = || self.teams.iter().position(|t| t.main == Some(id)).map(|i| (i, 0));
+        let any = || self.teams.iter().enumerate().find_map(|(i, t)| Some((i, place(t)?)));
+        (self.sel, self.slot) = here.or_else(main).or_else(any).unwrap_or_else(|| (self.push(SavedTeam { main: Some(id), loose: true, ..Default::default() }), 0));
+    }
+
+    /// Guarda no fim e devolve a posição. Só há um solto por vez.
+    pub fn push(&mut self, t: SavedTeam) -> usize {
+        self.teams.retain(|x| !x.loose);
+        self.teams.push(t);
+        self.teams.len() - 1
+    }
+
+    /// Devolve `true` quando acabou de ler.
+    pub fn load(&mut self, ctx: &egui::Context, dir: &std::path::Path) -> bool {
         if self.loaded.as_deref() == Some(dir) {
-            return;
+            return false;
         }
         crate::user::init(ctx, dir);
         self.teams = saved(ctx);
@@ -154,6 +175,15 @@ impl TeamsState {
         self.loaded = Some(dir.to_path_buf());
         self.sel = 0;
         self.slot = 0;
+        true
+    }
+
+    pub fn persist(&mut self, ctx: &egui::Context) {
+        let keep: Vec<SavedTeam> = self.teams.iter().filter(|t| !t.loose).cloned().collect();
+        if keep != self.saved {
+            crate::user::set(ctx, KEY_TEAMS, &keep);
+            self.saved = keep;
+        }
     }
 }
 
@@ -162,13 +192,13 @@ impl TeamsState {
 // ---------------------------------------------------------------------------
 
 /// Em quantos guias do principal `main` o colega `id` aparece: (vezes, guias).
-fn presence(store: &Store, main: u32, id: u32) -> Option<(u32, u32)> {
+pub fn presence(store: &Store, main: u32, id: u32) -> Option<(u32, u32)> {
     let d = store.detail(main)?;
     let t = d.team.as_ref()?;
     t.presence.iter().find(|p| p.0 == id).map(|p| (p.1, t.guides))
 }
 
-fn pct(seen: u32, of: u32) -> u32 {
+pub fn pct(seen: u32, of: u32) -> u32 {
     if of == 0 { 0 } else { ((seen as f32 / of as f32) * 100.0).round() as u32 }
 }
 
@@ -194,7 +224,7 @@ fn banner_label(b: &ScheduledBanner) -> String {
 }
 
 /// Onde um Resonator que você não tem está na agenda, em uma frase curta.
-fn when_text(sch: Option<&Schedule>, r: &Resonator, now: i64) -> String {
+pub fn when_text(sch: Option<&Schedule>, r: &Resonator, now: i64) -> String {
     let Some(sch) = sch else { return "agenda de banners ainda não baixada".into() };
     match sch.when(en_name(r), now) {
         When::Open(b) => match b.end {
@@ -210,7 +240,7 @@ fn when_text(sch: Option<&Schedule>, r: &Resonator, now: i64) -> String {
 
 /// Para cada vaga de colega: quem você tem, mais citado nos guias do principal, para entrar no
 /// lugar de uma vaga vazia ou de alguém que você não tem. `None` = a vaga fica como está.
-fn best_owned(store: &Store, roster: &Roster, main: u32, t: &SavedTeam) -> [Option<u32>; 2] {
+pub fn best_owned(store: &Store, roster: &Roster, main: u32, t: &SavedTeam) -> [Option<u32>; 2] {
     let Some(rec) = store.detail(main).and_then(|d| d.team.clone()) else { return [None, None] };
     let mut taken: Vec<u32> = t.members().filter(|m| roster.has(*m)).collect();
     let mut out = [None, None];
@@ -231,7 +261,7 @@ fn best_owned(store: &Store, roster: &Roster, main: u32, t: &SavedTeam) -> [Opti
 /// AQUELA vaga (Time 1 ou Time 2). Antes era o colega mais citado de qualquer vaga, e o mesmo
 /// nome (um sub-DPS) aparecia para trocar a curandeira e o sub-DPS. Sem alternativa sua para a
 /// vaga, não há botão.
-fn swap_for(store: &Store, roster: &Roster, main: u32, t: &SavedTeam, missing: u32) -> Option<(u32, u32, u32)> {
+pub fn swap_for(store: &Store, roster: &Roster, main: u32, t: &SavedTeam, missing: u32) -> Option<(u32, u32, u32)> {
     let rec = store.detail(main).and_then(|d| d.team.clone())?;
     let taken: Vec<u32> = t.members().collect();
     let seen = |id: u32| rec.presence.iter().find(|p| p.0 == id).map_or(0, |p| p.1);
@@ -246,92 +276,10 @@ fn swap_for(store: &Store, roster: &Roster, main: u32, t: &SavedTeam, missing: u
 }
 
 // ---------------------------------------------------------------------------
-// Tela
-// ---------------------------------------------------------------------------
-
-pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState) {
-    let Some(lib) = cx.store.library.clone() else {
-        empty_page(ui, cx, "Equipes", "Biblioteca vazia", "Os times usam os Resonators e os guias que a sincronização baixa.");
-        return;
-    };
-    st.load(ui.ctx(), &cx.store.data_dir);
-    if let Some((i, t)) = undo_take::<(usize, SavedTeam)>(ui.ctx(), "team_delete") {
-        st.sel = i.min(st.teams.len());
-        st.teams.insert(st.sel, t);
-        st.shown_sel = None;
-    }
-    if let Some(marks) = undo_take::<std::collections::BTreeMap<u32, bool>>(ui.ctx(), "roster_clear") {
-        roster::replace_manual(ui.ctx(), cx.store, &marks);
-    }
-    if st.tab_t0 == 0.0 || st.tab_t0 < cx.entered {
-        st.tab_t0 = ui.input(|i| i.time);
-        st.shown_sel = None;
-    }
-    let roster = roster::get(ui.ctx(), cx.store, cx.entered);
-    let reduced = theme::reduced(ui.ctx());
-    egui::ScrollArea::vertical().id_salt("teams_scroll").auto_shrink([false, false]).show(ui, |ui| {
-        page_frame(ui).show(ui, |ui| {
-            header(ui, cx, st, &lib, &roster);
-            ui.add_space(S4);
-            // Troca de aba: o conteúdo sobe 10 px e acende.
-            let k = if reduced { 1.0 } else { ease_out(progress(ui.ctx(), st.tab_t0, ENTER)) };
-            ui.add_space(10.0 * (1.0 - k));
-            crate::motion::with_opacity(ui, k, |ui| match st.tab {
-                Tab::Build => build(ui, cx, st, &lib, &roster),
-                Tab::When => when_tab(ui, cx, st, &lib, &roster),
-            });
-        });
-    });
-    if st.teams != st.saved {
-        crate::user::set(ui.ctx(), KEY_TEAMS, &st.teams);
-        st.saved = st.teams.clone();
-    }
-}
-
-fn header(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Library, roster: &Roster) {
-    let total = lib.resonators.len();
-    let have = roster.owned.len();
-    let compact = theme::compact(ui.ctx());
-    let roster_chip = |ui: &mut egui::Ui, st: &mut TeamsState| {
-        let label = format!("Quem eu tenho · {have} de {total}");
-        let resp = chip(ui, cx.store, st.roster_open, None, Some(if have > 0 { CALM } else { FAINT }), &label, None);
-        if action_tip(resp, "Ver e ajustar quem você tem", None).clicked() {
-            st.roster_open = !st.roster_open;
-        }
-    };
-    let tabs = |ui: &mut egui::Ui, st: &mut TeamsState| {
-        let closing = st.teams.iter().filter(|t| t.full() && t.members().all(|m| roster.has(m))).count();
-        let when = if st.teams.is_empty() { "Quando cada time fecha".to_string() } else { format!("Quando fecha · {closing}/{}", st.teams.len()) };
-        let cur = if st.tab == Tab::Build { 0 } else { 1 };
-        if let Some(i) = segmented(ui, "tab", &["Montar", &when], cur) {
-            st.tab = if i == 0 { Tab::Build } else { Tab::When };
-            st.tab_t0 = ui.input(|i| i.time);
-            st.shown_sel = None;
-        }
-    };
-    page_header(ui, "Equipes", "Monte times com quem você já tem. Colegas e porcentagens vêm dos guias da comunidade (Kuro).", |ui| {
-        // No desktop as ações entram da direita para a esquerda.
-        if compact {
-            tabs(ui, st);
-            roster_chip(ui, st);
-        } else {
-            roster_chip(ui, st);
-            tabs(ui, st);
-        }
-    });
-    // "Quem você tem" abre e fecha com fade (a altura acompanha o conteúdo).
-    let k = ui.ctx().animate_bool_with_time(egui::Id::unique("teams_roster_open"), st.roster_open, crate::motion::SETTLE);
-    if k > 0.0 {
-        ui.add_space(S3 * k);
-        crate::motion::with_opacity(ui, ease_out(k), |ui| roster_panel(ui, cx, st, lib, roster));
-    }
-}
-
-// ---------------------------------------------------------------------------
 // Quem você tem
 // ---------------------------------------------------------------------------
 
-fn roster_panel(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Library, roster: &Roster) {
+pub fn roster_panel(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Library, roster: &Roster) {
     // "Falta marcar": não consta como seu e você ainda não disse nada sobre ele.
     let todo = |r: &Resonator| !roster.has(r.id) && !roster.manual.contains_key(&r.id);
     theme::panel_frame().show(ui, |ui| {
@@ -486,10 +434,11 @@ fn starters(store: &Store, lib: &Library, roster: &Roster) -> Vec<Starter> {
     rank_starters(all.collect(), |id| roster.has(id))
 }
 
-/// Sem time guardado: times dos guias prontos para abrir e ajustar, e a saída para montar do zero.
-fn first_team(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Library, roster: &Roster) {
+/// Times dos guias prontos para abrir e ajustar, e a saída para montar do zero. Devolve `true` quando
+/// abriu um.
+pub fn first_team(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Library, roster: &Roster) -> bool {
     let list = starters(cx.store, lib, roster);
-    let mut blank = false;
+    let (mut blank, mut opened) = (false, false);
     if list.is_empty() {
         theme::panel_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -540,14 +489,15 @@ fn first_team(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Librar
         });
         grid.end(ui.ctx());
         if let Some([main, a, b]) = pick {
-            st.start_with_team(ui.ctx(), &cx.store.data_dir, main, &[a, b]);
+            st.start_with_team(main, &[a, b]);
+            opened = true;
         }
     }
     if blank {
-        st.teams.push(SavedTeam::default());
-        st.sel = 0;
+        st.sel = st.push(SavedTeam::default());
         st.slot = 0;
     }
+    blank || opened
 }
 
 /// O trio em três lâminas (o principal mais larga) e, embaixo, de quem é o time e quem falta.
@@ -609,158 +559,55 @@ fn starter_card(ui: &egui::Ui, store: &Store, lib: &Library, roster: &Roster, s:
     }
 }
 
-// ---------------------------------------------------------------------------
-// Montar
-// ---------------------------------------------------------------------------
-
-fn build(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Library, roster: &Roster) {
-    // Sem time, a faixa só teria o "+ Novo time" tracejado: o estado vazio já traz o botão.
-    if !st.teams.is_empty() {
-        team_strip(ui, cx, st, lib, roster);
-        ui.add_space(S4);
-    }
-    if st.teams.is_empty() {
-        first_team(ui, cx, st, lib, roster);
-        return;
-    }
-    st.sel = st.sel.min(st.teams.len() - 1);
-    let now_t = ui.input(|i| i.time);
-    if st.shown_sel != Some(st.sel) {
-        // Troca de time (ou volta à tela): o palco entra de novo; as vagas não fazem o feixe.
-        st.shown_sel = Some(st.sel);
-        st.stage_t0 = now_t;
-        for i in 0..SLOTS {
-            st.slot_anim[i] = (st.teams[st.sel].slot(i), -10.0);
-        }
-    }
-    let now = crate::views::convene::now_unix();
-    let (sch, _) = crate::views::convene::schedule(ui.ctx(), &cx.store.data_dir);
-    let delete = stage::stage(ui, cx, st, lib, roster, sch.as_deref(), now);
-    ui.add_space(S5);
-    candidates(ui, cx, st, lib, roster, sch.as_deref(), now);
-    if delete {
-        let t = st.teams.remove(st.sel);
-        if t.members().next().is_some() {
-            let text = match t.main.and_then(|m| lib.resonator(m)) {
-                Some(r) => format!("Time de {} apagado", loc(&r.name)),
-                None => "Time apagado".to_string(),
-            };
-            undo_offer(ui.ctx(), "team_delete", text, (st.sel, t));
-        }
-        st.sel = st.sel.saturating_sub(1);
-        st.slot = 0;
-        st.shown_sel = None;
-    }
-}
-
-/// Os times guardados: número, o trio sobreposto, o nome do principal e quantos você tem.
-fn team_strip(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Library, roster: &Roster) {
-    let mut new = false;
+/// Os filtros de quem pode entrar: elemento, quem a pessoa tem e quem tem build dela.
+pub fn candidate_filters(ui: &mut egui::Ui, cx: &Ctx, st: &mut TeamsState, lib: &Library) {
     ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(S2, S2);
-        for (i, t) in st.teams.iter().enumerate() {
-            let (rect, resp) = ui.allocate_exact_size(vec2(232.0, 60.0), Sense::click());
-            let on = ui.ctx().animate_bool_with_time(resp.id.with("on"), i == st.sel, crate::motion::SETTLE);
+        ui.spacing_mut().item_spacing = Vec2::splat(S1);
+        for e in &lib.elements {
+            let on = st.els.contains(&e.id);
+            let (rect, resp) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
             let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
-            let main = t.main.and_then(|m| lib.resonator(m));
-            let tint = main.map_or(LINE_STRONG, |r| element_color(&element_key(lib, r)));
-            let r = rect.translate(vec2(0.0, -2.0 * hov));
-            let p = ui.painter();
-            p.rect(r, R_PANEL, mix(mix(PANEL, CONTROL, hov), ACTIVE, on), Stroke::new(1.0, mix(mix(LINE, LINE_STRONG, hov), with_alpha(tint, 0.7), on)), egui::StrokeKind::Inside);
-            if on > 0.0 {
-                crate::backdrop::radial(p, pos2(r.left() + 58.0, r.center().y), vec2(70.0, 40.0), with_alpha(tint, 0.16 * on));
+            let k = ui.ctx().animate_bool_with_time(resp.id.with("on"), on, crate::motion::SETTLE);
+            let c = element_color(&e.key);
+            ui.painter().circle(rect.center(), 14.5, mix(mix(BASE, CONTROL, hov), with_alpha(c, 0.22), k), Stroke::new(1.0, mix(LINE, c, k)));
+            if let Some(i) = &e.icon {
+                let tint = if st.els.is_empty() || on { Color32::WHITE } else { with_alpha(Color32::WHITE, 0.45 + 0.3 * hov) };
+                paint_icon(ui, &cx.store.asset_uri(i), Rect::from_center_size(rect.center(), Vec2::splat(18.0)), tint);
             }
-            p.text(pos2(r.left() + 12.0, r.center().y), Align2::LEFT_CENTER, format!("{:02}", i + 1), FontId::monospace(FS_LABEL), mix(FAINT, STAR, on));
-            // Trio: colegas atrás, o principal na frente.
-            let cy = r.center().y;
-            for (k, m) in t.mates.iter().enumerate().rev() {
-                let c = pos2(r.left() + 66.0 + 18.0 * (k as f32 + 1.0), cy + 5.0);
-                let mr = Rect::from_center_size(c, Vec2::splat(26.0));
-                match m.and_then(|m| lib.resonator(m)) {
-                    Some(x) => avatar(ui, cx.store, mr, x.icon.as_deref(), if roster.has(x.id) { LINE_STRONG } else { with_alpha(LINE, 0.6) }),
-                    None => dashed_rect(ui.painter(), mr.shrink(2.0), Stroke::new(1.0, LINE_STRONG)),
+            crate::motion::focus_ring(ui, &resp, rect, 15);
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, loc(&e.name)));
+            if action_tip(resp, &format!("{} · só este elemento", loc(&e.name)), None).clicked() {
+                if on {
+                    st.els.retain(|x| *x != e.id);
+                } else {
+                    st.els.push(e.id);
                 }
-            }
-            let ar = Rect::from_center_size(pos2(r.left() + 54.0, cy), Vec2::splat(36.0));
-            match main {
-                Some(x) => avatar(ui, cx.store, ar, x.icon.as_deref(), tint),
-                None => {
-                    ui.painter().circle_stroke(ar.center(), 17.0, Stroke::new(1.0, LINE_STRONG));
-                    ui.painter().text(ar.center(), Align2::CENTER_CENTER, "+", FontId::proportional(16.0), FAINT);
-                }
-            }
-            let tx = r.left() + 132.0;
-            let p = ui.painter();
-            text_elided(p, pos2(tx, cy - 16.0), main.map_or("Sem principal", |x| loc(&x.name)), FontId::new(FS_CONTROL, theme::strong()), if main.is_some() { STAR } else { FAINT }, r.right() - tx - 10.0);
-            // Três tracinhos: verde = você tem, cinza = falta, apagado = vaga aberta.
-            for k in 0..SLOTS {
-                let seg = Rect::from_min_size(pos2(tx + k as f32 * 16.0, cy + 8.0), vec2(12.0, 3.0));
-                let c = match t.slot(k) {
-                    Some(m) if roster.has(m) => CALM,
-                    Some(_) => MUTED,
-                    None => with_alpha(LINE_STRONG, 0.6),
-                };
-                p.rect_filled(seg, 1.5, c);
-            }
-            let have = t.members().filter(|m| roster.has(*m)).count();
-            p.text(pos2(tx + 52.0, cy + 9.5), Align2::LEFT_CENTER, format!("{have}/3"), FontId::monospace(FS_LABEL - 1.0), FAINT);
-            if resp.clicked() && i != st.sel {
-                st.sel = i;
-                st.slot = (0..SLOTS).find(|s| st.teams[i].slot(*s).is_none()).unwrap_or(0);
             }
         }
-        let (rect, resp) = ui.allocate_exact_size(vec2(132.0, 60.0), Sense::click());
-        let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
-        let p = ui.painter();
-        p.rect_filled(rect, R_PANEL, with_alpha(STAR, 0.03 * hov));
-        dashed_rect(p, rect.shrink(1.0), Stroke::new(1.0, mix(LINE_STRONG, with_alpha(STAR, 0.6), hov)));
-        p.text(rect.center(), Align2::CENTER_CENTER, "+  Novo time", FontId::proportional(FS_CONTROL), mix(MUTED, STAR, hov));
-        if resp.clicked() {
-            new = true;
+        ui.add_space(S2);
+        if chip(ui, cx.store, st.only_owned, None, Some(CALM), "Só quem eu tenho", None).clicked() {
+            st.only_owned = !st.only_owned;
+        }
+        if chip(ui, cx.store, st.only_mine, None, None, "Com build minha", None).clicked() {
+            st.only_mine = !st.only_mine;
         }
     });
-    if new {
-        st.teams.push(SavedTeam::default());
-        st.sel = st.teams.len() - 1;
-        st.slot = 0;
-    }
 }
 
-/// A lista de baixo: quem pode entrar na vaga ativa. Para colegas, na ordem dos guias do principal.
-fn candidates(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Library, roster: &Roster, sch: Option<&Schedule>, now: i64) {
+/// Quem pode entrar na vaga aberta. Para colegas, na ordem dos guias do principal. `mine` diz quem
+/// tem build da pessoa. Devolve `true` quando alguém entrou.
+#[allow(clippy::too_many_arguments)]
+pub fn candidates(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Library, roster: &Roster, sch: Option<&Schedule>, now: i64, mine: impl Fn(u32) -> bool) -> bool {
     let t = st.teams[st.sel].clone();
     let main = t.main.and_then(|m| lib.resonator(m));
     let picking_main = st.slot == 0 || main.is_none();
-    ui.horizontal(|ui| {
-        ui.vertical(|ui| {
-            let title = match (picking_main, main) {
-                (true, _) => "Escolha o principal".to_string(),
-                (false, Some(m)) => format!("Colega {} para {}", st.slot, loc(&m.name)),
-                _ => String::new(),
-            };
-            ui.label(theme::title(title, FS_PANEL_TITLE));
-            let sub = if picking_main { "Quem você tem vem primeiro." } else { "Na ordem dos guias. % = parte dos guias do principal que leva esse colega." };
-            ui.label(RichText::new(sub).color(FAINT).size(FS_LABEL));
-        });
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = S2;
-            if chip(ui, cx.store, st.only_owned, None, Some(CALM), "Só quem eu tenho", None).clicked() {
-                st.only_owned = !st.only_owned;
-            }
-            // Com "Quem eu tenho" aberto, o "/" é da busca de lá: duas não brigam pela tecla.
-            if st.roster_open {
-                ui.add(egui::TextEdit::singleline(&mut st.query).hint_text("Buscar nome").desired_width(180.0));
-            } else {
-                search_field(ui, &mut st.query, "Buscar nome", 180.0);
-            }
-        });
-    });
-    ui.add_space(S3);
     let q = fold(st.query.trim());
     let mut list: Vec<(&Resonator, Option<(u32, u32)>)> = lib
         .resonators
         .iter()
         .filter(|r| !st.only_owned || roster.has(r.id))
+        .filter(|r| !st.only_mine || mine(r.id))
+        .filter(|r| st.els.is_empty() || st.els.contains(&r.element_id))
         .filter(|r| q.is_empty() || fold(loc(&r.name)).contains(&q) || fold(en_name(r)).contains(&q))
         .map(|r| (r, if picking_main { None } else { main.and_then(|m| presence(cx.store, m.id, r.id)) }))
         .collect();
@@ -778,12 +625,13 @@ fn candidates(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Librar
         st.list_t0 = now_t;
     }
     if list.is_empty() {
-        let body = if st.only_owned { "Ninguém que você tem passa nesse filtro." } else { "Nenhum Resonator com esse nome." };
-        if empty_filtered(ui, "Nada encontrado", body) {
+        if empty_filtered(ui, "Nada encontrado", "Ninguém passa na busca e nos filtros escolhidos.") {
             st.query.clear();
             st.only_owned = false;
+            st.only_mine = false;
+            st.els.clear();
         }
-        return;
+        return false;
     }
     let reduced = theme::reduced(ui.ctx());
     let w = fill_width(ui.available_width(), 128.0, S2);
@@ -879,12 +727,11 @@ fn candidates(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Librar
         ui.ctx().request_repaint();
     }
     if let Some(id) = picked {
-        let tm = &mut st.teams[st.sel];
         let slot = if picking_main { 0 } else { st.slot };
-        tm.set(slot, Some(id));
-        // Segue para a próxima vaga vazia (principal → colega 1 → colega 2).
-        st.slot = (0..SLOTS).find(|s| tm.slot(*s).is_none()).unwrap_or(slot);
+        st.teams[st.sel].set(slot, Some(id));
+        st.slot = slot;
     }
+    picked.is_some()
 }
 
 // ---------------------------------------------------------------------------
@@ -916,27 +763,22 @@ fn col_of(r: &Resonator, roster: &Roster, sch: Option<&Schedule>, now: i64) -> (
     }
 }
 
-fn when_tab(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Library, roster: &Roster) {
+/// Em que banner cada time fica completo. Devolve `true` quando a pessoa abriu um deles.
+pub fn when_tab(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Library, roster: &Roster) -> bool {
     let now = crate::views::convene::now_unix();
     let (sch, running) = crate::views::convene::schedule(ui.ctx(), &cx.store.data_dir);
     let sch = sch.as_deref();
     let reduced = theme::reduced(ui.ctx());
     let now_t = ui.input(|i| i.time);
     if st.teams.iter().all(|t| t.main.is_none()) {
+        let mut go = false;
         theme::panel_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             empty_state(ui, "Nenhum time montado", "Com um time montado, aqui aparece em que banner ele fica completo.");
             ui.add_space(S3);
-            if pill(ui, "Montar um time", Btn::Primary, true).clicked() {
-                if st.teams.is_empty() {
-                    st.teams.push(SavedTeam::default());
-                }
-                st.tab = Tab::Build;
-                st.tab_t0 = now_t;
-                st.shown_sel = None;
-            }
+            go = pill(ui, "Montar um time", Btn::Primary, true).clicked();
         });
-        return;
+        return go;
     }
     let rows: Vec<(usize, &SavedTeam)> = st.teams.iter().enumerate().filter(|(_, t)| t.main.is_some()).collect();
     let closing = rows.iter().filter(|(_, t)| t.full() && t.members().all(|m| roster.has(m))).count();
@@ -976,8 +818,8 @@ fn when_tab(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Library,
         for (n, (i, t)) in rows.into_iter().enumerate() {
             let (rr, resp) = ui.allocate_exact_size(vec2(w, row_h), Sense::click());
             // Cada linha entra 50 ms depois da anterior; a barra cresce até onde o time fecha.
-            let k = if reduced { 1.0 } else { ease_out(((now_t - st.tab_t0) as f32 - 0.05 * n as f32) / ENTER) };
-            let grow = if reduced { 1.0 } else { ease_in_out(((now_t - st.tab_t0) as f32 - 0.05 * n as f32 - 0.12) / 0.55) };
+            let k = if reduced { 1.0 } else { ease_out(((now_t - st.when_t0) as f32 - 0.05 * n as f32) / ENTER) };
+            let grow = if reduced { 1.0 } else { ease_in_out(((now_t - st.when_t0) as f32 - 0.05 * n as f32 - 0.12) / 0.55) };
             if grow < 1.0 {
                 ui.ctx().request_repaint();
             }
@@ -1059,16 +901,14 @@ fn when_tab(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Library,
                 let vx = (x1 - g.size().x).clamp(x0, rr.right() - g.size().x - 4.0);
                 ui.painter().galley(pos2(vx, cy + 16.0), g, verdict.1);
             });
-            if action_tip(resp, "Abrir este time em Montar", None).clicked() {
+            if action_tip(resp, "Abrir este time na conta", None).clicked() {
                 open = Some(i);
             }
         }
     });
     if let Some(i) = open {
         st.sel = i;
-        st.tab = Tab::Build;
-        st.tab_t0 = now_t;
-        st.shown_sel = None;
+        st.slot = 0;
     }
     ui.add_space(S2);
     let src = match sch {
@@ -1077,11 +917,33 @@ fn when_tab(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Library,
         None => "Sem agenda de banners: tudo que falta fica em Sem data.".into(),
     };
     ui.label(RichText::new(src).color(FAINT).size(FS_LABEL));
+    open.is_some()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{rank_starters, Starter};
+    use super::{rank_starters, SavedTeam, Starter};
+
+    #[test]
+    fn ordem_de_entrada() {
+        let mut t = SavedTeam { main: Some(1), mates: [Some(2), Some(3)], ..Default::default() };
+        // Sem escolha: os colegas preparam e o principal fecha.
+        assert_eq!(t.order(), [2, 1, 0]);
+        t.shift(0, -1);
+        assert_eq!(t.order(), [2, 0, 1]);
+        // Fora da ponta não anda, e voltar ao padrão não guarda nada.
+        t.shift(2, -1);
+        assert_eq!(t.order(), [2, 0, 1]);
+        t.shift(0, 1);
+        assert_eq!(t.turn, None);
+        // Vaga vazia não entra em campo.
+        t.mates[1] = None;
+        assert_eq!(t.order(), [1, 0]);
+        // Time guardado por uma versão antiga.
+        let old: SavedTeam = serde_json::from_str(r#"{"main":1,"mates":[2,null]}"#).unwrap();
+        assert_eq!(old.order(), [1, 0]);
+        assert_eq!(serde_json::to_string(&old).unwrap(), r#"{"main":1,"mates":[2,null]}"#);
+    }
 
     #[test]
     fn times_prontos_do_mais_perto_de_fechar() {

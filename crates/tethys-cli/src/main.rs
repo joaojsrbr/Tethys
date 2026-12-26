@@ -24,9 +24,12 @@ struct Args {
     /// Não usa os guias oficiais da Kuro (equipes recomendadas).
     #[arg(long)]
     no_guides: bool,
-    /// Não usa as tabelas do cliente do jogo (sistema de ecos da tela Builds).
+    /// Não usa as tabelas do cliente do jogo (sistema de ecos da Oficina).
     #[arg(long)]
     no_tables: bool,
+    /// Não usa a planilha da comunidade (dano por rotação de cada time).
+    #[arg(long)]
+    no_dpr: bool,
     /// Sem subcomando: sincroniza a biblioteca.
     #[command(subcommand)]
     cmd: Option<convene_cmd::Cmd>,
@@ -41,6 +44,7 @@ fn main() -> Result<()> {
     opts.sources.nanoka = !a.no_nanoka;
     opts.sources.kuro_guides = !a.no_guides;
     opts.sources.echo_tables = !a.no_tables;
+    opts.sources.dpr_sheet = !a.no_dpr;
     if let Some(d) = a.data_dir {
         opts.data_dir = d;
     }

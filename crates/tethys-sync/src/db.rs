@@ -21,7 +21,9 @@ use std::path::{Path, PathBuf};
 
 pub const DB_FILE: &str = "tethys.db";
 /// Versão do esquema (`PRAGMA user_version`).
-const SCHEMA_VERSION: i64 = 1;
+///
+/// 2: tipo de cada dano (`ResonatorDetail::damage`) e sequências dos guias (`GuideBuild::combos`).
+const SCHEMA_VERSION: i64 = 2;
 
 /// Tabelas de entidades da lista (registro + ordem da fonte).
 const LIST_TABLES: [&str; 8] = ["element", "weapon_type", "resonator", "weapon", "item", "echo", "sonata", "monster"];
@@ -127,6 +129,7 @@ pub fn load_library(conn: &Connection) -> Result<Option<Library>> {
         regions: meta_get(conn, "regions")?.map(|s| serde_json::from_str(&s)).transpose()?.unwrap_or_default(),
         // Também em `meta`: um registro só. Sync antigo, ou sem a fonte: `None`.
         echo_system: meta_get(conn, "echo_system")?.and_then(|s| serde_json::from_str(&s).ok()),
+        measured: meta_get(conn, "measured")?.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(),
         index: Default::default(),
     };
     lib.build_index();
@@ -230,6 +233,7 @@ pub fn write_snapshot(conn: &mut Connection, s: Snapshot) -> Result<()> {
     }
     put_meta(&tx, "library_meta", &s.library.meta)?;
     put_meta(&tx, "regions", &s.library.regions)?;
+    put_meta(&tx, "measured", &s.library.measured)?;
     tx.execute("DELETE FROM meta WHERE key = 'echo_system'", [])?;
     if let Some(es) = &s.library.echo_system {
         put_meta(&tx, "echo_system", es)?;
@@ -350,6 +354,7 @@ mod tests {
             monsters: vec![],
             regions: vec![Region { id: 1, name: [("pt".into(), "Huanglong".into())].into(), logo: Some("assets/a.png".into()) }],
             echo_system: None,
+            measured: vec![],
             index: Default::default(),
         };
         lib.build_index();
