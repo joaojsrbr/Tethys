@@ -19,9 +19,32 @@ pub struct Role {
     pub tall: f32,
 }
 
-pub fn role(id: u32) -> Option<&'static Role> {
-    ROLES.binary_search_by_key(&id, |r| r.id).ok().map(|i| &ROLES[i])
+impl Role {
+    /// Onde a pasta dela fica na fonte.
+    pub fn dir(&self) -> &'static str {
+        if self.id & PORTRAIT != 0 { "Common/Spine/Portraits/" } else { "UiLuckdraw/Spine/Character/" }
+    }
 }
+
+pub fn role(id: u32) -> Option<&'static Role> {
+    let list: &[Role] = if id & PORTRAIT != 0 { &PORTRAITS } else { &ROLES };
+    list.binary_search_by_key(&id, |r| r.id).ok().map(|i| &list[i])
+}
+
+/// Marca, no id, que a cena é o retrato vivo e não a do convene.
+pub const PORTRAIT: u32 = 1 << 30;
+
+/// Retratos vivos: a figura que se mexe na tela de equipe do jogo, sem cenário. É o que há de quem é 5★ e
+/// não tem cena do convene publicada. O nome da pasta vem de `Skins[0].FormationSpineAtlas`, no detalhe do
+/// personagem. A Lucielle (1513) está no detalhe, mas os arquivos dela ainda não existem na fonte.
+static PORTRAITS: [Role; 6] = [
+    r(PORTRAIT | 1104, "Portraits_Lingyang/Portraits_Lingyang", 260.0, 750.0, 2400.0),
+    r(PORTRAIT | 1203, "Portraits_Anke/Portraits_Anke", -15.0, 1820.0, 4200.0),
+    r(PORTRAIT | 1213, "Portraits_Anna/Portraits_Anna", 0.0, 1680.0, 5600.0),
+    r(PORTRAIT | 1301, "Portraits_Kakaluo/Portraits_Kakaluo", -170.0, 1560.0, 5200.0),
+    r(PORTRAIT | 1405, "Portraits_Jianxin/Portraits_Jianxin", 0.0, 850.0, 2500.0),
+    r(PORTRAIT | 1503, "Portraits_Weilinai/Portraits_Weilinai", 30.0, 880.0, 2500.0),
+];
 
 const fn r(id: u32, file: &'static str, x: f32, y: f32, tall: f32) -> Role {
     Role { id, file, face: (x, y), tall }
@@ -81,5 +104,12 @@ mod tests {
         let files: std::collections::HashSet<_> = ROLES.iter().map(|r| r.file).collect();
         assert_eq!(files.len(), ROLES.len(), "duas pessoas com a mesma cena: uma delas está errada");
         assert!(role(1304).is_some_and(|r| r.file.contains("JinXi")) && role(1503).is_none());
+    }
+
+    #[test]
+    fn retrato_so_de_quem_nao_tem_cena() {
+        assert!(PORTRAITS.windows(2).all(|w| w[0].id < w[1].id));
+        assert!(PORTRAITS.iter().all(|p| p.id & PORTRAIT != 0 && role(p.id ^ PORTRAIT).is_none()));
+        assert!(role(PORTRAIT | 1213).is_some_and(|r| r.dir().contains("Portraits") && r.file.contains("Anna")));
     }
 }

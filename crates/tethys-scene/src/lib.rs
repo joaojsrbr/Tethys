@@ -23,6 +23,11 @@ pub use data::Scene;
 pub use mesh::{Blend, Mesh, Vertex};
 pub use pose::Pose;
 
+/// As folhas de imagem que um recorte (`.atlas`) usa, na ordem em que devem ser empilhadas.
+pub fn pages(atlas: &str) -> std::result::Result<Vec<String>, Error> {
+    Ok(atlas::Atlas::parse(atlas)?.pages)
+}
+
 /// Erro de leitura: o que faltou ou não bate.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Error(pub String);

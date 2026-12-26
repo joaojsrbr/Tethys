@@ -70,8 +70,8 @@ export async function fetch_library(url) {
 export async function scene_load(base, maxSide) {
   const KEEP = 14;
   const cache = await globalThis.caches?.open('tethys-cenas').catch(() => null);
-  const get = async (ext) => {
-    const url = `${base}.${ext}`;
+  const get = async (ext, from = base) => {
+    const url = `${from}.${ext}`;
     const saved = await cache?.match(url);
     if (saved) return saved;
     if (navigator.connection?.saveData) throw new Error('economia de dados ligada');
@@ -80,11 +80,28 @@ export async function scene_load(base, maxSide) {
     await cache?.put(url, r.clone()).catch(() => {});
     return r;
   };
-  const [skel, atlas, image] = await Promise.all([
+  let [skel, atlas, image] = await Promise.all([
     get('skel').then((r) => r.arrayBuffer()),
     get('atlas').then((r) => r.text()),
     get('webp').then((r) => r.blob()),
   ]);
+  // Mais de uma folha (separadas por linha vazia no mapa): viram uma só, empilhadas na ordem do mapa.
+  const more = atlas.trim().split(/\r?\n[ \t]*\r?\n/).slice(1).map((b) => b.trim().split('\n')[0].trim().replace(/\.\w+$/, ''));
+  if (more.length) {
+    if (!more.every((n) => /^[\w-]+$/.test(n))) throw new Error('nome de folha inesperado');
+    const dir = base.slice(0, base.lastIndexOf('/') + 1);
+    const rest = await Promise.all(more.map((n) => get('webp', dir + n).then((r) => r.blob())));
+    const parts = await Promise.all([image, ...rest].map((b) => createImageBitmap(b)));
+    if (parts.some((b) => b.width !== parts[0].width)) throw new Error('folhas de larguras diferentes');
+    const stack = new OffscreenCanvas(parts[0].width, parts.reduce((h, b) => h + b.height, 0));
+    let y = 0;
+    for (const b of parts) {
+      stack.getContext('2d').drawImage(b, 0, y);
+      y += b.height;
+      b.close();
+    }
+    image = stack;
+  }
   const opts = { premultiplyAlpha: 'premultiply', colorSpaceConversion: 'none' };
   let bitmap = await createImageBitmap(image, opts);
   if (Math.max(bitmap.width, bitmap.height) > maxSide) {

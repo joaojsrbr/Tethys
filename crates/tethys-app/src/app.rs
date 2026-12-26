@@ -692,6 +692,7 @@ fn start_view_from_args() -> Option<View> {
             "sky" => Some(View::Sky),
             "weapons" => Some(View::Weapons),
             "echoes" => Some(View::Echoes),
+            "convene" => Some(View::Section(Section::Convene)),
             "monsters" => Some(View::Monsters),
             "teams" => Some(View::Section(Section::Teams)),
             "overlay" => Some(View::Section(Section::Overlay)),

@@ -39,7 +39,7 @@ cargo clippy --workspace
 - O que vier depois de `--` vai para o app: `npm run dev -- --view resonator:1512`.
 - `scripts/cargo.js` acha o `cargo` sem passar pelo `cmd.exe` e, se preciso, usa `%USERPROFILE%\.cargo\bin`. Uma entrada quebrada no PATH, como uma pasta com aspas sobrando, não derruba o `npm run`.
 
-`--view` abre direto numa tela: `sky`, `catalog`, `weapons`, `echoes`, `monsters`, `farm`, `news`, `sources`, `settings`, `resonator:<id>`, `weapon:<id>` ou `echo:<id>`.
+`--view` abre direto numa tela: `sky`, `catalog`, `weapons`, `echoes`, `monsters`, `farm`, `convene`, `news`, `sources`, `settings`, `resonator:<id>`, `weapon:<id>` ou `echo:<id>`.
 
 ## O que `scripts/release.js` faz
 
