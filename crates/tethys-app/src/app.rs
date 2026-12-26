@@ -2225,7 +2225,7 @@ impl eframe::App for TethysApp {
                 View::Weapon(id) => views::weapons::page(ui, &mut cx, &mut self.weapon_page, id),
                 View::Catalog => views::catalog::show(ui, &mut cx, &mut self.catalog),
                 View::Resonator(id) => views::resonator::show(ui, &mut cx, &mut self.page, id),
-                View::Sources => views::sources::show(ui, &mut cx, &mut self.sources),
+                View::Sources => views::sources::show(ui, &mut cx, &mut self.sources, &mut self.sync_sources),
                 View::Settings => {
                     let upd = views::settings::UpdateInfo { status: self.updater.status(), kind: self.updater.kind_label(), auto: self.update_auto, notice: self.updater.notice().map(str::to_owned), error: self.update_error.clone() };
                     views::settings::show(ui, &mut cx, self.reduce_motion, &mut self.sync_sources, &upd)

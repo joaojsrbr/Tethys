@@ -147,12 +147,10 @@ fn data_sources(ui: &mut egui::Ui, cx: &mut Ctx, sources: &mut tethys_sync::Sour
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(S3, S2);
         // Fontes do último sync × escolha atual: avisa e oferece aplicar agora.
-        let used: Vec<&str> = cx.store.library.as_ref().map(|l| l.meta.sources.iter().map(|s| s.id.as_str()).collect()).unwrap_or_default();
-        let differs = used.contains(&"nanoka") != sources.nanoka || used.contains(&"kuro_guides") != sources.kuro_guides || used.contains(&"echo_tables") != sources.echo_tables || used.contains(&"dpr_sheet") != sources.dpr_sheet;
         if cx.sync.running {
             ui.add(egui::Spinner::new().size(14.0).color(SKY));
             ui.label(RichText::new("Sincronizando…").color(MUTED).size(FS_LABEL));
-        } else if !used.is_empty() && differs {
+        } else if super::sources::changed(cx, sources) {
             if pill_small(ui, &with_icon(theme::icon::REFRESH, "Sincronizar agora"), Btn::Primary, true).clicked() {
                 cx.actions.push(Action::Sync { force_assets: false });
             }

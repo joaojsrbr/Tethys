@@ -6,6 +6,15 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ## [Não lançado]
 
+### Mudado
+- **Fontes de dados mostra o que cada fonte trouxe:** as armas recomendadas da Nanoka, os guias mais curtidos, os ecos por custo e os times de maior dano, com imagem. Clique para abrir a ficha, a lista ou a planilha.
+- **Liga e desliga ali mesmo:** cada fonte tem a sua chave, diz o que some sem ela e avisa quando falta sincronizar para a escolha valer.
+- **Sua conta e a pasta do app:** quantas convocações, Resonators, favoritos e planos você tem guardados, e o que ocupa espaço no disco.
+
+### Corrigido
+- **Fonte que falhou agora aparece:** antes, se uma fonte inteira não respondia, a tela não dizia nada.
+- **Tamanho no disco:** a tela contava só as imagens. Agora conta a pasta toda.
+
 ## [0.5.0 · 2026-12-25] — Oficina e o Convene vivo
 
 ### Adicionado
