@@ -6,6 +6,8 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ## [Não lançado]
 
+## [0.5.0 · 2026-12-25] — Oficina e o Convene vivo
+
 ### Adicionado
 - **Oficina:** time, build e dano numa tela só, no lugar de Builds e Equipes. Seus times e suas builds continuam lá.
   - **O dano do time em 4 rotações e em 1**, com a parte de cada pessoa. As quatro são jogadas em sequência: os bônus passam de uma para a outra, e quem abre entra com Intro a partir da segunda. A conta segue a do jogo, inclusive onde ele arredonda.
