@@ -8,15 +8,34 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ### Adicionado
 - **Vitrine na Oficina:** o time ou a pessoa aberta vira um cartão para compartilhar, em quatro formatos (Deitado, Em pé, Quadrado e Trio). Dá para escolher o que aparece, enquadrar a cena, salvar ou copiar a imagem e salvar um GIF da cena animada.
+- **Oficina no topo do menu, com o seu time principal:** os três retratos, a parte do dano de cada um e o dano por rotação ficam à vista em qualquer tela. Clique num retrato para abrir a build. A estrela na Oficina escolhe qual time é o principal.
+- **Pôr no time sem sair da tela:** o botão está no card de Resonators e na ficha. O retrato vai até a vaga e o dano conta até o número novo. Com o time cheio, você escolhe quem sai, e dá para desfazer.
+- **Resonators, dois filtros:** "No time" e "Combinam com" quem é o principal, pelos guias da Kuro.
+- **Oficina, a ordem do time sai pronta:** quem carrega o dano fica em cima, com o número 1, e a rotação corre do 3 para o 1: cura, dano de apoio e dano principal. As setas mudam a ordem.
+- **Oficina, a escolha do modo à vista:** quem tem dois modos (Hsin, Aemeath, Denia e outros) mostra os dois embaixo do nome. Sem escolher, vale o que combina com o time.
+- **Oficina, dano pelas fórmulas ou pela planilha:** um botão troca entre a conta com a sua build e o que a comunidade mediu com o mesmo time.
+- **Oficina, golpes que faltavam:** Ruptura de Sintonia, respostas de Sintonia com o Bônus de Ruptura, Hack e efeitos negativos (Clarão, Erosão, Esfoladura e outros). Para o Bônus de Ruptura de cada pessoa, sincronize a biblioteca uma vez.
 - **Todas as fontes na tela Fontes de dados:** faltavam a agenda de banners, o histórico de convocações, as cenas animadas, os arquivos do jogo, o sorteio dos sub-atributos, a conta de dano e a wiki. Cada uma diz para que serve, de onde vem e o que trouxe.
 - **Quando cada coisa chega:** as fontes ficam em três grupos: na sincronização, fora dela e o que já vem no app.
 
 ### Mudado
+- **Oficina, o número grande é o de uma rotação:** é o mesmo que a planilha da comunidade publica. O das 4 rotações fica ao lado.
+- **Oficina, a parte de cada pessoa conta só os golpes dela.** O que os bônus rendem nas colegas aparece na dica.
+- **Oficina, sequências escritas para quase todos os Resonators**, com os golpes da ficha, a partir dos guias e da planilha.
 - **Fontes de dados mostra o que cada fonte trouxe:** as armas recomendadas da Nanoka, os guias mais curtidos, os ecos por custo e os times de maior dano, com imagem. Clique para abrir a ficha, a lista ou a planilha.
 - **Liga e desliga ali mesmo:** cada fonte tem a sua chave, diz o que some sem ela e avisa quando falta sincronizar para a escolha valer.
 - **Sua conta e a pasta do app:** quantas convocações, Resonators, favoritos e planos você tem guardados, e o que ocupa espaço no disco.
 
 ### Corrigido
+- **Oficina, bônus lidos errado ou deixados de fora:** o texto de armas, sonatas, habilidades e cadeias foi revisto, e a conta chega mais perto da planilha da comunidade.
+- **Oficina, as constelações rendiam pouco:** muitas não entravam na conta ou caíam no golpe errado. Do S1 ao S6, o ganho agora chega perto do que a planilha mostra.
+- **Oficina, o modo errado agora rende menos:** quem tem dois modos levava bônus do time errado. Agora cada bônus confere o modo, quem do time aplica o estado e quantas pessoas são, e trocar de modo refaz a conta do time inteiro.
+- **Oficina, os times chegam mais perto da planilha:** em 384 times medidos, 80% ficam entre 80% e 125% do número da comunidade (eram 43%). O que mais pesou: habilidades no nível 10, a queda de DEF da Ruína Aniquilante, as habilidades da Yangyang: Xuanling que a sincronização perdia, e bônus de armas, sonatas e ecos que nunca ligavam. Para a Yangyang: Xuanling, sincronize a biblioteca de novo.
+- **Oficina, golpe que o time não permite:** uma Resposta de Sintonia sem ninguém que aplique o estado não conta dano, e a rotação diz o que falta.
+- **Oficina, bônus contados duas vezes:** Suoming, Jinhsi, Rover, Qingxiao, Lily e a Outro da Aemeath tinham um bônus em dobro, mesmo sem constelação.
+- **Oficina, dano de quem está sem colegas:** a conta dava a uma pessoa sozinha bônus que só existem na troca de personagem.
+- **Oficina, ecos e armas sem cara de quadrado:** as artes ficam em medalhas redondas, como os retratos.
+- **Oficina, a arte em coluna alta:** a personagem aparece inteira, em vez de uma tira ampliada.
 - **Fonte que falhou agora aparece:** antes, se uma fonte inteira não respondia, a tela não dizia nada.
 - **Tamanho no disco:** a tela contava só as imagens. Agora conta a pasta toda.
 

@@ -8,7 +8,8 @@ use super::{model, moves, CalcState, Tab, Work};
 use crate::app::Ctx;
 use crate::motion::{QUICK, SETTLE};
 use egui::{pos2, vec2, Align, Align2, Id, Key, Layout, UiBuilder};
-use tethys_calc::kit::{Group, Kit};
+use tethys_calc::kit::{tune_break, Group, Kit, Move, SWAP, TUNE_BREAK};
+use tethys_calc::negative;
 use tethys_calc::run::{Run, Step};
 
 #[derive(Default)]
@@ -167,7 +168,7 @@ fn chart(ui: &mut egui::Ui, st: &mut CalcState, w: &mut Work) {
             resp.on_hover_ui(|ui| {
                 tip_title(ui, &format!("{}{times}", s.name), Some(w.name(id)));
                 let share = totals[i] / whole * 100.0;
-                tip_body(ui, &if totals[i] > 0.0 { format!("**{}**, {}% da rotação.", bits::full(totals[i]), bits::short(share)) } else { "Não dá dano.".into() });
+                tip_body(ui, &if totals[i] > 0.0 { format!("**{}**, {}% da rotação.", bits::full(totals[i]), bits::short(share)) } else { bits::missing(run, s.owner, &s.key).unwrap_or_else(|| "Não dá dano.".into()) });
                 if s.at.is_none() {
                     tip_hint(ui, "Sai sozinho na troca.");
                 }
@@ -249,19 +250,22 @@ fn editor(ui: &mut egui::Ui, st: &mut CalcState, w: &mut Work, who: usize) {
     let pid = p.id;
     let name = w.name(pid).to_owned();
     let tint = w.tint(pid);
-    let mut route = model::route(&p.d, p.guide(), &kit);
+    let mut route = run.members[who].route.clone();
     let was = route.clone();
     let from = if p.d.route.is_some() {
-        "Montada por você. A Intro e a Outro saem sozinhas nas trocas."
-    } else if model::guide_route(&p.d, p.guide(), &kit).is_some() {
+        "Montada por você. Sem uma Intro escrita, sai a primeira da ficha."
+    } else if !kit.plans.is_empty() {
+        "Escrita com os golpes da ficha, a partir do guia e da planilha da comunidade. Ajuste como você joga."
+    } else if p.guide().is_some_and(|g| !g.combos.is_empty()) {
         "Do guia, que fala em botões: cada passo foi casado com um golpe da ficha. Confira e ajuste."
     } else {
         "Uma rotação simples, porque o guia não traz sequência."
     };
+    let auto = p.d.route.is_none();
     let mut set: Option<Option<Vec<(String, u32)>>> = None;
     bits::block_head(ui, &format!("Sequência de {name}"), from, |ui| {
         let add = pill_small(ui, &with_icon(theme::icon::PLUS, "Golpe"), Btn::Ghost, !kit.moves.is_empty());
-        if let Some(k) = add_menu(&add, &kit, run.move_of(who, "eco").map(|m| m.name)) {
+        if let Some(k) = add_menu(&add, &kit, run.move_of(who, "eco").map(|m| m.name), negative::offers(run.applies())) {
             route.push((k, 1));
         }
         set = source_menu(ui, w, &kit);
@@ -329,6 +333,8 @@ fn editor(ui: &mut egui::Ui, st: &mut CalcState, w: &mut Work, who: usize) {
             action_tip(g.on_hover_cursor(egui::CursorIcon::Grab), "Arraste para mudar a ordem", Some("↑ ↓"));
         }
 
+        // Onde ela sai e volta a campo não é golpe: sem dano, sem vezes e sem barra.
+        let swap = route[i].0 == SWAP;
         // À direita: tirar, dano e vezes.
         let x_btn = r.right() - 30.0;
         let mut c = ui.new_child(UiBuilder::new().scope_id(id.with("x")).max_rect(Rect::from_min_max(pos2(x_btn, r.top()), r.max)).layout(Layout::right_to_left(Align::Center)));
@@ -336,29 +342,40 @@ fn editor(ui: &mut egui::Ui, st: &mut CalcState, w: &mut Work, who: usize) {
             out = Some(i);
         }
         let dx = x_btn - S2;
-        ui.painter().text(pos2(dx, r.center().y), Align2::RIGHT_CENTER, if sums[i] > 0.0 { bits::dmg(sums[i]) } else { "—".into() }, bits::bold(FS_CONTROL), if sums[i] > 0.0 { STAR } else { FAINT });
+        ui.painter().text(pos2(dx, r.center().y), Align2::RIGHT_CENTER, if sums[i] > 0.0 { bits::dmg(sums[i]) } else if swap { String::new() } else { "—".into() }, bits::bold(FS_CONTROL), if sums[i] > 0.0 { STAR } else { FAINT });
         let nx = dx - 74.0;
         let mut c = ui.new_child(UiBuilder::new().scope_id(id.with("n")).max_rect(Rect::from_min_max(pos2(nx - 48.0, r.top()), pos2(nx, r.bottom()))).layout(Layout::right_to_left(Align::Center)));
         c.spacing_mut().item_spacing.x = 1.0;
-        c.label(RichText::new("×").size(FS_CONTROL).color(MUTED));
+        if !swap {
+            c.label(RichText::new("×").size(FS_CONTROL).color(MUTED));
+        }
         let mut v = route[i].1 as f64;
-        if bits::field(&mut c, id.with("times"), &mut v, Field { speed: 0.05, ..Field::int(1, 60) }).changed() {
+        if !swap && bits::field(&mut c, id.with("times"), &mut v, Field { speed: 0.05, ..Field::int(1, 60) }).changed() {
             route[i].1 = v as u32;
         }
         let bx = if slim { nx - 52.0 } else { nx - 52.0 - (area.width() * 0.26).min(280.0) };
-        if !slim {
+        if !slim && !swap {
             let f = ui.ctx().animate_value_with_time(id.with("bar"), (sums[i] / peak) as f32, if target.is_some() { 0.0 } else { SETTLE });
             bits::bar(ui.painter(), Rect::from_min_max(pos2(bx, r.center().y - 1.5), pos2(nx - 60.0, r.center().y + 1.5)), f, tint);
         }
         let mv = run.move_of(who, &route[i].0);
-        let label = mv.as_ref().map_or("Golpe que a ficha não tem mais", |m| m.name.as_str());
+        // Sem colega não há troca: a Intro e a volta a campo ficam na lista, esperando um.
+        let waits = run.alone() && (swap || mv.as_ref().is_some_and(|m| m.group == Group::Intro));
+        let stuck = bits::missing(run, who, &route[i].0);
+        let waits = waits || stuck.is_some();
+        let label = if swap { "Sai e volta a campo depois das outras" } else { mv.as_ref().map_or("Golpe que a ficha não tem mais", |m| m.name.as_str()) };
         let tr = Rect::from_min_max(pos2(gr.right() + S1, r.top() + 4.0), pos2(bx - S3, r.bottom() - 4.0));
         let tresp = ui.interact(tr, id.with("name"), if mv.is_some() { Sense::click() } else { Sense::hover() });
         let th = ui.ctx().animate_bool_with_time(tresp.id, tresp.hovered() || tresp.has_focus(), QUICK);
-        text_elided(ui.painter(), pos2(tr.left(), r.center().y - 8.5), label, bits::sans(FS_CONTROL), if mv.is_some() { mix(TEXT, STAR, th) } else { FAINT }, tr.width());
+        text_elided(ui.painter(), pos2(tr.left(), r.center().y - 8.5), label, bits::sans(FS_CONTROL), if mv.is_some() && !waits { mix(TEXT, STAR, th) } else if swap || waits { MUTED } else { FAINT }, tr.width());
         crate::motion::focus_ring(ui, &tresp, tr, 4);
         tresp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, mv.is_some(), format!("Abrir a conta de {label}")));
-        if mv.is_some() && tresp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+        let tresp = tresp.on_hover_cursor(if mv.is_some() { egui::CursorIcon::PointingHand } else { egui::CursorIcon::Default });
+        let tresp = match &stuck {
+            Some(why) => rich_tip(tresp, None, label, why, None),
+            None => tresp,
+        };
+        if mv.is_some() && tresp.clicked() {
             st.tab = Tab::Moves;
             st.moves = moves::Open::at(pid, &route[i].0);
         }
@@ -382,7 +399,19 @@ fn editor(ui: &mut egui::Ui, st: &mut CalcState, w: &mut Work, who: usize) {
         None => {}
     }
     ui.add_space(S3);
+    if run.alone() && was.iter().any(|x| x.0 == SWAP || run.move_of(who, &x.0).is_some_and(|m| m.group == Group::Intro)) {
+        bits::note(ui, "Sem colegas ninguém troca de personagem: a Intro e a volta a campo ficam na lista, mas não contam.", FAINT);
+        ui.add_space(S1);
+    }
     bits::note(ui, "A conta não confere se a energia e o Concerto fecham nesta ordem: o jogo não publica os dois por golpe.", FAINT);
+    if auto && was.iter().any(|x| x.0 == TUNE_BREAK) {
+        ui.add_space(S1);
+        bits::note(ui, "A Ruptura de Sintonia do fim é a que a Dissonância cheia libera: conta uma por rotação, com quem entra por último, como faz a planilha da comunidade.", FAINT);
+    }
+    if !negative::offers(run.applies()).is_empty() {
+        ui.add_space(S1);
+        bits::note(ui, "O time aplica efeito negativo. O jogo não publica quantas vezes ele age numa rotação, então o dano próprio dele só entra como passo: ponha em Golpe, com os acúmulos e as vezes que você vê.", FAINT);
+    }
 }
 
 /// De onde a sequência vem. `Some(None)` = a do guia; `Some(Some(…))` = outra pronta.
@@ -391,21 +420,11 @@ fn source_menu(ui: &mut egui::Ui, w: &mut Work, kit: &Kit) -> Option<Option<Vec<
     let mut out = None;
     egui::Popup::menu(&b).width(280.0).show(|ui| {
         ui.set_width(280.0);
-        let combos = w.me().and_then(|p| p.guide()).map(|g| g.combos.clone()).unwrap_or_default();
-        for (i, c) in combos.iter().enumerate() {
-            let steps = kit.route(&c.steps).len();
-            let name = match combos.len() {
-                1 => "A sequência do guia".to_owned(),
-                _ => format!("Sequência {} do guia", i + 1),
-            };
-            let sub = match (&c.name, steps) {
-                (_, 0) => "Nenhum passo casa com a ficha".to_owned(),
-                (Some(n), k) => format!("{n} · {}", plural(k, "passo", "passos")),
-                (None, k) => plural(k, "passo", "passos"),
-            };
-            if super::menu_item(ui, theme::icon::BOOK_OPEN, &name, &sub, steps > 0).clicked() {
+        let all = model::choices(w.me().and_then(|p| p.guide()), kit);
+        for (i, c) in all.iter().enumerate() {
+            if super::menu_item(ui, theme::icon::BOOK_OPEN, &c.name, &plural(c.route.len(), "passo", "passos"), !c.route.is_empty()).clicked() {
                 if let Some(p) = w.me_mut() {
-                    p.d.combo = i;
+                    p.d.plan = Some(i);
                 }
                 out = Some(None);
             }
@@ -420,16 +439,17 @@ fn source_menu(ui: &mut egui::Ui, w: &mut Work, kit: &Kit) -> Option<Option<Vec<
     out
 }
 
-/// Todos os golpes da ficha, por habilidade. Devolve o escolhido.
-fn add_menu(b: &Response, kit: &Kit, echo: Option<String>) -> Option<String> {
+/// Todos os golpes da ficha, por habilidade, o eco e os efeitos negativos do time. Devolve o escolhido.
+fn add_menu(b: &Response, kit: &Kit, echo: Option<String>, effects: Vec<Move>) -> Option<String> {
     let mut pick = None;
     egui::Popup::menu(b).width(280.0).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
         ui.set_width(280.0);
         egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             let groups = [Group::Basic, Group::Skill, Group::Forte, Group::Liberation, Group::Tune, Group::Inherent];
+            let break_ = tune_break(kit.element);
             for g in groups {
-                let list: Vec<_> = kit.moves.iter().filter(|m| m.group == g).collect();
+                let list: Vec<_> = kit.moves.iter().chain([&break_]).filter(|m| m.group == g).collect();
                 if list.is_empty() {
                     continue;
                 }
@@ -446,6 +466,20 @@ fn add_menu(b: &Response, kit: &Kit, echo: Option<String>) -> Option<String> {
                 ui.label(RichText::new("Eco principal").size(FS_LABEL).color(MUTED));
                 if super::menu_item(ui, theme::icon::PLUS, &e, "", true).clicked() {
                     pick = Some("eco".into());
+                }
+            }
+            ui.add_space(S2);
+            ui.label(RichText::new("Campo").size(FS_LABEL).color(MUTED));
+            if super::menu_item(ui, theme::icon::PLUS, "Sai e volta a campo", "Ela entra de novo depois que todas passaram", true).clicked() {
+                pick = Some(SWAP.into());
+            }
+            if !effects.is_empty() {
+                ui.add_space(S2);
+                ui.label(RichText::new(moves::group_name(Group::Negative)).size(FS_LABEL).color(MUTED));
+                for m in effects {
+                    if super::menu_item(ui, theme::icon::PLUS, &m.name, "", true).clicked() {
+                        pick = Some(m.key);
+                    }
                 }
             }
         });

@@ -148,6 +148,7 @@ pub fn show(
     // Resonator sob o ponteiro em Favoritos/Recentes (para o popover de prévia).
     let mut hover_res: Option<(u32, Rect)> = None;
     let mut dock_acts: Vec<Action> = vec![];
+    let mut crew_acts: Vec<Action> = vec![];
 
     let bar_bg = theme::hex_color("#0C0C0E").unwrap_or(SHELL);
     // Saindo do Céu: a barra fixa já ocupa a largura dela, mas aparece deslizando da borda
@@ -320,6 +321,10 @@ pub fn show(
                 let fbadge = (farm_n > 0).then(|| farm_n.to_string());
                 draw(ui, Item { icon: Icon::Glyph(theme::icon::BACKPACK), text: "Plano de farm", badge: fbadge, target: View::Farm, selected: root == View::Farm, current: false, available: true });
             };
+            // A Oficina abre o menu, com o time principal à vista.
+            let row = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), 30.0));
+            draw(ui, section_item(Section::Calc, &root));
+            views::crew::block(ui, store, row, k, la, &mut crew_acts);
             group(ui, k, "Biblioteca", None, s.closed_groups, |ui| lib_items(&mut draw, ui));
             if !favs.is_empty() {
                 group(ui, k, "Favoritos", Some(favs.len()), s.closed_groups, |ui| {
@@ -342,9 +347,7 @@ pub fn show(
                 draw(ui, Item { icon: Icon::Glyph(theme::icon::SETTINGS), text: "Configurações", badge: None, target: View::Settings, selected: root == View::Settings, current: false, available: true });
             });
             group(ui, k, "Ferramentas", None, s.closed_groups, |ui| {
-                for sec in [Section::Calc, Section::Convene] {
-                    draw(ui, section_item(sec, &root));
-                }
+                draw(ui, section_item(Section::Convene, &root));
                 // O overlay roda à parte, no Windows: a versão web não tem.
                 #[cfg(not(target_arch = "wasm32"))]
                 draw(ui, section_item(Section::Overlay, &root));
@@ -445,6 +448,7 @@ pub fn show(
     });
 
     actions.append(&mut dock_acts);
+    actions.append(&mut crew_acts);
     let now = ctx.input(|i| i.time);
     peek(&ctx, store, hover_res, out.response.rect.right(), now);
 

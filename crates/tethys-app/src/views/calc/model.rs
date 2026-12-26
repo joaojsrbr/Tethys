@@ -12,8 +12,9 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::Path;
 use std::rc::Rc;
+use tethys_calc::effect::Status;
 use tethys_calc::formula::Enemy;
-use tethys_calc::kit::{Dex, Group, Kit};
+use tethys_calc::kit::{Dex, Group, Kit, Plan as Choice, TUNE_BREAK};
 use tethys_calc::run::{EchoPick, Member, Run, Step, Team, Tweak};
 use tethys_calc::tune::{self, Plan};
 use tethys_sync::model::{EchoSystem, GuideBuild, Library};
@@ -110,6 +111,21 @@ pub fn fresh(lib: &Library, es: Option<&EchoSystem>, g: Option<&GuideBuild>) -> 
     }
 }
 
+/// Quem ainda não tem guia começa com os atributos que a planilha da comunidade publica para ela (Lucielle:
+/// 260% ou mais de Regen. de Energia e o resto em HP) e a sonata que só ela liga. Nos outros, o rascunho
+/// vazio.
+pub fn start(lib: &Library, es: Option<&EchoSystem>, g: Option<&GuideBuild>, id: u32) -> Draft {
+    let mut d = fresh(lib, es, g);
+    if g.is_some() || id != 1513 {
+        return d;
+    }
+    for (s, main) in d.slots.iter_mut().zip(["410002%", "311%", "311%", "110002%", "110002%"]) {
+        s.main = es.and_then(|es| draft::main_stat(es, s.cost, Some(&main[1..]))).map(|x| x.key.clone());
+        s.sonata = Some(40).filter(|x| lib.sonata(*x).is_some());
+    }
+    d
+}
+
 pub fn level(d: &Draft) -> u32 {
     d.level.unwrap_or(TOP)
 }
@@ -124,27 +140,91 @@ pub fn rank(d: &Draft, roster: &Roster) -> u8 {
     d.rank.unwrap_or_else(|| d.weapon.and_then(|w| roster.refinement(w)).unwrap_or(1) as u8).clamp(1, 5)
 }
 
-/// Nível das cinco habilidades: o da pessoa, senão o que o guia manda, senão 10.
+/// Nível das cinco habilidades: o que a pessoa pôs, senão 10. O nível que o guia escreve é até onde vale
+/// gastar material, e não o de quem está pronto: com arma e nível no 90, usá-lo tirava até metade do dano
+/// da Intro e do básico. Ele segue à mostra na ordem das habilidades.
 pub fn talents(d: &Draft, g: Option<&GuideBuild>) -> [u8; 5] {
     d.talents.unwrap_or_else(|| {
         Group::LEVELED.map(|k| {
             let at = g.and_then(|g| g.skills.iter().position(|s| s.kind == k.en()));
-            at.and_then(|i| d.skills.get(i)).copied().filter(|l| *l > 0).map_or(TALENT, |l| l.min(TALENT as u32) as u8)
+            // Rascunho antigo guarda aqui o nível: só é da pessoa se for outro que não o do guia.
+            let said = at.and_then(|i| Some((*d.skills.get(i)?, g?.skills[i].level.unwrap_or(0))));
+            said.filter(|(l, own)| *l > 0 && l != own).map_or(TALENT, |(l, _)| l.min(TALENT as u32) as u8)
         })
     })
 }
 
-/// A sequência em uso: a da pessoa, a do guia, ou uma rotação simples.
-pub fn route(d: &Draft, g: Option<&GuideBuild>, kit: &Kit) -> Vec<(String, u32)> {
-    if let Some(r) = &d.route {
-        return r.clone();
+/// As rotações que dá para escolher: as escritas para a ficha dela, ou as do guia. Quem tem modos
+/// sempre os vê, mesmo que o guia ensine uma sequência só.
+pub fn choices(g: Option<&GuideBuild>, kit: &Kit) -> Vec<Choice> {
+    if !kit.plans.is_empty() {
+        return kit.plans.clone();
     }
-    guide_route(d, g, kit).unwrap_or_else(|| kit.plain_route())
+    let combos = g.map(|g| g.combos.as_slice()).unwrap_or_default();
+    let mut all: Vec<Choice> = combos
+        .iter()
+        .enumerate()
+        .map(|(i, c)| Choice { name: c.name.clone().unwrap_or_else(|| if combos.len() > 1 { format!("Sequência {}", i + 1) } else { "Sequência do guia".into() }), mode: None, lead: None, with: None, route: kit.route(&c.steps) })
+        .filter(|c| !c.route.is_empty())
+        .collect();
+    if all.is_empty() {
+        all.push(Choice { name: "Rotação simples".into(), mode: None, lead: None, with: None, route: kit.plain_route() });
+    }
+    if kit.modes.is_empty() {
+        return all;
+    }
+    (0..kit.modes.len()).map(|i| Choice { name: kit.modes[i].name.clone(), mode: Some(i as u8), lead: None, with: None, route: all.get(i).unwrap_or(&all[0]).route.clone() }).collect()
 }
 
-pub fn guide_route(d: &Draft, g: Option<&GuideBuild>, kit: &Kit) -> Option<Vec<(String, u32)>> {
-    let c = &g?.combos;
-    c.get(d.combo).or(c.first()).map(|c| kit.route(&c.steps)).filter(|r| !r.is_empty())
+/// O que um time significa para quem escolhe a rotação.
+#[derive(Clone, Debug, Default)]
+pub struct Mates {
+    /// De cada colega: o que ela sempre aplica e o que aplica em algum dos modos dela.
+    pub applies: Vec<(Status, Status)>,
+    /// Quem são, na mesma ordem.
+    pub ids: Vec<u32>,
+    /// É a última a entrar, quem carrega o dano.
+    pub lead: bool,
+    /// O elemento de quem carrega o dano, se é outra pessoa.
+    pub element: Option<u32>,
+}
+
+/// A rotação em uso, entre as de [`choices`]: a que a pessoa escolheu ou a que mais combina com o
+/// time.
+pub fn choice(kit: &Kit, d: &Draft, all: &[Choice], mates: &Mates) -> usize {
+    d.plan.filter(|i| *i < all.len()).unwrap_or_else(|| suits(kit, all, mates))
+}
+
+/// A que mais combina com o time.
+pub fn suits(kit: &Kit, all: &[Choice], mates: &Mates) -> usize {
+    let score = |c: &Choice| {
+        let s = c.mode.and_then(|m| kit.modes.get(m as usize)).map(|m| m.status).unwrap_or_default();
+        let with: i32 = mates.applies.iter().map(|(always, may)| if always.has(s) { 2 } else { may.has(s) as i32 }).sum();
+        // Um modo que vive de um estado que ninguém mais põe perde para o que não depende dele, a não ser
+        // que quem carrega o dano seja do mesmo elemento: a Lucilla de Esfoladura tira 8% da RES Criogênica.
+        let alone = !s.any() && with == 0 && mates.element != Some(kit.element);
+        let friend = c.with.map_or(0, |(id, s)| if mates.ids.iter().zip(&mates.applies).any(|(x, (_, may))| *x == id && may.has(s)) { 5 } else { -10 });
+        with * 2 + friend - alone as i32 - if c.lead.is_some_and(|l| l != mates.lead) { 10 } else { 0 }
+    };
+    // Empate fica com a primeira escrita.
+    (0..all.len()).rev().max_by_key(|i| score(&all[*i])).unwrap_or(0)
+}
+
+/// O time visto por `id`, com as pessoas na ordem em que entram e a rotação que cada uma escolheu à mão.
+/// Quem fixou um modo só oferece o que esse modo aplica: contar os outros faria a colega mudar de modo
+/// por um estado que ninguém põe.
+pub fn mates(dex: &Dex, turn: &[(u32, Option<usize>)], id: u32) -> Mates {
+    let of = |(x, plan): &(u32, Option<usize>)| {
+        let k = dex.kits.get(x)?;
+        let fixed = plan.and_then(|i| if k.plans.is_empty() { Some(i as u8) } else { k.plans.get(i)?.mode }).filter(|m| (*m as usize) < k.modes.len());
+        Some(match fixed {
+            Some(m) => (k.applied(Some(m)), k.applied(Some(m))),
+            None => (k.applies, k.modes.iter().fold(k.applies, |a, m| a.with(m.status))),
+        })
+    };
+    let (ids, applies) = turn.iter().filter(|x| x.0 != id).filter_map(|x| Some((x.0, of(x)?))).unzip();
+    let element = turn.last().filter(|x| x.0 != id).and_then(|x| dex.kits.get(&x.0)).map(|k| k.element);
+    Mates { applies, ids, lead: turn.last().is_some_and(|x| x.0 == id), element }
 }
 
 /// Os cinco ecos do rascunho no formato da conta. Só entram os sorteios que o nível já liberou.
@@ -162,8 +242,10 @@ pub fn picks(lib: &Library, es: Option<&EchoSystem>, d: &Draft) -> Vec<EchoPick>
         .collect()
 }
 
-pub fn member_of(lib: &Library, es: Option<&EchoSystem>, roster: &Roster, kit: &Kit, p: &Person) -> Member {
+pub fn member_of(lib: &Library, es: Option<&EchoSystem>, roster: &Roster, kit: &Kit, p: &Person, mates: &Mates) -> Member {
     let d = &p.d;
+    let mut all = choices(p.guide(), kit);
+    let c = all.swap_remove(choice(kit, d, &all, mates));
     Member {
         id: p.id,
         level: level(d),
@@ -173,22 +255,42 @@ pub fn member_of(lib: &Library, es: Option<&EchoSystem>, roster: &Roster, kit: &
         rank: rank(d, roster),
         skills: talents(d, p.guide()),
         echoes: picks(lib, es, d),
-        route: route(d, p.guide(), kit),
+        mode: c.mode,
+        route: d.route.clone().unwrap_or(c.route),
     }
 }
 
 /// O time na ordem em que entra. Quem ainda não tem ficha fica de fora.
 pub fn team_of<'a>(lib: &Library, es: Option<&EchoSystem>, roster: &Roster, dex: &Dex, foe: Enemy, turn: impl Iterator<Item = &'a Person>) -> Team {
+    let turn: Vec<&Person> = turn.collect();
     let mut t = Team { enemy: foe, laps: LAPS, ..Default::default() };
-    for p in turn {
+    for p in &turn {
         let Some(kit) = dex.kits.get(&p.id) else { continue };
-        t.members.push(member_of(lib, es, roster, kit, p));
+        t.members.push(member_of(lib, es, roster, kit, p, &mates(dex, &turn.iter().map(|x| (x.id, x.d.plan)).collect::<Vec<_>>(), p.id)));
         // Atributo de eco só tem os valores do jogo: um número à mão, de antes disso, não vale.
         t.tweaks.extend(p.d.tweaks.iter().map(|(k, v)| (format!("{}:{k}", p.id), Tweak { v: v.v.filter(|_| !k.starts_with("eco")), ..*v })));
         t.extras.extend(p.d.extras.iter().cloned().map(|mut x| {
             x.owner = p.id;
             x
         }));
+    }
+    // Aemeath em Estouro Térmico: os Estouros que os acúmulos do time detonam sozinhos.
+    let kits: Vec<_> = t.members.iter().filter_map(|m| dex.kits.get(&m.id).cloned()).collect();
+    let n = tethys_calc::rules::bursts(&t.members, &kits);
+    if let Some(m) = t.members.iter_mut().find(|m| m.id == 1210 && n > 0) {
+        if turn.iter().any(|p| p.id == m.id && p.d.route.is_none()) {
+            m.route.push((tethys_calc::negative::key(2, 10), n));
+        }
+    }
+    // A Dissonância do alvo enche uma vez por rotação do time, e quem entra por último solta a Ruptura.
+    // Uma pessoa só não tem essa medida: ela entra à mão.
+    if t.members.len() < 2 {
+        return t;
+    }
+    if let (Some(m), Some(p)) = (t.members.last_mut(), turn.iter().rev().find(|p| dex.kits.contains_key(&p.id))) {
+        if p.d.route.is_none() && !m.route.is_empty() {
+            m.route.push((TUNE_BREAK.into(), 1));
+        }
     }
     t
 }
@@ -386,6 +488,7 @@ fn best_swap(run: &Run, es: &EchoSystem, who: usize) -> Option<Swap> {
 mod tests {
     use super::super::draft::{Slot, Sub};
     use super::*;
+    use tethys_calc::kit::tune_break;
     use tethys_sync::model::SkillStep;
 
     fn guide() -> GuideBuild {
@@ -394,14 +497,14 @@ mod tests {
     }
 
     #[test]
-    fn habilidades_seguem_o_guia_ate_a_pessoa_mexer() {
+    fn habilidades_no_topo_ate_a_pessoa_mexer() {
         let g = guide();
         let mut d = Draft { skills: vec![10, 6, 0], ..Default::default() };
-        // Básico no 6 do guia; o que ele não diz fica no 10.
-        assert_eq!(talents(&d, Some(&g)), [6, 10, 10, 10, 10]);
-        // Build antiga, com o nível guardado na ordem do guia.
+        // O básico no 6 é conselho do guia, não o nível de ninguém.
+        assert_eq!(talents(&d, Some(&g)), [10; 5]);
+        // Build antiga, com o nível que a pessoa mudou guardado na ordem do guia.
         d.skills = vec![7, 6, 3];
-        assert_eq!(talents(&d, Some(&g)), [6, 10, 10, 7, 3]);
+        assert_eq!(talents(&d, Some(&g)), [10, 10, 10, 7, 3]);
         d.talents = Some([1, 2, 3, 4, 5]);
         assert_eq!(talents(&d, Some(&g)), [1, 2, 3, 4, 5]);
         assert_eq!(talents(&Draft::default(), None), [10; 5]);
@@ -427,5 +530,80 @@ mod tests {
         let d = Draft { slots: vec![Slot { cost: 4, level: 10, subs: vec![sub("8%", Some(6.3)), sub("9%", None), sub("11%", Some(6.8))], ..Default::default() }], ..Default::default() };
         // O segundo está vazio e o terceiro só abre no +15.
         assert_eq!(picks(&lib, Some(&es), &d)[0].subs, vec![("8%".to_string(), 6.3)]);
+    }
+
+    /// A Ruptura de Sintonia fecha a rotação de quem entra por último, e some se a sequência é da pessoa.
+    #[test]
+    fn ruptura_com_quem_fecha() {
+        let mut dex = Dex::default();
+        for id in [1, 2] {
+            let hit = tune_break(1);
+            dex.kits.insert(id, std::sync::Arc::new(Kit { id, moves: vec![tethys_calc::kit::Move { key: "e0".into(), group: Group::Skill, ..hit }], ..Default::default() }));
+        }
+        let person = |id, route: Option<Vec<(String, u32)>>| Person { id, d: Draft { route, ..Default::default() }, guides: Default::default(), guide: None, mine: false };
+        let ends = |a: &Person, b: &Person| {
+            let t = team_of(&super::super::draft::tests::lib(), None, &Roster::default(), &dex, Enemy::default(), [a, b].into_iter());
+            t.members.iter().map(|m| m.route.iter().filter(|x| x.0 == TUNE_BREAK).count()).collect::<Vec<_>>()
+        };
+        assert_eq!(ends(&person(1, None), &person(2, None)), [0, 1]);
+        let alone = team_of(&super::super::draft::tests::lib(), None, &Roster::default(), &dex, Enemy::default(), [&person(1, None)].into_iter());
+        assert!(!alone.members[0].route.iter().any(|x| x.0 == TUNE_BREAK));
+        assert_eq!(ends(&person(1, None), &person(2, Some(vec![("e0".into(), 1)]))), [0, 0]);
+    }
+
+    /// O modo que a pessoa fixou numa colega é o único que ela oferece às outras, e trocar esse modo troca
+    /// a escolha automática do time.
+    #[test]
+    fn modo_fixo_da_colega_nao_oferece_o_outro() {
+        use tethys_calc::kit::Mode;
+        let two = |id, a, b| std::sync::Arc::new(Kit { id, element: id, modes: vec![Mode { name: "A".into(), status: a }, Mode { name: "B".into(), status: b }], ..Default::default() });
+        let mut dex = Dex::default();
+        dex.kits.insert(1, two(1, Status::RUPTURE, Status::BURST));
+        dex.kits.insert(2, two(2, Status::RUPTURE, Status::BURST));
+        let picked = |plan| {
+            let m = mates(&dex, &[(1, plan), (2, None)], 2);
+            let k = &dex.kits[&2];
+            (m.applies[0].1, suits(k, &choices(None, k), &m))
+        };
+        assert_eq!(picked(None), (Status::RUPTURE.with(Status::BURST), 0));
+        assert_eq!(picked(Some(0)), (Status::RUPTURE, 0));
+        assert_eq!(picked(Some(1)), (Status::BURST, 1));
+        assert_eq!(picked(None).1, 0);
+    }
+
+    /// Lucilla: sem quem aplique o estado, o modo dele ainda vale se quem carrega o dano é do elemento dela.
+    #[test]
+    fn modo_de_estado_vale_para_o_elemento_dela() {
+        use tethys_calc::kit::Mode;
+        let kit = Kit { element: 1, modes: vec![Mode { name: "Esfoladura".into(), status: Status::CHAFE }, Mode { name: "Eco".into(), status: Status::default() }], ..Default::default() };
+        let all = choices(None, &kit);
+        let with = |element| suits(&kit, &all, &Mates { element, ..Default::default() });
+        assert_eq!((with(Some(1)), with(Some(2)), with(None)), (0, 1, 1));
+    }
+
+    #[test]
+    fn o_modo_que_combina_com_o_time() {
+        use tethys_calc::kit::Mode;
+        let mode = |name: &str, status| Mode { name: name.into(), status };
+        let kit = Kit { modes: vec![mode("Uníssono", Status::UNISON), mode("Clarão", Status::FLARE)], ..Default::default() };
+        let all = choices(None, &kit);
+        assert_eq!(all.iter().map(|c| (c.name.as_str(), c.mode)).collect::<Vec<_>>(), [("Uníssono", Some(0)), ("Clarão", Some(1))]);
+        let team = |applies: Vec<(Status, Status)>| Mates { ids: vec![0; applies.len()], applies, lead: true, element: None };
+        let none = Status::default();
+        let mut d = Draft::default();
+        // Sem ninguém que ajude, a primeira; com quem aplica o estado, a dele.
+        assert_eq!(choice(&kit, &d, &all, &team(vec![])), 0);
+        assert_eq!(choice(&kit, &d, &all, &team(vec![(Status::FLARE, Status::FLARE)])), 1);
+        // Aplicar sempre pesa mais do que poder aplicar num dos modos.
+        assert_eq!(choice(&kit, &d, &all, &team(vec![(Status::FLARE, Status::FLARE), (none, Status::UNISON)])), 1);
+        // A escolha da pessoa manda; uma que não existe mais é ignorada.
+        d.plan = Some(0);
+        assert_eq!(choice(&kit, &d, &all, &team(vec![(Status::FLARE, Status::FLARE)])), 0);
+        d.plan = Some(7);
+        assert_eq!(choice(&kit, &d, &all, &team(vec![(Status::FLARE, Status::FLARE)])), 1);
+        // Quem tem um jeito de fechar e outro de preparar o campo.
+        let plan = |lead| Choice { name: String::new(), mode: None, lead: Some(lead), with: None, route: vec![] };
+        let two = [plan(false), plan(true)];
+        assert_eq!((suits(&kit, &two, &Mates { lead: true, ..Default::default() }), suits(&kit, &two, &Mates::default())), (1, 0));
     }
 }

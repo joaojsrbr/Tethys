@@ -63,6 +63,8 @@ pub fn sentences(t: &str) -> Vec<String> {
     const DOT: char = '\u{2024}';
     let t = abbreviations().replace_all(t, format!("${{1}}{DOT}${{2}}"));
     let t = re!(r"\b([Mm][aá]x)\.").replace_all(&t, format!("${{1}}{DOT}"));
+    // Em inglês, "Crit. DMG" e "Crit. Rate" também não fecham a frase.
+    let t = re!(r"\bCrit\. (DMG|Rate)").replace_all(&t, format!("Crit{DOT} ${{1}}"));
     let c: Vec<char> = t.chars().collect();
     let mut out = vec![];
     let mut cur = String::new();

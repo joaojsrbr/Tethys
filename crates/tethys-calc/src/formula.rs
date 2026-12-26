@@ -4,6 +4,9 @@
 //! golpe = ⌈ (taxa × atributo + fixo) × crítico × DEF × (1 + bônus) × RES × (1 + dano sofrido) × (1 + amplificação) ⌉
 //! ```
 //!
+//! Na Ruptura de Sintonia, no Hack e na Constância a base sai do nível, e entra mais um fator:
+//! `1 + Bônus de Ruptura ÷ 100`.
+//!
 //! Tudo o que é porcentagem entra em **décimos de milésimo** (24,44% = 2444), que é como o jogo
 //! guarda. Por isso as somas são inteiras e não acumulam erro. Os fatores que o jogo faz em precisão
 //! simples (`f32`) são feitos em `f32` aqui também: num valor que cai em cima de um inteiro, a
@@ -16,6 +19,8 @@
 //! - **Resistência:** abaixo de zero só a metade conta; de 80% para cima vale `1 / (1 + 5 × RES)`.
 //!
 //! Conferido com um número medido no jogo (teste [`tests::numero_medido_no_jogo`]).
+
+use crate::negative;
 
 /// `0.0001f` promovido a dupla precisão: é com este número que o jogo transforma taxa em fração.
 const RATE: f64 = 0.0001f32 as f64;
@@ -50,18 +55,24 @@ pub enum Zone {
     Mult,
     Er,
     Heal,
+    /// Bônus de Ruptura de Sintonia, em pontos: cada um dá 1% ao dano de Ruptura, de Hack e de
+    /// Constância. É dele que crescem também os bônus de quem responde à Tensão de Sintonia.
+    Boost,
+    /// Taxa de Acúmulo de Dissonância, em porcentagem acima dos 100% de todo mundo. Não entra em golpe
+    /// nenhum: só faz crescer o Bônus de Ruptura (Denia, Anna) e o ATQ da Auréola Estelar.
+    Pace,
 }
 
-pub const ZONES: usize = 17;
+pub const ZONES: usize = 19;
 
 impl Zone {
     pub const ALL: [Zone; ZONES] = [
         Zone::Atk, Zone::Hp, Zone::Def, Zone::AtkFlat, Zone::HpFlat, Zone::DefFlat, Zone::Bonus, Zone::Amp, Zone::Crit, Zone::CritDmg, Zone::Ignore, Zone::DefDown, Zone::ResDown, Zone::Taken, Zone::Mult,
-        Zone::Er, Zone::Heal,
+        Zone::Er, Zone::Heal, Zone::Boost, Zone::Pace,
     ];
     /// Valor fixo (em pontos), e não porcentagem.
     pub fn flat(self) -> bool {
-        matches!(self, Zone::AtkFlat | Zone::HpFlat | Zone::DefFlat)
+        matches!(self, Zone::AtkFlat | Zone::HpFlat | Zone::DefFlat | Zone::Boost)
     }
     /// O valor de tela ("22%" ou "40") nas unidades da conta.
     pub fn units(self, v: f64) -> i64 {
@@ -102,6 +113,12 @@ pub enum Stat {
     Atk,
     Hp,
     Def,
+    /// Ruptura de Sintonia e Hack: não usam atributo nenhum, só o nível de quem bate.
+    Tune,
+    /// Constância de Sintonia: a mesma base da Ruptura, sem passar pela DEF nem pela RES do alvo.
+    Steady,
+    /// Efeito negativo (elemento, acúmulos): a base vem dos acúmulos no alvo.
+    Negative(u8, u8),
 }
 
 impl Stat {
@@ -110,7 +127,27 @@ impl Stat {
             Stat::Atk => (Zone::Atk, Zone::AtkFlat),
             Stat::Hp => (Zone::Hp, Zone::HpFlat),
             Stat::Def => (Zone::Def, Zone::DefFlat),
+            Stat::Tune | Stat::Steady | Stat::Negative(..) => (Zone::Heal, Zone::Heal),
         }
+    }
+    /// A parcela entra na conta deste golpe? A Ruptura e o Hack ignoram ATQ, crítico, amplificação e
+    /// os bônus que não falam deles; o que enfraquece o alvo continua valendo, e o Bônus de Ruptura só
+    /// vale para eles. O efeito negativo é igual, sem o Bônus de Ruptura, e também não aproveita quem
+    /// ignora DEF em geral. `own` = o bônus fala deste dano.
+    pub fn takes(self, zone: Zone, own: bool) -> bool {
+        let weakens = matches!(zone, Zone::DefDown | Zone::ResDown | Zone::Taken);
+        match self {
+            _ if zone == Zone::Pace => false,
+            _ if zone == Zone::Boost => matches!(self, Stat::Tune | Stat::Steady),
+            Stat::Tune => own || weakens || zone == Zone::Ignore,
+            Stat::Steady => own && !matches!(zone, Zone::Ignore | Zone::DefDown | Zone::ResDown) || zone == Zone::Taken,
+            Stat::Negative(..) => own || weakens,
+            _ => true,
+        }
+    }
+    /// Não usa atributo de quem bate.
+    pub fn fixed(self) -> bool {
+        matches!(self, Stat::Tune | Stat::Steady | Stat::Negative(..))
     }
 }
 
@@ -128,6 +165,7 @@ impl Base {
             Stat::Atk => self.atk,
             Stat::Hp => self.hp,
             Stat::Def => self.def,
+            Stat::Tune | Stat::Steady | Stat::Negative(..) => 0.0,
         }
     }
 }
@@ -147,10 +185,39 @@ pub struct Enemy {
     pub res: f64,
 }
 
+/// O alvo das duas contas da comunidade com que o app se compara: nível 100 e 20% de resistência.
 impl Default for Enemy {
     fn default() -> Self {
-        Self { level: 90, res: 10.0 }
+        Self { level: 100, res: 20.0 }
     }
+}
+
+/// Quanto vale 100% de um golpe de Ruptura de Sintonia ou de Hack em cada nível, do 1 ao 90. Fonte:
+/// The Wuwa Calculator, "Negative Effects and Tune Break" (tabela "Tune level value").
+#[rustfmt::skip]
+const TUNE_LEVEL: [f64; 90] = [
+    0.7977, 0.8477, 0.8972, 0.8984, 0.8929, 0.9479, 0.9957, 1.0496, 1.1030, 1.1491,
+    1.2536, 1.3050, 1.3816, 1.4318, 1.4815, 1.5562, 1.6364, 1.6844, 1.7882, 2.1212,
+    2.5313, 2.6788, 2.8371, 2.9635, 3.3437, 3.4968, 3.9852, 4.5409, 4.8474, 5.3351,
+    5.8420, 6.3035, 6.7903, 7.2962, 7.8096, 8.3188, 8.8295, 9.3649, 9.9483, 10.5251,
+    10.6516, 11.4440, 12.1753, 13.0117, 14.0069, 15.3781, 16.7942, 18.3634, 20.0300, 21.7932,
+    23.6518, 25.7124, 27.8126, 30.0587, 32.4492, 35.0358, 37.7112, 40.5798, 43.5874, 46.7851,
+    50.1192, 53.6405, 57.3473, 61.2896, 65.3627, 69.7193, 74.2549, 79.0190, 83.9590, 89.2254,
+    94.6643, 100.3751, 106.3555, 112.6037, 119.1176, 125.8953, 133.0341, 140.3829, 148.0883, 156.0987,
+    164.4608, 173.1723, 182.1819, 191.5364, 201.2820, 211.4160, 221.9360, 232.7912, 244.1236, 255.8343,
+];
+
+/// Multiplicador da Dissonância cheia num Soberano ou Calamidade (14 × 2,8), da mesma fonte.
+const OFF_TUNE: f64 = 39.2;
+
+/// O valor do nível na tabela, a mesma dos efeitos negativos.
+pub(crate) fn tune_level(level: u32) -> f64 {
+    TUNE_LEVEL[(level.clamp(1, 90) - 1) as usize]
+}
+
+/// A base de um golpe de Ruptura ou de Hack.
+pub fn tune_base(level: u32) -> f64 {
+    tune_level(level) * OFF_TUNE
 }
 
 /// DEF de um inimigo comum no nível `level`.
@@ -187,6 +254,8 @@ pub struct Factors {
     pub mult: f64,
     pub bonus: f64,
     pub amp: f64,
+    /// O Bônus de Ruptura de Sintonia, nos golpes que o usam.
+    pub boost: f64,
     pub def: f64,
     pub res: f64,
     pub taken: f64,
@@ -201,24 +270,30 @@ pub fn factors(stat: Stat, base: &Base, z: &Zones, level: u32, enemy: &Enemy) ->
     let (pct, flat) = stat.zones();
     let b = base.of(stat);
     let raw = z.get(Zone::Crit) as f64 / 10_000.0;
+    let (attr, b) = match stat {
+        Stat::Tune | Stat::Steady => (tune_base(level), tune_base(level)),
+        Stat::Negative(e, n) => (negative::base(e, n, level), negative::base(e, n, level)),
+        _ => (attribute(b, z.get(pct), z.get(flat)), b.floor()),
+    };
     Factors {
-        attr: attribute(b, z.get(pct), z.get(flat)),
-        base: b.floor(),
+        attr,
+        base: b,
         mult: 1.0 + z.get(Zone::Mult) as f64 / 10_000.0,
         bonus: 1.0 + one(z.get(Zone::Bonus)),
         amp: (1.0 + z.get(Zone::Amp) as f64 * RATE).max(0.0),
-        def: defense(level, enemy.level, z.get(Zone::Ignore), z.get(Zone::DefDown)),
-        res: resistance((enemy.res * 100.0).round() as i64 - z.get(Zone::ResDown)),
+        boost: if matches!(stat, Stat::Tune | Stat::Steady) { 1.0 + z.get(Zone::Boost) as f64 / 100.0 } else { 1.0 },
+        def: if stat == Stat::Steady { 1.0 } else { defense(level, enemy.level, z.get(Zone::Ignore), z.get(Zone::DefDown)) },
+        res: if stat == Stat::Steady { 1.0 } else { resistance((enemy.res * 100.0).round() as i64 - z.get(Zone::ResDown)) },
         taken: (1.0f32 + z.get(Zone::Taken) as f32 * 0.0001f32) as f64,
         crit: raw.clamp(0.0, 1.0),
         crit_raw: raw,
-        crit_dmg: one(z.get(Zone::CritDmg)),
+        crit_dmg: if stat.fixed() { one(z.get(Zone::CritDmg)).max(1.0) } else { one(z.get(Zone::CritDmg)) },
     }
 }
 
 /// O dano de um golpe só. Sem dano nenhum continua zero (o jogo não mostra "1").
 pub fn hit(f: &Factors, rate: u32, flat: f64, crit: bool) -> f64 {
-    let raw = (rate as f64 * f.mult * RATE * f.attr + flat) * if crit { f.crit_dmg } else { 1.0 } * f.def * f.bonus * f.res * f.taken * f.amp;
+    let raw = (rate as f64 * f.mult * RATE * f.attr + flat) * if crit { f.crit_dmg } else { 1.0 } * f.def * f.bonus * f.res * f.taken * f.amp * f.boost;
     settle(raw).ceil().max(0.0)
 }
 
@@ -247,7 +322,7 @@ mod tests {
     /// com 10% de resistência e defesa que deixa passar 51,37%. A conta dá 96,2 e o jogo mostra 97.
     #[test]
     fn numero_medido_no_jogo() {
-        let f = Factors { attr: 707.0, base: 707.0, mult: 1.0, bonus: 1.1, amp: 1.0, def: 0.5136986, res: 0.9, taken: 1.0, crit: 0.05, crit_raw: 0.05, crit_dmg: 1.5 };
+        let f = Factors { attr: 707.0, base: 707.0, mult: 1.0, bonus: 1.1, amp: 1.0, boost: 1.0, def: 0.5136986, res: 0.9, taken: 1.0, crit: 0.05, crit_raw: 0.05, crit_dmg: 1.5 };
         assert_eq!(hit(&f, 2678, 0.0, false), 97.0);
     }
 
@@ -265,6 +340,32 @@ mod tests {
         }
     }
 
+    /// A planilha soma 62.688 de Ruptura (1600%) em cada time sem bônus de Ruptura, no inimigo dela.
+    #[test]
+    fn ruptura_da_planilha() {
+        let f = factors(Stat::Tune, &Base::default(), &Zones::default(), 90, &Enemy::default());
+        let v = average(&f, 160_000, 0.0);
+        assert!((v / 62_688.0 - 1.0).abs() < 0.005, "{v}");
+        assert!(!Stat::Tune.takes(Zone::Bonus, false) && Stat::Tune.takes(Zone::ResDown, false) && Stat::Atk.takes(Zone::Bonus, false));
+    }
+
+    /// O painel do Modulation (thewuwacalculator.com), nível 90 contra 100 e 20% de RES: a resposta da
+    /// Lynae com 50 de Bônus de Ruptura, a Explosão Estelar com 10 e a Constância da Anna com 50, que
+    /// não passa pela DEF nem pela RES.
+    #[test]
+    fn bonus_de_ruptura() {
+        let hit = |stat, rate, boost| {
+            let mut z = Zones::default();
+            z.add(Zone::Boost, boost);
+            average(&factors(stat, &Base::default(), &z, 90, &Enemy::default()), rate, 0.0)
+        };
+        for (got, want) in [(hit(Stat::Tune, 188_075, 50), 110_550.0), (hit(Stat::Tune, 59_643, 10), 25_709.0), (hit(Stat::Steady, 19_881, 50), 29_907.0)] {
+            assert!((got / want - 1.0f64).abs() < 0.0005, "{got} {want}");
+        }
+        assert!(Stat::Tune.takes(Zone::Boost, false) && !Stat::Atk.takes(Zone::Boost, true) && !Stat::Negative(4, 1).takes(Zone::Boost, false));
+        assert!(!Stat::Steady.takes(Zone::DefDown, false) && Stat::Steady.takes(Zone::Taken, false));
+    }
+
     #[test]
     fn atributo_arredonda_para_baixo() {
         // 437,5 + 587,5 de base, 60% e 350 fixos: 1025 × 1,6 + 350.
@@ -275,7 +376,7 @@ mod tests {
 
     #[test]
     fn cada_golpe_arredonda_por_si() {
-        let f = Factors { attr: 1000.0, base: 1000.0, mult: 1.0, bonus: 1.0, amp: 1.0, def: 0.5, res: 0.9, taken: 1.0, crit: 0.5, crit_raw: 0.5, crit_dmg: 2.0 };
+        let f = Factors { attr: 1000.0, base: 1000.0, mult: 1.0, bonus: 1.0, amp: 1.0, boost: 1.0, def: 0.5, res: 0.9, taken: 1.0, crit: 0.5, crit_raw: 0.5, crit_dmg: 2.0 };
         // 10,1 → 11 em cada um dos quatro golpes; juntos num só seriam 41.
         let r = (10.1 / 1000.0 / 0.45 * 10_000.0_f64).round() as u32;
         assert_eq!(hit(&f, r, 0.0, false) * 4.0, 44.0);
@@ -286,7 +387,7 @@ mod tests {
 
     #[test]
     fn valor_inteiro_nao_sobe_um() {
-        let f = Factors { attr: 2000.0, base: 2000.0, mult: 1.0, bonus: 1.0, amp: 1.0, def: 1.0, res: 1.0, taken: 1.0, crit: 0.0, crit_raw: 0.0, crit_dmg: 1.5 };
+        let f = Factors { attr: 2000.0, base: 2000.0, mult: 1.0, bonus: 1.0, amp: 1.0, boost: 1.0, def: 1.0, res: 1.0, taken: 1.0, crit: 0.0, crit_raw: 0.0, crit_dmg: 1.5 };
         assert_eq!(hit(&f, 1000, 0.0, false), 200.0);
         assert_eq!(hit(&f, 0, 0.0, false), 0.0);
         // Valor fixo do texto do eco ("48%+96").

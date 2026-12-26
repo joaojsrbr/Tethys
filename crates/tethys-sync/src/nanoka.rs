@@ -12,7 +12,7 @@
 
 use crate::http::Http;
 use crate::model::*;
-use crate::source::{Batch, RawSink, ResonatorExtra, Source};
+use crate::source::{Batch, RawSink, ResonatorExtra, SkillText, Source};
 use anyhow::{Context, Result};
 use serde_json::Value;
 use std::sync::Mutex;
@@ -88,6 +88,54 @@ pub fn damage_rows(d: &Value) -> Vec<DamageRow> {
     out
 }
 
+/// Pontos de Bônus de Ruptura de Sintonia que a pessoa já tem.
+pub fn tune_boost(d: &Value) -> u32 {
+    d["stats_weakness"]["weakness_mastery"].as_u64().unwrap_or(0) as u32
+}
+
+/// O nome e o texto de cada habilidade, em inglês, na ordem da árvore. Só entra em quem a fonte principal
+/// ainda não traduziu (ver [`crate::encore::fill_texts`]).
+pub fn skill_texts(d: &Value) -> Vec<SkillText> {
+    let mut nodes: Vec<(u32, &Value)> = d["skill_trees"].as_object().into_iter().flatten().filter_map(|(k, n)| Some((k.parse().ok()?, &n["skill"]))).collect();
+    nodes.sort_by_key(|x| x.0);
+    let text = |v: &Value| v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+    nodes
+        .into_iter()
+        .filter_map(|(_, s)| {
+            let values: Vec<&str> = s["param"].as_array().into_iter().flatten().map(|x| x.as_str().unwrap_or_default()).collect();
+            Some(SkillText { kind: text(&s["type"])?, name: text(&s["name"])?, description: crate::text::rich(&filled(s["desc"].as_str()?, &values)) })
+        })
+        .collect()
+}
+
+/// Troca `{0}` pelo valor e `{Cus:…}` pela palavra: a tecla do PC, ou singular e plural pelo número antes.
+fn filled(t: &str, values: &[&str]) -> String {
+    let mut out = String::with_capacity(t.len());
+    let mut rest = t;
+    while let Some((before, tail)) = rest.split_once('{') {
+        out.push_str(before);
+        let Some((code, after)) = tail.split_once('}') else {
+            out.push('{');
+            out.push_str(tail);
+            return out;
+        };
+        let word = |key: &str| code.split([' ', ',']).find_map(|x| x.strip_prefix(key));
+        if let Some(v) = code.parse::<usize>().ok().and_then(|i| values.get(i)) {
+            out.push_str(v);
+        } else if let Some(w) = word("PC=") {
+            out.push_str(w);
+        } else if let (Some(one), Some(many)) = (word("S="), word("P=")) {
+            let n = out.trim_end().rsplit(|c: char| !c.is_ascii_digit()).next();
+            out.push_str(if n == Some("1") { one } else { many });
+        } else {
+            out.push_str(&format!("{{{code}}}"));
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
 impl Source for Nanoka {
     fn info(&self, _langs: &[String]) -> SourceInfo {
         SourceInfo {
@@ -114,7 +162,7 @@ impl Source for Nanoka {
         let failed = Mutex::new(vec![]);
         crate::http::par_for_each(ids, 8, |id| {
             match self.get(http, &format!("/ww/{v}/{LANG}/character/{id}.json"), &format!("raw/nanoka/character/{id}.json"), raw_sink) {
-                Ok(d) => extras.lock().unwrap().push(ResonatorExtra { id, recommended_weapons: u32s(&d["recommend"]["weapon"]), level_exp: u32s(&d["level_exp"]), damage: damage_rows(&d), ..Default::default() }),
+                Ok(d) => extras.lock().unwrap().push(ResonatorExtra { id, recommended_weapons: u32s(&d["recommend"]["weapon"]), level_exp: u32s(&d["level_exp"]), damage: damage_rows(&d), skill_texts: skill_texts(&d), tune_boost: tune_boost(&d), ..Default::default() }),
                 Err(e) => failed.lock().unwrap().push(format!("nanoka {id}: {e:#}")),
             }
         });
@@ -146,7 +194,20 @@ impl Source for Nanoka {
 
 #[cfg(test)]
 mod tests {
-    use super::{damage_rows, parse_exp};
+    use super::{damage_rows, parse_exp, skill_texts};
+
+    #[test]
+    fn texto_em_ingles_com_os_valores() {
+        let d = serde_json::json!({ "skill_trees": {
+            "10": { "skill": { "type": "Outro Skill", "name": "Wind", "desc": "Lasts {0}." , "param": ["20s"] } },
+            "9": { "skill": null },
+            "2": { "skill": { "type": "Inherent Skill", "name": "Vow", "desc": "{Cus:Ipt,Touch=Tap PC=Press Gamepad=Press} to gain 1 {Cus:Sap,S=point P=points SapTag=0} and {0} {Cus:Sap,S=stack P=stacks SapTag=1} of <color=Dark>Bane</color>.", "param": ["6"] } },
+        } });
+        let t = skill_texts(&d);
+        assert_eq!(t.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["Vow", "Wind"]);
+        assert_eq!(t[0].description, "Press to gain 1 point and 6 stacks of **Bane**.");
+        assert_eq!(t[1].description, "Lasts 20s.");
+    }
 
     #[test]
     fn danos_da_ficha() {

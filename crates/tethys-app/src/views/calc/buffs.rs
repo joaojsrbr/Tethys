@@ -279,7 +279,7 @@ mod tests {
     fn piece(on: Trigger) -> Piece {
         let mut effect = Effect::new(Zone::Bonus, 10.0, "");
         effect.on = on;
-        Piece { id: "1:arma.0".into(), owner: 0, src: Src::Weapon, label: String::new(), effect, value: 10.0, source: 10.0, stacks: None, forced: None, edited: false, key: None, twin: false }
+        Piece { id: "1:arma.0".into(), owner: 0, src: Src::Weapon, label: String::new(), effect, value: 10.0, source: 10.0, stacks: None, forced: None, edited: false, key: None, twin: false, met: false }
     }
 
     #[test]

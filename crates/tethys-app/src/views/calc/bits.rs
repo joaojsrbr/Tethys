@@ -5,11 +5,11 @@ use super::super::*;
 use super::draft;
 use crate::app::Store;
 use crate::motion::QUICK;
-use egui::{vec2, FontId, Id, Key};
-use tethys_calc::effect::{Effect, Kinds, Trigger, Who};
+use egui::{pos2, vec2, FontId, Id, Key};
+use tethys_calc::effect::{Effect, Kinds, Status, Trigger, Who};
 use tethys_calc::formula::Zone;
 use tethys_calc::kit::Src;
-use tethys_calc::run::Piece;
+use tethys_calc::run::{Piece, Run};
 use tethys_sync::model::{Echo, Library, Weapon};
 
 // ---------------------------------------------------------------------------
@@ -255,24 +255,36 @@ pub fn stars(n: u8) -> String {
     "★".repeat(n as usize)
 }
 
-/// Ícone de eco sobre o fundo do quadro (o objeto ocupa o quadro).
-pub fn echo_art(ui: &egui::Ui, store: &Store, e: &Echo, r: Rect, tint: Color32) {
-    ui.painter().rect_filled(r, R_CONTROL, CONTROL);
-    if let Some(i) = &e.icon {
-        paint_object(ui, &store.asset_uri(i), r.shrink(r.width() * 0.06), tint);
+/// Arte de peça numa medalha redonda, do tamanho do menor lado de `r`. Metade dos ecos vem com fundo,
+/// em quadrado: esses enchem o círculo. Os recortados ficam inteiros dentro dele.
+pub fn medal(ui: &egui::Ui, store: &Store, icon: &str, r: Rect, back: Color32, tint: Color32) {
+    let d = r.width().min(r.height());
+    let r = Rect::from_center_size(r.center(), Vec2::splat(d));
+    let uri = store.asset_uri(icon);
+    ui.painter().circle_filled(r.center(), d / 2.0, back);
+    let whole = crate::assets::content_bounds(ui.ctx(), &uri).is_none_or(|b| b.width() > 0.97 && b.height() > 0.97);
+    if whole {
+        paint_round_image(ui.ctx(), ui.painter(), &uri, r, tint);
+    } else {
+        paint_object(ui, &uri, r.shrink(d * 0.1), tint);
+    }
+    if d > 30.0 {
+        ui.painter().circle_stroke(r.center(), d / 2.0, Stroke::new(1.0, LINE_STRONG));
     }
 }
 
-/// Ícone de arma sobre o degradê da raridade.
-pub fn weapon_art(ui: &egui::Ui, store: &Store, w: &Weapon, r: Rect) {
-    let (a, b) = theme::rarity_gradient(w.rarity);
-    let p = ui.painter();
-    p.rect_filled(r, R_CONTROL, SHELL);
-    theme::gradient_rounded(p, r, R_CONTROL, with_alpha(a, 0.45), with_alpha(b, 0.25), false);
-    if let Some(i) = &w.icon {
-        paint_object(ui, &store.asset_uri(i), r.shrink(r.width() * 0.08), Color32::WHITE);
+/// Ícone de eco.
+pub fn echo_art(ui: &egui::Ui, store: &Store, e: &Echo, r: Rect, tint: Color32) {
+    if let Some(i) = &e.icon {
+        medal(ui, store, i, r, CONTROL, tint);
     }
-    p.rect_stroke(r, R_CONTROL, Stroke::new(1.0, with_alpha(a, 0.35)), egui::StrokeKind::Inside);
+}
+
+/// Ícone de arma, com o fundo na cor da raridade.
+pub fn weapon_art(ui: &egui::Ui, store: &Store, w: &Weapon, r: Rect) {
+    if let Some(i) = &w.icon {
+        medal(ui, store, i, r, mix(BASE, theme::rarity_color(w.rarity), 0.22), Color32::WHITE);
+    }
 }
 
 /// Etiqueta curta no canto de um card.
@@ -314,6 +326,8 @@ pub fn zone_name(z: Zone) -> &'static str {
         Zone::Mult => "Multiplicador",
         Zone::Er => "Regen. de Energia",
         Zone::Heal => "Bônus de cura",
+        Zone::Boost => "Bônus de Ruptura",
+        Zone::Pace => "Acúmulo de Dissonância",
     }
 }
 
@@ -329,6 +343,8 @@ fn kind_name(k: Kinds) -> &'static str {
         Kinds::TUNE => "Ruptura de Sintonia",
         Kinds::COORD => "Ataque coordenado",
         Kinds::HACK => "Hack",
+        Kinds::NEGATIVE => "Efeito negativo",
+        Kinds::STEADY => "Constância de Sintonia",
         _ => "Outro tipo",
     }
 }
@@ -357,6 +373,14 @@ pub fn effect_name(lib: &Library, e: &Effect) -> String {
         s += if e.moves.len() == 1 { " · um golpe" } else { " · alguns golpes" };
     }
     s
+}
+
+/// Por que o golpe não sai neste time, se não sai.
+pub fn missing(run: &Run, o: usize, key: &str) -> Option<String> {
+    let (s, n) = run.lacks(o, key)?;
+    let names: Vec<&str> = [(Status::RUPTURE, "Rompimento de Sintonia"), (Status::STEADY, "Constância de Sintonia"), (Status::CHAFE, "Esfoladura Criogênica"), (Status::BANE, "Ruína Aniquilante")].into_iter().filter(|x| s.has(x.0)).map(|x| x.1).collect();
+    let who = if n > 1 { format!("{n} pessoas do time aplicarem") } else { "alguém do time aplicar".into() };
+    Some(format!("Não sai neste time: só se {who} {}.", names.join(" ou ")))
 }
 
 /// Quando o bônus vale.
@@ -477,6 +501,42 @@ pub fn flash(ctx: &egui::Context, id: Id, key: u64) -> f32 {
 /// O valor de um atributo de eco com a unidade dele.
 pub fn stat_value(key: &str, v: f64) -> String {
     if key.ends_with('%') { format!("{}%", dec(v, 1)) } else { full(v) }
+}
+
+/// Uma opção de [`choose`]: o que aparece, o nome inteiro e a frase da dica.
+pub struct Way<'a> {
+    pub short: &'a str,
+    pub name: &'a str,
+    pub tip: &'a str,
+}
+
+/// Opções lado a lado, em partes iguais, com o marcador correndo de uma para a outra. Devolve a
+/// escolhida quando muda.
+pub fn choose(ui: &mut egui::Ui, id: Id, title: &str, all: &[Way], now: usize, tint: Color32, width: f32) -> Option<usize> {
+    let (area, _) = ui.allocate_exact_size(vec2(width, 28.0), Sense::hover());
+    ui.painter().rect(area, R_CONTROL, with_alpha(BASE, 0.62), Stroke::new(1.0, with_alpha(STAR, 0.10)), egui::StrokeKind::Inside);
+    let cell = area.width() / all.len().max(1) as f32;
+    let t = if theme::reduced(ui.ctx()) { 0.0 } else { crate::motion::SETTLE };
+    let x = ui.ctx().animate_value_with_time(id.with("x"), now as f32, t);
+    let mark = Rect::from_min_size(pos2(area.left() + cell * x, area.top()), vec2(cell, area.height())).shrink(3.0);
+    ui.painter().rect_filled(mark, R_CONTROL - 2, with_alpha(tint, 0.24));
+    let mut out = None;
+    for (n, w) in all.iter().enumerate() {
+        let r = Rect::from_min_size(pos2(area.left() + cell * n as f32, area.top()), vec2(cell, area.height()));
+        let resp = ui.interact(r, id.with(n), Sense::click());
+        let on = n == now;
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, format!("{title}: {}", w.name)));
+        let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered() || resp.has_focus(), QUICK);
+        let color = if on { STAR } else { mix(MUTED, TEXT, hov) };
+        let g = ui.painter().layout_no_wrap(w.short.to_owned(), sans(FS_LABEL), color);
+        let gw = g.size().x.min(cell - 12.0);
+        text_elided(ui.painter(), pos2(r.center().x - gw / 2.0, r.center().y - g.size().y / 2.0), w.short, sans(FS_LABEL), color, gw + 1.0);
+        crate::motion::focus_ring(ui, &resp, r.shrink(2.0), R_CONTROL);
+        if rich_tip(resp.on_hover_cursor(egui::CursorIcon::PointingHand), Some(title), w.name, w.tip, None).clicked() && !on {
+            out = Some(n);
+        }
+    }
+    out
 }
 
 #[cfg(test)]

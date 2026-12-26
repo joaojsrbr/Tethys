@@ -1,4 +1,4 @@
-//! O medidor: quanto o time dá em 4 rotações e em 1, de quem é o dano, e onde os ecos de quem está aberto
+//! O medidor: quanto o time dá em 1 rotação e em 4, de quem é o dano, e onde os ecos de quem está aberto
 //! ficam entre "sem eco nenhum" e "o melhor que estes ecos podem dar".
 
 use super::super::*;
@@ -10,20 +10,42 @@ use crate::motion::{QUICK, SETTLE};
 use egui::{pos2, vec2, Align, Align2, Id, Layout, UiBuilder};
 
 const H: f32 = 142.0;
+/// A escolha de onde sai o número, acima dele.
+const FROM: f32 = 28.0 + S3;
+/// O que o botão de tocar ocupa na mesma linha.
+const PLAY: f32 = 80.0;
 
 pub fn show(ui: &mut egui::Ui, cx: &Ctx, st: &mut CalcState, w: &mut Work) {
     let full = ui.available_width();
     let side_by_side = full >= 760.0;
     let has_ruler = w.focus.is_some();
-    let h = if side_by_side || !has_ruler { H } else { 2.0 * H + S4 };
+    let h = FROM + if side_by_side || !has_ruler { H } else { 2.0 * H + S4 };
     let (area, _) = ui.allocate_exact_size(vec2(full, h), Sense::hover());
     let gap = S5 + S2;
     let lw = if side_by_side && has_ruler { ((full - gap) * 0.4).clamp(330.0, 460.0) } else { full };
-    let left = Rect::from_min_size(area.min, vec2(lw, H));
-    total(ui, st, w, left);
+    let top = Rect::from_min_size(area.min, vec2(lw, 28.0));
+    let left = Rect::from_min_size(area.min + vec2(0.0, FROM), vec2(lw, H));
+    source(ui, st, top);
+    if st.measured && st.play.is_none() {
+        super::measured::meter(ui, w, left);
+    } else {
+        total(ui, st, w, left);
+    }
     if has_ruler {
         let right = if side_by_side { Rect::from_min_max(pos2(left.right() + gap, area.top()), area.max) } else { Rect::from_min_max(pos2(area.left(), left.bottom() + S4), area.max) };
         ruler(ui, cx, w, right);
+    }
+}
+
+/// De onde sai o dano: a conta com a build da pessoa, ou o que a comunidade mediu com o mesmo time.
+fn source(ui: &mut egui::Ui, st: &mut CalcState, r: Rect) {
+    let mut c = ui.new_child(UiBuilder::new().scope_id(Id::unique("calc_from")).max_rect(r).layout(Layout::left_to_right(Align::Min)));
+    let all = [
+        bits::Way { short: "Fórmulas", name: "Pelas fórmulas do jogo", tip: "Joga a sua build e a sua sequência, golpe por golpe, com as fórmulas do cliente do jogo e da documentação do The Wuwa Calculator." },
+        bits::Way { short: "Planilha", name: "Pela planilha da comunidade", tip: "O que a DPR Calc Results mediu com este time. É um número pronto: não muda com a sua build." },
+    ];
+    if let Some(i) = bits::choose(&mut c, Id::unique("calc_from_w"), "Dano", &all, st.measured as usize, STAR, (r.width() - PLAY).min(260.0)) {
+        st.measured = i == 1;
     }
 }
 
@@ -41,7 +63,7 @@ fn total(ui: &mut egui::Ui, st: &mut CalcState, w: &mut Work, r: Rect) {
             }
             (parts.iter().sum::<f64>(), parts)
         }
-        None => (report.total, report.credit.clone()),
+        None => (report.total / run.rounds() as f64, run.dealt().iter().map(|d| d / run.rounds() as f64).collect()),
     };
     let shown = if w.playing.is_some() { sum } else { bits::rolling(ui.ctx(), id, sum) };
     if w.playing.is_some() {
@@ -50,12 +72,12 @@ fn total(ui: &mut egui::Ui, st: &mut CalcState, w: &mut Work, r: Rect) {
     }
     let p = ui.painter();
     let rounds = run.rounds();
-    let head = if w.playing.is_some() { format!("Tocando: {}", bits::lap_name(run, w.lap)) } else { format!("Dano em {rounds} rotações") };
+    let head = if w.playing.is_some() { format!("Tocando: {}", bits::lap_name(run, w.lap)) } else { "Dano por rotação".to_owned() };
     p.text(r.min, Align2::LEFT_TOP, head, bits::sans(FS_LABEL), MUTED);
     let text = if sum > 0.0 { bits::full(shown) } else { "—".into() };
     let mut size = 46.0;
     // Os dois números dividem a linha: o longo encolhe em vez de bater no vizinho.
-    let one = (w.playing.is_none() && sum > 0.0).then(|| p.layout_no_wrap(bits::full(shown / rounds as f64), egui::FontId::new(30.0, theme::display()), STAR));
+    let one = (w.playing.is_none() && sum > 0.0).then(|| p.layout_no_wrap(bits::full(shown * rounds as f64), egui::FontId::new(30.0, theme::display()), STAR));
     let room = r.width() - one.as_ref().map_or(0.0, |g| g.size().x.max(60.0) + S5);
     let mut g = p.layout_no_wrap(text.clone(), egui::FontId::new(size, theme::display()), STAR);
     if g.size().x > room {
@@ -71,9 +93,9 @@ fn total(ui: &mut egui::Ui, st: &mut CalcState, w: &mut Work, r: Rect) {
         let up = g.rows.first().map_or(0.0, |x| x.glyphs.first().map_or(0.0, |c| c.pos.y));
         let or = Rect::from_min_size(pos2(x, foot - up), g.size());
         let text = g.text().to_owned();
-        p.text(pos2(x + 1.0, r.top()), Align2::LEFT_TOP, "1 rotação", bits::sans(FS_LABEL), MUTED);
+        p.text(pos2(x + 1.0, r.top()), Align2::LEFT_TOP, format!("{rounds} rotações"), bits::sans(FS_LABEL), MUTED);
         p.galley(or.min, g, STAR);
-        let mut tip = format!("A média das {rounds} rotações, como as planilhas de dano da comunidade contam.");
+        let mut tip = "O time joga a rotação 4 vezes seguidas, perto de 2 minutos de luta. A Outro da última pessoa chega à primeira, e o bônus de time de 30 s ou mais passa para a rotação seguinte.".to_owned();
         if run.laps.len() > 1 {
             tip += "\n";
             for i in 0..run.laps.len() {
@@ -88,32 +110,33 @@ fn total(ui: &mut egui::Ui, st: &mut CalcState, w: &mut Work, r: Rect) {
         ui.interact(nr, id.with("tip"), Sense::hover()),
         None,
         &text,
-        "O time joga a rotação 4 vezes seguidas, perto de 2 minutos de luta. A Outro da última pessoa chega à primeira, e o bônus de time de 30 s ou mais passa para a rotação seguinte. Cada golpe já conta a chance de crítico.\n\nNão é dano por segundo: o jogo não publica quanto dura cada animação.",
+        &format!("A média de {rounds} rotações seguidas, o mesmo número que a planilha da comunidade publica. Cada golpe já conta a chance de crítico.\n\nNão é dano por segundo: o jogo não publica quanto dura cada animação."),
         None,
     );
 
-    let mut c = ui.new_child(UiBuilder::new().scope_id(id.with("play")).max_rect(Rect::from_min_max(pos2(r.right() - 110.0, r.top() - 6.0), pos2(r.right(), r.top() + 22.0))).layout(Layout::right_to_left(Align::Center)));
+    let mut c = ui.new_child(UiBuilder::new().scope_id(id.with("play")).max_rect(Rect::from_min_max(pos2(r.right() - 110.0, r.top() - FROM), pos2(r.right(), r.top() - FROM + 28.0))).layout(Layout::right_to_left(Align::Center)));
     let (glyph, word) = if st.play.is_some() { (theme::icon::PAUSE, "Parar") } else { (theme::icon::PLAY, "Tocar") };
     if action_tip(pill_small(&mut c, &with_icon(glyph, word), Btn::Ghost, n > 0), "Joga a rotação golpe a golpe", Some("Espaço")).clicked() {
         super::toggle_play(st, w.now);
     }
 
-    // De quem é o dano. A parte de cada uma conta o que os bônus dela rendem nos golpes das outras.
+    // De quem são os golpes, como a planilha separa. O que os bônus de cada uma rendem fica na dica.
     let by = r.top() + 78.0;
     let bar = Rect::from_min_size(pos2(r.left(), by), vec2(r.width(), 6.0));
     ui.painter().rect_filled(bar, 3.0, CONTROL);
     let whole = if w.playing.is_some() { run.lap_total(w.lap) } else { sum }.max(1.0);
     let mut x = bar.left();
     let mut legend = pos2(r.left(), by + 14.0);
-    for (o, m) in run.members.iter().enumerate() {
+    for (o, m) in run.members.iter().enumerate().rev() {
         let t = if w.reduced || w.playing.is_some() { 0.0 } else { SETTLE };
         let f = ui.ctx().animate_value_with_time(id.with(("part", st.crew.sel, o)), (parts[o] / whole) as f32, t);
         let col = w.tint(m.id);
         let seg = Rect::from_min_size(pos2(x, bar.top()), vec2(bar.width() * f, bar.height()));
         if seg.width() > 0.5 {
-            let last = o + 1 == run.members.len();
+            // Na ordem da coluna: quem fecha a rotação vem primeiro.
+            let (head, last) = (o + 1 == run.members.len(), o == 0);
             let rad = |on: bool| if on { 3 } else { 0 };
-            ui.painter().rect_filled(seg, CornerRadius { nw: rad(o == 0), sw: rad(o == 0), ne: rad(last), se: rad(last) }, col);
+            ui.painter().rect_filled(seg, CornerRadius { nw: rad(head), sw: rad(head), ne: rad(last), se: rad(last) }, col);
         }
         x = seg.right();
         let on = w.me().is_some_and(|p| p.id == m.id);
@@ -130,13 +153,21 @@ fn total(ui: &mut egui::Ui, st: &mut CalcState, w: &mut Work, r: Rect) {
         ui.painter().galley(pos2(legend.x + 13.0 + nw + 5.0, legend.y + 2.0), pct, STAR);
         legend.x = hit.right() + S3;
         let own = run.dealt()[o];
-        let tip = format!("Golpes próprios: **{}**.\nContando os bônus que dá e os que recebe: **{}**.", bits::dmg(own), bits::dmg(report.credit[o]));
+        let per = |v: f64| bits::dmg(v / rounds as f64);
+        let tip = format!("Golpes dela, por rotação: **{}**.\nRepartindo o que os bônus de cada uma rendem nas outras: **{}**.", per(own), per(report.credit[o]));
         if rich_tip(resp, None, &name, &tip, None).clicked() {
             if let Some(s) = w.slot_of(m.id) {
                 st.play = None;
                 st.select(st.crew.sel, s);
             }
         }
+    }
+
+    // Sem colega, metade do que a ficha promete não acontece: a tela diz isso ao lado do número.
+    if run.alone() {
+        let lr = Rect::from_min_max(pos2(legend.x, legend.y), pos2(r.right(), legend.y + 20.0));
+        text_elided(ui.painter(), pos2(lr.left(), lr.top() + 2.0), "Sem colegas: sem Intro, Outro nem Uníssono", bits::sans(FS_LABEL), MUTED, lr.width());
+        rich_tip(ui.interact(lr, id.with("alone"), Sense::hover()), None, "Sem colegas", "Intro, Outro e Uníssono só acontecem na troca de personagem. A Ruptura de Sintonia também fica de fora: a medida de uma por rotação é a de um time de três. Ponha os colegas para ver o dano de uma luta de verdade.", None);
     }
 
     // O alvo.
@@ -159,12 +190,9 @@ fn total(ui: &mut egui::Ui, st: &mut CalcState, w: &mut Work, r: Rect) {
     if res.changed() {
         w.foe.res = (v * 10.0).round() / 10.0;
     }
-    action_tip(res, "Resistência do alvo ao elemento de cada golpe. O jogo não mostra a de cada inimigo; 10% é o comum.", None);
+    action_tip(res, "Resistência do alvo ao elemento de cada golpe. O jogo não mostra a de cada inimigo; as contas da comunidade usam nível 100 e 20%.", None);
     if w.foe != base && link(&mut c, "Voltar ao comum").clicked() {
         w.foe = base;
-    }
-    if w.playing.is_none() {
-        super::measured::note(&mut c, w);
     }
 }
 
@@ -172,6 +200,7 @@ fn ruler(ui: &mut egui::Ui, cx: &Ctx, w: &mut Work, r: Rect) {
     let (Some(focus), Some(es), Some(pid)) = (w.focus.clone(), w.es, w.me().map(|p| p.id)) else { return };
     let id = Id::unique("calc_ruler");
     let now = w.report.total;
+    let per = w.report.run.rounds() as f64;
     let best = w.best.clone();
     let top = best.as_ref().map_or(0.0, |b| b.perfect).max(now).max(focus.guide.unwrap_or(0.0));
     let span = (top - focus.bare).max(1.0);
@@ -198,7 +227,7 @@ fn ruler(ui: &mut egui::Ui, cx: &Ctx, w: &mut Work, r: Rect) {
         let mut j = egui::text::LayoutJob::default();
         let f = |font, color| egui::TextFormat { font_id: font, color, ..Default::default() };
         j.append(a, 0.0, f(bits::sans(FS_LABEL), MUTED));
-        j.append(&bits::dmg(v), 5.0, f(bits::bold(FS_LABEL), TEXT));
+        j.append(&bits::dmg(v / per), 5.0, f(bits::bold(FS_LABEL), TEXT));
         p.layout_job(j)
     };
     let a = label(p, "Sem ecos", focus.bare);
@@ -210,7 +239,7 @@ fn ruler(ui: &mut egui::Ui, cx: &Ctx, w: &mut Work, r: Rect) {
         bx -= g.size().x;
         p.galley(pos2(bx, y), g, TEXT);
     }
-    let mut tips = format!("Sem ecos: **{}**", bits::full(focus.bare));
+    let mut tips = format!("Sem ecos: **{}**", bits::full(focus.bare / per));
     if let Some(v) = focus.guide {
         let gx = bar.left() + bar.width() * at(v);
         p.vline(gx, bar.y_range(), Stroke::new(1.0, with_alpha(STAR, 0.55)));
@@ -220,13 +249,13 @@ fn ruler(ui: &mut egui::Ui, cx: &Ctx, w: &mut Work, r: Rect) {
         if lo <= hi {
             p.galley(pos2(gx.clamp(lo, hi) - half, y), g, TEXT);
         }
-        tips += &format!("\nEcos do guia com cinco sorteios medianos: **{}**", bits::full(v));
+        tips += &format!("\nEcos do guia com cinco sorteios medianos: **{}**", bits::full(v / per));
     }
-    tips += &format!("\nAgora: **{}**", bits::full(now));
+    tips += &format!("\nAgora: **{}**", bits::full(now / per));
     if let Some(b) = &best {
-        tips += &format!("\nPerfeito: **{}**, com o melhor atributo principal e os cinco melhores sorteios no máximo, nestas sonatas e nestes custos.", bits::full(b.perfect));
+        tips += &format!("\nPerfeito: **{}**, com o melhor atributo principal e os cinco melhores sorteios no máximo, nestas sonatas e nestes custos.", bits::full(b.perfect / per));
     }
-    rich_tip(ui.interact(bar.expand2(vec2(0.0, 6.0)), id.with("tip"), Sense::hover()), None, &format!("Dano em {} rotações conforme os ecos", w.report.run.rounds()), &tips, None);
+    rich_tip(ui.interact(bar.expand2(vec2(0.0, 6.0)), id.with("tip"), Sense::hover()), None, "Dano por rotação conforme os ecos", &tips, None);
 
     let row = Rect::from_min_size(pos2(r.left(), r.top() + 78.0), vec2(r.width(), 32.0));
     let filled = w.me().is_some_and(|p| p.d.slots.iter().any(|s| !s.subs.is_empty()));
@@ -288,7 +317,7 @@ fn swap_chip(ui: &mut egui::Ui, cx: &Ctx, w: &Work, s: &Swap, row: Rect) -> bool
     let ar = Rect::from_center_size(pos2(r.left() + 19.0, r.center().y), Vec2::splat(24.0));
     let icon = slot.echo.and_then(|e| w.lib.echo(e)).and_then(|e| e.icon.as_deref()).or_else(|| slot.sonata.and_then(|x| w.lib.sonata(x)).and_then(|x| x.icon.as_deref()));
     if let Some(i) = icon {
-        paint_object(ui, &cx.store.asset_uri(i), ar, Color32::WHITE);
+        bits::medal(ui, cx.store, i, ar, CONTROL, Color32::WHITE);
     }
     ui.painter().galley(pos2(r.left() + 38.0, r.center().y - g.size().y / 2.0), g, TEXT);
     let left = row.right() - r.right() - S2;

@@ -29,6 +29,11 @@ impl Kinds {
     pub const COORD: Kinds = Kinds(256);
     pub const HACK: Kinds = Kinds(512);
     pub const OTHER: Kinds = Kinds(1024);
+    /// "Considerado Dano de Estridência Fotônica", de Erosão, de Mordida…: o golpe que recebe o que
+    /// aumenta o dano do efeito negativo.
+    pub const NEGATIVE: Kinds = Kinds(2048);
+    /// Constância de Sintonia.
+    pub const STEADY: Kinds = Kinds(4096);
 
     /// O tipo como a tabela do jogo numera.
     pub fn from_game(k: u8) -> Kinds {
@@ -42,6 +47,7 @@ impl Kinds {
             6 => Kinds::OUTRO,
             12 => Kinds::TUNE,
             14 => Kinds::HACK,
+            15 => Kinds::STEADY,
             _ => Kinds::OTHER,
         }
     }
@@ -92,6 +98,77 @@ impl Trigger {
     }
 }
 
+/// Estados que uma pessoa põe no alvo ou em si, e de que muitos bônus dependem. É um conjunto.
+///
+/// "Ao aplicar Clarão Voltaico, a Taxa CRIT aumenta" não diz quando na rotação: diz **quem** pode.
+/// Se quem usa (ou o time, conforme a frase) aplica aquilo, o bônus vale; senão, não vale.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Hash)]
+pub struct Status(pub u16);
+
+impl Status {
+    pub const FRAZZLE: Status = Status(1);
+    pub const EROSION: Status = Status(2);
+    pub const BURST: Status = Status(4);
+    pub const CHAFE: Status = Status(8);
+    pub const BANE: Status = Status(16);
+    pub const FLARE: Status = Status(32);
+    /// Os seis efeitos negativos.
+    pub const NEGATIVE: Status = Status(63);
+    pub const RUPTURE: Status = Status(64);
+    pub const STRAIN: Status = Status(128);
+    pub const STEADY: Status = Status(256);
+    /// Qualquer das reações de sintonia.
+    pub const TUNE: Status = Status(64 | 128 | 256);
+    pub const UNISON: Status = Status(512);
+    pub const HACK: Status = Status(1024);
+    pub const SHIELD: Status = Status(2048);
+    /// O time inteiro é de um elemento só.
+    pub const MONO: Status = Status(4096);
+    /// Consome do alvo os acúmulos do efeito negativo que aplica.
+    pub const SPENDS: Status = Status(8192);
+
+    pub fn any(self) -> bool {
+        self.0 == 0
+    }
+    pub fn has(self, s: Status) -> bool {
+        self.0 & s.0 != 0
+    }
+    pub fn with(self, s: Status) -> Status {
+        Status(self.0 | s.0)
+    }
+    pub fn without(self, s: Status) -> Status {
+        Status(self.0 & !s.0)
+    }
+}
+
+/// Como os textos chamam cada um (sem acento).
+pub(crate) const STATUS: [(&str, Status); 14] = [
+    ("estridencia foton", Status::FRAZZLE),
+    ("erosao pneumat", Status::EROSION),
+    ("estouro termic", Status::BURST),
+    ("esfoladura criogen", Status::CHAFE),
+    ("ruina aniquilant", Status::BANE),
+    ("clarao voltaic", Status::FLARE),
+    ("efeito negativo", Status::NEGATIVE),
+    ("efeitos negativos", Status::NEGATIVE),
+    ("estados negativos", Status::NEGATIVE),
+    ("rompimento de sintonia", Status::RUPTURE),
+    ("tensao de sintonia", Status::STRAIN),
+    ("constancia de sintonia", Status::STEADY),
+    ("ruptura de sintonia", Status::TUNE),
+    ("unissono", Status::UNISON),
+];
+
+pub(crate) fn sentences_of(text: &str) -> Vec<String> {
+    sentences(&clean(text))
+}
+
+pub(crate) fn status_in(p: &str) -> Status {
+    let s = STATUS.iter().filter(|(w, _)| p.contains(w)).fold(Status::default(), |a, (_, s)| a.with(*s));
+    let s = if p.contains("hack: oscilacao") { s.with(Status::HACK) } else { s };
+    if re!(r"(ganhar|obter|recebe\w*) (um )?escudo").is_match(p) { s.with(Status::SHIELD) } else { s }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Who {
@@ -133,9 +210,33 @@ pub struct Effect {
     pub on: Trigger,
     /// Só o uso destes golpes liga (vazio = qualquer um do tipo do gatilho).
     pub when: Vec<String>,
+    /// Estados de que a frase depende: basta um deles (vazio = nenhum).
+    pub needs: Status,
+    /// Quem usa tem de aplicar o estado; senão, vale o que o time aplicar.
+    pub own: bool,
+    /// Bônus de time que cada uma ganha por si: só chega a quem aplica o estado de [`Effect::needs`].
+    pub each: bool,
+    /// Um acúmulo por pessoa do time que aplica o estado de [`Effect::needs`] ("cada Ressonante só
+    /// pode ativar este efeito uma vez"): o máximo da frase só existe com gente bastante.
+    pub heads: bool,
+    /// Um acúmulo por colega do mesmo elemento de quem dá o bônus.
+    pub kin: bool,
+    /// Quantas pessoas têm de aplicar o estado para ele valer ("com 3 acúmulos, …").
+    pub least: u32,
+    /// Cresce com o Rastro da Aemeath: os acúmulos saem do que o time inflige na sequência (ver
+    /// [`crate::rules::trail`]).
+    pub trail: bool,
+    /// Bônus de time que não vale para quem o dá ("exceto por Aemeath").
+    pub others: bool,
+    /// O modo em que ele existe, para quem tem mais de um.
+    pub mode: Option<u8>,
+    /// Só vale com esta pessoa no time ("se Rover: Voltaico estiver na mesma equipe").
+    pub beside: Option<u32>,
     pub who: Who,
     pub seconds: Option<f64>,
     pub max: u32,
+    /// Quantos acúmulos cada uso que o liga dá.
+    pub gain: u32,
     /// A frase do jogo de onde saiu.
     pub text: String,
     /// Trecho que diz a que golpe o bônus se refere (só para casar com a ficha).
@@ -144,7 +245,7 @@ pub struct Effect {
 
 impl Effect {
     pub fn new(zone: Zone, value: f64, text: &str) -> Self {
-        Effect { zone, values: vec![value], scale: None, element: None, kinds: Kinds::default(), moves: vec![], on: Trigger::ALWAYS, when: vec![], who: Who::Me, seconds: None, max: 1, text: text.into(), target: String::new() }
+        Effect { zone, values: vec![value], scale: None, element: None, kinds: Kinds::default(), moves: vec![], on: Trigger::ALWAYS, when: vec![], needs: Status::default(), own: false, each: false, heads: false, kin: false, least: 0, trail: false, others: false, mode: None, beside: None, who: Who::Me, seconds: None, max: 1, gain: 1, text: text.into(), target: String::new() }
     }
     /// O valor na sintonização `rank` (1 a 5).
     pub fn value(&self, rank: u8) -> f64 {
@@ -169,13 +270,33 @@ const KINDS: [(&str, Kinds); 13] = [
     ("hack", Kinds::HACK),
 ];
 
+/// "Dano de Erosão Pneumática": o nome do efeito negativo e o elemento dele.
+const NEGATIVES: [(&str, u32); 7] = [
+    ("esfoladura criogenica", 1),
+    ("mordida criogenica", 1),
+    ("estouro termico", 2),
+    ("clarao voltaico", 3),
+    ("erosao pneumatica", 4),
+    ("estridencia fotonica", 5),
+    ("ruina aniquilante", 6),
+];
+
+/// O efeito negativo de cujo dano a frase fala.
+fn negative_in(p: &str) -> Option<u32> {
+    NEGATIVES.iter().find(|(w, _)| p.contains(&format!("dano de {w}")) || p.contains(&format!("dano do {w}")) || p.contains(&format!("{w} dano"))).map(|x| x.1)
+}
+
 pub(crate) fn kinds_in(p: &str) -> Kinds {
-    KINDS.iter().filter(|(w, _)| p.contains(w)).fold(Kinds::default(), |a, (_, k)| a.with(*k))
+    let base = if negative_in(p).is_some() { Kinds::NEGATIVE } else { Kinds::default() };
+    KINDS.iter().filter(|(w, _)| p.contains(w)).fold(base, |a, (_, k)| a.with(*k))
 }
 
 const ELEMENTS: [(&str, u32); 6] = [("criogenic", 1), ("termic", 2), ("voltaic", 3), ("pneumatic", 4), ("fotonic", 5), ("aniquilant", 6)];
 
 pub(crate) fn element_in(p: &str) -> Option<u32> {
+    if let Some(e) = negative_in(p) {
+        return Some(e);
+    }
     ELEMENTS.iter().find(|(w, _)| ["dano ", "dano de ", "res ", "resistencia "].iter().any(|b| p.contains(&format!("{b}{w}")))).map(|x| x.1)
 }
 
@@ -283,6 +404,12 @@ fn who_in(p: &str, outro_of: Option<&str>) -> Who {
     }
 }
 
+/// "Quando o portador inflige…" pede que seja ela; "quando a equipe inflige" ou "contra alvos com…",
+/// não.
+pub(crate) fn own_status(f: &str) -> bool {
+    re!(r"\b(inflig\w*|aplic\w*|ganha\w*|obt\w*|ativ\w*)").is_match(f) && !re!(r"(ressonantes?|personage(m|ns)) d[ao] (equipe|time)[^.]{0,40}(inflig|aplic|obt|ganh)|qualquer ressonante").is_match(f)
+}
+
 fn tail(s: &str, n: usize) -> &str {
     let cut = s.char_indices().rev().nth(n.saturating_sub(1)).map_or(0, |x| x.0);
     &s[cut..]
@@ -337,6 +464,8 @@ pub fn read(text: &str, outro: bool) -> Vec<Effect> {
             })
             .collect();
         let next = fr.get(i + 1).map(|x| fold(x)).filter(|x| x.starts_with("este efeito"));
+        // O aviso de "uma vez por pessoa" costuma vir na frase de baixo.
+        let said = format!("{f} {}", fr.get(i + 1).map(|x| fold(x)).unwrap_or_default());
         let mut from = 0;
         for (j, (start, end, digits)) in ms.iter().enumerate() {
             let pre = &f[from..*start];
@@ -375,6 +504,10 @@ pub fn read(text: &str, outro: bool) -> Vec<Effect> {
                 z = Some(Zone::Amp);
             }
             let Some(z) = z else { continue };
+            // "reduz o dano recebido em 60%", "consome HP equivalentes a 15%": defesa, não dano.
+            if z == Zone::Taken && re!(r"reduz\w* (?:todo )?o dano").is_match(&target) || (z == Zone::Hp && re!(r"equivalentes?|consumidos|convertid").is_match(&f)) {
+                continue;
+            }
             // "reduz o ATQ deles", "reduz o dano dessa instância": não ajuda a bater.
             if num(digits.split('/').next().unwrap_or_default()) == 0.0 || (z == Zone::Bonus && re!(r"\breduz|perde").is_match(&target)) {
                 continue;
@@ -421,6 +554,7 @@ pub fn read(text: &str, outro: bool) -> Vec<Effect> {
             if who == Who::Me && (matches!(z, Zone::DefDown | Zone::Taken) || (z == Zone::ResDown && !near.contains("ignor"))) {
                 who = Who::Team;
             }
+            let needs = if on == Trigger::MANUAL || on == Trigger::HACK { status_in(&f) } else { Status::default() };
             out.push(Effect {
                 zone: z,
                 values: nums(digits),
@@ -430,9 +564,20 @@ pub fn read(text: &str, outro: bool) -> Vec<Effect> {
                 moves: vec![],
                 on,
                 when: vec![],
+                needs,
+                own: own_status(&f),
+                each: false,
+                heads: re!(r"cada ressonante (so )?pode ativar (este|esse) efeito (apenas )?(uma|1) vez").is_match(&said),
+                kin: false,
+                least: 0,
+                trail: false,
+                others: who == Who::Team && re!(r"(outros|demais) ressonantes|ressonantes [^.%]{0,40}(exceto|alem de|que nao sejam)").is_match(&near),
+                mode: None,
+                beside: None,
                 who,
                 seconds,
                 max,
+                gain: 1,
                 text: s.clone(),
                 target: if z == Zone::Mult { if after { pos.into() } else { pre.into() } } else { f.clone() },
             });
@@ -556,5 +701,12 @@ mod tests {
         let v = read("a Taxa CRIT dos aliados próximos aumenta: cada 0.2% de Regen. de Energia da Guardiã da Costa é convertida em 0.01% de aumento na Taxa CRIT, até um máximo de12.5%.", false);
         assert_eq!((v[0].zone, v[0].who), (Zone::Crit, Who::Team));
         assert!((v[0].scale.unwrap().value(200.0) - 10.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn dano_de_efeito_negativo_nao_e_de_todo_golpe() {
+        let e = one("O Dano de Erosão Pneumática aumenta em 50%.");
+        assert!(e.kinds.has(Kinds::NEGATIVE) && e.element == Some(4), "{e:#?}");
+        assert!(!one("O Dano Pneumático aumenta em 50%.").kinds.has(Kinds::NEGATIVE));
     }
 }

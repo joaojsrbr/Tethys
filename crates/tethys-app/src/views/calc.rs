@@ -14,8 +14,11 @@
 
 pub mod bits;
 mod buffs;
+#[cfg(test)]
+mod check;
 pub mod draft;
 mod echoes;
+mod glance;
 mod measured;
 mod meter;
 pub mod model;
@@ -39,6 +42,7 @@ use tethys_calc::formula::Enemy;
 use tethys_sync::model::{EchoSystem, Library};
 
 const KEY_FOE: &str = "calc_foe";
+const KEY_SHEET: &str = "calc_planilha";
 /// Forma das builds guardadas. 2 = o eco principal mora no primeiro encaixe, como no jogo.
 const KEY_BUILDS_V: &str = "builds_v";
 /// Quanto a tela espera parada antes de procurar o teto e a melhor troca (s).
@@ -99,6 +103,9 @@ pub struct CalcState {
     saved_builds: Saved,
     foe: Enemy,
     saved_foe: Enemy,
+    /// O medidor mostra o que a planilha mediu, e não a conta.
+    measured: bool,
+    saved_measured: bool,
     page: Page,
     tab: Tab,
     /// Encaixe de eco aberto no editor.
@@ -126,6 +133,7 @@ pub struct CalcState {
     lap: Option<usize>,
     pending_weapon: Option<u32>,
     vitrine: vitrine::Vitrine,
+    glance: glance::Cache,
 }
 
 /// Tudo o que os painéis leem e mudam num quadro.
@@ -142,6 +150,8 @@ pub(super) struct Work<'a> {
     pub best: Option<Best>,
     /// Vaga aberta.
     pub slot: usize,
+    /// A função de cada vaga, de onde sai a ordem de entrada.
+    pub ranks: [u8; SLOTS],
     pub now: f64,
     pub reduced: bool,
     /// Até que passo a rotação já tocou, e quanto do seguinte.
@@ -261,6 +271,8 @@ impl CalcState {
         self.saved_builds = self.builds.clone();
         self.foe = crate::user::get(ctx, KEY_FOE).unwrap_or_default();
         self.saved_foe = self.foe;
+        self.measured = crate::user::get(ctx, KEY_SHEET).unwrap_or_default();
+        self.saved_measured = self.measured;
         let old = crate::user::get::<u32>(ctx, KEY_BUILDS_V).unwrap_or(1) < 2;
         self.builds.retain(|id, d| {
             tidy(d);
@@ -297,7 +309,7 @@ impl CalcState {
             None => {
                 let want = guides::picked(ctx, id, &guides).map(|g| g.guide_id);
                 let guide = guides.iter().position(|g| Some(g.guide_id) == want);
-                let d = model::fresh(lib, es, guide.map(|i| &guides[i]));
+                let d = model::start(lib, es, guide.map(|i| &guides[i]), id);
                 Person { id, d, guides, guide, mine: false }
             }
         }
@@ -378,6 +390,10 @@ impl CalcState {
         if self.foe != self.saved_foe {
             crate::user::set(ctx, KEY_FOE, &self.foe);
             self.saved_foe = self.foe;
+        }
+        if self.measured != self.saved_measured {
+            crate::user::set(ctx, KEY_SHEET, &self.measured);
+            self.saved_measured = self.measured;
         }
     }
 
@@ -584,6 +600,7 @@ fn top_bar(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState, lib: &Library, r
     } else {
         if st.page == Page::Team && has {
             team_menu(&mut c, cx, st, lib, roster);
+            star_btn(&mut c, st);
         }
         if icon_btn(&mut c, theme::icon::CLOCK, "Quando cada time fecha, pela agenda de banners", None, has).clicked() {
             st.go(Page::When, now);
@@ -606,7 +623,8 @@ fn top_bar(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState, lib: &Library, r
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = S1;
             for i in 0..st.crew.teams.len() {
-                if team_tab(ui, cx, lib, &st.crew.teams[i], st.page != Page::New && i == st.crew.sel).clicked() && !busy {
+                let star = st.crew.teams.len() > 1 && st.crew.star() == Some(i);
+                if team_tab(ui, cx, lib, &st.crew.teams[i], st.page != Page::New && i == st.crew.sel, star).clicked() && !busy {
                     go = Some(i);
                 }
             }
@@ -656,8 +674,22 @@ fn people(ui: &mut egui::Ui, cx: &Ctx, st: &mut CalcState, lib: &Library, narrow
     }
 }
 
-/// Um time guardado: os três rostos e, no aberto, o nome de quem comanda.
-fn team_tab(ui: &mut egui::Ui, cx: &Ctx, lib: &Library, t: &SavedTeam, on: bool) -> Response {
+/// Faz do time aberto o principal, o que o menu e as outras telas mostram.
+fn star_btn(ui: &mut egui::Ui, st: &mut CalcState) {
+    let sel = st.crew.sel;
+    let on = st.crew.star() == Some(sel);
+    let tip = if on { "Este é o time principal: o que aparece no menu e em Resonators" } else { "Tornar este o time principal" };
+    let resp = icon_btn(ui, theme::icon::STAR, tip, None, true);
+    if on {
+        theme::paint_icon(ui.painter(), resp.rect.center(), theme::icon::STAR, 14.0, SIGNAL);
+    }
+    if resp.clicked() && !on {
+        st.crew.set_star(sel);
+    }
+}
+
+/// Um time guardado: os três rostos e, no aberto, o nome de quem comanda. O principal leva a estrela.
+fn team_tab(ui: &mut egui::Ui, cx: &Ctx, lib: &Library, t: &SavedTeam, on: bool, star: bool) -> Response {
     let who: Vec<&Resonator> = t.members().filter_map(|id| lib.resonator(id)).collect();
     let name = who.first().map_or("Time vazio", |r| loc(&r.name));
     // O último rosto termina em 20 + 17·(n − 1) + 12.
@@ -678,12 +710,18 @@ fn team_tab(ui: &mut egui::Ui, cx: &Ctx, lib: &Library, t: &SavedTeam, on: bool)
     if who.is_empty() {
         ui.painter().circle_stroke(pos2(rect.left() + 20.0, rect.center().y), 11.0, Stroke::new(1.0, LINE_STRONG));
     }
+    if star {
+        let c = pos2(rect.left() + 11.0, rect.top() + 9.0);
+        ui.painter().circle_filled(c, 7.0, if on { ACTIVE } else { BASE });
+        theme::paint_icon(ui.painter(), c, theme::icon::STAR, 10.0, SIGNAL);
+    }
     if k > 0.01 {
         let p = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
         p.galley(pos2(rect.left() + faces + 8.0, rect.center().y - g.size().y / 2.0), g, with_alpha(STAR, k));
     }
     let all = who.iter().map(|r| loc(&r.name)).collect::<Vec<_>>().join(", ");
-    action_tip(resp, if all.is_empty() { "Time vazio" } else { &all }, None)
+    let all = if all.is_empty() { "Time vazio".to_owned() } else { all };
+    action_tip(resp, &if star { format!("Time principal: {all}") } else { all }, None)
 }
 
 /// O que se faz com o time inteiro.
@@ -727,9 +765,13 @@ fn team_menu(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState, lib: &Library,
         if !cfg!(target_arch = "wasm32") && item(ui, theme::icon::PLAY, "Usar na Rotação ao vivo", "Leva o time para o overlay", !members.is_empty()) {
             cx.actions.push(Action::LiveTeam([t.main, t.mates[0], t.mates[1]]));
         }
+        if item(ui, theme::icon::ROTATE, "Voltar à ordem automática", "Cura, suporte e dano, nessa ordem", t.turn.is_some()) {
+            st.crew.teams[sel].turn = None;
+        }
         if item(ui, theme::icon::COPY, "Duplicar o time", "Para comparar outra ideia", !members.is_empty()) {
             let mut x = t.clone();
             x.loose = false;
+            x.star = false;
             st.crew.teams.insert(sel + 1, x);
             st.crew.sel = sel + 1;
         }
@@ -744,7 +786,7 @@ fn team_menu(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState, lib: &Library,
 }
 
 /// Linha de menu com ícone, nome e o que ela faz.
-pub(super) fn menu_item(ui: &mut egui::Ui, glyph: &str, text: &str, sub: &str, on: bool) -> Response {
+pub fn menu_item(ui: &mut egui::Ui, glyph: &str, text: &str, sub: &str, on: bool) -> Response {
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), if sub.is_empty() { 34.0 } else { 46.0 }), if on { Sense::click() } else { Sense::hover() });
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, on, text));
     let hov = if on { bits::wash(ui, &resp, r, false) } else { 0.0 };
@@ -766,12 +808,7 @@ pub(super) fn menu_item(ui: &mut egui::Ui, glyph: &str, text: &str, sub: &str, o
 fn team_page(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState, lib: &Library, roster: &Roster, now: f64) {
     let ctx = ui.ctx().clone();
     let es = lib.echo_system.as_ref();
-    let mut lab = std::mem::take(&mut st.lab);
-    if lab.sync(&cx.store.data_dir, lib) {
-        st.report = None;
-        st.focus = None;
-        st.best = None;
-    }
+    let mut lab = st.take_lab(cx.store, lib);
     let t = st.crew.teams[st.crew.sel].clone();
 
     // A pessoa em cada vaga, com a build dela ou a do guia.
@@ -791,7 +828,8 @@ fn team_page(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState, lib: &Library,
     }
 
     // As rotações, jogadas de novo só quando algo mudou.
-    let order = t.order();
+    let ranks = teams::ranks(cx.store, &t);
+    let order = t.order(ranks);
     let team = model::team_of(lib, es, roster, &lab.dex, st.foe, order.iter().filter_map(|i| people[*i].as_ref()));
     let report = match &st.report {
         Some(r) if r.team == team => r.clone(),
@@ -854,7 +892,7 @@ fn team_page(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState, lib: &Library,
     let best = st.best.as_ref().filter(|b| people[slot].as_ref().is_some_and(|p| p.id == b.0)).map(|b| b.1.clone());
 
     let before = people.clone();
-    let mut w = Work { lib, es, roster, lab: &mut lab, people, foe: st.foe, report, focus, best, slot, now, reduced: theme::reduced(&ctx), playing, lap };
+    let mut w = Work { lib, es, roster, lab: &mut lab, people, foe: st.foe, report, focus, best, slot, ranks, now, reduced: theme::reduced(&ctx), playing, lap };
     if st.page == Page::Show {
         vitrine::show(ui, cx, st, &mut w);
     } else {
@@ -911,7 +949,7 @@ fn layout(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState, w: &mut Work) {
         return;
     }
     scroll(("calc_one", st.crew.sel)).show(ui, |ui| {
-        let (r, _) = ui.allocate_exact_size(vec2(full.width(), 330.0 + 2.0 * team::SHUT), Sense::hover());
+        let (r, _) = ui.allocate_exact_size(vec2(full.width(), 330.0 + team::more(w) + 2.0 * team::SHUT), Sense::hover());
         team::column(ui, cx, st, w, r);
         ui.painter().hline(full.x_range(), r.bottom(), Stroke::new(1.0, LINE));
         let m = side(ui);
@@ -1026,7 +1064,7 @@ mod tests {
         assert_eq!((st.foe.level, st.past.len(), st.future.len()), (70, 2, 0));
         st.step_back(false);
         st.step_back(false);
-        assert_eq!(st.foe.level, 90);
+        assert_eq!(st.foe.level, Enemy::default().level);
         // Mudar depois de voltar apaga o que havia para refazer.
         st.foe.level = 60;
         st.remember(&ctx);

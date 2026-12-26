@@ -1,8 +1,8 @@
 //! O que cada personagem, arma, eco e sonata traz para a conta, tirado das fichas uma vez só.
 
-use crate::effect::{self, read, Effect, Kinds, Trigger, Who};
+use crate::effect::{self, read, Effect, Kinds, Status, Trigger, Who};
 use crate::formula::{Stat, Zone};
-use crate::rules;
+use crate::{routes, rules};
 use crate::text::{clean, fold, num, re, sentences};
 use std::collections::HashMap;
 use tethys_sync::model::{ComboAct, ComboStep, EchoDetail, Library, ResonatorDetail, Skill, Sonata, WeaponDetail};
@@ -20,13 +20,15 @@ pub enum Group {
     Tune,
     Inherent,
     Echo,
+    /// Dano próprio de um efeito negativo: não é golpe de ninguém (ver [`crate::negative`]).
+    Negative,
 }
 
 impl Group {
     /// As cinco que sobem de nível, na ordem da ficha do jogo.
     pub const LEVELED: [Group; 5] = [Group::Basic, Group::Skill, Group::Forte, Group::Liberation, Group::Intro];
 
-    fn of(kind: &str) -> Option<Group> {
+    pub(crate) fn of(kind: &str) -> Option<Group> {
         Some(match kind {
             "ATQ Normal" => Group::Basic,
             "Habilidade de Ressonância" => Group::Skill,
@@ -51,9 +53,10 @@ impl Group {
             Group::Tune => "Tune Break",
             Group::Inherent => "Inherent Skill",
             Group::Echo => "Echo Skill",
+            Group::Negative => "Negative Effect",
         }
     }
-    fn code(self) -> &'static str {
+    pub(crate) fn code(self) -> &'static str {
         match self {
             Group::Basic => "a",
             Group::Skill => "e",
@@ -64,6 +67,7 @@ impl Group {
             Group::Tune => "sint",
             Group::Inherent => "iner",
             Group::Echo => "eco",
+            Group::Negative => "neg",
         }
     }
     /// Que tipo de dano a habilidade costuma dar, quando a tabela não diz.
@@ -76,6 +80,7 @@ impl Group {
             Group::Outro => Kinds::OUTRO,
             Group::Tune => Kinds::TUNE,
             Group::Echo => Kinds::ECHO,
+            Group::Negative => Kinds::NEGATIVE,
         }
     }
     pub fn trigger(self) -> Trigger {
@@ -212,6 +217,54 @@ pub struct Kit {
     pub buffs: Vec<Buff>,
     /// Habilidades que curam (ligam os bônus de "ao curar").
     pub heals: Vec<Group>,
+    /// Os modos de quem tem mais de um ("Modo Ressonante: …"), na ordem em que a ficha os cita.
+    pub modes: Vec<Mode>,
+    /// Estados que os golpes dela aplicam, fora os que são de um modo só.
+    pub applies: Status,
+    /// Golpes que só saem se gente do time aplica um estado: (golpe, estado, quantas pessoas).
+    pub gates: Vec<(String, Status, u32)>,
+    /// Golpes que infligem Estouro Térmico e quantos acúmulos põem, para a Aemeath.
+    pub inflicts: Vec<(String, u32)>,
+    /// As rotações dela, já em golpes desta ficha. Vazio: vale a do guia.
+    pub plans: Vec<Plan>,
+}
+
+/// Um modo de combate que a pessoa escolhe antes da luta.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mode {
+    pub name: String,
+    pub status: Status,
+}
+
+/// Uma rotação com nome.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Plan {
+    pub name: String,
+    pub mode: Option<u8>,
+    /// Feita para quem carrega o dano (`Some(true)`) ou para quem prepara (`Some(false)`).
+    pub lead: Option<bool>,
+    /// Feita para jogar com esta colega, enquanto ela aplica este estado.
+    pub with: Option<(u32, Status)>,
+    pub route: Route,
+}
+
+/// A sequência de alguém: (golpe da ficha, "eco" ou [`SWAP`], vezes).
+pub type Route = Vec<(String, u32)>;
+
+/// Sai de campo aqui e volta mais tarde na mesma rotação.
+pub const SWAP: &str = "troca";
+
+/// Chave do Bônus de Ruptura de Sintonia de partida, que a ficha do jogo não mostra na tela.
+pub const TUNE_BOOST: &str = "ruptura";
+
+/// A Ruptura de Sintonia que qualquer pessoa solta quando a Dissonância do alvo enche.
+pub const TUNE_BREAK: &str = "ruptura";
+
+/// O golpe de [`TUNE_BREAK`]: quatro acertos de 100% e um de 1200%, iguais para todo mundo. Fonte: The
+/// Wuwa Calculator (Modulation), que bate com os 62.688 que a planilha da comunidade soma por time.
+pub fn tune_break(element: u32) -> Move {
+    let hit = |rate, n| Hit { rates: vec![rate], n, flat: 0.0, element, stat: Stat::Tune, kinds: Kinds::TUNE };
+    Move { key: TUNE_BREAK.into(), name: "Ruptura de Sintonia".into(), group: Group::Tune, hits: vec![hit(10_000, 4), hit(120_000, 1)], kinds: Kinds::TUNE, sure: true, form: false }
 }
 
 /// Chave do atributo (`"10007%"`, `"8%"`) pelo nome que a ficha mostra.
@@ -244,6 +297,7 @@ pub fn zone_of_key(key: &str) -> Option<(Zone, Option<u32>, Kinds)> {
         "9%" => (Zone::CritDmg, None, any),
         "11%" => (Zone::Er, None, any),
         "35%" => (Zone::Heal, None, any),
+        TUNE_BOOST => (Zone::Boost, None, any),
         "14%" => (Zone::Bonus, None, Kinds::SKILL),
         "17%" => (Zone::Bonus, None, Kinds::BASIC),
         "18%" => (Zone::Bonus, None, Kinds::HEAVY),
@@ -264,7 +318,7 @@ fn curve(s: &tethys_sync::model::Stat) -> Curve {
 }
 
 /// `"24.44%*2+10%"` → [(2444, 2, 0), (1000, 1, 0)]; `"48%+96"` → [(4800, 1, 96)].
-fn terms(s: &str) -> Vec<(u32, u32, f64)> {
+pub(crate) fn terms(s: &str) -> Vec<(u32, u32, f64)> {
     re!(r"(\d+(?:\.\d+)?)%(?:\s*\*\s*(\d+))?(?:\s*\+\s*(\d+)(?:$|[^\d.%]))?")
         .captures_iter(s)
         .map(|c| {
@@ -281,7 +335,8 @@ fn kind_by_name(n: &str) -> Option<Kinds> {
 
 /// Uma linha da ficha que é dano, e não duração, custo ou cura.
 fn is_damage(name: &str) -> bool {
-    !re!(r"cura|escudo|recupera|restaura|regen|reducao|taxa|bonus|aumento|amplifica|velocidade|ignora|def |res |custo|duracao|recarga|multiplicador adicional|\bhp\b").is_match(name) && re!(r"dano|fase|estagio|atq|ataque|golpe").is_match(name)
+    !re!(r"\b(cura|escudo|recupera\w*|restaura\w*|regen|reducao|taxa|bonus|aumento|amplifica\w*|velocidade|ignora|def|res|custo|duracao|recarga|multiplicador adicional|hp)\b").is_match(name)
+        && re!(r"dano|fase|estagio|atq|ataque|golpe").is_match(name)
 }
 
 /// O número da fase no nome de um golpe ("Fase 2").
@@ -324,6 +379,8 @@ fn moves_of(d: &ResonatorDetail, element: u32) -> Vec<Move> {
                         stat: row.map_or(Stat::Atk, |r| match r.stat.as_str() {
                             "HP" => Stat::Hp,
                             "DEF" => Stat::Def,
+                            _ if kinds.has(Kinds::STEADY) => Stat::Steady,
+                            _ if kinds.has(Kinds::TUNE.with(Kinds::HACK)) => Stat::Tune,
                             _ => Stat::Atk,
                         }),
                         kinds,
@@ -367,11 +424,12 @@ fn moves_of(d: &ResonatorDetail, element: u32) -> Vec<Move> {
 
 fn outro_hit(s: &Skill, element: u32) -> Option<Hit> {
     let t = fold(&clean(&s.description));
-    let c = re!(r"(\d+(?:[.,]\d+)?)% do (?:seu )?(atq|hp|def)\b").captures(&t)?;
+    // Quem ainda não tem tradução traz "equal to 300% of X's ATK".
+    let c = re!(r"(\d+(?:[.,]\d+)?)% do (?:seu )?(atq|hp|def)\b").captures(&t).or_else(|| re!(r"(\d+(?:\.\d+)?)% of [^.]*'s (atk|hp|def)\b").captures(&t))?;
     let (all, v, st) = (c.get(0)?, c.get(1)?, c.get(2)?);
     let before = &t[..all.start()];
     let near = &before[before.char_indices().rev().nth(59).map_or(0, |x| x.0)..];
-    if !before.contains("dano") || near.contains("cura") {
+    if !(before.contains("dano") || before.contains("dealing")) || near.contains("cura") {
         return None;
     }
     let stat = match st.as_str() {
@@ -394,18 +452,82 @@ fn situational(t: &str) -> bool {
         || re!(r"(Resson[âa]ncia|B[áa]sico|Pesado|Intro|Ressonante|Outro|A[ée]reo):? [A-ZÉÓÚ]").is_match(t)
 }
 
+/// Como os textos chamam cada modo, e o nome na tela.
+const MODES: [(&str, &str, Status); 9] = [
+    ("unissono", "Uníssono", Status::UNISON),
+    ("clarao voltaico", "Clarão Voltaico", Status::FLARE),
+    ("estouro termico", "Estouro Térmico", Status::BURST),
+    ("rompimento de sintonia", "Rompimento de Sintonia", Status::RUPTURE),
+    ("tensao de sintonia", "Tensão de Sintonia", Status::STRAIN),
+    ("constancia de sintonia", "Constância de Sintonia", Status::STEADY),
+    ("esfoladura criogenica", "Esfoladura Criogênica", Status::CHAFE),
+    ("estridencia fotonica", "Estridência Fotônica", Status::FRAZZLE),
+    ("eco", "Eco", Status(0)),
+];
+
+/// O modo que a frase cita ("No Modo Ressonante: Uníssono, …").
+fn mode_in(t: &str) -> Option<String> {
+    let c = re!(r"modo (?:ressonante|de ressonancia)\s*[:–-]?\s*(?:[:–-]\s*)?([a-z]+(?: de [a-z]+| [a-z]+)?)").captures(t)?;
+    let w = c.get(1)?.as_str();
+    MODES.iter().find(|m| w.starts_with(m.0)).map(|m| fold(m.1))
+}
+
+fn modes_of(d: &ResonatorDetail) -> Vec<Mode> {
+    let mut out: Vec<(usize, Mode)> = vec![];
+    for s in &d.skills {
+        for l in clean(&s.description).lines() {
+            if let Some(i) = mode_in(&fold(l)).and_then(|w| MODES.iter().position(|m| fold(m.1) == w)) {
+                if !out.iter().any(|x| x.0 == i) {
+                    out.push((i, Mode { name: MODES[i].1.into(), status: MODES[i].2 }));
+                }
+            }
+        }
+    }
+    let mut out: Vec<Mode> = out.into_iter().map(|x| x.1).collect();
+    out.extend(rules::modes(d.id));
+    if out.len() > 1 { out } else { vec![] }
+}
+
+/// Os estados que as habilidades dela aplicam no alvo (ou, no Uníssono e no escudo, em quem usa).
+fn applies_of(d: &ResonatorDetail) -> Status {
+    let mut out = Status::default();
+    for s in &d.skills {
+        for l in effect::sentences_of(&s.description) {
+            let f = fold(&l);
+            if re!(r"^(quando|se|apos|contra)[^,]*(da equipe|proximos)[^,]*(aplic|inflig)").is_match(&f) {
+                continue;
+            }
+            for (w, st) in effect::STATUS.iter().filter(|x| !matches!(x.1, Status::NEGATIVE | Status::TUNE)) {
+                if regex_lite::Regex::new(&format!(r"(aplic\w*|inflig\w*|infli\w*|concede\w*|ganha\w*|obtem)\b[^.%]{{0,70}}{w}")).is_ok_and(|r| r.is_match(&f)) {
+                    out = out.with(*st);
+                }
+            }
+            if re!(r"(ganha|obtem|concede|gera|recebe\w*|fornece\w*) [^.]{0,30}escudo").is_match(&f) {
+                out = out.with(Status::SHIELD);
+            }
+            if f.contains("hack: oscilacao") && re!(r"aplic|inflig").is_match(&f) {
+                out = out.with(Status::HACK);
+            }
+        }
+    }
+    out
+}
+
 /// Os bônus de uma habilidade ou elo, com o endereço e os golpes a que se referem.
-fn buffs_of(out: &mut Vec<Buff>, src: Src, code: &str, label: &str, text: &str, moves: &[Move]) {
+fn buffs_of(out: &mut Vec<Buff>, src: Src, code: &str, label: &str, text: &str, moves: &[Move], modes: &[Mode]) {
     let group = if let Src::Skill(g) = src { Some(g) } else { None };
     for (k, mut e) in read(text, src == Src::Outro).into_iter().enumerate() {
         // Sem a pontuação e com um espaço só, para o nome do golpe casar.
         let f = re!(r"[-–:,()\s]+").replace_all(&e.target, " ").to_string();
         let txt = fold(&e.text);
+        e.mode = mode_in(&txt).and_then(|w| modes.iter().position(|m| fold(&m.name) == w)).map(|i| i as u8);
         let mut named: Vec<String> = moves
             .iter()
             .filter(|m| {
                 let c = core_name(&m.name);
-                c.len() > 3 && f.contains(&c)
+                // "Habilidade Intro: Forma Responsiva" não fala do ATQ Básico da mesma forma.
+                let intro = |at: usize| f[..at].ends_with("habilidade intro ");
+                c.len() > 3 && f.match_indices(&c).any(|(at, _)| m.group == Group::Intro || !intro(at))
             })
             .map(|m| m.key.clone())
             .collect();
@@ -426,7 +548,7 @@ fn buffs_of(out: &mut Vec<Buff>, src: Src, code: &str, label: &str, text: &str, 
         if e.max == 1 && txt.contains("cada acumulo") {
             e.on = Trigger::MANUAL;
         }
-        // "Hack" é coisa que a rotação não conhece: fica na mão da pessoa.
+        // Quem aplica o Hack é o time, não um golpe: decide-se por `needs`.
         if e.on == Trigger::HACK {
             e.on = Trigger::MANUAL;
         }
@@ -515,6 +637,9 @@ impl Kit {
             }
         }
         k.base.push(("11%".into(), 100.0));
+        if d.tune_boost > 0 {
+            k.base.push((TUNE_BOOST.into(), d.tune_boost as f64));
+        }
         for n in &d.stat_nodes {
             if let (Some(key), Some(v)) = (stat_key(&n.title, true), first_number(&n.description)) {
                 match k.nodes.iter_mut().find(|x| x.0 == key) {
@@ -524,6 +649,15 @@ impl Kit {
             }
         }
         k.moves = moves_of(d, element);
+        rules::hits(d, &mut k.moves);
+        k.gates = rules::gates(d.id, &k.moves);
+        k.inflicts = rules::inflicts(d.id, &k.moves);
+        k.modes = modes_of(d);
+        k.applies = rules::applies(d.id).unwrap_or_else(|| applies_of(d));
+        k.buffs.extend(rules::bane(k.applies));
+        for m in &k.modes {
+            k.applies = k.applies.without(m.status);
+        }
         let mut inherent = 0;
         for s in &d.skills {
             let Some(g) = Group::of(&s.kind) else { continue };
@@ -536,16 +670,23 @@ impl Kit {
             match g {
                 Group::Inherent => {
                     inherent += 1;
-                    buffs_of(&mut k.buffs, Src::Inherent(inherent), &format!("in{inherent}"), &s.name, &s.description, &k.moves);
+                    buffs_of(&mut k.buffs, Src::Inherent(inherent), &format!("in{inherent}"), &s.name, &s.description, &k.moves, &k.modes);
                 }
-                Group::Outro => buffs_of(&mut k.buffs, Src::Outro, "outro", &s.name, &s.description, &k.moves),
-                _ => buffs_of(&mut k.buffs, Src::Skill(g), &format!("hab-{}", g.code()), &s.name, &s.description, &k.moves),
+                Group::Outro => buffs_of(&mut k.buffs, Src::Outro, "outro", &s.name, &s.description, &k.moves, &k.modes),
+                _ => buffs_of(&mut k.buffs, Src::Skill(g), &format!("hab-{}", g.code()), &s.name, &s.description, &k.moves, &k.modes),
             }
         }
         for c in d.chain.iter().filter(|c| c.description.contains('%')) {
-            buffs_of(&mut k.buffs, Src::Chain(c.index as u8), &format!("c{}", c.index), &c.name, &c.description, &k.moves);
+            buffs_of(&mut k.buffs, Src::Chain(c.index as u8), &format!("c{}", c.index), &c.name, &c.description, &k.moves, &k.modes);
         }
+        rules::resonator(d, &mut k.buffs, &k.moves);
+        k.plans = routes::plans(d.id, &k);
         k
+    }
+
+    /// Os estados que ela aplica neste modo.
+    pub fn applied(&self, mode: Option<u8>) -> Status {
+        rules::spending(self.id, mode.and_then(|m| self.modes.get(m as usize)).map_or(self.applies, |m| self.applies.with(m.status)))
     }
 
     pub fn mv(&self, key: &str) -> Option<&Move> {
@@ -556,19 +697,21 @@ impl Kit {
         self.moves.iter().filter(move |m| m.group == g)
     }
 
-    /// As fases do básico, na ordem.
+    /// As fases do básico, na ordem. A ficha às vezes as lista fora dela.
     fn chain_of(&self, forte: bool) -> Vec<&Move> {
         let g = if forte { Group::Forte } else { Group::Basic };
+        let base = |m: &Move| re!(r"(fase|estagio) \d").replace(&fold(&m.name), "").trim().to_string();
+        let mine = || self.group(g).filter(|m| (m.kinds.has(Kinds::BASIC) || !forte) && !re!(r"aereo|pesado|evasivo").is_match(&fold(&m.name)));
         let mut out: Vec<&Move> = vec![];
-        for m in self.group(g).filter(|m| m.kinds.has(Kinds::BASIC) || !forte) {
-            if stage_of(&m.name) == Some(out.len() + 1) {
+        if let Some(first) = mine().find(|m| stage_of(&m.name) == Some(1)) {
+            let family = base(first);
+            out.push(first);
+            while let Some(m) = mine().find(|m| stage_of(&m.name) == Some(out.len() + 1) && base(m) == family) {
                 out.push(m);
-            } else if !out.is_empty() {
-                break;
             }
         }
         if out.is_empty() {
-            out.extend(self.group(g).find(|m| m.kinds.has(Kinds::BASIC)));
+            out.extend(mine().find(|m| m.kinds.has(Kinds::BASIC)));
         }
         out
     }
@@ -584,7 +727,7 @@ impl Kit {
 
     fn heavy(&self, enhanced: bool) -> Option<&Move> {
         let is = |m: &&Move| m.kinds.has(Kinds::HEAVY);
-        let forte = self.group(Group::Forte).find(is);
+        let forte = self.group(Group::Forte).find(is).or_else(|| self.group(Group::Forte).filter(|m| fold(&m.name).contains("pesado")).max_by_key(|m| m.rate(10)));
         let named = self.group(Group::Basic).find(|m| fold(&m.name).contains("pesado"));
         let plain = named.or_else(|| self.group(Group::Basic).find(is));
         if enhanced { forte.or(plain) } else { plain.or(forte) }
@@ -646,6 +789,12 @@ impl Kit {
                 }
             }
             match s.act {
+                // Segurar o básico é o pesado.
+                ComboAct::Basic if s.hold => {
+                    if let Some(m) = self.heavy(s.enhanced) {
+                        push(&mut out, &m.key, n);
+                    }
+                }
                 ComboAct::Basic => {
                     let forte = s.enhanced.then(|| self.chain_of(true)).filter(|c| !c.is_empty());
                     let (c, at) = match forte {
@@ -716,11 +865,9 @@ impl Kit {
 
     /// O atributo de que ela mais escala.
     pub fn main_stat(&self) -> Stat {
-        let mut w = [0u64; 3];
-        for h in self.moves.iter().flat_map(|m| &m.hits) {
-            w[h.stat as usize] += (h.at(10) * h.n) as u64;
-        }
-        [Stat::Atk, Stat::Hp, Stat::Def].into_iter().max_by_key(|s| (w[*s as usize], std::cmp::Reverse(*s as u8))).unwrap_or_default()
+        let sum = |s: Stat| self.moves.iter().flat_map(|m| &m.hits).filter(|h| h.stat == s).map(|h| (h.at(10) * h.n) as u64).sum::<u64>();
+        // Empate fica com o ATQ.
+        [Stat::Def, Stat::Hp, Stat::Atk].into_iter().max_by_key(|s| sum(*s)).unwrap_or_default()
     }
 }
 
@@ -756,7 +903,7 @@ impl EchoKit {
     pub fn new(lib: &Library, d: &EchoDetail, name: &str, cost: u8) -> EchoKit {
         let t = clean(d.skill.as_deref().unwrap_or_default());
         let f = fold(&t);
-        EchoKit { id: d.id, name: name.into(), cost, hits: echo_hits(&f), effects: echo_effects(lib, &t) }
+        EchoKit { id: d.id, name: name.into(), cost, hits: echo_hits(&f), effects: echo_effects(&named(lib), &t) }
     }
 }
 
@@ -808,25 +955,44 @@ fn echo_hits(f: &str) -> Vec<Hit> {
     out
 }
 
-fn echo_effects(lib: &Library, t: &str) -> Vec<(Effect, Vec<u32>)> {
+/// O nome de cada pessoa como aparece nas frases, sem o elemento do Rover.
+fn named(lib: &Library) -> Vec<(u32, String)> {
+    lib.resonators.iter().map(|r| (r.id, r.name.get("pt").or_else(|| r.name.values().next()).map(|n| fold(n.split(':').next().unwrap_or(n))).unwrap_or_default())).collect()
+}
+
+fn echo_effects(names: &[(u32, String)], t: &str) -> Vec<(Effect, Vec<u32>)> {
     let mut out = vec![];
+    let mut main = false;
     for s in sentences(t) {
         let f = fold(&s);
-        if !re!(r"espaco principal|slot principal|primeiro espaco").is_match(&f) {
+        // A frase seguinte pode ser a segunda metade do bônus: "Quando Cartethyia equipa este eco, ganha
+        // mais 10%", "Após aplicar Clarão Voltaico, aumenta em mais 10%".
+        let more = main && re!(r"^(quando o ressonante.* equipam? est|apos aplicar )").is_match(&f);
+        main = re!(r"espaco principal|slot principal|primeiro espaco").is_match(&f);
+        if !main && !more {
             continue;
         }
-        let only: Vec<u32> = lib
-            .resonators
-            .iter()
-            .filter(|r| {
-                let n = r.name.get("pt").or_else(|| r.name.values().next()).map(|n| fold(n.split(':').next().unwrap_or(n))).unwrap_or_default();
-                n.len() > 2 && f.split(|c: char| !c.is_alphanumeric()).collect::<Vec<_>>().join(" ").contains(&n)
-            })
-            .map(|r| r.id)
-            .collect();
-        for mut e in read(&s, false) {
+        let words = f.split(|c: char| !c.is_alphanumeric()).collect::<Vec<_>>().join(" ");
+        let mut only: Vec<u32> = names.iter().filter(|(_, n)| n.len() > 2 && words.contains(n)).map(|x| x.0).collect();
+        // "Ressonante: aéreo" é o Rover Pneumático, nas duas formas.
+        if f.contains("ressonante: aereo") {
+            only.extend([1406, 1408]);
+        }
+        for (i, mut e) in read(&s.replace("% a mais de ", "% de "), false).into_iter().enumerate() {
             e.who = Who::Me;
-            if !only.is_empty() || (e.on == Trigger::MANUAL && !re!(r"quando|ao |apos").is_match(&f)) {
+            // A metade que pede um estado: só para quem o aplica.
+            let asks = effect::status_in(&f);
+            if !asks.any() && (more || (i > 0 && f.contains("adicionalmente"))) {
+                (e.on, e.needs, e.own) = (Trigger::MANUAL, asks, true);
+                out.push((e, only.clone()));
+                continue;
+            }
+            // "Quando esta Habilidade de Eco está equipada no espaço principal" é a própria condição.
+            let worn = re!(r"quando est[ae] [^,]*(equipad|espaco principal|slot principal)").is_match(&f);
+            if worn {
+                e.needs = Status::default();
+            }
+            if worn || more || !only.is_empty() || (e.on == Trigger::MANUAL && !re!(r"quando|ao |apos").is_match(&f)) {
                 e.on = Trigger::ALWAYS;
             }
             if e.on == Trigger::HACK {
@@ -904,6 +1070,16 @@ impl Dex {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_segunda_metade_do_eco_principal() {
+        let ask = |t: &str| echo_effects(&[(1409, "cartethyia".into())], t);
+        let fleur = ask("O Ressonante com este eco equipado no espaço principal ganha 10.00% de Bônus de Dano Pneumático. Quando o Ressonante: aéreo ou Cartethyia equipam este eco, ganham 10.00% a mais de Bônus de Dano Pneumático.");
+        assert_eq!(fleur.len(), 2, "{fleur:?}");
+        assert!(fleur[1].0.on.always() && fleur[1].1.contains(&1408));
+        let suhsin = ask("Quando esta Habilidade de Eco está equipada no espaço principal, seu Bônus de Dano Voltaico aumenta em 10.00%. Após aplicar [Clarão Voltaico] a um alvo, obter Uníssono ou acionar Resposta de Uníssono, seu Bônus de Dano Voltaico aumenta em mais 10.00% por 30s.");
+        assert!(suhsin[0].0.on.always() && suhsin[1].0.own && suhsin[1].0.needs == Status::FLARE.with(Status::UNISON));
+    }
 
     #[test]
     fn taxas_do_texto() {

@@ -38,8 +38,10 @@ pub struct Draft {
     pub rank: Option<u8>,
     /// Nível das cinco habilidades, na ordem de `tethys_calc::kit::Group::LEVELED`.
     pub talents: Option<[u8; 5]>,
-    /// Qual sequência do guia ela joga, e a própria, quando a pessoa montou uma.
-    pub combo: usize,
+    /// Qual rotação ela joga (`None` = a que combina com o time), e a própria, quando a pessoa montou
+    /// uma.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plan: Option<usize>,
     pub route: Option<Vec<(String, u32)>>,
     /// Ajustes da conta, por peça ("arma.1"), e os bônus postos à mão.
     pub tweaks: tethys_calc::run::Tweaks,

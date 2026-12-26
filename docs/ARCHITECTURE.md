@@ -98,8 +98,9 @@ A única exceção são quatro emblemas de facção (`crates/tethys-app/assets/e
 - `views/weapons.rs`: catálogo de armas (busca, tipo, raridade, ordenação) e página da arma. O hero segue o do Echo (arte com gradiente arredondado, fatos no nível escolhido). Uma barra de ajuste (nível + R1–R5), passiva e história, crescimento por nível com gráfico e **ascensão como tabela** material × etapa com coluna Total e linha de Créditos.
 - `views/echoes.rs`: Echoes e Sonatas (filtro por Sonata com efeitos de 2/5 peças, elemento, classe, busca; página do Echo) e Inimigos (elemento, classe, busca, descrição).
 - `views/calc.rs` e `views/calc/`: **Oficina**, a tela única de time, build e dano. Quem chega de outra tela (ficha, arma, Echo, guia, Céu, `#build/<nome>`) cai nela já com a pessoa aberta.
-  - Sem interface: `draft.rs` (a build editável; o ponto de partida é a do guia escolhido) e `model.rs` (a ponte para o `tethys-calc`; refaz a conta só quando algo muda).
-  - Na tela: `team.rs` (as três lâminas do time), `meter.rs` (dano em 4 rotações e em 1, e a régua dos ecos), `measured.rs` (os times medidos pela comunidade), `echoes.rs` (os cinco ecos e o editor), `moves.rs` (golpes e a conta aberta), `buffs.rs` (bônus), `rotation.rs` (a volta e a sequência), `stats.rs` (atributos) e `pick.rs` (escolher pessoa, arma ou eco, com o ganho de cada um).
+  - Sem interface: `draft.rs` (a build editável; o ponto de partida é a do guia escolhido), `model.rs` (a ponte para o `tethys-calc`; refaz a conta só quando algo muda) e `check.rs` (testes `--ignored` que põem a conta ao lado da planilha; `DADOS` aponta outra pasta de dados).
+  - Na tela: `team.rs` (as três lâminas do time, com modo e ordem: em cima quem fecha a rotação), `meter.rs` (dano em 1 rotação e em 4, e a régua dos ecos), `measured.rs` (os times medidos pela comunidade e o dano pela planilha), `echoes.rs` (os cinco ecos e o editor), `moves.rs` (golpes e a conta aberta), `buffs.rs` (bônus), `rotation.rs` (a volta e a sequência), `stats.rs` (atributos) e `pick.rs` (escolher pessoa, arma ou eco, com o ganho de cada um).
+- `views/crew.rs`: o time principal fora da Oficina: o bloco do menu, o botão "Pôr no time" dos cards e da ficha, e o retrato que vai até a vaga. A Oficina publica o time e o dano em `calc/glance.rs`; aqui só se lê e se pede mudança.
 - `views/teams.rs`: os times guardados e quem combina com quem, que vem só dos guias da Kuro (`TeamRec`). Não tem tela própria: a Oficina e o Céu usam.
 - `roster.rs`: quem você tem, por três origens em ordem de força: o que você marcou à mão (`owned_manual`), o histórico de convocações e o Rover, que vem com a conta. Quem veio de evento ou de antes do histórico só aparece depois de marcado.
 - `views/convene.rs`: **Convene e pity** ([CONVENE.md](CONVENE.md)). Pity por banner, histórico, planejador de Astrite e importação pelo log do jogo. O topo (banner vivo, resumo de cada aba e régua de pity) mora em `views/convene/hero.rs`. Um trecho que começou antes do histórico guardado desenha a faixa do que ficou de fora (`seg_span`).
@@ -122,9 +123,12 @@ A única exceção são quatro emblemas de facção (`crates/tethys-app/assets/e
 ## `tethys-calc`
 A conta de dano. Não lê arquivo, não faz rede e não desenha: recebe as fichas da biblioteca e devolve números.
 - `formula.rs`: atributo e golpe como o cliente do jogo calcula, inclusive onde ele arredonda e onde usa precisão simples. Porcentagem é inteiro em décimos de milésimo.
-- `effect.rs`: lê os bônus nos textos do jogo (parcela, elemento, gatilho, quem recebe, acúmulos). O que a frase não deixa claro fica desligado, e a tela mostra a frase. `rules.rs` diz só a **estrutura** dos textos que a leitura comum não separa; o valor continua vindo da fonte.
+- `effect.rs`: lê os bônus nos textos do jogo (parcela, elemento, gatilho, quem recebe, acúmulos). O que a frase não deixa claro fica desligado, e a tela mostra a frase. `rules.rs` diz só a **estrutura** dos textos que a leitura comum não separa; o valor continua vindo da fonte. `chains.rs` faz o mesmo com as constelações.
+- `routes.rs`: a sequência escrita de cada Resonator, por modo. O teste avisa quando a ficha muda o nome de um golpe.
+- `negative.rs`: o dano próprio dos efeitos negativos, por acúmulo.
 - `kit.rs`: golpes, atributos e bônus de cada personagem, arma, eco e sonata. Junta o texto da ficha com a tabela de danos.
 - `run.rs`: joga as rotações do time, golpe por golpe (`Team::laps` seguidas, com os bônus passando de uma para a outra; as que saem iguais são contadas uma vez e multiplicadas), e responde "e se" sem jogar de novo. Não há tempo: nenhuma fonte diz quanto dura cada animação.
+- `squads.rs`: os testes do que depende do time: modos, estados e bônus de colega.
 - `tune.rs`: quanto rende cada sorteio e cada atributo principal, e o teto dos ecos.
 
 ## `tethys-input`

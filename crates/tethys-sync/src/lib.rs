@@ -493,6 +493,11 @@ pub fn collect(
             kuro_guides::canon_slots(&mut g.team, x.id, &canon);
         }
     }
+    // Quem a fonte principal ainda não traduziu fica com o texto em inglês, e o que não tem texto nem número sai.
+    for d in &mut details {
+        let texts = extras.iter().find(|x| x.id == d.id && !x.skill_texts.is_empty()).map(|x| x.skill_texts.as_slice()).unwrap_or_default();
+        encore::fill_texts(d, texts);
+    }
     // Complementos por id (só preenchem campos vazios; nunca trocam o que a base trouxe).
     for x in extras {
         if let Some(d) = details.iter_mut().find(|d| d.id == x.id) {
@@ -514,6 +519,7 @@ pub fn collect(
             if d.damage.is_empty() {
                 d.damage = x.damage;
             }
+            d.tune_boost = d.tune_boost.max(x.tune_boost);
         }
     }
     for (id, exp) in item_exp {

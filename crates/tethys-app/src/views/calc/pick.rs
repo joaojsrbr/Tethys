@@ -177,7 +177,7 @@ fn people_grid(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState, w: &mut Work
 fn total_with(st: &CalcState, w: &Work, d: Draft) -> f64 {
     let Some(me) = w.me() else { return 0.0 };
     let changed = model::Person { d, ..me.clone() };
-    let order = st.crew.teams[st.crew.sel].order();
+    let order = st.crew.teams[st.crew.sel].order(w.ranks);
     let turn = order.iter().filter_map(|i| if *i == w.slot { Some(&changed) } else { w.people[*i].as_ref() });
     let team = model::team_of(w.lib, w.es, w.roster, &w.lab.dex, w.foe, turn);
     Run::new(&w.lab.dex, w.es, &team).total()
@@ -498,7 +498,7 @@ fn echo_grid(ui: &mut egui::Ui, cx: &Ctx, w: &Work, sh: &Sheet, d: &Draft, i: us
                 let r = tile(ui, &resp, slot, on, w.reduced);
                 let ar = Rect::from_center_size(pos2(r.center().x, r.top() + 12.0 + side / 2.0), Vec2::splat(side));
                 if let Some(icon) = &e.icon {
-                    paint_object(ui, &store.asset_uri(icon), ar, Color32::WHITE);
+                    bits::medal(ui, store, icon, ar, CONTROL, Color32::WHITE);
                 }
                 let tag = if Some(e.id) == guide { Some("guia".to_owned()) } else { other.map(|j| format!("no eco {}", j + 1)) };
                 if let Some(t) = tag {
