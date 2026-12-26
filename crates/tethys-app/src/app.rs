@@ -102,6 +102,8 @@ fn nav_order(v: &View) -> f32 {
         View::Sources => 10.0,
         View::Settings => 11.0,
         View::News => 12.0,
+        // A Oficina abre o menu.
+        View::Section(Section::Calc) => -1.0,
         View::Section(s) => 20.0 + *s as u8 as f32,
     }
 }
@@ -152,6 +154,13 @@ pub enum Action {
     NewTeam(u32, Vec<u32>),
     /// Oficina, com esta arma na mão de quem a usa.
     TryWeapon(u32),
+    /// Oficina, no time principal, com esta vaga à vista.
+    OpenMain(usize),
+    /// Põe a pessoa no time principal: na vaga dada ou na primeira livre. `from` é de onde o retrato
+    /// dela parte.
+    JoinTeam { id: u32, slot: Option<usize>, from: egui::Rect },
+    /// Tira a pessoa do time principal.
+    LeaveTeam(u32),
     /// Escala da interface escolhida pelo usuário (1.0 = automática pura).
     SetScale(f32),
     /// Atualização: verificar agora, aplicar a versão pronta (reinicia), ligar/desligar a
@@ -940,7 +949,7 @@ impl TethysApp {
     fn apply_actions(&mut self, ctx: &egui::Context) {
         for a in std::mem::take(&mut self.actions) {
             // A gaveta (celular) fecha em qualquer navegação; abrir/fechar é o ToggleSidebar.
-            if !matches!(a, Action::ToggleSidebar | Action::ToggleReduceMotion | Action::ToggleFavorite(_)) {
+            if !matches!(a, Action::ToggleSidebar | Action::ToggleReduceMotion | Action::ToggleFavorite(_) | Action::LeaveTeam(_)) {
                 self.drawer = false;
             }
             match a {
@@ -1044,6 +1053,19 @@ impl TethysApp {
                     self.calc.try_weapon(ctx, &self.store, id);
                     self.sky_menu = false;
                     self.go(View::Section(Section::Calc));
+                }
+                Action::OpenMain(slot) => {
+                    self.calc.open_star(ctx, &self.store, slot);
+                    self.sky_menu = false;
+                    self.go(View::Section(Section::Calc));
+                }
+                Action::JoinTeam { id, slot, from } => {
+                    if self.calc.join(ctx, &self.store, id, slot) {
+                        views::crew::takeoff(ctx, id, from);
+                    }
+                }
+                Action::LeaveTeam(id) => {
+                    self.calc.leave(ctx, &self.store, id);
                 }
                 Action::SetScale(s) => {
                     self.ui_scale = s;
@@ -2089,6 +2111,13 @@ impl eframe::App for TethysApp {
             views::ui::undo_clear(&ctx);
         }
 
+        // O time principal, para o menu e as telas. Nos primeiros quadros a janela só aparece.
+        views::crew::begin(&ctx);
+        if ctx.cumulative_frame_nr() > 3 {
+            self.calc.glance(&ctx, &self.store, self.view_t0);
+        }
+        whole.lap("time principal");
+
         // Maximizada: a faixa atrás da barra de tarefas fica reservada (o rodapé da barra lateral
         // e o fim das páginas não somem atrás dela).
         let [il, it, ir, ib] = Self::taskbar_insets(&ctx);
@@ -2266,6 +2295,7 @@ impl eframe::App for TethysApp {
         self.update_card(&ctx);
         self.resize_edges(&ctx);
         self.window_edge(&ctx);
+        views::crew::paint(&ctx, &self.store);
         views::ui::undo_toast(&ctx);
         crate::motion::end_frame(&ctx);
         self.route.listen(&ctx);

@@ -160,12 +160,12 @@ fn card(ui: &mut egui::Ui, store: &Store, st: &mut CalcState, w: &mut Work, i: u
         Some(e) => {
             if let Some(icon) = &e.icon {
                 let grow = if w_reduced(ui) { 0.0 } else { 3.0 * hov };
-                paint_object(ui, &store.asset_uri(icon), ar.expand(grow), Color32::WHITE);
+                bits::medal(ui, store, icon, ar.expand(grow), CONTROL, Color32::WHITE);
             }
         }
         None => {
             let q = Rect::from_center_size(ar.center(), Vec2::splat(ART - 16.0));
-            dashed_rect(ui.painter(), q, Stroke::new(1.0, mix(LINE_STRONG, STAR, 0.4 * hov)));
+            dashed_circle(ui.painter(), q.center(), q.width() / 2.0, Stroke::new(1.0, mix(LINE_STRONG, STAR, 0.4 * hov)));
             if let Some(icon) = so.and_then(|s| s.icon.as_deref()) {
                 paint_icon(ui, &store.asset_uri(icon), Rect::from_center_size(q.center(), Vec2::splat(36.0)), with_alpha(Color32::WHITE, 0.55));
             } else {
@@ -499,7 +499,7 @@ fn tiles(ui: &mut egui::Ui, cx: &Ctx, st: &mut CalcState, w: &Work) {
         let ar = Rect::from_min_size(r.min, Vec2::splat(side)).shrink(5.0);
         let e = s.echo.and_then(|e| w.lib.echo(e));
         match e.and_then(|e| e.icon.as_deref()) {
-            Some(i) => paint_object(ui, &cx.store.asset_uri(i), ar, Color32::WHITE),
+            Some(i) => bits::medal(ui, cx.store, i, ar, CONTROL, Color32::WHITE),
             None => {
                 if let Some(i) = s.sonata.and_then(|x| w.lib.sonata(x)).and_then(|x| x.icon.as_deref()) {
                     paint_icon(ui, &cx.store.asset_uri(i), ar.shrink(ar.width() * 0.22), with_alpha(Color32::WHITE, 0.6));
@@ -635,9 +635,9 @@ fn identity(ui: &mut egui::Ui, cx: &Ctx, st: &mut CalcState, w: &mut Work, es: &
         let (ar, resp) = ui.allocate_exact_size(Vec2::splat(76.0), Sense::click());
         match e {
             Some(e) => bits::echo_art(ui, cx.store, e, ar, Color32::WHITE),
-            None => dashed_rect(ui.painter(), ar.shrink(1.0), Stroke::new(1.0, LINE_STRONG)),
+            None => dashed_circle(ui.painter(), ar.center(), ar.width() / 2.0 - 1.0, Stroke::new(1.0, LINE_STRONG)),
         }
-        crate::motion::focus_ring(ui, &resp, ar, R_CONTROL);
+        crate::motion::focus_ring(ui, &resp, ar, (ar.width() / 2.0) as u8);
         if action_tip(resp, "Trocar o eco", None).clicked() {
             st.sheet = Some(pick::Sheet::new(pick::Kind::Echo(i), now));
         }

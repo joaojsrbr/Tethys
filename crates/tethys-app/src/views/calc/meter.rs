@@ -317,7 +317,7 @@ fn swap_chip(ui: &mut egui::Ui, cx: &Ctx, w: &Work, s: &Swap, row: Rect) -> bool
     let ar = Rect::from_center_size(pos2(r.left() + 19.0, r.center().y), Vec2::splat(24.0));
     let icon = slot.echo.and_then(|e| w.lib.echo(e)).and_then(|e| e.icon.as_deref()).or_else(|| slot.sonata.and_then(|x| w.lib.sonata(x)).and_then(|x| x.icon.as_deref()));
     if let Some(i) = icon {
-        paint_object(ui, &cx.store.asset_uri(i), ar, Color32::WHITE);
+        bits::medal(ui, cx.store, i, ar, CONTROL, Color32::WHITE);
     }
     ui.painter().galley(pos2(r.left() + 38.0, r.center().y - g.size().y / 2.0), g, TEXT);
     let left = row.right() - r.right() - S2;

@@ -255,24 +255,36 @@ pub fn stars(n: u8) -> String {
     "★".repeat(n as usize)
 }
 
-/// Ícone de eco sobre o fundo do quadro (o objeto ocupa o quadro).
-pub fn echo_art(ui: &egui::Ui, store: &Store, e: &Echo, r: Rect, tint: Color32) {
-    ui.painter().rect_filled(r, R_CONTROL, CONTROL);
-    if let Some(i) = &e.icon {
-        paint_object(ui, &store.asset_uri(i), r.shrink(r.width() * 0.06), tint);
+/// Arte de peça numa medalha redonda, do tamanho do menor lado de `r`. Metade dos ecos vem com fundo,
+/// em quadrado: esses enchem o círculo. Os recortados ficam inteiros dentro dele.
+pub fn medal(ui: &egui::Ui, store: &Store, icon: &str, r: Rect, back: Color32, tint: Color32) {
+    let d = r.width().min(r.height());
+    let r = Rect::from_center_size(r.center(), Vec2::splat(d));
+    let uri = store.asset_uri(icon);
+    ui.painter().circle_filled(r.center(), d / 2.0, back);
+    let whole = crate::assets::content_bounds(ui.ctx(), &uri).is_none_or(|b| b.width() > 0.97 && b.height() > 0.97);
+    if whole {
+        paint_round_image(ui.ctx(), ui.painter(), &uri, r, tint);
+    } else {
+        paint_object(ui, &uri, r.shrink(d * 0.1), tint);
+    }
+    if d > 30.0 {
+        ui.painter().circle_stroke(r.center(), d / 2.0, Stroke::new(1.0, LINE_STRONG));
     }
 }
 
-/// Ícone de arma sobre o degradê da raridade.
-pub fn weapon_art(ui: &egui::Ui, store: &Store, w: &Weapon, r: Rect) {
-    let (a, b) = theme::rarity_gradient(w.rarity);
-    let p = ui.painter();
-    p.rect_filled(r, R_CONTROL, SHELL);
-    theme::gradient_rounded(p, r, R_CONTROL, with_alpha(a, 0.45), with_alpha(b, 0.25), false);
-    if let Some(i) = &w.icon {
-        paint_object(ui, &store.asset_uri(i), r.shrink(r.width() * 0.08), Color32::WHITE);
+/// Ícone de eco.
+pub fn echo_art(ui: &egui::Ui, store: &Store, e: &Echo, r: Rect, tint: Color32) {
+    if let Some(i) = &e.icon {
+        medal(ui, store, i, r, CONTROL, tint);
     }
-    p.rect_stroke(r, R_CONTROL, Stroke::new(1.0, with_alpha(a, 0.35)), egui::StrokeKind::Inside);
+}
+
+/// Ícone de arma, com o fundo na cor da raridade.
+pub fn weapon_art(ui: &egui::Ui, store: &Store, w: &Weapon, r: Rect) {
+    if let Some(i) = &w.icon {
+        medal(ui, store, i, r, mix(BASE, theme::rarity_color(w.rarity), 0.22), Color32::WHITE);
+    }
 }
 
 /// Etiqueta curta no canto de um card.

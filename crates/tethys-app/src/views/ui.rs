@@ -134,6 +134,12 @@ pub fn dashed_rect(p: &egui::Painter, r: Rect, stroke: Stroke) {
     p.extend(egui::Shape::dashed_line(&pts, stroke, 6.0, 5.0));
 }
 
+/// Contorno tracejado de um círculo (vaga vazia de retrato ou de peça).
+pub fn dashed_circle(p: &egui::Painter, c: Pos2, r: f32, stroke: Stroke) {
+    let pts: Vec<Pos2> = (0..=48).map(|i| c + Vec2::angled(i as f32 / 48.0 * std::f32::consts::TAU) * r).collect();
+    p.extend(egui::Shape::dashed_line(&pts, stroke, 4.0, 3.5));
+}
+
 /// Segmentado com o marcador deslizando entre as opções; devolve o índice escolhido.
 pub fn segmented(ui: &mut egui::Ui, id: &str, labels: &[&str], sel: usize) -> Option<usize> {
     let font = FontId::proportional(FS_CONTROL);

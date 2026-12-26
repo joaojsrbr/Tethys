@@ -13,6 +13,7 @@ mod guide;
 mod stage;
 mod still;
 
+use super::crew::Place;
 use super::*;
 use crate::app::{Action, Ctx, View};
 use egui::{pos2, vec2, Align, Align2, FontId, Layout, Pos2};
@@ -814,6 +815,20 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
         if resp.clicked() {
             cx.actions.push(act);
         }
+        tools_left = br.left();
+    }
+    // O time principal: ao lado do nome, ou como mais um botão quando ali não cabe.
+    let seat_a = ((t - 0.3) / 0.4).clamp(0.0, 1.0) * name_a.min(meta_in);
+    let pill = super::crew::size(ui.painter(), id, Place::Page);
+    let at = pos2(nx + name_w + S4, ny + name_h / 2.0 - pill.y / 2.0 + 2.0);
+    if at.x + pill.x < hero.right() - S5 {
+        if seat_a > 0.01 {
+            super::crew::control(ui, cx.store, cx.actions, id, at, Place::Page, fly, seat_a);
+        }
+    } else {
+        let s = super::crew::size(ui.painter(), id, Place::Icon);
+        let br = Rect::from_center_size(pos2(tools_left - S2 - 16.0, fr.center().y), s);
+        super::crew::control(ui, cx.store, cx.actions, id, br.min, Place::Icon, fly, 1.0);
         tools_left = br.left();
     }
     if t > 0.3 {
