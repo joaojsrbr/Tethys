@@ -6,6 +6,13 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ## [Não lançado]
 
+### Mudado
+- **Tela inicial de sincronização e estado vazio do Céu do Tethys:** dois painéis centrados de mesma altura mostram o progresso em 3 etapas (`Fontes` → `Imagens` → `Banco local`), a constelação `Céu em montagem` ligada às 5 fontes reais e a fila ao vivo com o que cada fonte abastece.
+- **Aviso de atualização pronta sem duplicação:** enquanto o cartão flutuante de atualização está aberto, o rodapé da barra lateral mantém o andamento do sync e recebe o aviso ao clicar em "Depois".
+
+### Corrigido
+- **Linha divisória fora do card:** na tela de sincronização do Céu vazio, o traço acima da pasta local não vaza mais para fora da borda do painel.
+
 ## [0.6.0 · 2026-12-26] — Vitrine e o time principal
 
 ### Adicionado

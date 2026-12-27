@@ -452,6 +452,8 @@ pub struct Ctx<'a> {
     pub favorites: &'a BTreeSet<u32>,
     pub recent: &'a [u32],
     pub sync: &'a SyncStatus,
+    /// Fontes complementares ligadas nas preferências do app.
+    pub sync_sources: tethys_sync::SourceSet,
     pub actions: &'a mut Vec<Action>,
     /// Planos da Mesa de farm, por Resonator.
     pub farm: &'a mut views::farm::Plans,
@@ -1183,7 +1185,13 @@ impl TethysApp {
             _ => None,
         });
         let farm_n = self.farm.values().filter(|p| p.tracked).count();
-        let update = self.updater.status().footer();
+        // Quando o aviso flutuante "Versão pronta" está na tela, o rodapé da barra mantém o sync
+        // sem duplicar o mesmo cartão; ao clicar "Depois", ele se recolhe para cá.
+        let card_open = matches!(
+            self.updater.status(),
+            crate::updater::Status::Ready(ref v) if self.update_later.as_deref() != Some(v.as_str())
+        );
+        let update = (!card_open).then(|| self.updater.status().footer()).flatten();
         crate::sidebar::show(ui, state, &self.store, &self.favorites, &self.recent, farm_n, &self.view, dock, open, st, update, sky, &mut self.actions);
     }
 
@@ -1480,8 +1488,17 @@ impl TethysApp {
                 .shadow(egui::epaint::Shadow { offset: [0, 8], blur: 28, spread: 0, color: Color32::from_black_alpha(120) })
                 .show(ui, |ui| {
                     ui.set_width(w - 2.0 * S4);
-                    ui.label(egui::RichText::new("ATUALIZAÇÃO").size(FS_LABEL - 1.0).color(MUTED));
-                    ui.label(theme::title(format!("Versão {v} pronta"), FS_CONTROL + 3.0));
+                    ui.horizontal(|ui| {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let tag = ui.painter().layout_no_wrap("Atualização".to_owned(), egui::FontId::monospace(FS_LABEL - 1.5), MUTED);
+                            let (tr, _) = ui.allocate_exact_size(egui::vec2(tag.size().x + 14.0, 20.0), egui::Sense::hover());
+                            ui.painter().rect(tr, 10.0, CONTROL, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
+                            ui.painter().galley(tr.center() - tag.size() / 2.0, tag, MUTED);
+                            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                ui.label(theme::title(format!("Versão {v} pronta"), FS_CONTROL + 2.0));
+                            });
+                        });
+                    });
                     ui.add_space(S1);
                     ui.label(egui::RichText::new("Já baixada. O app fecha e abre de novo na mesma tela, em cerca de um segundo; sua conta é copiada antes.").size(FS_LABEL).color(MUTED));
                     ui.add_space(S3);
@@ -2243,7 +2260,7 @@ impl eframe::App for TethysApp {
             // O fundo do app é liso: quem dá cena à tela é a arte de cada página.
             ui.painter().rect_filled(ui.max_rect(), 0.0, BASE);
             let rect = ui.max_rect().translate(egui::vec2(0.0, slide));
-            let mut cx = Ctx { store: &self.store, favorites: &self.favorites, recent: &self.recent, sync: &st, actions: &mut self.actions, farm: &mut self.farm, entered: self.view_t0, came_from: match self.came_from { Some(View::Resonator(id)) => Some(id), _ => None } };
+            let mut cx = Ctx { store: &self.store, favorites: &self.favorites, recent: &self.recent, sync: &st, sync_sources: self.sync_sources, actions: &mut self.actions, farm: &mut self.farm, entered: self.view_t0, came_from: match self.came_from { Some(View::Resonator(id)) => Some(id), _ => None } };
             ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
             ui.multiply_opacity(enter);
             crate::perf::span("tela (ui)", || match self.view.clone() {

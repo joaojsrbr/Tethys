@@ -125,8 +125,12 @@ mod web {
             "Encore API"
         } else if url.contains("nanoka") {
             "Nanoka"
-        } else if url.contains("guide-server") {
-            "guias da Kuro"
+        } else if url.contains("guide-server") || url.contains("/guides/") {
+            "Guias oficiais (Kuro)"
+        } else if url.contains("WutheringWaves_Data") {
+            "Tabelas do jogo (sistema de ecos)"
+        } else if url.contains("docs.google.com/spreadsheets") {
+            "DPR Calc Results (planilha da comunidade)"
         } else {
             "fontes de dados"
         }

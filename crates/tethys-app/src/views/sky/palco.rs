@@ -68,7 +68,7 @@ impl Palco {
         let sync = crate::sync_ctl::SyncStatus::default();
         let ctx = self.ctx.clone();
         let mut out = ctx.run_ui(input, |ui| {
-            let mut cx = Ctx { store: &self.store, favorites: &self.favorites, recent: &[], sync: &sync, actions: &mut self.actions, farm: &mut self.farm, entered: self.entered, came_from: self.came_from };
+            let mut cx = Ctx { store: &self.store, favorites: &self.favorites, recent: &[], sync: &sync, sync_sources: tethys_sync::SourceSet::default(), actions: &mut self.actions, farm: &mut self.farm, entered: self.entered, came_from: self.came_from };
             show(ui, &mut cx, &mut self.st);
         });
         out.textures_delta.clear();
