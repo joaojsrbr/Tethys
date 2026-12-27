@@ -37,6 +37,7 @@ mod chrono;
 mod depth;
 mod disk;
 mod draw;
+mod empty;
 mod fib;
 mod fib_paint;
 mod fib_view;
@@ -804,88 +805,7 @@ struct Star<'a> {
 }
 
 fn show_empty_sky(ui: &mut egui::Ui, cx: &mut Ctx, now: f64) {
-    egui::Frame::new().inner_margin(48).show(ui, |ui| {
-        theme::panel_frame().inner_margin(S5 as i8).show(ui, |ui| {
-            ui.set_max_width(520.0);
-            ui.spacing_mut().item_spacing.y = S2;
-
-            let pulse = if cx.sync.running && !theme::reduced(ui.ctx()) {
-                ui.ctx().request_repaint();
-                0.55 + 0.45 * ((now as f32 * 3.0).sin() * 0.5 + 0.5)
-            } else {
-                0.45
-            };
-            let (mark_rect, _) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover());
-            crate::icon::paint(ui, mark_rect, theme::with_alpha(Color32::WHITE, pulse));
-
-            if cx.sync.running {
-                ui.ctx().request_repaint();
-                ui.label(theme::title("Sincronizando biblioteca", FS_PANEL_TITLE));
-                match cx.sync.stage {
-                    Some(tethys_sync::Stage::Assets) if cx.sync.total > 0 => {
-                        let s = cx.sync;
-                        ui.label(RichText::new("Baixando imagens e ícones para a pasta local…").color(MUTED));
-                        let frac = s.done as f32 / s.total as f32;
-                        ui.add(egui::ProgressBar::new(frac).desired_height(4.0).fill(SKY));
-                        let mut line = format!("{} de {} assets · {} baixados · {} reaproveitados", s.done, s.total, s.downloaded, s.reused);
-                        if s.failed > 0 {
-                            line.push_str(&format!(" · {} falhas", s.failed));
-                        }
-                        ui.label(RichText::new(line).monospace().size(FS_LABEL).color(TEXT));
-                    }
-                    Some(tethys_sync::Stage::Writing) => {
-                        ui.horizontal(|ui| {
-                            ui.add(egui::Spinner::new().size(14.0).color(STAR));
-                            ui.label(RichText::new("Gravando índice e imagens em tethys.db…").color(MUTED));
-                        });
-                    }
-                    _ => {
-                        let msg = if cx.sync.fetched_files > 0 {
-                            format!(
-                                "Consultando {} · {} documentos recebidos…",
-                                cx.sync.source.as_deref().unwrap_or("fontes"),
-                                cx.sync.fetched_files
-                            )
-                        } else {
-                            "Conectando às fontes de dados…".to_string()
-                        };
-                        ui.horizontal(|ui| {
-                            ui.add(egui::Spinner::new().size(14.0).color(STAR));
-                            ui.label(RichText::new(msg).color(MUTED));
-                        });
-                    }
-                }
-            } else if let Some(err) = cx.sync.last_error.as_deref().or(cx.store.error.as_deref()) {
-                ui.label(theme::title("Não foi possível sincronizar", FS_PANEL_TITLE));
-                ui.label(RichText::new(err).color(LAMENT).size(FS_CONTROL));
-                let hint = if cfg!(target_arch = "wasm32") { "Verifique a conexão de rede e tente de novo." } else { "Verifique a conexão de rede ou altere a pasta em Fontes de dados." };
-                ui.label(RichText::new(hint).color(MUTED).size(FS_LABEL));
-            } else {
-                ui.label(theme::title("Céu vazio", FS_PANEL_TITLE));
-                ui.label(RichText::new("Baixe os dados e assets das fontes para preencher o arquivo local.").color(MUTED));
-            }
-
-            ui.add_space(S1);
-            let rule = ui.available_rect_before_wrap();
-            ui.painter().hline(rule.x_range(), rule.top(), Stroke::new(1.0, LINE));
-            ui.add_space(S1);
-            let place = if cfg!(target_arch = "wasm32") { "Guardado neste navegador".to_string() } else { format!("Pasta: {}", cx.store.data_dir.display()) };
-            ui.label(RichText::new(place).monospace().size(FS_LABEL).color(FAINT));
-
-            ui.add_space(S1);
-            ui.horizontal(|ui| {
-                if !cx.sync.running && pill(ui, &with_icon(theme::icon::REFRESH, "Sincronizar agora"), Btn::Primary, true).clicked() {
-                    cx.actions.push(Action::Sync { force_assets: false });
-                }
-                if pill(ui, "Fontes de dados", Btn::Ghost, true).clicked() {
-                    cx.actions.push(Action::Go(View::Sources));
-                }
-                if !cfg!(target_arch = "wasm32") && pill(ui, "Abrir pasta", Btn::Ghost, true).clicked() {
-                    cx.actions.push(Action::OpenFolder(cx.store.data_dir.clone()));
-                }
-            });
-        });
-    });
+    empty::show(ui, cx, now);
 }
 
 pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SkyState) {

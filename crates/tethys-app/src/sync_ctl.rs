@@ -11,6 +11,12 @@ pub struct SyncStatus {
     pub running: bool,
     pub stage: Option<Stage>,
     pub source: Option<String>,
+    /// Fontes que já responderam durante esta sincronização, na ordem em que apareceram.
+    pub seen_sources: Vec<String>,
+    /// Fontes ligadas quando esta sincronização começou.
+    pub sources: SourceSet,
+    /// Fonte que estava ativa quando o sync falhou (para destacar na tela de erro).
+    pub failed_source: Option<String>,
     pub fetched_files: usize,
     pub done: usize,
     pub total: usize,
@@ -33,6 +39,9 @@ pub fn apply(status: &Mutex<SyncStatus>, e: SyncEvent) {
     match e {
         SyncEvent::Stage(st) => s.stage = Some(st),
         SyncEvent::Fetching { source, files } => {
+            if !s.seen_sources.iter().any(|n| n == &source) {
+                s.seen_sources.push(source.clone());
+            }
             s.source = Some(source);
             s.fetched_files = files;
         }
@@ -44,11 +53,20 @@ pub fn apply(status: &Mutex<SyncStatus>, e: SyncEvent) {
 /// Fim do sync (com resumo ou erro).
 pub fn done(status: &Mutex<SyncStatus>, result: anyhow::Result<SyncSummary>) {
     let mut s = status.lock().unwrap();
+    let active_source = s.source.clone();
+    let stage = s.stage;
     s.running = false;
     s.stage = None;
     match result {
-        Ok(sum) => s.finished = Some(sum),
-        Err(e) => s.last_error = Some(format!("{e:#}")),
+        Ok(sum) => {
+            s.failed_source = None;
+            s.finished = Some(sum);
+        }
+        Err(e) => {
+            // Na fase de fontes, só a fonte base (Encore) interrompe o sync inteiro.
+            s.failed_source = active_source.or_else(|| matches!(stage, None | Some(Stage::FetchingSources)).then(|| "Encore API".to_string()));
+            s.last_error = Some(format!("{e:#}"));
+        }
     }
 }
 
@@ -67,7 +85,7 @@ impl SyncController {
             if s.running {
                 return;
             }
-            *s = SyncStatus { running: true, ..Default::default() };
+            *s = SyncStatus { running: true, sources, ..Default::default() };
         }
         #[cfg(target_arch = "wasm32")]
         crate::web::worker::start_sync(self.status.clone(), data_dir, force_assets, sources, ctx);
