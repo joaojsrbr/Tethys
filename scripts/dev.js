@@ -1,9 +1,12 @@
 #!/usr/bin/env node
 // Modo dev do TETHYS: recompila a cada arquivo salvo e reinicia o app sozinho.
 //
-//   npm run dev                              abre o app e fica observando crates/
+//   npm run dev                              abre o app em dev e fica observando crates/
+//   npm run dev:local                        compila no perfil local (opt-level 3 + incremental, sem LTO)
 //   npm run dev -- --view resonator:1512     argumentos depois de "--" vão para o app
-//   npm run dev -- --release                 compila em release
+//   npm run dev -- --local                   mesmo que npm run dev:local
+//   npm run dev -- --release                 compila em release (LTO completo, mais lento)
+//   npm run dev -- --profile <nome>          compila com um perfil customizado do Cargo.toml
 //
 // Como evita o "Acesso negado" do Windows: o app roda de uma CÓPIA do executável
 // (target/dev-run/), então o cargo pode sobrescrever target/<perfil>/tethys.exe com o app
@@ -17,13 +20,47 @@ const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..');
 const WIN = process.platform === 'win32';
-const argv = process.argv.slice(2);
-const release = argv.includes('--release');
-const appArgs = argv.filter(a => a !== '--release');
-const profile = release ? 'release' : 'debug';
 const exeName = WIN ? 'tethys.exe' : 'tethys';
-const BUILT = path.join(ROOT, 'target', profile, exeName);
-const RUN_DIR = path.join(ROOT, 'target', 'dev-run');
+
+/** Interpreta flags de perfil do dev.js e separa os argumentos repassados ao app. */
+function parseArgs(argv) {
+  let profile = 'dev';
+  const appArgs = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--') {
+      appArgs.push(...argv.slice(i + 1));
+      break;
+    }
+    if (a === '--release') {
+      profile = 'release';
+    } else if (a === '--local') {
+      profile = 'local';
+    } else if (a === '--profile') {
+      const next = argv[i + 1];
+      if (!next || next.startsWith('-')) throw new Error('--profile espera o nome do perfil (ex.: --profile local)');
+      profile = next;
+      i++;
+    } else if (a.startsWith('--profile=')) {
+      const val = a.slice('--profile='.length);
+      if (!val) throw new Error('--profile espera o nome do perfil (ex.: --profile=local)');
+      profile = val;
+    } else {
+      appArgs.push(a);
+    }
+  }
+  const targetDir = profile === 'dev' ? 'debug' : profile;
+  const runDir = profile === 'dev' ? 'dev-run' : `dev-run-${profile}`;
+  const cargoFlags = profile === 'dev' ? [] : profile === 'release' ? ['--release'] : ['--profile', profile];
+  return { profile, targetDir, runDir, cargoFlags, appArgs };
+}
+
+module.exports = { parseArgs };
+
+if (require.main === module) {
+const { profile, targetDir, runDir, cargoFlags, appArgs } = parseArgs(process.argv.slice(2));
+const BUILT = path.join(ROOT, 'target', targetDir, exeName);
+const RUN_DIR = path.join(ROOT, 'target', runDir);
 const RUN_EXE = path.join(RUN_DIR, exeName);
 // Caminho absoluto do cargo (não depende do PATH do cmd; ver scripts/cargo.js).
 const CARGO = require('./cargo').findCargo() || 'cargo';
@@ -47,7 +84,7 @@ function build() {
   return new Promise(resolve => {
     const t0 = Date.now();
     log(`compilando (${profile})…`);
-    const args = ['build', '-p', 'tethys-app', '-p', 'tethys-input', ...(release ? ['--release'] : [])];
+    const args = ['build', ...cargoFlags, '-p', 'tethys-app', '-p', 'tethys-input'];
     const p = spawn(CARGO, args, { cwd: ROOT, stdio: 'inherit' });
     p.on('exit', code => {
       const s = ((Date.now() - t0) / 1000).toFixed(1);
@@ -154,5 +191,6 @@ if (process.stdin.isTTY) {
   });
 }
 
-log('observando crates/ — salve um arquivo para recompilar · "r" recompila · "q" sai');
+log(`observando crates/ (${profile}) — salve um arquivo para recompilar · "r" recompila · "q" sai`);
 cycle();
+}
