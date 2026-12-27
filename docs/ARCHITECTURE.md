@@ -150,7 +150,7 @@ O app e o overlay conversam só por arquivos em `<dados>/overlay/` (`tethys-sync
 - `scripts/web-guides.js`: cópia dos guias da Kuro para a versão web, que não pode buscá-los direto (sem CORS). Ver [WEB.md](WEB.md).
 
 ## Pasta do app
-Fica em `data\`, ao lado do executável, na versão portátil, ou em `%LOCALAPPDATA%\Tethys` na instalada. `TETHYS_DATA_DIR` troca o lugar.
+Fica em `data\`, dentro da pasta do executável, tanto na versão portátil quanto na instalada (e em `data\app\` do repositório somente em desenvolvimento). Se a pasta do executável for somente-leitura, cai para `%LOCALAPPDATA%\Tethys`. `TETHYS_DATA_DIR` troca o lugar.
 
 ```
 tethys.db      cache da biblioteca (listas, fichas, imagens); recriável por sync

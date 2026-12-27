@@ -64,11 +64,12 @@ dist/
 
 ### Portátil e instalador
 
-- **Portátil** (`-portable.zip`): roda de qualquer pasta e guarda os dados em `data\` ao lado do exe.
+- **Portátil** (`-portable.zip`): roda de qualquer pasta e guarda os dados em `data\` dentro dela.
 - **Instalador** (`-setup.exe`, `installer/tethys.iss`):
-  - instala só para o usuário, sem administrador, em `%LOCALAPPDATA%\Programs\Tethys`;
+  - instala só para o usuário, sem administrador, em `%LOCALAPPDATA%\Programs\Tethys` (ou na pasta escolhida);
   - cria o atalho no Iniciar (e na área de trabalho, se marcado);
-  - grava o marcador `tethys.installed` ao lado do exe, que faz o app guardar os dados em `%LOCALAPPDATA%\Tethys`. Assim a desinstalação e as atualizações não tocam na biblioteca nem na conta.
+  - guarda os dados em `data\` dentro da pasta onde foi instalado (atualizações e desinstalação do Inno Setup não apagam arquivos criados depois, então a biblioteca e a conta permanecem); se a pasta escolhida for somente-leitura, cai para `%LOCALAPPDATA%\Tethys`;
+  - grava o marcador `tethys.installed` ao lado do exe para o auto-update baixar o instalador em vez do portátil.
 - O instalador precisa do **Inno Setup 6** (`ISCC.exe`: variável `ISCC`, a pasta padrão ou o PATH).
   - Localmente, sem ele, o release sai só com o portátil.
   - No CI ele é instalado com `choco install innosetup`, e a falta dele é erro.

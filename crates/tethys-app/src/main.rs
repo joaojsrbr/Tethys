@@ -65,14 +65,10 @@ fn main() -> eframe::Result {
     // Portátil recém-atualizado: conta a abertura (e volta a versão antiga se a nova caiu).
     updater::boot();
     let _ = std::fs::create_dir_all(&base_data_dir);
-    // O app.ron morava na pasta padrão do eframe (`%APPDATA%\TETHYS\data`). Primeira abertura com a
-    // pasta nova: traz a cópia antiga, para preferências, favoritos e planos não sumirem.
+    // Cada instalação (dev, portátil ou instalada) guarda o próprio `app.ron` na sua pasta de
+    // dados, sem copiar o `app.ron` global antigo de `%APPDATA%\TETHYS` (que podia apontar para
+    // a pasta de desenvolvimento).
     let app_ron = base_data_dir.join("app.ron");
-    if !app_ron.exists() {
-        if let Some(old) = eframe::storage_dir("TETHYS").map(|d| d.join("app.ron")).filter(|p| p.is_file()) {
-            let _ = std::fs::copy(old, &app_ron);
-        }
-    }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(TITLE)

@@ -11,6 +11,7 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 - **Aviso de atualização pronta sem duplicação:** enquanto o cartão flutuante de atualização está aberto, o rodapé da barra lateral mantém o andamento do sync e recebe o aviso ao clicar em "Depois".
 
 ### Corrigido
+- **Pasta de dados na versão portátil e instalada:** tanto o portátil quanto o instalador agora guardam os dados em `data\` dentro da própria pasta do executável (sem redirecionar para `%LOCALAPPDATA%\Tethys` nem herdar um `app.ron` global de `%APPDATA%\TETHYS` apontando para a pasta de desenvolvimento); `data\app` no repositório fica exclusivo do modo dev.
 - **Linha divisória fora do card:** na tela de sincronização do Céu vazio, o traço acima da pasta local não vaza mais para fora da borda do painel.
 
 ## [0.6.0 · 2026-12-26] — Vitrine e o time principal
