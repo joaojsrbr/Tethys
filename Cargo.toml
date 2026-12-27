@@ -40,3 +40,12 @@ debug = false
 lto = "fat"
 codegen-units = 1
 strip = "debuginfo"
+
+# Trabalho local: herda do release (opt-level 3), mas liga compilação incremental e desliga LTO e
+# unidade única para recompilar rápido na máquina, sem mexer no perfil release de produção.
+# Uso: `cargo run --profile local -p tethys-app` ou `cargo build --profile local -p tethys-app`.
+[profile.local]
+inherits = "release"
+incremental = true
+lto = false
+codegen-units = 256

@@ -6,10 +6,12 @@ O TETHYS compila com o `cargo` puro. Os scripts em `scripts/` são atalhos em No
 
 | Comando | O que faz |
 |---|---|
-| `npm run dev` | compila, abre o app e recompila a cada arquivo salvo (`scripts/dev.js`) |
+| `npm run dev` | compila em `dev`, abre o app e recompila a cada arquivo salvo (`scripts/dev.js`) |
+| `npm run dev:local` | o `npm run dev` no perfil `local` (`opt-level = 3`, incremental ligado, sem LTO) |
 | `npm run check` | `cargo clippy --workspace --all-targets` |
 | `npm test` | `cargo test --workspace` |
-| `npm run build` | `tethys.exe` em release (só compila, não empacota) |
+| `npm run build` | `tethys.exe` em `release` de produção (só compila, não empacota) |
+| `npm run build:local` | `tethys.exe` no perfil `local` (otimizado com rebuild incremental rápido) |
 | `npm run release` | **build de release completo** com a versão atual |
 | `npm run versao` | confere a versão nos arquivos e diz se o próximo merge publica |
 | `npm run versao -- subir patch "Título"` | sobe a versão (`patch`, `minor` ou `major`) e fecha a seção do CHANGELOG |
@@ -17,13 +19,14 @@ O TETHYS compila com o `cargo` puro. Os scripts em `scripts/` são atalhos em No
 | `npm run fila` | mostra os pull requests abertos e qual aceitar agora |
 | `npm run release -- --skip-checks` | pula clippy e testes (só para testar o empacotamento) |
 | `npm run release -- --channel beta` | grava outro canal no manifesto (padrão: `stable`) |
-| `npm run dev:release` | o `npm run dev`, em release |
+| `npm run dev:release` | o `npm run dev`, em `release` (LTO completo, mais lento para recompilar) |
 | `npm run sync` | sincroniza sem interface; `npm run sync -- --force-assets` baixa todas as imagens de novo |
 
 Sem o Node:
 
 ```powershell
-cargo run -p tethys-app                    # abre o app (sincroniza sozinho na 1ª vez)
+cargo run -p tethys-app                    # abre o app em dev (sincroniza sozinho na 1ª vez)
+cargo run --profile local -p tethys-app    # abre o app otimizado com compilação incremental
 cargo run -p tethys-cli                    # sincroniza sem interface
 cargo run -p tethys-cli -- --force-assets  # baixa todas as imagens de novo
 cargo test --workspace
@@ -32,7 +35,7 @@ cargo clippy --workspace
 
 ### Modo dev
 
-- O app roda de uma cópia do executável (`target/dev-run/`). Assim o `cargo` compila com o app aberto, sem "Acesso negado".
+- O app roda de uma cópia do executável (`target/dev-run/` em `dev`, `target/dev-run-local/` em `local` e `target/dev-run-release/` em `release`). Assim o `cargo` compila com o app aberto, sem "Acesso negado", e perfis diferentes não travam um ao outro.
 - O app antigo fica na tela durante a compilação e só é trocado se ela der certo. Ele é fechado normalmente, então a tela, a barra e os filtros são salvos.
 - No terminal, `r` + Enter recompila e reabre. `q` + Enter ou Ctrl+C sai.
 - A pasta de dados é a `data/app` do repositório, que o git ignora. `TETHYS_DATA_DIR` troca.

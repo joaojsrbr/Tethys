@@ -8,15 +8,12 @@
 node_modules/
 package-lock.json
 
-# Rascunhos de logo (skill logo-designer): ficam só no disco
-/logos/
-
 # Pasta do app / cache gerado pela sincronização (nunca versionar dados ou arte do jogo)
 /data/app/
 /data/cache/
 *.sqlite*
 
-# Ferramentas locais baixadas (ex.: tools/resvg/resvg.exe, conversor SVG → PNG da skill logo-designer)
+# Ferramentas locais baixadas (ex.: tools/resvg/resvg.exe)
 /tools/
 
 # Modelos de IA

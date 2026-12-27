@@ -58,7 +58,34 @@ novidade). Aceitar esse PR publica: o CI cria a tag e o Release. Se já há muit
 
 - **Dado do jogo nunca é inventado.** Vem das fontes de [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
   Sem a informação, a tela diz que não tem.
-- **Fora do git:** `.env`, chaves, `data/app`, `dist/`, `target/`, `logos/` e arte do jogo.
+- **Fora do git:** `.env`, chaves, `data/app`, `dist/`, `target/` e arte do jogo.
 - **`npm run dev` pode estar aberto.** Não feche o `tethys.exe` para compilar.
 - **Interface:** ícones do Lucide centralizados, sem brilho decorativo, sem faixa colorida em card.
   Tem de funcionar em 390 px, na web e com "Reduzir movimento".
+
+## Skills do projeto
+
+As skills locais ficam em `.claude/skills/` e `.agents/skills/`. Antes de executar uma tarefa que
+caiba em uma delas, leia o `SKILL.md` correspondente e siga as instruções automaticamente:
+
+| Quando usar | Skill |
+|---|---|
+| Compilar, rodar, medir FPS, depurar ou validar localmente (`cargo`, `npm run dev*`, `clippy`, `test`) | `tethys-local-build` |
+| Criar, refatorar ou revisar telas e widgets em `egui`/`eframe` | `egui` |
+| Nova tela, redesenho visual, crítica de design ou seguir referência | `atelie` e/ou `impeccable` |
+| HUDs ou telas com estética de jogo | `game-ux-ui-design` |
+| Coreografar várias animações juntas ou corrigir transições que travam/reiniciam | `choreograph`, `interrupt-ui` (e `review-animations` quando pedirem revisão) |
+| Shaders GLSL / WebGL2 (`gpu.rs`, `galaxia.html`) | `shader-art-coding` |
+| Redesenhar o `README.md` ou criar visuais dele | `beautify-github-readme` |
+
+## Documentação em `docs/`
+
+Antes de mexer em uma área do projeto, leia os documentos relevantes em `docs/` (exceto
+`docs/historico/`, que guarda apenas contexto antigo e não deve ser seguido como regra atual):
+
+- **Sempre / visão geral:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- **Build, perfis e release:** [docs/BUILD.md](docs/BUILD.md)
+- **Fontes de dados e sync:** [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md)
+- **Interface e acabamento:** [docs/DESIGN_DIRECTION.md](docs/DESIGN_DIRECTION.md) e [docs/DESIGN_QUALITY.md](docs/DESIGN_QUALITY.md)
+- **Áreas específicas:** [docs/SKY.md](docs/SKY.md) (Céu/Galáxia/GPU), [docs/WEB.md](docs/WEB.md) (WebAssembly), [docs/CONVENE.md](docs/CONVENE.md) (Convene/pity), [docs/AUTO_UPDATE_PLAN.md](docs/AUTO_UPDATE_PLAN.md) (auto-update)
+- **Versões e pendências:** [docs/CHANGELOG.md](docs/CHANGELOG.md) e [docs/PROGRESS.md](docs/PROGRESS.md)

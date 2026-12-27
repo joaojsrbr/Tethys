@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { versaoDe, compara, proxima, fechaSecao, temSecao, problemas } = require('./versao');
 const { dependencias, ordena, faltaNoTexto } = require('./fila');
+const { parseArgs } = require('./dev');
 
 const toml = v => `[workspace]\nmembers = []\n\n[workspace.package]\nedition = "2024"\nversion = "${v}"\n`;
 const base = {
@@ -67,4 +68,38 @@ test('o texto do PR precisa das seções preenchidas', () => {
   // "Fecha #2" não fecha nada no GitHub; "Sem issue" precisa do motivo.
   for (const ruim of ['Fecha #2', '#2', 'Sem issue']) assert.match(faltaNoTexto(cheio.replace('Closes #2', ruim))[0], /^Issues, com/, ruim);
   for (const bom of ['- Fixes #2', 'Sem issue: erro de digitação.']) assert.deepEqual(faltaNoTexto(cheio.replace('Closes #2', bom)), [], bom);
+});
+
+test('dev.js escolhe o perfil do cargo e repassa os argumentos do app', () => {
+  assert.deepEqual(parseArgs([]), { profile: 'dev', targetDir: 'debug', runDir: 'dev-run', cargoFlags: [], appArgs: [] });
+  assert.deepEqual(parseArgs(['--local', '--view', 'sky']), {
+    profile: 'local',
+    targetDir: 'local',
+    runDir: 'dev-run-local',
+    cargoFlags: ['--profile', 'local'],
+    appArgs: ['--view', 'sky'],
+  });
+  assert.deepEqual(parseArgs(['--profile', 'local']), {
+    profile: 'local',
+    targetDir: 'local',
+    runDir: 'dev-run-local',
+    cargoFlags: ['--profile', 'local'],
+    appArgs: [],
+  });
+  assert.deepEqual(parseArgs(['--profile=dev', '--view', 'farm']), {
+    profile: 'dev',
+    targetDir: 'debug',
+    runDir: 'dev-run',
+    cargoFlags: [],
+    appArgs: ['--view', 'farm'],
+  });
+  assert.deepEqual(parseArgs(['--release', '--', '--local']), {
+    profile: 'release',
+    targetDir: 'release',
+    runDir: 'dev-run-release',
+    cargoFlags: ['--release'],
+    appArgs: ['--local'],
+  });
+  assert.throws(() => parseArgs(['--profile']), /--profile/);
+  assert.throws(() => parseArgs(['--profile=']), /--profile/);
 });
