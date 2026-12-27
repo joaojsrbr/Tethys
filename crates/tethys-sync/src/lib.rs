@@ -99,15 +99,17 @@ pub fn import_legacy(data_dir: &Path) -> Result<bool> {
     Ok(true)
 }
 
-/// Marcador que o instalador grava ao lado do exe: sem ele, o app é a versão portátil.
+/// Marcador que o instalador grava ao lado do exe: o auto-update usa isso para baixar o
+/// instalador em vez do portátil.
 pub const INSTALL_MARKER: &str = "tethys.installed";
 
 /// Pasta padrão do app:
 /// 1. `TETHYS_DATA_DIR`, quando definida;
-/// 2. `<workspace>/data/app`, quando executado de dentro de `target/` do repositório Cargo;
-/// 3. `<pasta do exe>/data`, na versão portátil (se a pasta aceitar escrita e não houver o
-///    `INSTALL_MARKER` do instalador);
-/// 4. `%LOCALAPPDATA%\Tethys` (ou `./data/app`), se a pasta do executável for somente-leitura.
+/// 2. `<workspace>/data/app`, somente em desenvolvimento (exe dentro de `target/` do Cargo);
+/// 3. `<pasta do exe>/data`, tanto na versão portátil quanto na instalada (dentro da própria
+///    pasta onde o app está/foi instalado), se a pasta aceitar escrita;
+/// 4. `%LOCALAPPDATA%\Tethys` (ou `./data/app`), somente como reserva se a pasta do executável
+///    for somente-leitura (ex.: instalado em `Program Files` sem permissão de escrita).
 pub fn default_data_dir() -> PathBuf {
     let exe = std::env::current_exe().ok();
     let local = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()).map(PathBuf::from);
@@ -189,21 +191,13 @@ pub fn resolve_default_data_dir(
         if let Some(root) = cargo_workspace_root(exe) {
             return root.join("data").join("app");
         }
-        // Versão instalada: o instalador deixa um marcador ao lado do exe, e os dados vão para
-        // `%LOCALAPPDATA%\Tethys`. A pasta do programa é trocada a cada atualização e apagada
-        // na desinstalação, então não pode guardar a biblioteca nem a conta.
-        let installed = exe.parent().is_some_and(|d| d.join(INSTALL_MARKER).is_file());
-        if let Some(exe_dir) = exe.parent().filter(|p| !p.as_os_str().is_empty() && !installed) {
-            let portable = exe_dir.join("data");
-            // Quem já tem biblioteca na pasta antiga (`%LOCALAPPDATA%\Tethys`) continua nela:
-            // atualizar para uma versão portátil não pode "perder" os dados.
-            if let Some(old) = local_app_data.as_ref().map(|p| p.join(APP_DIR)) {
-                if old.join(db::DB_FILE).is_file() && !portable.join(db::DB_FILE).is_file() {
-                    return old;
-                }
-            }
-            if is_writable(&portable) {
-                return portable;
+        // Portátil e instalado: os dados ficam em `<pasta do exe>\data` (na pasta do portátil ou
+        // na pasta onde o instalador colocou o app). Só cai para `%LOCALAPPDATA%\Tethys` se a
+        // pasta do executável for somente-leitura (ex.: `C:\Program Files\Tethys` sem admin).
+        if let Some(exe_dir) = exe.parent().filter(|p| !p.as_os_str().is_empty()) {
+            let beside = exe_dir.join("data");
+            if is_writable(&beside) {
+                return beside;
             }
         }
     }
@@ -800,27 +794,40 @@ mod tests {
     }
 
     #[test]
-    fn default_data_dir_mantem_biblioteca_existente_no_localappdata() {
-        let root = std::env::temp_dir().join(format!("tethys-dir-old-{}", std::process::id()));
+    fn portatil_usa_pasta_propria_mesmo_com_biblioteca_no_localappdata() {
+        let root = std::env::temp_dir().join(format!("tethys-dir-port-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let local = root.join("Local");
         fs::create_dir_all(local.join(APP_DIR)).unwrap();
         fs::write(local.join(APP_DIR).join(db::DB_FILE), b"").unwrap();
         let exe = root.join("portatil").join("tethys.exe");
-        let got = resolve_default_data_dir(None, Some(&exe), Some(local.clone()), |_| true);
+        let got = resolve_default_data_dir(None, Some(&exe), Some(local), |_| true);
         let _ = fs::remove_dir_all(&root);
-        assert_eq!(got, local.join(APP_DIR));
+        assert_eq!(got, root.join("portatil").join("data"));
     }
 
     #[test]
-    fn versao_instalada_guarda_os_dados_fora_da_pasta_do_programa() {
+    fn versao_instalada_guarda_os_dados_dentro_da_pasta_onde_instalou() {
         let root = std::env::temp_dir().join(format!("tethys-dir-inst-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let prog = root.join("Programs").join("Tethys");
         fs::create_dir_all(&prog).unwrap();
         fs::write(prog.join(INSTALL_MARKER), b"").unwrap();
         let local = root.join("Local");
-        let got = resolve_default_data_dir(None, Some(&prog.join("tethys.exe")), Some(local.clone()), |_| true);
+        let got = resolve_default_data_dir(None, Some(&prog.join("tethys.exe")), Some(local), |_| true);
+        let _ = fs::remove_dir_all(&root);
+        assert_eq!(got, prog.join("data"));
+    }
+
+    #[test]
+    fn versao_instalada_somente_leitura_cai_para_localappdata() {
+        let root = std::env::temp_dir().join(format!("tethys-dir-inst-ro-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let prog = root.join("Program Files").join("Tethys");
+        fs::create_dir_all(&prog).unwrap();
+        fs::write(prog.join(INSTALL_MARKER), b"").unwrap();
+        let local = root.join("Local");
+        let got = resolve_default_data_dir(None, Some(&prog.join("tethys.exe")), Some(local.clone()), |_| false);
         let _ = fs::remove_dir_all(&root);
         assert_eq!(got, local.join(APP_DIR));
     }

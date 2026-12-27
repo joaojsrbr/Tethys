@@ -1,10 +1,10 @@
 ; Instalador do TETHYS (Inno Setup 6). Quem chama é o scripts/release.js, com:
 ;   /DAppVersion=0.1.5  /DStage=<pasta com os arquivos>  /DOutDir=<saída>  /DOutName=<nome sem .exe>
 ;
-; Instala só para o usuário (sem pedir administrador) em %LOCALAPPDATA%\Programs\Tethys. Assim o
-; próprio app consegue se atualizar sem elevar. Os dados NÃO ficam aqui: o marcador
-; `tethys.installed` (no Stage) faz o app usar %LOCALAPPDATA%\Tethys, que sobrevive a
-; atualizações e à desinstalação.
+; Instala só para o usuário (sem pedir administrador) em %LOCALAPPDATA%\Programs\Tethys (ou na
+; pasta escolhida). Assim o próprio app consegue se atualizar sem elevar e guarda os dados em
+; `{app}\data` (que o Inno Setup não apaga em atualizações nem na desinstalação). O marcador
+; `tethys.installed` (no Stage) serve para o auto-update baixar o instalador em vez do portátil.
 
 #ifndef AppVersion
   #error "Passe /DAppVersion=x.y.z"
