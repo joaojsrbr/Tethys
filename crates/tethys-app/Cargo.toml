@@ -46,6 +46,11 @@ js-sys = "0.3"
 web-sys = { version = "0.3", features = ["Window", "Document", "Element", "HtmlCanvasElement", "Worker", "MessageEvent", "console", "Location", "History", "Blob", "ImageBitmap", "ImageBitmapOptions", "PremultiplyAlpha", "ColorSpaceConversion", "ResizeQuality", "OffscreenCanvas", "OffscreenCanvasRenderingContext2d", "ImageData"] }
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 
+# O teste que usa a placa de vídeo abre a janela fora da thread principal (`scene/fine.rs`). A mesma versão
+# que o eframe já traz.
+[target.'cfg(windows)'.dev-dependencies]
+winit = { version = "0.30", default-features = false }
+
 [build-dependencies]
 # Ícone e versão dentro do .exe (recurso do Windows, via rc.exe do SDK).
 winresource = "0.1"

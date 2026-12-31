@@ -3632,6 +3632,7 @@ dependencies = [
  "wasm-bindgen-futures",
  "web-sys",
  "web-time",
+ "winit",
  "winresource",
 ]
 

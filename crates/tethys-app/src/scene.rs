@@ -9,10 +9,13 @@
 //!
 //! - [`cast`]: quem tem cena e como enquadrar.
 //! - [`load`]: os arquivos (disco, cache do navegador ou rede).
+//! - `fine`: a folha original no lugar da reduzida, só no desktop.
 //! - [`draw`]: a placa de vídeo.
 
 mod cast;
 mod draw;
+#[cfg(not(target_arch = "wasm32"))]
+mod fine;
 mod load;
 
 use crate::motion::{self, glide, HERO};
@@ -118,6 +121,43 @@ fn keep(ctx: &Context, s: Stage) {
 /// A pasta do app, onde as cenas ficam guardadas.
 pub fn init(data: &std::path::Path) {
     load::set_dir(data);
+}
+
+/// Buscar a imagem original das cenas grandes (Configurações).
+#[cfg(not(target_arch = "wasm32"))]
+pub use fine::{on as sharp, set_on as set_sharp};
+
+/// Na web a cena fica com a folha reduzida.
+#[cfg(target_arch = "wasm32")]
+pub fn sharp() -> bool {
+    true
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn set_sharp(_: bool) {}
+
+/// Altura da cena, em pixels da tela, a partir da qual a folha reduzida aparece borrada.
+#[cfg(not(target_arch = "wasm32"))]
+const COARSE: f32 = 700.0;
+
+/// Cuida da folha original de uma cena que está na tela: pede a que faz falta e mantém os quadros vindo
+/// enquanto ela sobe para a placa e entra.
+fn sharpen(ctx: &Context, take: &Take) {
+    if !take.loaded.on_gpu() || matches!(take.screen, Screen::Still(_)) {
+        return;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    if take.shot.tall * ctx.pixels_per_point() > COARSE {
+        fine::want(ctx, take.role, &take.loaded);
+    }
+    let moving = take.loaded.fine.lock().is_ok_and(|f| match &*f {
+        load::Fine::Ready(_) => true,
+        load::Fine::Shown(t) => t.elapsed().as_secs_f32() < draw::SWAP,
+        _ => false,
+    });
+    if moving {
+        ctx.request_repaint();
+    }
 }
 
 /// Uma vez por quadro: solta o que ninguém vê há um tempo.
@@ -266,7 +306,11 @@ fn film(p: &Painter, id: u32, area: Rect, shot: Shot, alpha: f32) -> f32 {
         motion::breathe(ctx);
     }
     let alpha = alpha * seen;
-    p.add(draw::shape(draw::Take { screen: Screen::Live, role, loaded, rect: area, shot, t, alpha }));
+    let take = Take { screen: Screen::Live, role, loaded, rect: area, shot, t, alpha };
+    if alpha > 0.0 {
+        sharpen(ctx, &take);
+    }
+    p.add(draw::shape(take));
     alpha
 }
 
@@ -289,6 +333,7 @@ pub fn pose(p: &Painter, take: Take, alpha: f32) -> f32 {
     if !take.loaded.on_gpu() {
         p.ctx().request_repaint();
     }
+    sharpen(p.ctx(), &take);
     let alpha = alpha * presence(p.ctx(), take.role.id);
     p.add(draw::shape(Take { alpha, ..take }));
     alpha

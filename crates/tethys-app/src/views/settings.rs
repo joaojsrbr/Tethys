@@ -169,6 +169,12 @@ fn motion(ui: &mut egui::Ui, cx: &mut Ctx, reduce_motion: bool) {
         if g.toggle(ui, &mut rm, "Reduzir movimento", "Desliga transições e rolagem suave. As cenas das fichas ficam paradas.") {
             cx.actions.push(Action::ToggleReduceMotion);
         }
+        if cfg!(not(target_arch = "wasm32")) {
+            let mut on = crate::scene::sharp();
+            if g.toggle(ui, &mut on, "Cenas em alta definição", "Baixa a imagem original da cena de cada pessoa que você abre, uma vez: de 18 a 43 MB. Desligado, a cena usa a imagem reduzida.") {
+                cx.actions.push(Action::ToggleSharpScenes);
+            }
+        }
     });
 }
 

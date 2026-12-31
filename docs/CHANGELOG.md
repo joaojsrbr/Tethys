@@ -14,6 +14,7 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 - **Régua por versão ou por lugar:** mostra quem fala do assunto e quando chegou ao jogo. As setas ← e → passam as vozes, e / abre a busca. A busca geral também acha os assuntos.
 
 ### Mudado
+- **Cenas animadas nítidas no Windows:** com a cena grande na tela, o app baixa a imagem original, com o dobro da definição em cada direção, e troca a reduzida sem corte. Cada pessoa baixa uma vez, de 18 a 43 MB. Dá para desligar em Configurações, em "Cenas em alta definição". Na web, fica como antes.
 - **O Arquivo entra no lugar de Facções, Regiões, Linha do tempo e Glossário**, que estavam no menu como "em breve".
 - **Web, menos memória ao abrir:** a página lê a biblioteca em pedaços, em vez de copiá-la inteira várias vezes.
 - **Web, imagens fora da memória:** elas ficam no armazenamento do navegador, e só as da tela aberta são lidas. Quem já usa a página é convertido ao abrir, sem baixar de novo.
