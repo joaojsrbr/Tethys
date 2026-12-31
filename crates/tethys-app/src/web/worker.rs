@@ -1,6 +1,7 @@
 //! A página conversando com o Web Worker (`tethys-worker`): o sync e a importação de convocações.
 //!
-//! Um Worker por tarefa (sync, convocações), criado na primeira vez. O Worker faz a rede e devolve
+//! Um Worker por tarefa (sync, convocações), criado quando ela começa e encerrado quando termina: parado,
+//! ele seguraria a memória do que baixou até a página fechar. O Worker faz a rede e devolve
 //! o resultado; a página baixa as imagens com `fetch` (8 de cada vez) e grava nos bancos.
 
 use crate::sync_ctl::{self, SyncStatus};
@@ -35,30 +36,43 @@ fn worker(kind: &'static str) -> anyhow::Result<web_sys::Worker> {
         return Ok(w);
     }
     let w = web_sys::Worker::new(WORKER_JS).map_err(|e| anyhow::anyhow!("não deu para iniciar o Worker: {e:?}"))?;
-    let w2 = w.clone();
     let on_message = Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |e: web_sys::MessageEvent| {
         let Some(txt) = e.data().as_string() else { return };
         let msg = serde_json::from_str::<FromWorker>(&txt).unwrap_or_else(|e| FromWorker::Error(format!("resposta inválida do Worker: {e}")));
         if matches!(msg, FromWorker::Ready) {
             READY.with(|r| r.borrow_mut().insert(kind, true));
-            if let Some(p) = PENDING.with(|p| p.borrow_mut().remove(kind)) {
-                let _ = w2.post_message(&JsValue::from_str(&p));
+            if let (Some(p), Some(w)) = (PENDING.with(|p| p.borrow_mut().remove(kind)), WORKERS.with(|m| m.borrow().get(kind).cloned())) {
+                let _ = w.post_message(&JsValue::from_str(&p));
             }
             return;
         }
+        let last = matches!(msg, FromWorker::Collected(_) | FromWorker::Convene(_) | FromWorker::Error(_));
         // O handler pode trocar o próprio handler (ex.: terminar): tira, chama, devolve.
         let h = HANDLERS.with(|m| m.borrow_mut().remove(kind));
         if let Some(mut h) = h {
             h(msg);
+            // Terminou, e ninguém pediu outra coisa enquanto isso: o Worker já pode ir.
+            if last && !HANDLERS.with(|m| m.borrow().contains_key(kind)) {
+                dismiss(kind);
+                return;
+            }
             HANDLERS.with(|m| {
                 m.borrow_mut().entry(kind).or_insert(h);
             });
         }
     });
-    w.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
-    on_message.forget();
+    w.set_onmessage(Some(on_message.into_js_value().unchecked_ref()));
     WORKERS.with(|m| m.borrow_mut().insert(kind, w.clone()));
     Ok(w)
+}
+
+/// Encerra o Worker de `kind`. O próximo pedido cria outro.
+fn dismiss(kind: &'static str) {
+    READY.with(|r| r.borrow_mut().remove(kind));
+    if let Some(w) = WORKERS.with(|m| m.borrow_mut().remove(kind)) {
+        w.set_onmessage(None);
+        w.terminate();
+    }
 }
 
 fn send(kind: &'static str, msg: &ToWorker, handler: impl FnMut(FromWorker) + 'static) -> anyhow::Result<()> {
@@ -126,8 +140,7 @@ async fn assets_and_finish(
     futures_util::future::join_all(lanes).await;
     let on_event = |e: SyncEvent| sync_ctl::apply(status, e);
     let summary = tethys_sync::finish(&mut conn, langs, c, downloads.into_inner(), started, &on_event)?;
-    drop(conn);
-    crate::web::persist_now(&tethys_sync::db::db_path(dir)).await;
+    crate::web::pack::settle(dir, &mut conn).await;
     Ok(summary)
 }
 

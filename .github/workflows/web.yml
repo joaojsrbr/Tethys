@@ -3,8 +3,8 @@
 # A cada push no main (ou manual): confere o código para WebAssembly (clippy), compila o app com o
 # Trunk (app + Web Worker do sync) e publica em https://<dono>.github.io/<repo>/.
 # Junto vão:
-# - uma biblioteca pronta (library/tethys.db.gz, o mesmo sync do desktop rodado aqui): a primeira
-#   abertura num navegador baixa só esse arquivo em vez de esperar o sync inteiro;
+# - uma biblioteca pronta (library/dados.db.gz e o pacote de imagens, o mesmo sync do desktop rodado
+#   aqui): a primeira abertura num navegador baixa só esses dois arquivos em vez de esperar o sync;
 # - a cópia dos guias da Kuro (o servidor deles bloqueia o navegador).
 # Depois, cada navegador sincroniza direto das fontes (veja docs/WEB.md). Um agendamento semanal
 # republica a página para as cópias não envelhecerem.
@@ -71,16 +71,17 @@ jobs:
       - name: Guias da Kuro
         run: node scripts/web-guides.js target/web/guides
 
-      # Biblioteca pronta: o sync do desktop (CLI) numa pasta temporária, compactado (VACUUM, sem
-      # WAL) e comprimido. Falha não para o deploy: sem ela, a página sincroniza como antes.
+      # Biblioteca pronta: o sync do desktop (CLI) numa pasta temporária, separado em dados
+      # (comprimidos) e imagens (WebP, já comprimidas). O pacote vai antes do banco que o cita. Falha
+      # não para o deploy: sem a biblioteca, a página sincroniza como antes.
       - name: Biblioteca pronta
         continue-on-error: true
         run: |
           cargo build --release -p tethys-cli
-          ./target/release/tethys-sync --data-dir "$RUNNER_TEMP/lib"
-          python3 -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('PRAGMA journal_mode=DELETE'); c.execute('VACUUM'); c.close()" "$RUNNER_TEMP/lib/tethys.db"
+          ./target/release/tethys-sync --data-dir "$RUNNER_TEMP/lib" --web-library "$RUNNER_TEMP/web"
           mkdir -p target/web/library
-          gzip -6 -c "$RUNNER_TEMP/lib/tethys.db" > target/web/library/tethys.db.gz
+          cp "$RUNNER_TEMP"/web/imagens-*.pack target/web/library/
+          gzip -6 -c "$RUNNER_TEMP/web/dados.db" > target/web/library/dados.db.gz
           ls -la target/web/library
 
       - uses: actions/upload-pages-artifact@v5

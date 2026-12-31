@@ -104,6 +104,11 @@ pub fn failed(id: u32) -> bool {
     all().lock().is_ok_and(|m| matches!(m.get(&id), Some(State::Failed(t)) if t.elapsed().as_secs_f32() < RETRY))
 }
 
+/// A cena já está na memória ou no disco: abre logo, sem rede.
+pub fn near(role: &Role) -> bool {
+    all().lock().is_ok_and(|m| matches!(m.get(&role.id), Some(State::Ready(_)))) || stored(role)
+}
+
 pub fn forget(id: u32) {
     if let Ok(mut m) = all().lock() {
         if matches!(m.get(&id), Some(State::Ready(_))) {
@@ -164,6 +169,11 @@ pub(super) mod disk {
 
     pub fn dir() -> anyhow::Result<PathBuf> {
         DIR.lock().ok().and_then(|d| d.clone()).context("pasta do app desconhecida")
+    }
+
+    pub fn stored(role: &Role) -> bool {
+        let stem = role.file.rsplit('/').next().unwrap_or("cena");
+        dir().is_ok_and(|d| d.join(format!("{stem}.skel")).is_file())
     }
 
     pub fn start(ctx: egui::Context, role: &'static Role) {
@@ -263,7 +273,7 @@ pub(super) mod disk {
 #[cfg(not(target_arch = "wasm32"))]
 pub use disk::set_dir;
 #[cfg(not(target_arch = "wasm32"))]
-use disk::start;
+use disk::{start, stored};
 
 // ---------------------------------------------------------------------------
 // Navegador
@@ -285,6 +295,12 @@ pub fn with_bitmap(id: u32, f: impl FnOnce(&web_sys::ImageBitmap)) {
 
 #[cfg(target_arch = "wasm32")]
 pub fn set_dir(_: &std::path::Path) {}
+
+/// O cache do navegador só responde depois: aqui conta o que está na memória.
+#[cfg(target_arch = "wasm32")]
+fn stored(_: &Role) -> bool {
+    false
+}
 
 #[cfg(target_arch = "wasm32")]
 fn start(ctx: egui::Context, role: &'static Role) {

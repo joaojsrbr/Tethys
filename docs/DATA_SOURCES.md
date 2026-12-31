@@ -153,6 +153,12 @@ A fórmula do `tethys-calc` não vem de uma API. Foi lida do cliente do jogo e c
 - [wuwa-character-build-db](https://github.com/TheInternetUse7/wuwa-character-build-db): JSON com atributos, multiplicadores e recomendações de build.
 - [Sjnn/resonance-data](https://github.com/Sjnn/resonance-data): personagens, armas, chefes e Echoes por pasta.
 
-## Seções sem fonte
+## De onde sai o Arquivo
 
-Facções, Regiões, Linha do tempo e Glossário aparecem no app com o estado "Sem dados nesta versão" até uma fonte cobri-las.
+O Arquivo não tem fonte própria: junta o que as outras já trazem.
+
+- **Falas e histórias** de cada Resonator, da ficha (`tethys.db`).
+- **Assuntos**: os Resonators, a região e a afiliação de cada um, e os termos que o jogo põe em destaque em dois ou mais textos. Ninguém escreve descrição de lugar ou de termo: o que se lê são as falas.
+- **Versão de cada pessoa**: o primeiro banner dela na agenda de banners. Quem nunca teve banner com data fica em "Sem data".
+
+Os textos das armas ficam de fora, porque não dizem quem fala.

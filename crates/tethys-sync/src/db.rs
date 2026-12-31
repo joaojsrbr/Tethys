@@ -111,6 +111,11 @@ fn meta_get(conn: &Connection, key: &str) -> Result<Option<String>> {
     Ok(conn.query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0)).optional()?)
 }
 
+/// Regiões e seus emblemas. Sync antigo: vazio.
+pub fn regions(conn: &Connection) -> Result<Vec<Region>> {
+    Ok(meta_get(conn, "regions")?.map(|s| serde_json::from_str(&s)).transpose()?.unwrap_or_default())
+}
+
 /// Biblioteca inteira (listas). `None` se nunca houve sync.
 pub fn load_library(conn: &Connection) -> Result<Option<Library>> {
     let Some(meta) = meta_get(conn, "library_meta")? else { return Ok(None) };
@@ -126,7 +131,7 @@ pub fn load_library(conn: &Connection) -> Result<Option<Library>> {
         sonatas: list(conn, "sonata")?,
         monsters: list(conn, "monster")?,
         // Fica em `meta` (lista pequena): não muda o esquema versionado. Sync antigo: vazio.
-        regions: meta_get(conn, "regions")?.map(|s| serde_json::from_str(&s)).transpose()?.unwrap_or_default(),
+        regions: regions(conn)?,
         // Também em `meta`: um registro só. Sync antigo, ou sem a fonte: `None`.
         echo_system: meta_get(conn, "echo_system")?.and_then(|s| serde_json::from_str(&s).ok()),
         measured: meta_get(conn, "measured")?.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(),
@@ -178,9 +183,9 @@ pub fn asset_entries(conn: &Connection) -> Result<HashMap<AssetPath, AssetEntry>
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Bytes de uma imagem pelo sha256.
+/// Bytes de uma imagem pelo sha256. `None` também se ela foi para um pacote (`pack`, só na web).
 pub fn read_blob(conn: &Connection, sha256: &str) -> Result<Option<Vec<u8>>> {
-    Ok(conn.query_row("SELECT data FROM blob WHERE sha256 = ?1", [sha256], |r| r.get(0)).optional()?)
+    Ok(conn.query_row("SELECT data FROM blob WHERE sha256 = ?1 AND length(data) > 0", [sha256], |r| r.get(0)).optional()?)
 }
 
 /// Ambiente de uma arte (fundo dinâmico da ficha): 4 cores RGB (12 bytes) e uma miniatura

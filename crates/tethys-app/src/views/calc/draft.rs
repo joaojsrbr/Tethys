@@ -245,6 +245,20 @@ pub fn blank(es: Option<&EchoSystem>) -> Draft {
     Draft { slots: SHAPE.iter().map(|c| Slot { cost: *c, level: max, ..Default::default() }).collect(), ..Default::default() }
 }
 
+/// Tira os cinco ecos: fica só o custo de cada encaixe. Arma, níveis e o resto não mudam.
+pub fn clear(lib: &Library, es: Option<&EchoSystem>, d: &mut Draft) {
+    let level = es.map_or(25, |e| e.max_level);
+    for i in 0..d.slots.len() {
+        forget_echo(d, i);
+        d.slots[i] = Slot { cost: slot_cost(lib, &d.slots[i]), level, ..Default::default() };
+    }
+}
+
+/// Há algum eco, sonata ou atributo escolhido?
+pub fn has_echoes(d: &Draft) -> bool {
+    d.slots.iter().any(|s| s.echo.is_some() || s.sonata.is_some() || s.main.is_some() || !s.subs.is_empty())
+}
+
 /// A base (guia ou zero) de um rascunho, para comparar.
 pub fn base_of(lib: &Library, es: Option<&EchoSystem>, g: Option<&GuideBuild>, d: &Draft) -> Draft {
     match (d.base, g) {
@@ -405,6 +419,20 @@ pub(super) mod tests {
             subs: vec![EchoStat { rolls: vec![12.6, 13.8, 15.0, 16.2, 17.4, 18.6, 19.8, 21.0], ..stat("9%", true, 0.0) }],
             rolls_source: "teste".into(),
         }
+    }
+
+    #[test]
+    fn limpar_tira_os_ecos_e_guarda_o_resto() {
+        let full = Slot { cost: 3, echo: Some(999_999), sonata: Some(1), main: Some("10007%".into()), level: 10, subs: vec![Sub { key: "8%".into(), value: Some(6.3) }] };
+        let mut d = Draft { slots: vec![full; 5], weapon: Some(4), rank: Some(5), chain: Some(2), ..Default::default() };
+        d.tweaks.insert("eco2.1".into(), Default::default());
+        d.tweaks.insert("arma.1".into(), Default::default());
+        assert!(has_echoes(&d));
+        clear(&lib(), None, &mut d);
+        assert!(!has_echoes(&d));
+        assert!(d.slots.iter().all(|s| (s.cost, s.level) == (3, 25)));
+        assert_eq!((d.weapon, d.rank, d.chain), (Some(4), Some(5), Some(2)));
+        assert_eq!(d.tweaks.keys().collect::<Vec<_>>(), ["arma.1"]);
     }
 
     #[test]

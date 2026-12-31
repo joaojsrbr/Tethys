@@ -30,6 +30,9 @@ struct Args {
     /// Não usa a planilha da comunidade (dano por rotação de cada time).
     #[arg(long)]
     no_dpr: bool,
+    /// Depois do sync, escreve nesta pasta a biblioteca pronta da web: `dados.db` e o pacote de imagens.
+    #[arg(long, value_name = "PASTA")]
+    web_library: Option<PathBuf>,
     /// Sem subcomando: sincroniza a biblioteca.
     #[command(subcommand)]
     cmd: Option<convene_cmd::Cmd>,
@@ -70,6 +73,10 @@ fn main() -> Result<()> {
     }
     for f in &summary.assets_missing {
         eprintln!("  não existe na fonte: {f}");
+    }
+    if let Some(out) = a.web_library {
+        let (images, bytes) = tethys_sync::pack::publish(&opts.data_dir, &out)?;
+        eprintln!("Biblioteca da web em {}: {images} imagens, {:.1} MB", out.display(), bytes as f64 / 1_048_576.0);
     }
     Ok(())
 }

@@ -10,6 +10,9 @@
 //! Todo o conteúdo vem de `details/<id>.json`; o que a fonte não trouxe aparece como indisponível.
 
 mod guide;
+mod lazy;
+#[cfg(test)]
+mod palco;
 mod stage;
 mod still;
 
@@ -176,6 +179,8 @@ pub struct PageState {
     swap: Option<Swap>,
     /// Pedido de "voltar ao topo" (clique no item atual em Recentes).
     want_top: bool,
+    /// Texto pedido por uma fala do Arquivo, e quando ele foi aberto no leitor.
+    want_text: Option<(crate::archive::Source, String, Option<f64>)>,
     /// Topo de cada habilidade (coordenada do conteúdo) e pulso de borda após navegar.
     skill_tops: Vec<f32>,
     flash: Option<(usize, f64)>,
@@ -232,7 +237,7 @@ impl PageState {
             let bg_swapped = bg_prev.is_some();
             // A primeira ficha da sessão abre no alto (o egui lembraria a rolagem da última vez).
             let want_top = self.want_top || self.id == 0;
-            *self = PageState { id, hero: HERO_MAX, min: HERO_MIN, nav_shown: NAV_H, swap, bg_prev, bg_swapped, want_top, ..Default::default() };
+            *self = PageState { id, hero: HERO_MAX, min: HERO_MIN, nav_shown: NAV_H, swap, bg_prev, bg_swapped, want_top, want_text: self.want_text.take(), ..Default::default() };
             // Dev: `--scroll <px>` abre a página já rolada (capturas de tela).
             let args: Vec<String> = std::env::args().collect();
             if let Some(y) = args.iter().position(|a| a == "--scroll").and_then(|i| args.get(i + 1)).and_then(|v| v.parse::<f32>().ok()) {
@@ -248,6 +253,11 @@ impl PageState {
     pub fn open_top(&mut self) {
         self.scroll_y = 0.0;
         self.want_top = true;
+    }
+
+    /// Abre a ficha neste texto: o leitor o escolhe e a página rola até ele.
+    pub fn open_text(&mut self, source: crate::archive::Source, title: String) {
+        self.want_text = Some((source, title, None));
     }
 
     fn scroll_to(&mut self, y: f32, now: f64) {
@@ -445,6 +455,8 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
     if ui.input(|i| i.smooth_scroll_delta().y != 0.0) {
         page.anim = None;
     }
+    // Vale também no quadro em que ela acaba: o último passo ainda é do pulo, não da pessoa.
+    let gliding = page.anim.is_some();
     let mut scroll = egui::ScrollArea::vertical().id_salt(("resonator", id)).auto_shrink([false, false]);
     if let Some((from, to, t0)) = page.anim {
         let k = if reduced { 1.0 } else { ((now - t0) / 0.45).clamp(0.0, 1.0) as f32 };
@@ -460,7 +472,6 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
     let mut tops = vec![];
     let out = scroll.show(ui, |ui| {
         let origin = ui.min_rect().top();
-        page.skill_tops.clear();
         // O cabeçalho deixa ver a cena, então o conteúdo acaba onde ele começa em vez de passar por baixo.
         let below = area.top() + (hero_max - (area.top() - origin)).clamp(hero_min, hero_max) + page.nav_shown;
         ui.set_clip_rect(ui.clip_rect().intersect(Rect::everything_below(below)));
@@ -475,11 +486,22 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
                 });
                 return;
             };
+            let key = crate::motion::key_of([
+                ui.available_width().to_bits() as u64,
+                ui.ctx().pixels_per_point().to_bits() as u64,
+                std::sync::Arc::as_ptr(&lib) as usize as u64,
+                d as *const ResonatorDetail as usize as u64,
+            ]);
+            let mut lazy = lazy::Lazy::begin(ui, egui::Id::unique(("ficha_secs", id)), key);
             for (k, s) in Sec::ALL.into_iter().enumerate() {
                 tops.push((s, ui.cursor().top() - origin));
                 // Na abertura, a segunda seção à vista chega um pouco depois da primeira.
                 let after = if now - page.opened < 0.6 { k as f32 * 0.09 } else { 0.0 };
-                stage::arrive(ui, k, after, 30.0, |ui| match s {
+                // Um pulo até um termo precisa das habilidades montadas para saber onde ele está. Um texto
+                // pedido pelo Arquivo precisa da página inteira: quem o abre é a última seção, e o lugar
+                // dela depende da altura das outras.
+                let force = page.want_text.is_some() || (s == Sec::Skills && page.seek.is_some());
+                lazy.show(ui, k, force, |ui| stage::arrive(ui, k, after, 30.0, |ui| match s {
                     Sec::Overview => overview(ui, cx.store, &lib, r, d),
                     Sec::Weapons => weapons_sec(ui, cx, &lib, r, d),
                     Sec::Stats => stats(ui, cx.store, page, d, tint),
@@ -487,8 +509,9 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
                     Sec::Skills => skills(ui, cx.store, page, d, tint, origin, now),
                     Sec::Chain => chain(ui, cx.store, page, d, tint),
                     Sec::Profile => profile(ui, cx.store, page, d, origin, now),
-                });
+                }));
             }
+            lazy.end(ui.ctx());
         });
     });
     page.scroll_y = out.state.clamped_offset().y;
@@ -511,7 +534,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
     page.nav_prev_y = page.scroll_y;
     let past_hero = page.scroll_y >= hero_max - hero_min + NAV_H;
     let near_top = ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| area.x_range().contains(p.x) && p.y >= hero.top() && p.y <= hero.bottom() + NAV_H);
-    if page.anim.is_some() || !past_hero || near_top {
+    if gliding || page.anim.is_some() || !past_hero || near_top {
         page.nav_hidden = false;
         page.nav_acc = 0.0;
     } else if dy != 0.0 {
@@ -1547,6 +1570,7 @@ pub(super) fn growth_chart(ui: &mut egui::Ui, stat: &Stat, level: &mut u32, max_
 
 #[allow(clippy::too_many_arguments)]
 fn skills(ui: &mut egui::Ui, store: &Store, page: &mut PageState, d: &ResonatorDetail, tint: Color32, origin: f32, now: f64) {
+    page.skill_tops.clear();
     head(ui, "Habilidades");
     if d.skills.is_empty() {
         return unavailable(ui, "habilidades");
@@ -1991,6 +2015,29 @@ fn story_reader(ui: &mut egui::Ui, page_state: &mut PageState, d: &ResonatorDeta
     });
     let mut pick: Option<usize> = None;
     let mut filter_changed = false;
+    if let Some((source, title, since)) = &mut page_state.want_text {
+        if since.is_none() {
+            (sel, query) = find_text(&all, *source, title).unwrap_or((sel, String::new()));
+            ui.ctx().data_mut(|m| {
+                m.insert_temp(sid, sel);
+                m.insert_temp(qid, query.clone());
+            });
+            filter_changed = true;
+        }
+        // As seções de cima ainda se medem nos primeiros quadros: o alvo é corrigido até a página parar.
+        let since = *since.get_or_insert(now);
+        page_state.want_top = false;
+        if page_state.max_scroll > 0.0 {
+            let to = reader_top - page_state.header() - S3;
+            if page_state.anim.is_none_or(|a| (a.1 - to.clamp(0.0, page_state.max_scroll)).abs() > 1.0) {
+                page_state.scroll_to(to, now);
+            }
+        }
+        if now - since > 0.8 {
+            page_state.want_text = None;
+        }
+        ui.ctx().request_repaint();
+    }
 
     let toc_row = |ui: &mut egui::Ui, k: usize, sel: usize, pick: &mut Option<usize>| {
         let on = k == sel;
@@ -3546,6 +3593,15 @@ fn reader_entries(d: &ResonatorDetail) -> Vec<ReaderEntry<'_>> {
         });
     }
     out
+}
+
+/// Onde um texto está no leitor, e o filtro que o deixa sozinho entre as falas.
+fn find_text(all: &[ReaderEntry], source: crate::archive::Source, title: &str) -> Option<(usize, String)> {
+    use crate::archive::Source;
+    all.iter().enumerate().find_map(|(k, e)| match e {
+        ReaderEntry::Voices { entries, .. } => (source == Source::Line && entries.iter().any(|t| t.title == title)).then(|| (k, title.to_owned())),
+        ReaderEntry::Single { section, entry, .. } => (*section == source.title() && entry.title == title).then(|| (k, String::new())),
+    })
 }
 
 fn filter_voices<'a>(entries: &[&'a tethys_sync::model::TextEntry], query: &str) -> Vec<&'a tethys_sync::model::TextEntry> {

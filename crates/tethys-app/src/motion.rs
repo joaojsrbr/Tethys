@@ -67,6 +67,71 @@ pub fn ambient(ctx: &egui::Context, ms: u64) {
     ctx.request_repaint_after(std::time::Duration::from_millis(ms));
 }
 
+/// Quanto tempo (s) sem mexer antes de a cena passar a meio passo.
+const CALM_AFTER: f64 = 3.0;
+
+/// [`ambient`] de uma cena grande que se move devagar: 60 quadros por segundo com a pessoa mexendo e 30
+/// depois de [`CALM_AFTER`]. Cada quadro refaz a tela inteira, e a cena era o maior gasto do app parado.
+pub fn breathe(ctx: &egui::Context) {
+    ambient(ctx, pace(resting(ctx)));
+}
+
+fn pace(rest: f64) -> u64 {
+    if rest < CALM_AFTER {
+        16
+    } else {
+        33
+    }
+}
+
+/// Quantas vezes [`beacon`] pulsa antes de ficar aceso, e quanto dura cada pulso (s).
+const BLINKS: f64 = 3.0;
+const BLINK: f64 = 1.3;
+
+/// O brilho (0 a 1) de uma marca que chama atenção: pulsa três vezes quando aparece e fica acesa.
+/// Quem olhou já viu, e um ponto pulsando para sempre refaz a tela inteira para sempre.
+pub fn beacon(ctx: &egui::Context, id: Id) -> f32 {
+    if theme::reduced(ctx) {
+        return 1.0;
+    }
+    let (now, pass) = (ctx.input(|i| i.time), ctx.cumulative_pass_nr());
+    let t0 = ctx.data_mut(|d| {
+        let (t0, last) = d.get_temp_mut_or(id.with("beacon"), (now, pass));
+        // Sumiu e voltou: chama de novo.
+        if pass > *last + 1 {
+            *t0 = now;
+        }
+        *last = pass;
+        *t0
+    });
+    let k = (now - t0) / BLINK;
+    if k >= BLINKS {
+        return 1.0;
+    }
+    ambient(ctx, 33);
+    (0.5 + 0.5 * (k * std::f64::consts::TAU).cos()) as f32
+}
+
+const LAST_INPUT: &str = "motion_last_input";
+
+/// Anota se a pessoa mexeu em algo neste quadro (mouse, toque, tecla, rolagem).
+fn listen(ctx: &egui::Context) {
+    let (now, input) = ctx.input(|i| (i.time, !i.events.is_empty() || i.pointer.is_moving()));
+    let id = Id::unique(LAST_INPUT);
+    ctx.data_mut(|d| {
+        let last = d.get_temp_mut_or(id, now);
+        if input {
+            *last = now;
+        }
+    });
+}
+
+/// Há quantos segundos ninguém mexe no app.
+pub fn resting(ctx: &egui::Context) -> f64 {
+    let now = ctx.input(|i| i.time);
+    now - ctx.data(|d| d.get_temp::<f64>(Id::unique(LAST_INPUT))).unwrap_or(now)
+}
+
 // ---------------------------------------------------------------------------
 // Foco de teclado
 // ---------------------------------------------------------------------------
@@ -143,6 +208,7 @@ pub fn end_frame(ctx: &egui::Context) {
 
 /// Chamado uma vez por quadro: Tab liga o modo teclado; mexer ou clicar o mouse desliga.
 pub fn track_input(ctx: &egui::Context) {
+    listen(ctx);
     // O foco foi parar num item fora da área visível no quadro anterior: pede à rolagem dele que
     // o traga (o mesmo pedido que um leitor de tela faria).
     let want = ctx.data_mut(|d| {
@@ -441,6 +507,51 @@ pub fn dock_icon(ctx: &egui::Context, uri: &str, home: Rect, radius: f32) -> f32
 mod tests {
     use super::*;
     use egui::{CursorIcon, Event, RawInput, Sense, pos2, vec2};
+
+    #[test]
+    fn a_cena_sossega_sem_ninguem_mexer_e_acorda_na_hora() {
+        let ctx = egui::Context::default();
+        let at = |time: f64, events: Vec<Event>| {
+            let input = RawInput { time: Some(time), events, ..Default::default() };
+            let mut ms = 0;
+            let mut out = ctx.run_ui(input, |ui| {
+                track_input(ui.ctx());
+                ms = pace(resting(ui.ctx()));
+            });
+            out.textures_delta.clear();
+            ms
+        };
+        assert_eq!(at(10.0, vec![]), 16, "acabou de abrir");
+        assert_eq!(at(12.0, vec![]), 16);
+        assert_eq!(at(14.0, vec![]), 33, "parado");
+        assert_eq!(at(20.0, vec![Event::PointerMoved(pos2(5.0, 5.0))]), 16, "mexeu");
+        assert_eq!(at(21.0, vec![Event::Text("a".into())]), 16, "digitou");
+        assert_eq!(at(25.0, vec![]), 33);
+    }
+
+    #[test]
+    fn a_marca_pulsa_tres_vezes_e_para() {
+        let ctx = egui::Context::default();
+        let at = |time: f64, show: bool| {
+            let mut v = 0.0;
+            let mut out = ctx.run_ui(RawInput { time: Some(time), ..Default::default() }, |ui| {
+                if show {
+                    v = beacon(ui.ctx(), Id::unique("x"));
+                }
+            });
+            out.textures_delta.clear();
+            v
+        };
+        assert_eq!(at(10.0, true), 1.0, "começa acesa");
+        assert!(at(10.0 + BLINK / 2.0, true) < 0.01);
+        assert_eq!(at(10.0 + BLINK * BLINKS, true), 1.0);
+        assert_eq!(at(10.0 + BLINK * (BLINKS + 0.5), true), 1.0, "parou");
+        // Sumiu por um tempo e voltou: chama de novo.
+        at(30.0, false);
+        at(31.0, false);
+        at(32.0, true);
+        assert!(at(32.0 + BLINK / 2.0, true) < 0.01);
+    }
 
     /// O cursor com o mouse em `at`: um hero de 400×200 com um botão no canto, numa tela de 1000×800.
     fn cursor_at(at: egui::Pos2) -> CursorIcon {

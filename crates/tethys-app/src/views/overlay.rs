@@ -13,7 +13,7 @@
 //! - A aba Histórico, com as lutas gravadas, é [`super::runs`]; a da rotação alvo, [`super::target`].
 
 use super::*;
-use crate::app::Ctx;
+use crate::app::{Ctx, Section};
 use crate::roster::{self, Roster};
 use egui::{pos2, vec2, Align, Align2, CornerRadius, FontId, Layout, Pos2};
 use std::path::{Path, PathBuf};
@@ -521,7 +521,7 @@ fn stage(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut OverlayState, dir: &Path, siz
         ctx.request_repaint();
     }
     if !still && ui.is_rect_visible(rect) {
-        crate::motion::ambient(&ctx, 16);
+        crate::motion::breathe(&ctx);
     }
     p.rect_stroke(rect, R_PANEL, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
     if to_set != c {
