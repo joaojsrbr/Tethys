@@ -23,7 +23,8 @@ egui = "0.38"
 # aberta só quando um desses caracteres aparece (na web quem desenha é o navegador).
 eframe = { version = "0.38", default-features = false, features = ["persistence", "glow", "accesskit", "clipboard", "default_fonts", "links", "system_fonts"] }
 # Imagens: carregador próprio (`src/assets.rs`) lendo do tethys.db; `image` decodifica e reduz.
-image.workspace = true
+# `jpeg`: a imagem que a pessoa traz de fora (o cartão do bot, na Oficina).
+image = { workspace = true, features = ["jpeg"] }
 rusqlite.workspace = true
 # GIF da Vitrine: o formato do arquivo e a compressão. A paleta e o que muda de um quadro para o outro são
 # nossos (`src/gif.rs`).
