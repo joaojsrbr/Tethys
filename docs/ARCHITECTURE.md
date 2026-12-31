@@ -54,6 +54,7 @@ A única exceção são quatro emblemas de facção (`crates/tethys-app/assets/e
   - **Gravação:** cada resposta vai comprimida (gzip), só a última de cada caminho. O arquivo antigo sem compressão é apagado.
   - **Índice:** durante o sync, `Recorder` anota que pedido trouxe cada conteúdo. Com o que a `raw_sink` gravou, sai o `raw/index.json` (pedido → arquivo).
   - **Reconstrução sem rede:** quando o esquema do `tethys.db` muda, `migrate` refaz só as tabelas da biblioteca e mantém `asset`/`blob`. O próximo sync vê o banco sem biblioteca, com imagens e com índice, e chama `rebuild_offline`: refaz tudo com `Replay` (as respostas guardadas) e as imagens do banco, sem internet. Se faltar algo, segue o sync normal.
+- `pack.rs` (web): tira as imagens do banco para um pacote à parte, e escreve a biblioteca pronta que a página publica.
 - `db.rs`, manutenção: depois de cada sync, `compact()` junta o WAL ao arquivo (`wal_checkpoint(TRUNCATE)`) e roda `VACUUM` se mais de 15% do arquivo ficou vazio (imagens que saíram). Ao abrir para leitura, o WAL da sessão anterior também é juntado.
 - `account.rs`: **`conta.db`, o banco da conta**. Guarda só o que é seu e não volta de fonte nenhuma: o histórico de convocações (`convene_*`) e as suas preferências (`user_kv`, chave → JSON). O `tethys.db` virou só cache (dá para apagar e sincronizar de novo).
   - Na primeira abertura, o histórico de instalações antigas é copiado do `tethys.db`. Só depois de conferir as contagens ele é apagado de lá.

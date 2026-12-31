@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tethys_sync::model::{Library, Manifest, ResonatorDetail, WeaponDetail};
 
 // ---------------------------------------------------------------------------
@@ -195,6 +195,9 @@ pub struct Store {
     calls: RefCell<Option<Arc<Calls>>>,
 }
 
+/// Assets pedidos com [`Store::gather`], por caminho. `None` enquanto não chegam.
+pub type Shelf = Arc<Mutex<Option<HashMap<String, Vec<u8>>>>>;
+
 /// Resonator → quem o leva na equipe.
 pub type Calls = HashMap<u32, Vec<Call>>;
 
@@ -366,10 +369,43 @@ impl Store {
     }
 
     /// Bytes originais de um asset, lidos na hora (para quem precisa do desenho e não da textura,
-    /// como as figuras das constelações). `None` se o banco não tem o asset.
+    /// como as figuras das constelações). `None` se o banco não tem o asset. Na web, só os emblemas das
+    /// regiões ficam no banco: para o resto, [`Store::gather`].
     pub fn asset_bytes(&self, rel: &str) -> Option<Vec<u8>> {
         let a = self.assets.get(rel)?;
         tethys_sync::db::read_blob(self.db.as_ref()?, &a.sha256).ok().flatten()
+    }
+
+    /// Bytes originais de vários assets, que podem demorar: na web, vêm do pacote de imagens. Os que
+    /// faltarem ficam de fora.
+    pub fn gather(&self, ctx: &egui::Context, rels: Vec<String>) -> Shelf {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = ctx;
+            let got = rels.into_iter().filter_map(|rel| self.asset_bytes(&rel).map(|b| (rel, b))).collect();
+            Shelf::new(Mutex::new(Some(got)))
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let out = Shelf::default();
+            let slot = |rel: &str| tethys_sync::pack::find(self.db.as_ref()?, &self.assets.get(rel)?.sha256).ok().flatten();
+            let (mut here, mut away) = (HashMap::new(), vec![]);
+            for rel in rels {
+                match (slot(&rel), self.asset_bytes(&rel)) {
+                    (Some(s), _) => away.push((rel, s)),
+                    (None, Some(b)) => drop(here.insert(rel, b)),
+                    (None, None) => {}
+                }
+            }
+            let (put, ctx) = (out.clone(), ctx.clone());
+            wasm_bindgen_futures::spawn_local(async move {
+                let got = futures_util::future::join_all(away.into_iter().map(|(rel, s)| async move { Some((rel, crate::web::pack::bytes(&s).await.ok()?)) })).await;
+                here.extend(got.into_iter().flatten());
+                *put.lock().unwrap() = Some(here);
+                ctx.request_repaint();
+            });
+            out
+        }
     }
 
     /// Ficha lida do banco uma vez e guardada por id.

@@ -24,6 +24,7 @@ pub mod kuro_guides;
 pub mod model;
 pub mod nanoka;
 pub mod overlay;
+pub mod pack;
 pub mod raw;
 pub mod run;
 pub mod source;

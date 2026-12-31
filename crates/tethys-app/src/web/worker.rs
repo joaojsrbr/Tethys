@@ -140,8 +140,7 @@ async fn assets_and_finish(
     futures_util::future::join_all(lanes).await;
     let on_event = |e: SyncEvent| sync_ctl::apply(status, e);
     let summary = tethys_sync::finish(&mut conn, langs, c, downloads.into_inner(), started, &on_event)?;
-    drop(conn);
-    crate::web::persist_now(&tethys_sync::db::db_path(dir)).await;
+    crate::web::pack::settle(dir, &mut conn).await;
     Ok(summary)
 }
 

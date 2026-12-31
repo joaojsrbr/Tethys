@@ -3,9 +3,11 @@
 //! - Os bancos (`tethys.db`, `conta.db`) rodam no `memvfs` do SQLite, com o mesmo código do
 //!   desktop. Ao abrir a página, a última cópia guardada no armazenamento privado do navegador
 //!   (OPFS) volta para a memória; depois de gravar, a cópia é atualizada ([`persist`]).
+//! - As imagens ficam no OPFS e são lidas de lá, uma a uma ([`pack`]).
 //! - A rede do sync e da importação roda no Web Worker `tethys-worker` ([`worker`]); a página
 //!   baixa as imagens com `fetch` e grava tudo.
 
+pub mod pack;
 pub mod worker;
 
 use std::cell::RefCell;
@@ -21,7 +23,7 @@ extern "C" {
     #[wasm_bindgen(catch)]
     async fn read_piece(file: &web_sys::Blob, from: f64, n: f64) -> Result<JsValue, JsValue>;
     fn release(bytes: &js_sys::Uint8Array);
-    fn to_blob(bytes: &[u8]) -> web_sys::Blob;
+    pub fn to_blob(bytes: &[u8]) -> web_sys::Blob;
     #[wasm_bindgen(catch)]
     async fn opfs_save(name: &str, parts: js_sys::Array) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(catch)]
@@ -31,7 +33,10 @@ extern "C" {
     fn download_bytes(name: &str, bytes: &[u8]);
     #[wasm_bindgen(catch)]
     async fn scene_load(base: &str, max_side: u32) -> Result<JsValue, JsValue>;
-    async fn fetch_library(url: &str, name: &str) -> JsValue;
+    #[wasm_bindgen(catch)]
+    async fn opfs_remove(name: &str) -> Result<JsValue, JsValue>;
+    fn reload_once() -> bool;
+    async fn fetch_file(url: &str, name: &str, what: &str) -> JsValue;
     fn page_ready();
     fn page_error(msg: &str);
 }
@@ -87,29 +92,33 @@ pub async fn save_copy(name: &str, bytes: &[u8]) -> anyhow::Result<()> {
     opfs_save(name, js_sys::Array::of1(&to_blob(bytes))).await.map(|_| ()).map_err(js_err)
 }
 
-/// Traz de volta para a memória os bancos guardados.
-async fn restore() {
+/// Traz de volta para a memória os bancos guardados. `false` = a página vai recarregar, não abra o app.
+async fn restore() -> bool {
     let v = opfs_files().await.unwrap_or_else(|_| js_sys::Array::new().into());
     for pair in js_sys::Array::from(&v).iter() {
         let pair = js_sys::Array::from(&pair);
         let Some(name) = pair.get(0).as_string() else { continue };
+        if tethys_sync::pack::made_at(&name).is_some() {
+            pack::attach(name, pair.get(1).unchecked_into());
+            continue;
+        }
         let path = name.replace('~', "/");
         if let Err(e) = load(&path, pair.get(1).unchecked_into()).await {
-            web_sys_log(&format!("TETHYS: não deu para abrir {path}: {e:#}"));
+            log(&format!("TETHYS: não deu para abrir {path}: {e:#}"));
         }
     }
     // Primeira abertura (ou dados do site limpos): a biblioteca pronta da página no lugar do sync
     // inteiro. Sem ela, o app abre vazio e sincroniza como antes.
-    let lib = tethys_sync::db::db_path(&tethys_sync::default_data_dir()).to_string_lossy().to_string();
+    let dir = tethys_sync::default_data_dir();
+    let lib = tethys_sync::db::db_path(&dir).to_string_lossy().to_string();
     if !tethys_sync::web::contains(&lib) {
-        let v = fetch_library(LIBRARY_URL, &opfs_name(&lib)).await;
-        if v.is_null() || v.is_undefined() {
-            return;
-        }
-        if let Err(e) = load(&lib, v.unchecked_into()).await {
-            web_sys_log(&format!("TETHYS: biblioteca pronta inválida: {e:#}"));
+        let v = fetch_file(LIBRARY_URL, &opfs_name(&lib), "Baixando a biblioteca").await;
+        let Ok(file) = v.dyn_into::<web_sys::Blob>() else { return true };
+        if let Err(e) = load(&lib, file).await {
+            log(&format!("TETHYS: biblioteca pronta inválida: {e:#}"));
         }
     }
+    pack::ready(&dir).await
 }
 
 /// Lê um banco guardado para a memória, um pedaço de cada vez.
@@ -125,28 +134,27 @@ async fn load(path: &str, file: web_sys::Blob) -> anyhow::Result<()> {
 }
 
 /// Biblioteca pronta publicada junto com a página (veja `web.yml`).
-const LIBRARY_URL: &str = "./library/tethys.db.gz";
+const LIBRARY_URL: &str = "./library/dados.db.gz";
 
-fn web_sys_log(msg: &str) {
+fn log(msg: &str) {
     web_sys::console::warn_1(&JsValue::from_str(msg));
 }
 
-/// Guarda já a cópia do banco em `path` no armazenamento do navegador.
+/// Guarda já a cópia do banco em `path` no armazenamento do navegador. Falha vai para o console.
 pub async fn persist_now(path: &Path) {
+    if let Err(e) = store(path).await {
+        log(&format!("TETHYS: não deu para guardar {}: {e:#}", path.display()));
+    }
+}
+
+async fn store(path: &Path) -> anyhow::Result<()> {
     let name = path.to_string_lossy().to_string();
     let parts = js_sys::Array::new();
-    let copied = tethys_sync::web::export_to(&name, |piece| {
+    tethys_sync::web::export_to(&name, |piece| {
         parts.push(&to_blob(piece));
         Ok(())
-    });
-    match copied {
-        Ok(()) => {
-            if let Err(e) = opfs_save(&opfs_name(&name), parts).await {
-                web_sys_log(&format!("TETHYS: não deu para guardar {name}: {:#}", js_err(e)));
-            }
-        }
-        Err(e) => web_sys_log(&format!("TETHYS: {e:#}")),
-    }
+    })?;
+    opfs_save(&opfs_name(&name), parts).await.map(|_| ()).map_err(js_err)
 }
 
 thread_local! {
@@ -199,7 +207,9 @@ impl eframe::App for WebApp {
 
 pub fn start() {
     wasm_bindgen_futures::spawn_local(async {
-        restore().await;
+        if !restore().await {
+            return;
+        }
         let canvas = web_sys::window()
             .and_then(|w| w.document())
             .and_then(|d| d.get_element_by_id("tethys"))
