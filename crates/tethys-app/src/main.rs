@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod account_io;
+#[cfg(not(target_arch = "wasm32"))]
+mod agent;
 mod app;
 mod archive;
 mod assets;

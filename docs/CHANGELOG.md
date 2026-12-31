@@ -6,6 +6,15 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ## [Não lançado]
 
+### Adicionado
+- **Configurações, provedores de IA (Windows):** escolha quem vai responder pela futura agente do app: Anthropic, OpenAI, Gemini, OpenRouter, Ollama ou outro serviço compatível. A lista de modelos vem do provedor, e "Testar" faz uma pergunta que só dá para responder lendo um dado do app. A aba da agente ainda não existe.
+- **A chave fica no cofre do Windows:** não vai para arquivo nem para a conta exportada, e só é enviada ao endereço do provedor dela.
+- **Limite de gasto por mês**, por provedor. Quando acaba, o pedido não sai.
+- **Tamanho da interface em Configurações**, além do Ctrl + e Ctrl −.
+
+### Mudado
+- **Configurações em cinco seções:** agente, aparência, dados do jogo, conta e pasta, atualizações. Exportar e importar a conta e trocar a pasta saíram de Fontes de dados e vieram para cá.
+
 ## [0.7.0 · 2026-12-31] — Arquivo, ecos por imagem e cenas nítidas
 
 ### Adicionado

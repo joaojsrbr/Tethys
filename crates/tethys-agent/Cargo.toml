@@ -1,0 +1,17 @@
+[package]
+name = "tethys-agent"
+description = "TETHYS — conversa com os provedores de IA: modelos, turnos com ferramentas, chave no cofre e uso do mês."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+# A biblioteca oficial, em beta: versão fixa, e só `anthropic.rs` a conhece.
+anthropic = { version = "=0.5.0", default-features = false, features = ["rustls"] }
+# A mesma que a biblioteca da Anthropic já traz (o resto do app usa a 0.12, que só tem pedido inteiro aqui).
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "gzip", "json"] }
+tokio = { version = "1", default-features = false, features = ["rt", "time", "sync", "macros", "net"] }
+# Gerenciador de Credenciais do Windows.
+keyring = "4"

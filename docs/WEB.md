@@ -42,7 +42,7 @@ página (tethys.wasm)                         Web Worker (tethys-worker.wasm)
   - O `web.yml` roda o sync do desktop (CLI) no build, e publica dois arquivos (`--web-library`): `library/dados.db.gz` (~3 MB) e o pacote de imagens (~61 MB).
   - Ao abrir, se o navegador ainda não tem biblioteca, `web::restore` baixa os dois direto para o OPFS (o banco é descomprimido no caminho) e abre de lá. Sem OPFS, ele fica num Blob até fechar a página. O progresso aparece na tela de abertura.
   - Sem o arquivo (build local, ou o passo falhou), o app abre vazio e sincroniza como antes. Depois da primeira abertura, "Sincronizar" atualiza direto das fontes.
-- **Conta:** em Fontes de dados → Sua conta, "Exportar conta…" baixa o `conta.db` (`tethys-conta.db`) e "Importar conta…" troca a conta atual pela do arquivo. Antes de trocar, a atual fica guardada no OPFS como `data~app~conta.db.bak`. O mesmo arquivo serve no desktop, e vice-versa.
+- **Conta:** em Configurações → Conta e pasta, "Exportar conta…" baixa o `conta.db` (`tethys-conta.db`) e "Importar conta…" troca a conta atual pela do arquivo. Antes de trocar, a atual fica guardada no OPFS como `data~app~conta.db.bak`. O mesmo arquivo serve no desktop, e vice-versa.
 - **Imagens:** sem threads, a decodificação roda na própria página, até ~8 ms por quadro (`assets::pump`).
 - **Cenas da ficha e do Convene:** a página baixa a cena na primeira vez que alguém abre a pessoa, direto da fonte, e guarda as 14 últimas no cache do navegador (`tethys-cenas`). O navegador decodifica a imagem fora da thread da página.
 
@@ -55,6 +55,7 @@ página (tethys.wasm)                         Web Worker (tethys-worker.wasm)
 | Convocações | acha o log do jogo sozinho, ou URL colada, ou caminho do log | a pessoa escolhe o `Client.log` no seletor do navegador (só o fim do arquivo é lido, na página), ou cola a URL |
 | Equipes recomendadas (guias da Kuro) | direto do servidor | de uma cópia publicada com a página (veja abaixo) |
 | Cópia do `conta.db` antes de importar | `backups/` (as últimas 10) | só a última, no OPFS (`conta.db.bak`) |
+| Agente e provedores de IA | em Configurações | não tem: o navegador não oferece um cofre para a chave |
 | Primeira abertura | sync inteiro | biblioteca pronta publicada com a página |
 
 ## Rodar localmente

@@ -501,7 +501,7 @@ fn readout_block(ui: &mut egui::Ui, sync: &SyncStatus, mode: ScreenMode, err_msg
             let hint = if cfg!(target_arch = "wasm32") {
                 "Verifique a conexão de rede e tente novamente."
             } else {
-                "Verifique a conexão de rede ou altere a pasta em Fontes de dados."
+                "Verifique a conexão de rede ou troque a pasta em Configurações."
             };
             let w = ui.available_width();
             let resp = egui::Frame::new()
@@ -846,7 +846,7 @@ fn panel_footer(ui: &mut egui::Ui, sync: &SyncStatus, data_dir: &std::path::Path
             }
         }
         let sources_btn = pill(ui, &with_icon(theme::icon::DATABASE, "Fontes de dados"), Btn::Ghost, true);
-        if action_tip(sources_btn, "Escolher fontes complementares ou trocar a pasta", None).clicked() {
+        if action_tip(sources_btn, "Escolher as fontes complementares", None).clicked() {
             actions.push(Action::Go(View::Sources));
         }
         #[cfg(not(target_arch = "wasm32"))]
