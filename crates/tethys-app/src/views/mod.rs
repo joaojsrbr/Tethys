@@ -24,7 +24,7 @@ pub mod teams;
 pub mod ui;
 
 pub use self::ui::{
-    badge, choice, dashed_circle, dashed_rect, empty_filtered, empty_page, empty_sync, icon_btn, link, list_around, list_order, list_tools, named, page_header, page_steps, paint_switch, pill, pill_small, search_field, section_title, segmented, sort_menu, switch,
+    badge, choice, dashed_circle, dashed_rect, drop_veil, drop_zone, empty_filtered, empty_page, empty_sync, icon_btn, link, list_around, list_order, list_tools, named, page_header, page_steps, paint_switch, pill, pill_small, search_field, section_title, segmented, sort_menu, switch,
     two_cols, undo_offer, undo_take, with_icon, Btn, Choice, ListKeys,
 };
 

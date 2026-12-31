@@ -32,7 +32,9 @@ const LINE_TOUCH: f32 = 36.0;
 const ART: f32 = 92.0;
 
 pub fn show(ui: &mut egui::Ui, cx: &Ctx, st: &mut CalcState, w: &mut Work) {
-    head(ui, cx, w);
+    if head(ui, cx, w) {
+        st.import.open(w.now);
+    }
     ui.add_space(S3);
     let full = ui.available_width();
     if full < 560.0 {
@@ -49,11 +51,12 @@ pub fn show(ui: &mut egui::Ui, cx: &Ctx, st: &mut CalcState, w: &mut Work) {
     }
 }
 
-/// Título, custo e as sonatas, com o que cada uma liga.
-fn head(ui: &mut egui::Ui, cx: &Ctx, w: &mut Work) {
+/// Título, custo e as sonatas, com o que cada uma liga. `true` se a pessoa quer importar os ecos.
+fn head(ui: &mut egui::Ui, cx: &Ctx, w: &mut Work) -> bool {
     let (lib, report, who) = (w.lib, w.report.clone(), w.who());
     let max = w.es.map_or(12, |e| e.total_cost);
-    let Some(p) = w.me() else { return };
+    let Some(p) = w.me() else { return false };
+    let mut import = false;
     let cost = draft::total_cost(lib, &p.d);
     let picks = model::picks(lib, w.es, &p.d);
     let forms = p.guide().map_or(0, |g| g.echoes.len());
@@ -81,6 +84,15 @@ fn head(ui: &mut egui::Ui, cx: &Ctx, w: &mut Work) {
             let body = so.effects.iter().map(|e| format!("{}{}", e.pieces.map_or(String::new(), |k| format!("**{k} peças{}** ", if k <= n { "" } else { " (falta)" })), unfilled_params(&e.text).0)).collect::<Vec<_>>().join("\n");
             rich_tip(resp, Some(&plural(n, "peça", "peças")), loc(&so.name), &body, None);
         }
+        import = action_tip(link(ui, &with_icon(theme::icon::IMAGE, "Importar imagem")), "Lê os cinco ecos do cartão que o bot da Kuro faz no Discord (/create)", None).clicked();
+        let some = w.me().is_some_and(|p| draft::has_echoes(&p.d));
+        if some && action_tip(link(ui, &with_icon(theme::icon::X, "Limpar")), "Tira os cinco ecos desta build. A arma e os níveis ficam.", None).clicked() {
+            let es = w.es;
+            if let Some(p) = w.me_mut() {
+                draft::clear(lib, es, &mut p.d);
+                undo_offer(ui.ctx(), "calc", "Ecos tirados", ());
+            }
+        }
         if bare && link(ui, "Preencher os vazios com medianos").clicked() {
             meter::fill(w);
         }
@@ -95,6 +107,7 @@ fn head(ui: &mut egui::Ui, cx: &Ctx, w: &mut Work) {
             }
         }
     });
+    import
 }
 
 fn worth_of(w: &Work, i: usize) -> EchoWorth {

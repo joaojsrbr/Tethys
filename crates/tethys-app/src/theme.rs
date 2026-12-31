@@ -322,13 +322,16 @@ pub fn glow(_painter: &egui::Painter, _center: egui::Pos2, _radius: egui::Vec2, 
     // shadcn: sem brilhos. Mantido como no-op para os pontos de chamada antigos.
 }
 
+/// A letra do app, também para quem escreve fora da tela.
+pub const INTER: &[u8] = include_bytes!("../assets/fonts/Inter-Regular.ttf");
+
 /// Fontes do Google Fonts embutidas (OFL, ver `assets/fonts/README.md`); símbolos vêm do Windows como reserva.
 fn install_fonts(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();
     let mut add = |name: &str, bytes: &'static [u8]| {
         fonts.font_data.insert(name.into(), Arc::new(FontData::from_static(bytes)));
     };
-    add("inter", include_bytes!("../assets/fonts/Inter-Regular.ttf"));
+    add("inter", INTER);
     add("inter-semibold", include_bytes!("../assets/fonts/Inter-SemiBold.ttf"));
     add("jetbrains", include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf"));
     add("newsreader", include_bytes!("../assets/fonts/Newsreader-Regular.ttf"));
