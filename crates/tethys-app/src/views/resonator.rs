@@ -176,6 +176,8 @@ pub struct PageState {
     swap: Option<Swap>,
     /// Pedido de "voltar ao topo" (clique no item atual em Recentes).
     want_top: bool,
+    /// Texto pedido por uma fala do Arquivo, e quando ele foi aberto no leitor.
+    want_text: Option<(crate::archive::Source, String, Option<f64>)>,
     /// Topo de cada habilidade (coordenada do conteúdo) e pulso de borda após navegar.
     skill_tops: Vec<f32>,
     flash: Option<(usize, f64)>,
@@ -232,7 +234,7 @@ impl PageState {
             let bg_swapped = bg_prev.is_some();
             // A primeira ficha da sessão abre no alto (o egui lembraria a rolagem da última vez).
             let want_top = self.want_top || self.id == 0;
-            *self = PageState { id, hero: HERO_MAX, min: HERO_MIN, nav_shown: NAV_H, swap, bg_prev, bg_swapped, want_top, ..Default::default() };
+            *self = PageState { id, hero: HERO_MAX, min: HERO_MIN, nav_shown: NAV_H, swap, bg_prev, bg_swapped, want_top, want_text: self.want_text.take(), ..Default::default() };
             // Dev: `--scroll <px>` abre a página já rolada (capturas de tela).
             let args: Vec<String> = std::env::args().collect();
             if let Some(y) = args.iter().position(|a| a == "--scroll").and_then(|i| args.get(i + 1)).and_then(|v| v.parse::<f32>().ok()) {
@@ -248,6 +250,11 @@ impl PageState {
     pub fn open_top(&mut self) {
         self.scroll_y = 0.0;
         self.want_top = true;
+    }
+
+    /// Abre a ficha neste texto: o leitor o escolhe e a página rola até ele.
+    pub fn open_text(&mut self, source: crate::archive::Source, title: String) {
+        self.want_text = Some((source, title, None));
     }
 
     fn scroll_to(&mut self, y: f32, now: f64) {
@@ -1991,6 +1998,29 @@ fn story_reader(ui: &mut egui::Ui, page_state: &mut PageState, d: &ResonatorDeta
     });
     let mut pick: Option<usize> = None;
     let mut filter_changed = false;
+    if let Some((source, title, since)) = &mut page_state.want_text {
+        if since.is_none() {
+            (sel, query) = find_text(&all, *source, title).unwrap_or((sel, String::new()));
+            ui.ctx().data_mut(|m| {
+                m.insert_temp(sid, sel);
+                m.insert_temp(qid, query.clone());
+            });
+            filter_changed = true;
+        }
+        // As seções de cima ainda se medem nos primeiros quadros: o alvo é corrigido até a página parar.
+        let since = *since.get_or_insert(now);
+        page_state.want_top = false;
+        if page_state.max_scroll > 0.0 {
+            let to = reader_top - page_state.header() - S3;
+            if page_state.anim.is_none_or(|a| (a.1 - to.clamp(0.0, page_state.max_scroll)).abs() > 1.0) {
+                page_state.scroll_to(to, now);
+            }
+        }
+        if now - since > 0.8 {
+            page_state.want_text = None;
+        }
+        ui.ctx().request_repaint();
+    }
 
     let toc_row = |ui: &mut egui::Ui, k: usize, sel: usize, pick: &mut Option<usize>| {
         let on = k == sel;
@@ -3546,6 +3576,15 @@ fn reader_entries(d: &ResonatorDetail) -> Vec<ReaderEntry<'_>> {
         });
     }
     out
+}
+
+/// Onde um texto está no leitor, e o filtro que o deixa sozinho entre as falas.
+fn find_text(all: &[ReaderEntry], source: crate::archive::Source, title: &str) -> Option<(usize, String)> {
+    use crate::archive::Source;
+    all.iter().enumerate().find_map(|(k, e)| match e {
+        ReaderEntry::Voices { entries, .. } => (source == Source::Line && entries.iter().any(|t| t.title == title)).then(|| (k, title.to_owned())),
+        ReaderEntry::Single { section, entry, .. } => (*section == source.title() && entry.title == title).then(|| (k, String::new())),
+    })
 }
 
 fn filter_voices<'a>(entries: &[&'a tethys_sync::model::TextEntry], query: &str) -> Vec<&'a tethys_sync::model::TextEntry> {
