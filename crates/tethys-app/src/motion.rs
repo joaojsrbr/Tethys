@@ -67,6 +67,43 @@ pub fn ambient(ctx: &egui::Context, ms: u64) {
     ctx.request_repaint_after(std::time::Duration::from_millis(ms));
 }
 
+/// Quanto tempo (s) sem mexer antes de a cena passar a meio passo.
+const CALM_AFTER: f64 = 3.0;
+
+/// [`ambient`] de uma cena grande que se move devagar: 60 quadros por segundo com a pessoa mexendo e 30
+/// depois de [`CALM_AFTER`]. Cada quadro refaz a tela inteira, e a cena era o maior gasto do app parado.
+pub fn breathe(ctx: &egui::Context) {
+    ambient(ctx, pace(resting(ctx)));
+}
+
+fn pace(rest: f64) -> u64 {
+    if rest < CALM_AFTER {
+        16
+    } else {
+        33
+    }
+}
+
+const LAST_INPUT: &str = "motion_last_input";
+
+/// Anota se a pessoa mexeu em algo neste quadro (mouse, toque, tecla, rolagem).
+fn listen(ctx: &egui::Context) {
+    let (now, input) = ctx.input(|i| (i.time, !i.events.is_empty() || i.pointer.is_moving()));
+    let id = Id::unique(LAST_INPUT);
+    ctx.data_mut(|d| {
+        let last = d.get_temp_mut_or(id, now);
+        if input {
+            *last = now;
+        }
+    });
+}
+
+/// Há quantos segundos ninguém mexe no app.
+pub fn resting(ctx: &egui::Context) -> f64 {
+    let now = ctx.input(|i| i.time);
+    now - ctx.data(|d| d.get_temp::<f64>(Id::unique(LAST_INPUT))).unwrap_or(now)
+}
+
 // ---------------------------------------------------------------------------
 // Foco de teclado
 // ---------------------------------------------------------------------------
@@ -143,6 +180,7 @@ pub fn end_frame(ctx: &egui::Context) {
 
 /// Chamado uma vez por quadro: Tab liga o modo teclado; mexer ou clicar o mouse desliga.
 pub fn track_input(ctx: &egui::Context) {
+    listen(ctx);
     // O foco foi parar num item fora da área visível no quadro anterior: pede à rolagem dele que
     // o traga (o mesmo pedido que um leitor de tela faria).
     let want = ctx.data_mut(|d| {
@@ -441,6 +479,27 @@ pub fn dock_icon(ctx: &egui::Context, uri: &str, home: Rect, radius: f32) -> f32
 mod tests {
     use super::*;
     use egui::{CursorIcon, Event, RawInput, Sense, pos2, vec2};
+
+    #[test]
+    fn a_cena_sossega_sem_ninguem_mexer_e_acorda_na_hora() {
+        let ctx = egui::Context::default();
+        let at = |time: f64, events: Vec<Event>| {
+            let input = RawInput { time: Some(time), events, ..Default::default() };
+            let mut ms = 0;
+            let mut out = ctx.run_ui(input, |ui| {
+                track_input(ui.ctx());
+                ms = pace(resting(ui.ctx()));
+            });
+            out.textures_delta.clear();
+            ms
+        };
+        assert_eq!(at(10.0, vec![]), 16, "acabou de abrir");
+        assert_eq!(at(12.0, vec![]), 16);
+        assert_eq!(at(14.0, vec![]), 33, "parado");
+        assert_eq!(at(20.0, vec![Event::PointerMoved(pos2(5.0, 5.0))]), 16, "mexeu");
+        assert_eq!(at(21.0, vec![Event::Text("a".into())]), 16, "digitou");
+        assert_eq!(at(25.0, vec![]), 33);
+    }
 
     /// O cursor com o mouse em `at`: um hero de 400×200 com um botão no canto, numa tela de 1000×800.
     fn cursor_at(at: egui::Pos2) -> CursorIcon {

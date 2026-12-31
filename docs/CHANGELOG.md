@@ -6,6 +6,9 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ## [Não lançado]
 
+### Mudado
+- **Menos gasto com o app parado:** na ficha e na Oficina, a cena animada anda a 30 quadros por segundo quando ninguém mexe, e volta a 60 no primeiro movimento.
+
 ## [0.6.1 · 2026-12-27] — Sincronização do Céu e pasta de dados
 
 ### Mudado

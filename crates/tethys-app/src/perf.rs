@@ -132,20 +132,15 @@ pub fn trim_when_away(ctx: &egui::Context) {
         done: bool,
     }
     let key = Id::unique("perf_trim");
-    let (focused, minimized, input) = ctx.input(|i| (i.viewport().focused.unwrap_or(true), i.viewport().minimized.unwrap_or(false), !i.events.is_empty() || i.pointer.is_moving()));
+    let (focused, minimized) = ctx.input(|i| (i.viewport().focused.unwrap_or(true), i.viewport().minimized.unwrap_or(false)));
     let now = ctx.input(|i| i.time);
     let mut a: Away = ctx.data(|d| d.get_temp(key)).unwrap_or_default();
     // Em foco, parado: o mesmo, depois de `IDLE_TRIM` sem mexer (a tela segue viva; só volta para a
     // RAM o que ela usa de verdade).
-    let last_input = {
-        let k = Id::unique("perf_last_input");
-        let t = if input { now } else { ctx.data(|d| d.get_temp::<f64>(k)).unwrap_or(now) };
-        ctx.data_mut(|d| d.insert_temp(k, t));
-        t
-    };
-    if focused && !minimized && now - last_input < IDLE_TRIM {
+    let rest = crate::motion::resting(ctx);
+    if focused && !minimized && rest < IDLE_TRIM {
         a = Away::default();
-        ctx.request_repaint_after(std::time::Duration::from_secs_f64(IDLE_TRIM - (now - last_input) + 0.05));
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(IDLE_TRIM - rest + 0.05));
     } else if focused && !minimized {
         if !a.done {
             crate::assets::trim(ctx);
