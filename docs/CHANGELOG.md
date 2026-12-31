@@ -6,7 +6,18 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ## [Não lançado]
 
+### Adicionado
+- **Oficina, importar ecos do Discord:** a imagem que o bot da Kuro faz com `/create` vira os cinco ecos da build, com sonata, atributo principal, nível e sorteios. Se quiser, vêm também a arma e os níveis. Escolha o arquivo, solte na janela ou cole com Ctrl+V. Você confere antes de trocar, e o que não ficou claro na imagem aparece marcado. O cartão precisa estar em inglês, e a imagem não sai do aparelho.
+- **Oficina, limpar os ecos:** um botão tira os cinco ecos da build e deixa a arma e os níveis. Dá para desfazer.
+- **Arquivo, a história do jogo pela voz de quem a conta:** escolha uma pessoa, um lugar, um grupo ou um termo e ouça o que cada Resonator diz dele. A cena animada de quem fala ocupa a tela inteira, e a próxima voz abre em círculo de onde você clicou.
+- **Nomes que levam a outros assuntos:** clique num nome sublinhado dentro da fala. Quando os dois falam um do outro, um botão mostra a resposta. "Fala de…" abre o texto inteiro na ficha.
+- **Régua por versão ou por lugar:** mostra quem fala do assunto e quando chegou ao jogo. As setas ← e → passam as vozes, e / abre a busca. A busca geral também acha os assuntos.
+
 ### Mudado
+- **O Arquivo entra no lugar de Facções, Regiões, Linha do tempo e Glossário**, que estavam no menu como "em breve".
+- **Web, menos memória ao abrir:** a página lê a biblioteca em pedaços, em vez de copiá-la inteira várias vezes.
+- **Web, imagens fora da memória:** elas ficam no armazenamento do navegador, e só as da tela aberta são lidas. Quem já usa a página é convertido ao abrir, sem baixar de novo.
+- **Vitrine, destaque no dano de 1 rotação:** é o número grande do cartão, como na Oficina. O de 4 rotações fica menor, ao lado. No Trio, o dano de cada pessoa também passa a ser o de uma rotação.
 - **Menos gasto com o app parado:** na ficha, na Oficina e na Galáxia, a animação anda a 30 quadros por segundo quando ninguém mexe, e volta a 60 no primeiro movimento.
 - **Ficha mais leve:** só as seções que aparecem na tela são montadas, então ela abre com menos tranco e rola mais solta, principalmente na web.
 - **Convocações e Céu, avisos que param:** a marca de novidade, o próximo tiro e a etiqueta "novo" pulsam três vezes e ficam acesos, em vez de pulsar para sempre.

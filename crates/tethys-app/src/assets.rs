@@ -657,7 +657,7 @@ pub fn light(ctx: &Context, bytes: &'static [u8], side: u32) -> Light {
     });
     #[cfg(target_arch = "wasm32")]
     wasm_bindgen_futures::spawn_local(async move {
-        match web::decode(bytes.to_vec(), Some((side, None))).await {
+        match web::decode(&crate::web::to_blob(bytes), Some((side, None))).await {
             Ok((w, h, rgba)) => put(w, h, &rgba),
             // O navegador não abriu: aqui mesmo, com um engasgo.
             Err(_) => {
@@ -681,11 +681,9 @@ mod web {
         e.as_string().unwrap_or_else(|| format!("{e:?}"))
     }
 
-    /// Bytes da imagem → RGBA não pré-multiplicado, já reduzido a `size` (largura e, sem altura,
+    /// Arquivo da imagem → RGBA não pré-multiplicado, já reduzido a `size` (largura e, sem altura,
     /// a proporcional).
-    pub(super) async fn decode(bytes: Vec<u8>, size: Option<(u32, Option<u32>)>) -> Result<(u32, u32, Vec<u8>), String> {
-        let arr = js_sys::Uint8Array::from(bytes.as_slice());
-        let blob = web_sys::Blob::new_with_u8_array_sequence(&js_sys::Array::of1(&arr)).map_err(err)?;
+    pub(super) async fn decode(image: &web_sys::Blob, size: Option<(u32, Option<u32>)>) -> Result<(u32, u32, Vec<u8>), String> {
         let opts = web_sys::ImageBitmapOptions::new();
         opts.set_premultiply_alpha(web_sys::PremultiplyAlpha::None);
         opts.set_color_space_conversion(web_sys::ColorSpaceConversion::None);
@@ -697,7 +695,7 @@ mod web {
             opts.set_resize_quality(web_sys::ResizeQuality::High);
         }
         let window = web_sys::window().ok_or("sem window")?;
-        let promise = window.create_image_bitmap_with_blob_and_image_bitmap_options(&blob, &opts).map_err(err)?;
+        let promise = window.create_image_bitmap_with_blob_and_image_bitmap_options(image, &opts).map_err(err)?;
         let bmp: web_sys::ImageBitmap = JsFuture::from(promise).await.map_err(err)?.dyn_into().map_err(err)?;
         let (w, h) = (bmp.width(), bmp.height());
         let canvas = web_sys::OffscreenCanvas::new(w, h).map_err(err)?;
@@ -726,7 +724,8 @@ mod web {
         Rect::from_min_max(pos2(x0 as f32 / w as f32, y0 as f32 / h as f32), pos2(x1 as f32 / w as f32, y1 as f32 / h as f32))
     }
 
-    /// Um pedido da fila: lê os bytes já (rápido) e decodifica no navegador em segundo plano.
+    /// Um pedido da fila: aponta para a imagem, no pacote ou no banco, e o navegador lê e decodifica em
+    /// segundo plano.
     /// Se o navegador falhar, cai na decodificação em Rust, como antes.
     pub(super) fn start(s: &Arc<Shared>, conn: &mut Option<(u64, rusqlite::Connection)>, uri: String) {
         let amb = uri.strip_prefix(AMB_JOB).map(str::to_owned);
@@ -744,10 +743,12 @@ mod web {
                 return process(s, conn, uri);
             }
         }
-        let bytes = match open_conn(s, conn).and_then(|c| tethys_sync::db::read_blob(c, &sha).map_err(|e| format!("{e:#}"))?.ok_or_else(|| "asset fora do banco".to_string())) {
-            Ok(b) => b,
-            Err(_) => return process(s, conn, uri),
+        let slot = open_conn(s, conn).ok().and_then(|c| tethys_sync::pack::find(c, &sha).ok().flatten());
+        let image = match &slot {
+            Some(slot) => crate::web::pack::slice(slot),
+            None => open_conn(s, conn).ok().and_then(|c| tethys_sync::db::read_blob(c, &sha).ok().flatten()).map(|b| crate::web::to_blob(&b)),
         };
+        let Some(image) = image else { return process(s, conn, uri) };
         let size = match &amb {
             // O ambiente só precisa de uma miniatura (o navegador já reduz).
             Some(_) => Some((AMB_W * 2, None)),
@@ -760,7 +761,7 @@ mod web {
         WEB_INFLIGHT.with(|n| n.set(n.get() + 1));
         let s = s.clone();
         wasm_bindgen_futures::spawn_local(async move {
-            let out = decode(bytes, size).await;
+            let out = decode(&image, size).await;
             WEB_INFLIGHT.with(|n| n.set(n.get().saturating_sub(1)));
             match (out, amb) {
                 (Ok((w, h, rgba)), None) => {
@@ -780,7 +781,14 @@ mod web {
                     s.ctx.request_repaint();
                 }
                 // O navegador não abriu: o caminho antigo (síncrono) ainda resolve.
-                (Err(_), _) => WEB_CONN.with(|c| process(&s, &mut c.borrow_mut(), uri)),
+                (Err(_), _) => {
+                    if let Some(slot) = &slot {
+                        if let Ok(b) = crate::web::pack::bytes(slot).await {
+                            let _ = keep_original(&s, &sha, &b);
+                        }
+                    }
+                    WEB_CONN.with(|c| process(&s, &mut c.borrow_mut(), uri))
+                }
             }
         });
     }
@@ -860,7 +868,12 @@ fn original(s: &Shared, conn: &mut Option<(u64, rusqlite::Connection)>, sha: &st
     }
     let c = open_conn(s, conn)?;
     let bytes = tethys_sync::db::read_blob(c, sha).map_err(|e| format!("{e:#}"))?.ok_or("asset fora do banco")?;
-    let mut img = image::load_from_memory(&bytes).map_err(|e| e.to_string())?.to_rgba8();
+    keep_original(s, sha, &bytes)
+}
+
+/// Decodifica o original e o deixa à mão para outros tamanhos.
+fn keep_original(s: &Shared, sha: &str, bytes: &[u8]) -> Result<Arc<image::RgbaImage>, String> {
+    let mut img = image::load_from_memory(bytes).map_err(|e| e.to_string())?.to_rgba8();
     for px in img.pixels_mut() {
         let a = px[3] as u16;
         for c in 0..3 {

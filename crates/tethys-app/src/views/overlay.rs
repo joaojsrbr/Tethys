@@ -13,7 +13,7 @@
 //! - A aba Histórico, com as lutas gravadas, é [`super::runs`]; a da rotação alvo, [`super::target`].
 
 use super::*;
-use crate::app::Ctx;
+use crate::app::{Ctx, Section};
 use crate::roster::{self, Roster};
 use egui::{pos2, vec2, Align, Align2, CornerRadius, FontId, Layout, Pos2};
 use std::path::{Path, PathBuf};

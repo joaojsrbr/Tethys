@@ -154,6 +154,11 @@ pub fn living(id: u32) -> Option<Living> {
     }
 }
 
+/// A cena de `id` abre logo: já foi baixada nesta máquina (na web, já está na memória).
+pub fn near(id: u32) -> bool {
+    role(id).is_some_and(load::near)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Living {
     pub id: u32,
@@ -287,6 +292,14 @@ pub fn pose(p: &Painter, take: Take, alpha: f32) -> f32 {
     let alpha = alpha * presence(p.ctx(), take.role.id);
     p.add(draw::shape(Take { alpha, ..take }));
     alpha
+}
+
+/// `take` vai para a placa sem aparecer: na primeira vez em que for mostrada, ela já está inteira.
+pub fn warm(p: &Painter, take: Take) {
+    if !take.loaded.on_gpu() {
+        p.ctx().request_repaint();
+        p.add(draw::shape(Take { alpha: 0.0, ..take }));
+    }
 }
 
 #[cfg(test)]

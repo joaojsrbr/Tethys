@@ -10,16 +10,25 @@ página (tethys.wasm)                         Web Worker (tethys-worker.wasm)
 ├─ SQLite em memória (memvfs):               │  e a API de convocações
 │  data/app/tethys.db, data/app/conta.db     └─ devolve o resultado em JSON
 ├─ baixa as imagens com fetch (8 por vez)
-└─ guarda uma cópia dos bancos no armazenamento privado do navegador (OPFS)
+└─ armazenamento privado do navegador (OPFS):
+   uma cópia dos bancos e os pacotes de imagens
 ```
 
 - **Bancos:** o `rusqlite` compila para o navegador (via `sqlite-wasm-rs`). `tethys.db` e `conta.db` usam o mesmo código do desktop, só que em memória.
   - Ao abrir a página, a cópia guardada no OPFS volta para a memória (`web::restore`).
   - Depois de um sync, ou de uma preferência alterada, a cópia é atualizada (`web::persist`, cerca de 1 s depois da última mudança).
+  - O banco entra e sai em pedaços de 4 MB (`import_from`, `export_to`), e cada pedaço é solto na hora. Copiar o banco inteiro dobrava a memória da página, e a do WebAssembly nunca encolhe.
   - O navegador é pedido para não apagar esses dados (`navigator.storage.persist`).
+- **Imagens fora da memória:** quatro quintos do `tethys.db` são imagens, então na web elas saem dele (`tethys_sync::pack`). Um pacote (`imagens-<ms>.pack`) guarda os bytes em sequência no OPFS, e a tabela `packed` diz onde está cada uma. O navegador lê e decodifica só a que a tela pede.
+  - Cada sync põe as imagens novas num pacote novo. Um pacote nunca muda, e o que ninguém usa mais é apagado na abertura seguinte, depois de uma hora.
+  - Os emblemas das regiões continuam no banco: o Céu os lê na hora de se arrumar.
+  - Quem tem o banco de antes, com as imagens dentro, é convertido ao abrir. A página recarrega uma vez, porque só assim o navegador recebe a memória de volta.
+  - Pacote perdido: a página tenta baixá-lo de novo com a biblioteca; se não houver, as imagens aparecem como faltando e o próximo sync as baixa.
+  - Sem OPFS, a biblioteca vale até fechar a página, e as imagens que um sync baixar ficam no banco em memória.
 - **Sync:** dividido em fases em `tethys-sync`:
   - `collect` (fontes) roda no Worker;
-  - `plan_assets`, `Downloads` (imagens) e `finish` (gravação) rodam na página.
+  - `plan_assets`, `Downloads` (imagens) e `finish` (gravação) rodam na página;
+  - ao terminar, o Worker é encerrado, e a memória dele volta. O próximo sync cria outro.
 - **Rodadas com cache no Worker:** as fontes são código síncrono, e o navegador não deixa esperar vários pedidos ao mesmo tempo nesse estilo. Então o Worker roda a coleta em rodadas:
   1. O `CacheHttp` responde o que já tem e anota o que falta.
   2. O que faltou é baixado em paralelo (12 por vez).
@@ -30,8 +39,8 @@ página (tethys.wasm)                         Web Worker (tethys-worker.wasm)
   - Ela é refeita a cada push e toda segunda-feira (agendamento do workflow).
   - Sem a cópia (ex.: `trunk serve` sem rodar o script), o sync segue sem equipes, e o buraco negro do Céu só guarda as estrelas jogadas nele.
 - **Biblioteca pronta:** a primeira abertura num navegador não espera o sync inteiro (~4 min).
-  - O `web.yml` roda o sync do desktop (CLI) no build, compacta o `tethys.db` (VACUUM, sem WAL) e publica `library/tethys.db.gz` (~63 MB).
-  - Ao abrir, se o navegador ainda não tem biblioteca, `web::restore` baixa esse arquivo, descomprime (`DecompressionStream`), guarda no OPFS e abre. O progresso aparece na tela de abertura.
+  - O `web.yml` roda o sync do desktop (CLI) no build, e publica dois arquivos (`--web-library`): `library/dados.db.gz` (~3 MB) e o pacote de imagens (~61 MB).
+  - Ao abrir, se o navegador ainda não tem biblioteca, `web::restore` baixa os dois direto para o OPFS (o banco é descomprimido no caminho) e abre de lá. Sem OPFS, ele fica num Blob até fechar a página. O progresso aparece na tela de abertura.
   - Sem o arquivo (build local, ou o passo falhou), o app abre vazio e sincroniza como antes. Depois da primeira abertura, "Sincronizar" atualiza direto das fontes.
 - **Conta:** em Fontes de dados → Sua conta, "Exportar conta…" baixa o `conta.db` (`tethys-conta.db`) e "Importar conta…" troca a conta atual pela do arquivo. Antes de trocar, a atual fica guardada no OPFS como `data~app~conta.db.bak`. O mesmo arquivo serve no desktop, e vice-versa.
 - **Imagens:** sem threads, a decodificação roda na própria página, até ~8 ms por quadro (`assets::pump`).
@@ -65,7 +74,7 @@ Isso abre em `http://127.0.0.1:8080`. Para só gerar os arquivos: `trunk build -
 
 Para ter as equipes localmente, depois do build (na raiz do repositório): `node scripts/web-guides.js target/web/guides`. O `trunk build` apaga a pasta, então rode de novo a cada build.
 
-Para testar a biblioteca pronta localmente, ponha um `tethys.db` sem WAL comprimido com gzip em `target/web/library/tethys.db.gz`, e abra a página num perfil sem dados do site.
+Para testar a biblioteca pronta localmente, rode `cargo run --release -p tethys-cli -- --web-library target/web/library`, comprima o `dados.db` que sai (`gzip -6 target/web/library/dados.db`), e abra a página num perfil sem dados do site.
 
 ## Publicar
 

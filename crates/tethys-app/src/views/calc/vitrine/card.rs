@@ -139,7 +139,7 @@ struct Sizes {
     end: f32,
     /// Linha do nome: folga em cima, letra, espaço e ícone.
     sub: [f32; 4],
-    /// Dano: letra, folga, total, uma rotação, espaço, "do máximo" e a porcentagem dele.
+    /// Dano: letra, folga, uma rotação, todas elas, espaço, "do máximo" e a porcentagem dele.
     dmg: [f32; 7],
     /// Parte de cada uma: folga, altura, retrato e letra.
     part: [f32; 4],
@@ -477,7 +477,7 @@ pub fn paint(pen: &Pen, card: &Card, who: usize, p: &Plan, at: &[Option<(Spot, f
             }
             if let Some((pen, _)) = put(Part) {
                 let n = pen.figure(0.0, 48.4, 0.0, &percent(face.share), bold(56.0, STAR).track(-0.03), 0.76, false);
-                pen.text(n + 12.0, 48.4, 0.0, &format!("do dano, {}", super::super::bits::dmg(face.credit)), sans(21.0, BODY));
+                pen.text(n + 12.0, 48.4, 0.0, &format!("do dano, {}", super::super::bits::dmg(card.per_round(face.credit))), sans(21.0, BODY));
             }
             if let Some((pen, w)) = put(Arm) {
                 arm(&pen, face, w);
@@ -595,8 +595,8 @@ fn name(pen: &Pen, who: &Face, p: &Plan) {
 
 fn damage(pen: &Pen, card: &Card, who: &Face, p: &Plan, w: f32) {
     let s = sizes(p.f);
-    let [fs, gap, big, one, sp, note, pct] = s.dmg;
-    let head = if card.rounds > 1 { format!("Dano do time em {} rotações, e em 1", card.rounds) } else { "Dano do time em 1 rotação".into() };
+    let [fs, gap, big, all, sp, note, pct] = s.dmg;
+    let head = if card.rounds > 1 { format!("Dano do time em 1 rotação, e em {}", card.rounds) } else { "Dano do time em 1 rotação".into() };
     pen.line(0.0, fs * GOLD / 2.0, 0.0, &head, sans(fs, BODY));
     let y = fs * GOLD + gap;
     let mut room = w;
@@ -611,8 +611,8 @@ fn damage(pen: &Pen, card: &Card, who: &Face, p: &Plan, w: f32) {
         room -= (n + tail).max(l2) + sp;
     }
     let base = y + big * 0.864;
-    let (a, b) = (super::super::bits::full(card.total), super::super::bits::full(card.total / card.rounds.max(1) as f64));
-    let (i, j) = (bold(big, STAR).track(-0.03), bold(one, Color32::from_rgb(0xD4, 0xD4, 0xD8)).track(-0.03));
+    let (a, b) = (super::super::bits::full(card.per_round(card.total)), super::super::bits::full(card.total));
+    let (i, j) = (bold(big, STAR).track(-0.03), bold(all, Color32::from_rgb(0xD4, 0xD4, 0xD8)).track(-0.03));
     let two = card.rounds > 1;
     let need = pen.width(&a, i) + if two { sp + pen.width(&b, j) } else { 0.0 };
     // Número comprido encolhe em vez de bater no vizinho.
@@ -974,12 +974,12 @@ fn mains(pen: &Pen, who: &Face, w: f32) {
 }
 
 fn total(pen: &Pen, card: &Card, w: f32, share: bool) {
-    let mut x = pen.line(0.0, 31.0, 0.0, &super::super::bits::full(card.total), bold(62.0, STAR).track(-0.03)) + 22.0;
+    let mut x = pen.line(0.0, 31.0, 0.0, &super::super::bits::full(card.per_round(card.total)), bold(62.0, STAR).track(-0.03)) + 22.0;
     let i = sans(21.0, BODY);
-    let mut tw = pen.line(x, 31.0 - if card.rounds > 1 { 12.6 } else { 0.0 }, 0.0, &if card.rounds > 1 { format!("de dano em {} rotações", card.rounds) } else { "de dano em 1 rotação".into() }, i);
+    let mut tw = pen.line(x, 31.0 - if card.rounds > 1 { 12.6 } else { 0.0 }, 0.0, "de dano em 1 rotação", i);
     if card.rounds > 1 {
-        let n = pen.line(x, 43.6, 0.0, &super::super::bits::full(card.total / card.rounds as f64), bold(21.0, STAR));
-        tw = tw.max(n + pen.line(x + n, 43.6, 0.0, " em 1", i));
+        let n = pen.line(x, 43.6, 0.0, &super::super::bits::full(card.total), bold(21.0, STAR));
+        tw = tw.max(n + pen.line(x + n, 43.6, 0.0, &format!(" em {}", card.rounds), i));
     }
     x += tw + 22.0;
     if !share {

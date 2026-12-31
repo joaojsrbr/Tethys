@@ -2,6 +2,7 @@
 
 mod account_io;
 mod app;
+mod archive;
 mod assets;
 #[cfg(not(target_arch = "wasm32"))]
 mod assoc;
@@ -13,6 +14,7 @@ mod gpu;
 mod motion;
 mod offscreen;
 mod perf;
+mod regions;
 mod roster;
 mod scene;
 mod shutter;

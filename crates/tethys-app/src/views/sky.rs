@@ -81,7 +81,7 @@ use synergy::*;
 
 /// Quem está numa constelação pela wiki: (nome em inglês, constelação, tipo).
 pub fn from_wiki() -> &'static [(&'static str, &'static str, &'static str)] {
-    PINNED
+    crate::regions::PINNED
 }
 
 /// Cor da sinergia (arranjo e ligações de "aparecem juntos").

@@ -54,6 +54,7 @@ A única exceção são quatro emblemas de facção (`crates/tethys-app/assets/e
   - **Gravação:** cada resposta vai comprimida (gzip), só a última de cada caminho. O arquivo antigo sem compressão é apagado.
   - **Índice:** durante o sync, `Recorder` anota que pedido trouxe cada conteúdo. Com o que a `raw_sink` gravou, sai o `raw/index.json` (pedido → arquivo).
   - **Reconstrução sem rede:** quando o esquema do `tethys.db` muda, `migrate` refaz só as tabelas da biblioteca e mantém `asset`/`blob`. O próximo sync vê o banco sem biblioteca, com imagens e com índice, e chama `rebuild_offline`: refaz tudo com `Replay` (as respostas guardadas) e as imagens do banco, sem internet. Se faltar algo, segue o sync normal.
+- `pack.rs` (web): tira as imagens do banco para um pacote à parte, e escreve a biblioteca pronta que a página publica.
 - `db.rs`, manutenção: depois de cada sync, `compact()` junta o WAL ao arquivo (`wal_checkpoint(TRUNCATE)`) e roda `VACUUM` se mais de 15% do arquivo ficou vazio (imagens que saíram). Ao abrir para leitura, o WAL da sessão anterior também é juntado.
 - `account.rs`: **`conta.db`, o banco da conta**. Guarda só o que é seu e não volta de fonte nenhuma: o histórico de convocações (`convene_*`) e as suas preferências (`user_kv`, chave → JSON). O `tethys.db` virou só cache (dá para apagar e sincronizar de novo).
   - Na primeira abertura, o histórico de instalações antigas é copiado do `tethys.db`. Só depois de conferir as contagens ele é apagado de lá.
@@ -83,6 +84,9 @@ A única exceção são quatro emblemas de facção (`crates/tethys-app/assets/e
     - `canvas.rs` é o passe do quadro (câmera, projeção, camadas, estrelas, cliques).
     - `synergy.rs` tem o grafo, as constelações e as figuras, com os testes.
     - Os outros: `relations.rs`, `draw.rs`, `hud.rs`, `inspector.rs`, `footer.rs`, `summon.rs` (abrir e voltar da ficha), `ambience.rs`, mais os instrumentos que já existiam.
+- `archive.rs`: o índice do **Arquivo**, montado aos poucos a partir das fichas (`Builder::step`): quem fala, os assuntos e as vozes de cada um. `marks` acha os nomes dentro de um texto e `search` responde à busca.
+- `regions.rs`: a região e a casa de cada pessoa. O Céu e o Arquivo usam a mesma regra.
+- `views/archive.rs`: a tela do **Arquivo** (`#arquivo/<assunto>`). `archive/stage.rs` pinta a cena de quem fala na tela inteira e a troca em círculo; só baixa uma cena depois de 0,4 s parada na mesma pessoa. `archive/ruler.rs` é a régua por versão ou por lugar.
 - **Versão web** ([WEB.md](WEB.md)):
   - `tethys-sync/http.rs`: o trait `Http` e o paralelismo que vira sequência no navegador.
   - `tethys-sync/web.rs`: os bancos no `memvfs`.
@@ -99,6 +103,7 @@ A única exceção são quatro emblemas de facção (`crates/tethys-app/assets/e
 - `views/echoes.rs`: Echoes e Sonatas (filtro por Sonata com efeitos de 2/5 peças, elemento, classe, busca; página do Echo) e Inimigos (elemento, classe, busca, descrição).
 - `views/calc.rs` e `views/calc/`: **Oficina**, a tela única de time, build e dano. Quem chega de outra tela (ficha, arma, Echo, guia, Céu, `#build/<nome>`) cai nela já com a pessoa aberta.
   - Sem interface: `draft.rs` (a build editável; o ponto de partida é a do guia escolhido), `model.rs` (a ponte para o `tethys-calc`; refaz a conta só quando algo muda) e `check.rs` (testes `--ignored` que põem a conta ao lado da planilha; `DADOS` aponta outra pasta de dados).
+  - Importar os ecos da imagem do bot da Kuro (`/create`): `scan.rs` é o leitor, sem tela, e `import.rs` é a folha com a prévia. O cartão tem disposição fixa, então cada pedaço é comparado só com o que pode estar ali: a arte com os ícones do banco, o nome do atributo escrito com a Inter, e o número com os valores que o jogo sorteia. Sem servidor e sem OCR; o que não passa da margem fica vazio e marcado. Se o bot mudar o desenho do cartão, as posições ficam no começo do `scan.rs`.
   - Na tela: `team.rs` (as três lâminas do time, com modo e ordem: em cima quem fecha a rotação), `meter.rs` (dano em 1 rotação e em 4, e a régua dos ecos), `measured.rs` (os times medidos pela comunidade e o dano pela planilha), `echoes.rs` (os cinco ecos e o editor), `moves.rs` (golpes e a conta aberta), `buffs.rs` (bônus), `rotation.rs` (a volta e a sequência), `stats.rs` (atributos) e `pick.rs` (escolher pessoa, arma ou eco, com o ganho de cada um).
 - `views/crew.rs`: o time principal fora da Oficina: o bloco do menu, o botão "Pôr no time" dos cards e da ficha, e o retrato que vai até a vaga. A Oficina publica o time e o dano em `calc/glance.rs`; aqui só se lê e se pede mudança.
 - `views/teams.rs`: os times guardados e quem combina com quem, que vem só dos guias da Kuro (`TeamRec`). Não tem tela própria: a Oficina e o Céu usam.

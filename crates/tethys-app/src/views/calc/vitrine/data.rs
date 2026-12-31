@@ -21,6 +21,13 @@ pub struct Card {
     pub rounds: u32,
 }
 
+impl Card {
+    /// A parte de uma rotação em `x`, que soma todas: o número em destaque, como na Oficina.
+    pub fn per_round(&self, x: f64) -> f64 {
+        x / self.rounds.max(1) as f64
+    }
+}
+
 /// Uma pessoa do time.
 #[derive(Clone, PartialEq, Default)]
 pub struct Face {
