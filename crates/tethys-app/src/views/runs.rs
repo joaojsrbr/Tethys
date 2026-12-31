@@ -390,12 +390,7 @@ impl RunsState {
 pub fn drops(ui: &egui::Ui, st: &mut RunsState, dir: &Path) -> bool {
     let ctx = ui.ctx();
     if ctx.input(|i| !i.raw.hovered_files.is_empty()) {
-        let r = ui.max_rect().shrink(S3);
-        let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("lutas_soltar")));
-        p.rect_filled(r, R_PANEL, with_alpha(BASE, 0.88));
-        dashed_rect(&p, r.shrink(1.0), Stroke::new(1.5, with_alpha(STAR, 0.7)));
-        p.text(r.center() - vec2(0.0, 12.0), Align2::CENTER_CENTER, "Solte para importar", FontId::new(FS_READOUT, theme::strong()), STAR);
-        p.text(r.center() + vec2(0.0, 14.0), Align2::CENTER_CENTER, format!("Arquivos .{EXT}, um ou vários"), FontId::proportional(FS_CONTROL), MUTED);
+        drop_veil(ui, "Solte para importar", &format!("Arquivos .{EXT}, um ou vários"));
     }
     let paths: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
     if paths.is_empty() {
@@ -468,28 +463,6 @@ fn said(ui: &mut egui::Ui, st: &mut RunsState, act: &mut Option<Act>) {
         st.said = None;
         st.undo = None;
     }
-}
-
-/// Área tracejada que recebe arquivos: soltar vale na tela toda, clicar abre o seletor.
-fn drop_zone(ui: &mut egui::Ui, size: Vec2, title: &str, sub: &str) -> Response {
-    let (r, resp) = ui.allocate_exact_size(size, Sense::click());
-    let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
-    let p = ui.painter();
-    p.rect_filled(r, R_PANEL, with_alpha(STAR, 0.02 + 0.03 * hov));
-    dashed_rect(p, r.shrink(1.0), Stroke::new(1.0, mix(LINE_STRONG, with_alpha(STAR, 0.7), hov)));
-    let t = p.layout_no_wrap(title.to_owned(), FontId::new(if size.y > 120.0 { FS_PANEL_TITLE } else { FS_CONTROL }, theme::strong()), STAR);
-    let mut job = egui::text::LayoutJob::simple(sub.to_owned(), FontId::proportional(FS_LABEL), MUTED, (size.x - 2.0 * S4).min(460.0));
-    job.halign = Align::Center;
-    let s = p.layout_job(job);
-    let y = r.center().y - (t.size().y + S1 + s.size().y) / 2.0;
-    let below = y + t.size().y + S1;
-    p.galley(pos2(r.center().x - t.size().x / 2.0, y), t, STAR);
-    p.galley(pos2(r.center().x, below), s, MUTED);
-    crate::motion::focus_ring(ui, &resp, r, R_PANEL);
-    if resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    resp
 }
 
 fn list(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut RunsState, lib: &Library, h: f32, act: &mut Option<Act>) {
