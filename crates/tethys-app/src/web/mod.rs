@@ -17,9 +17,13 @@ use wasm_bindgen::JsCast;
 #[wasm_bindgen(module = "/src/web/glue.js")]
 extern "C" {
     #[wasm_bindgen(catch)]
-    async fn opfs_load_all() -> Result<JsValue, JsValue>;
+    async fn opfs_files() -> Result<JsValue, JsValue>;
     #[wasm_bindgen(catch)]
-    async fn opfs_save(name: &str, bytes: &[u8]) -> Result<JsValue, JsValue>;
+    async fn read_piece(file: &web_sys::Blob, from: f64, n: f64) -> Result<JsValue, JsValue>;
+    fn release(bytes: &js_sys::Uint8Array);
+    fn to_blob(bytes: &[u8]) -> web_sys::Blob;
+    #[wasm_bindgen(catch)]
+    async fn opfs_save(name: &str, parts: js_sys::Array) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(catch)]
     async fn fetch_bytes(url: &str) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(catch)]
@@ -27,7 +31,7 @@ extern "C" {
     fn download_bytes(name: &str, bytes: &[u8]);
     #[wasm_bindgen(catch)]
     async fn scene_load(base: &str, max_side: u32) -> Result<JsValue, JsValue>;
-    async fn fetch_library(url: &str) -> JsValue;
+    async fn fetch_library(url: &str, name: &str) -> JsValue;
     fn page_ready();
     fn page_error(msg: &str);
 }
@@ -41,10 +45,17 @@ fn js_err(e: JsValue) -> anyhow::Error {
     anyhow::anyhow!("{}", e.as_string().or_else(|| e.dyn_ref::<js_sys::Error>().map(|e| String::from(e.message()))).unwrap_or_else(|| format!("{e:?}")))
 }
 
+/// Traz para o app os bytes que o JavaScript entregou e solta a cópia de lá.
+fn take(v: JsValue) -> Vec<u8> {
+    let bytes: js_sys::Uint8Array = v.unchecked_into();
+    let out = bytes.to_vec();
+    release(&bytes);
+    out
+}
+
 /// GET pelo `fetch` do navegador.
 pub async fn fetch(url: &str) -> anyhow::Result<Vec<u8>> {
-    let v = fetch_bytes(url).await.map_err(js_err)?;
-    Ok(js_sys::Uint8Array::new(&v).to_vec())
+    Ok(take(fetch_bytes(url).await.map_err(js_err)?))
 }
 
 /// Uma cena do convene, do cache do navegador ou da rede: esqueleto, mapa do recorte e folha de imagem
@@ -52,7 +63,7 @@ pub async fn fetch(url: &str) -> anyhow::Result<Vec<u8>> {
 pub async fn scene_files(base: &str, max_side: u32) -> anyhow::Result<(Vec<u8>, String, web_sys::ImageBitmap)> {
     let v = js_sys::Array::from(&scene_load(base, max_side).await.map_err(js_err)?);
     let bitmap = v.get(2).dyn_into().map_err(js_err)?;
-    Ok((js_sys::Uint8Array::new(&v.get(0)).to_vec(), v.get(1).as_string().unwrap_or_default(), bitmap))
+    Ok((take(v.get(0)), v.get(1).as_string().unwrap_or_default(), bitmap))
 }
 
 /// Seletor de arquivo do navegador: (nome, últimos `max` bytes), ou `None` se cancelar.
@@ -63,7 +74,7 @@ pub async fn pick_file(max: u64, accept: &str) -> anyhow::Result<Option<(String,
         return Ok(None);
     }
     let pair = js_sys::Array::from(&v);
-    Ok(Some((pair.get(0).as_string().unwrap_or_default(), js_sys::Uint8Array::new(&pair.get(1)).to_vec())))
+    Ok(Some((pair.get(0).as_string().unwrap_or_default(), take(pair.get(1)))))
 }
 
 /// Baixa `bytes` como o arquivo `name` (pasta de downloads do navegador).
@@ -73,18 +84,17 @@ pub fn download(name: &str, bytes: &[u8]) {
 
 /// Guarda `bytes` no armazenamento do navegador com o nome `name` (sem `/`).
 pub async fn save_copy(name: &str, bytes: &[u8]) -> anyhow::Result<()> {
-    opfs_save(name, bytes).await.map(|_| ()).map_err(js_err)
+    opfs_save(name, js_sys::Array::of1(&to_blob(bytes))).await.map(|_| ()).map_err(js_err)
 }
 
 /// Traz de volta para a memória os bancos guardados.
 async fn restore() {
-    let Ok(v) = opfs_load_all().await else { return };
+    let v = opfs_files().await.unwrap_or_else(|_| js_sys::Array::new().into());
     for pair in js_sys::Array::from(&v).iter() {
         let pair = js_sys::Array::from(&pair);
         let Some(name) = pair.get(0).as_string() else { continue };
-        let bytes = js_sys::Uint8Array::new(&pair.get(1)).to_vec();
         let path = name.replace('~', "/");
-        if let Err(e) = tethys_sync::web::import(&path, &bytes) {
+        if let Err(e) = load(&path, pair.get(1).unchecked_into()).await {
             web_sys_log(&format!("TETHYS: não deu para abrir {path}: {e:#}"));
         }
     }
@@ -92,20 +102,26 @@ async fn restore() {
     // inteiro. Sem ela, o app abre vazio e sincroniza como antes.
     let lib = tethys_sync::db::db_path(&tethys_sync::default_data_dir()).to_string_lossy().to_string();
     if !tethys_sync::web::contains(&lib) {
-        let v = fetch_library(LIBRARY_URL).await;
+        let v = fetch_library(LIBRARY_URL, &opfs_name(&lib)).await;
         if v.is_null() || v.is_undefined() {
             return;
         }
-        let bytes = js_sys::Uint8Array::new(&v).to_vec();
-        match tethys_sync::web::import(&lib, &bytes) {
-            Ok(()) => {
-                if let Err(e) = opfs_save(&opfs_name(&lib), &bytes).await {
-                    web_sys_log(&format!("TETHYS: não deu para guardar a biblioteca: {:#}", js_err(e)));
-                }
-            }
-            Err(e) => web_sys_log(&format!("TETHYS: biblioteca pronta inválida: {e:#}")),
+        if let Err(e) = load(&lib, v.unchecked_into()).await {
+            web_sys_log(&format!("TETHYS: biblioteca pronta inválida: {e:#}"));
         }
     }
+}
+
+/// Lê um banco guardado para a memória, um pedaço de cada vez.
+async fn load(path: &str, file: web_sys::Blob) -> anyhow::Result<()> {
+    tethys_sync::web::import_from(path, file.size() as u64, async |from, to: &mut [u8]| {
+        let bytes: js_sys::Uint8Array = read_piece(&file, from as f64, to.len() as f64).await.map_err(js_err)?.unchecked_into();
+        anyhow::ensure!(bytes.length() as usize == to.len(), "o arquivo acabou antes da hora");
+        bytes.copy_to(to);
+        release(&bytes);
+        Ok(())
+    })
+    .await
 }
 
 /// Biblioteca pronta publicada junto com a página (veja `web.yml`).
@@ -118,9 +134,14 @@ fn web_sys_log(msg: &str) {
 /// Guarda já a cópia do banco em `path` no armazenamento do navegador.
 pub async fn persist_now(path: &Path) {
     let name = path.to_string_lossy().to_string();
-    match tethys_sync::web::export(&name) {
-        Ok(bytes) => {
-            if let Err(e) = opfs_save(&opfs_name(&name), &bytes).await {
+    let parts = js_sys::Array::new();
+    let copied = tethys_sync::web::export_to(&name, |piece| {
+        parts.push(&to_blob(piece));
+        Ok(())
+    });
+    match copied {
+        Ok(()) => {
+            if let Err(e) = opfs_save(&opfs_name(&name), parts).await {
                 web_sys_log(&format!("TETHYS: não deu para guardar {name}: {:#}", js_err(e)));
             }
         }

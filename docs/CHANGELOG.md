@@ -15,6 +15,7 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ### Mudado
 - **O Arquivo entra no lugar de Facções, Regiões, Linha do tempo e Glossário**, que estavam no menu como "em breve".
+- **Web, menos memória ao abrir:** a página lê a biblioteca em pedaços, em vez de copiá-la inteira várias vezes.
 
 ## [0.6.1 · 2026-12-27] — Sincronização do Céu e pasta de dados
 
