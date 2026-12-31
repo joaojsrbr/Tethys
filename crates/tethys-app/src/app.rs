@@ -2305,6 +2305,8 @@ impl eframe::App for TethysApp {
         crate::assets::gc(&ctx);
         crate::scene::gc(frame);
         crate::offscreen::gc(frame);
+        #[cfg(not(target_arch = "wasm32"))]
+        crate::naia::gc(frame);
         whole.lap("imagens (fila)");
         crate::perf::trim_when_away(&ctx);
         if self.sync.take_finished().is_some() {

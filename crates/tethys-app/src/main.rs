@@ -14,6 +14,8 @@ mod gif;
 mod icon;
 mod gpu;
 mod motion;
+#[cfg(not(target_arch = "wasm32"))]
+mod naia;
 mod offscreen;
 mod perf;
 mod regions;

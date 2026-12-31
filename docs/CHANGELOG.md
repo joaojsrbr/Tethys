@@ -8,6 +8,7 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ### Adicionado
 - **Cabine da Náia (Windows):** converse com o app. A Náia lê a biblioteca, o seu time, as builds, o farm, o pity e o Arquivo, e todo número vem das mesmas contas das telas. Um astrolábio aponta de que parte do app veio a resposta.
+- **A Náia em 3D (Windows):** ela está de pé ao lado da conversa, com o astrolábio na mão. Olha para o lugar de onde veio a resposta e para o campo quando você escreve, procura junto com o astrolábio e mostra quando algo deu errado. Aparece em janela larga; com "Reduzir movimento", fica parada e só troca de expressão.
 - **Mudar pela conversa:** peça para trocar alguém do time, a arma ou o nível de uma build, o plano de farm ou um favorito. Cada mudança mostra o antes e o depois e tem "Desfazer". Se você mexeu no mesmo lugar depois, ela pergunta antes de voltar.
 - **Perguntar de qualquer tela:** Ctrl+J, ou a bússola no cabeçalho, leva o assunto da tela aberta para a conversa.
 - **Respostas prontas sem IA:** dano do time, pity, farm e coleção respondem na hora, mesmo sem provedor.

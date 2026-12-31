@@ -10,6 +10,7 @@ use crate::agent::chat::{self, Chat, Doubt, Entry, Order, Out, QUICK};
 use crate::agent::tools::{Change, Go, Piece, Place};
 use crate::agent::Agent;
 use crate::app::{Action, Ctx, View};
+use crate::naia;
 use crate::motion::{self, ease_in_out, QUICK as FAST, SETTLE, TRAVEL};
 use crate::theme::{self, mix, with_alpha, *};
 use crate::views::calc::bits;
@@ -19,6 +20,12 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use tethys_agent::usage::{unit, Unit};
 use tethys_agent::Fault;
 
+/// Quanto da largura é da Náia, os limites (pontos) e a largura a partir da qual ela aparece.
+const HER: f32 = 0.35;
+const HER_W: std::ops::RangeInclusive<f32> = 290.0..=560.0;
+const HER_FROM: f32 = 960.0;
+/// Por quanto tempo (s) ela olha para o que mudou, antes de voltar a olhar para a pessoa.
+const GLANCE: f64 = 2.6;
 /// Largura de leitura da conversa.
 const READ_W: f32 = 720.0;
 /// Linhas de uma peça antes de "Mais N": numa consulta dela e numa pergunta pronta.
@@ -38,6 +45,10 @@ pub struct State {
     needle: Needle,
     /// O que se lê do banco para os lugares, uma vez por entrada na tela.
     facts: Option<(f64, Option<String>, String)>,
+    /// Onde está o lugar que respondeu por último, e desde quando é ele: a Náia olha para lá.
+    aim: Option<(Place, Pos2, f64)>,
+    /// Onde a pessoa escreve, e quando foi a última tecla.
+    typing: Option<(Pos2, f64)>,
 }
 
 impl State {
@@ -84,6 +95,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut State, chat: &mut Chat, ag
     let m = side(ui);
     let talking = !chat.entries.is_empty() || chat.busy();
     let mut orders = vec![];
+    her(ui, st, chat);
     egui::Panel::top("cabin-head").show_separator_line(false).frame(egui::Frame::new().inner_margin(egui::Margin { left: m, right: m, top: if talking { S4 } else { S5 } as i8, bottom: S3 as i8 })).show(ui, |ui| {
         // O cabeçalho do app já diz o nome da tela, e a conversa precisa da altura.
         if !talking {
@@ -109,6 +121,26 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut State, chat: &mut Chat, ag
         });
     });
     orders.into_iter().for_each(|o| chat.order(o));
+}
+
+/// A Náia, de pé à direita. Em janela estreita, a conversa e o astrolábio precisam do espaço.
+fn her(ui: &mut egui::Ui, st: &State, chat: &Chat) {
+    let w = ui.available_width();
+    if w < HER_FROM || !naia::ready() {
+        return;
+    }
+    let w = (w * HER).clamp(*HER_W.start(), *HER_W.end()).round();
+    egui::Panel::right("cabin-her").exact_size(w).resizable(false).show_separator_line(false).frame(egui::Frame::new()).show(ui, |ui| {
+        let all = ui.max_rect();
+        let size = vec2(w, (w / naia::ASPECT).min(all.height())).round();
+        let rect = Rect::from_min_max(all.right_bottom() - size, all.right_bottom());
+        let now = ui.input(|i| i.time);
+        let recent = |t: f64| now - t < GLANCE;
+        let at = st.typing.filter(|t| recent(t.1)).map(|t| t.0).or(st.aim.filter(|a| recent(a.2)).map(|a| a.1));
+        let talking = chat.busy() && !chat.arriving().trim().is_empty();
+        let sorry = !chat.busy() && matches!(chat.entries.last(), Some(Entry::Cut { .. } | Entry::Result { out: Out::Error(_), .. }));
+        naia::show(ui, rect, naia::Mood { busy: chat.busy(), talking, sorry, at });
+    });
 }
 
 /// O meio da página, na largura de leitura.
@@ -222,6 +254,9 @@ fn instrument(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut State, chat: &Chat, big:
         };
         if pointing == Some(place) {
             goal = dir.angle();
+            if st.aim.is_none_or(|a| a.0 != place) {
+                st.aim = Some((place, cell.center(), ctx.input(|i| i.time)));
+            }
         }
         let tone = mix(LINE_STRONG, STAR, on);
         p.line_segment([c + dir * (r - 4.0), c + dir * (r + 4.0)], Stroke::new(1.5, tone));
@@ -563,6 +598,9 @@ fn composer(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut State, chat: &Chat, ag: &A
                 let edit = TextEdit::multiline(&mut st.input).id(id).frame(egui::Frame::NONE).hint_text(hint).desired_rows(1).margin(egui::Margin::symmetric(0, 5)).desired_width(ui.available_width()).return_key(Some(egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, Key::Enter)));
                 let r = ui.add_enabled(ready.is_some(), edit);
                 r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, ready.is_some(), "Mensagem para a Náia"));
+                if r.changed() {
+                    st.typing = Some((r.rect.left_center(), ui.input(|i| i.time)));
+                }
                 send |= r.has_focus() && ui.input(|i| i.key_pressed(Key::Enter) && !i.modifiers.any());
                 if std::mem::take(&mut st.focus) && ready.is_some() {
                     r.request_focus();
