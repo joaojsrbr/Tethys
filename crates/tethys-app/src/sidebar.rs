@@ -58,7 +58,6 @@ struct Item<'a> {
     target: View,
     selected: bool,
     current: bool,
-    available: bool,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -132,6 +131,7 @@ pub fn show(
         View::Resonator(_) => View::Catalog,
         View::Weapon(_) => View::Weapons,
         View::Echo(_) => View::Echoes,
+        View::Archive(_) => View::Archive(String::new()),
         v => v.clone(),
     };
     let lib = store.library.clone();
@@ -309,17 +309,18 @@ pub fn show(
                 }
             };
             let lib_items = |draw: &mut dyn FnMut(&mut egui::Ui, Item), ui: &mut egui::Ui| {
-                draw(ui, Item { icon: Icon::Glyph(theme::icon::SPARKLES), text: "Céu do Tethys", badge: None, target: View::Home, selected: root == View::Home, current: false, available: true });
-                draw(ui, Item { icon: Icon::Glyph(theme::icon::USER_ROUND), text: "Resonators", badge: count.map(|c| c.to_string()), target: View::Catalog, selected: root == View::Catalog, current: false, available: true });
+                draw(ui, Item { icon: Icon::Glyph(theme::icon::SPARKLES), text: "Céu do Tethys", badge: None, target: View::Home, selected: root == View::Home, current: false });
+                draw(ui, Item { icon: Icon::Glyph(theme::icon::USER_ROUND), text: "Resonators", badge: count.map(|c| c.to_string()), target: View::Catalog, selected: root == View::Catalog, current: false });
                 let wn = lib.as_ref().map(|l| l.weapons.len()).filter(|n| *n > 0);
-                draw(ui, Item { icon: Icon::Glyph(Section::Weapons.icon()), text: "Armas", badge: wn.map(|n| n.to_string()), target: View::Weapons, selected: root == View::Weapons, current: false, available: true });
+                draw(ui, Item { icon: Icon::Glyph(Section::Weapons.icon()), text: "Armas", badge: wn.map(|n| n.to_string()), target: View::Weapons, selected: root == View::Weapons, current: false });
                 let en = lib.as_ref().map(|l| l.echoes.len()).filter(|n| *n > 0);
-                draw(ui, Item { icon: Icon::Glyph(Section::Echoes.icon()), text: "Echoes", badge: en.map(|n| n.to_string()), target: View::Echoes, selected: root == View::Echoes, current: false, available: true });
+                draw(ui, Item { icon: Icon::Glyph(Section::Echoes.icon()), text: "Echoes", badge: en.map(|n| n.to_string()), target: View::Echoes, selected: root == View::Echoes, current: false });
                 let mn = lib.as_ref().map(|l| l.monsters.len()).filter(|n| *n > 0);
-                draw(ui, Item { icon: Icon::Glyph(Section::Enemies.icon()), text: "Inimigos", badge: mn.map(|n| n.to_string()), target: View::Monsters, selected: root == View::Monsters, current: false, available: true });
+                draw(ui, Item { icon: Icon::Glyph(Section::Enemies.icon()), text: "Inimigos", badge: mn.map(|n| n.to_string()), target: View::Monsters, selected: root == View::Monsters, current: false });
                 // Plano de farm: soma das Mesas de farm marcadas; o número é quantos Resonators estão nele.
                 let fbadge = (farm_n > 0).then(|| farm_n.to_string());
-                draw(ui, Item { icon: Icon::Glyph(theme::icon::BACKPACK), text: "Plano de farm", badge: fbadge, target: View::Farm, selected: root == View::Farm, current: false, available: true });
+                draw(ui, Item { icon: Icon::Glyph(theme::icon::BACKPACK), text: "Plano de farm", badge: fbadge, target: View::Farm, selected: root == View::Farm, current: false });
+                draw(ui, Item { icon: Icon::Glyph(Section::Archive.icon()), text: Section::Archive.title(), badge: None, target: View::Archive(String::new()), selected: matches!(root, View::Archive(_)), current: false });
             };
             // A Oficina abre o menu, com o time principal à vista.
             let row = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), 30.0));
@@ -329,33 +330,26 @@ pub fn show(
             if !favs.is_empty() {
                 group(ui, k, "Favoritos", Some(favs.len()), s.closed_groups, |ui| {
                     for (id, name, icon, tint) in &favs {
-                        draw(ui, Item { icon: Icon::Avatar(icon.as_deref(), *tint), text: name, badge: None, target: View::Resonator(*id), selected: false, current: *view == View::Resonator(*id), available: true });
+                        draw(ui, Item { icon: Icon::Avatar(icon.as_deref(), *tint), text: name, badge: None, target: View::Resonator(*id), selected: false, current: *view == View::Resonator(*id) });
                     }
                 });
             }
             if !recents.is_empty() {
                 group(ui, k, "Recentes", None, s.closed_groups, |ui| {
                     for (id, name, icon, tint) in &recents {
-                        draw(ui, Item { icon: Icon::Avatar(icon.as_deref(), *tint), text: name, badge: None, target: View::Resonator(*id), selected: false, current: *view == View::Resonator(*id), available: true });
+                        draw(ui, Item { icon: Icon::Avatar(icon.as_deref(), *tint), text: name, badge: None, target: View::Resonator(*id), selected: false, current: *view == View::Resonator(*id) });
                     }
                 });
             }
-            // O que funciona vem antes do que ainda não existe: Sistema sobe e os grupos "em breve"
-            // ficam no fim (não empurram Fontes/Configurações para fora da vista).
             group(ui, k, "Sistema", None, s.closed_groups, |ui| {
-                draw(ui, Item { icon: Icon::Glyph(theme::icon::DATABASE), text: "Fontes de dados", badge: None, target: View::Sources, selected: root == View::Sources, current: false, available: true });
-                draw(ui, Item { icon: Icon::Glyph(theme::icon::SETTINGS), text: "Configurações", badge: None, target: View::Settings, selected: root == View::Settings, current: false, available: true });
+                draw(ui, Item { icon: Icon::Glyph(theme::icon::DATABASE), text: "Fontes de dados", badge: None, target: View::Sources, selected: root == View::Sources, current: false });
+                draw(ui, Item { icon: Icon::Glyph(theme::icon::SETTINGS), text: "Configurações", badge: None, target: View::Settings, selected: root == View::Settings, current: false });
             });
             group(ui, k, "Ferramentas", None, s.closed_groups, |ui| {
                 draw(ui, section_item(Section::Convene, &root));
                 // O overlay roda à parte, no Windows: a versão web não tem.
                 #[cfg(not(target_arch = "wasm32"))]
                 draw(ui, section_item(Section::Overlay, &root));
-            });
-            group(ui, k, "Mundo", None, s.closed_groups, |ui| {
-                for sec in [Section::Factions, Section::Regions, Section::Timeline, Section::Glossary] {
-                    draw(ui, section_item(sec, &root));
-                }
             });
             // Indicador que desliza até o item ativo.
             if let Some(r) = sel_rect {
@@ -539,9 +533,7 @@ fn stretch_indicator(ctx: &egui::Context, r: Rect, origin: f32, reduced: bool) -
 }
 
 fn section_item(s: Section, root: &View) -> Item<'static> {
-    // Oficina, Convene e o overlay já existem; as outras seções ainda não.
-    let available = matches!(s, Section::Calc | Section::Convene | Section::Overlay);
-    Item { icon: Icon::Glyph(s.icon()), text: s.title(), badge: (!available).then(|| "em breve".into()), target: View::Section(s), selected: *root == View::Section(s), current: false, available }
+    Item { icon: Icon::Glyph(s.icon()), text: s.title(), badge: None, target: View::Section(s), selected: *root == View::Section(s), current: false }
 }
 
 fn nav_item(ui: &mut egui::Ui, store: &Store, k: f32, it: &Item) -> Response {
@@ -553,15 +545,13 @@ fn nav_item(ui: &mut egui::Ui, store: &Store, k: f32, it: &Item) -> Response {
     }
     let color = if it.selected || it.current {
         STAR
-    } else if it.available {
-        mix(TEXT, STAR, hov)
     } else {
-        mix(FAINT, MUTED, hov)
+        mix(TEXT, STAR, hov)
     };
     let ic = pos2(egui::lerp(rect.center().x..=(rect.left() + S3 + 8.0), k) + 2.0 * hov * k, rect.center().y);
     match &it.icon {
         Icon::Glyph(g) => {
-            p.text(ic, Align2::CENTER_CENTER, *g, FontId::new(16.0, theme::icons()), if it.selected { STAR } else if it.available { mix(MUTED, STAR, hov) } else { mix(FAINT, MUTED, hov) });
+            p.text(ic, Align2::CENTER_CENTER, *g, FontId::new(16.0, theme::icons()), if it.selected { STAR } else { mix(MUTED, STAR, hov) });
         }
         Icon::Avatar(icon, tint) => {
             let ar = Rect::from_center_size(ic, Vec2::splat(20.0));
@@ -587,9 +577,7 @@ fn nav_item(ui: &mut egui::Ui, store: &Store, k: f32, it: &Item) -> Response {
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
-    if !it.available {
-        views::rich_tip(resp, Some("Sem fonte"), it.text, "Nenhuma fonte sincronizada traz esta seção nesta versão.", None)
-    } else if k < 0.5 {
+    if k < 0.5 {
         // Barra recolhida: o tooltip faz o papel do rótulo.
         views::action_tip(resp, it.text, None)
     } else {

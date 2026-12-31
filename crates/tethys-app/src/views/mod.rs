@@ -1,5 +1,6 @@
 //! Views e componentes compartilhados do Bloom 8.
 
+pub mod archive;
 pub mod calc;
 pub mod catalog;
 pub mod convene;
@@ -23,11 +24,11 @@ pub mod teams;
 pub mod ui;
 
 pub use self::ui::{
-    badge, choice, dashed_circle, dashed_rect, drop_veil, drop_zone, empty_filtered, empty_page, empty_sync, icon_btn, link, list_around, list_order, list_tools, page_header, page_steps, paint_switch, pill, pill_small, search_field, section_title, segmented, sort_menu, switch,
+    badge, choice, dashed_circle, dashed_rect, drop_veil, drop_zone, empty_filtered, empty_page, empty_sync, icon_btn, link, list_around, list_order, list_tools, named, page_header, page_steps, paint_switch, pill, pill_small, search_field, section_title, segmented, sort_menu, switch,
     two_cols, undo_offer, undo_take, with_icon, Btn, Choice, ListKeys,
 };
 
-use crate::app::{Section, Store};
+use crate::app::Store;
 use crate::assets::{self, Fit};
 use crate::theme::{self, *};
 use egui::{Color32, CornerRadius, Rect, Response, RichText, Sense, Stroke, Vec2};
@@ -172,23 +173,6 @@ pub fn empty_state(ui: &mut egui::Ui, title: &str, body: &str) {
         crate::icon::paint(ui, r, theme::with_alpha(Color32::WHITE, 0.45));
         ui.label(theme::title(title, FS_PANEL_TITLE));
         ui.label(RichText::new(body).color(MUTED));
-    });
-}
-
-/// Seções ainda sem fonte sincronizada.
-pub fn section(ui: &mut egui::Ui, s: Section) {
-    page_frame(ui).show(ui, |ui| {
-        page_header(ui, s.title(), "", |_| {});
-        ui.add_space(S4);
-        theme::panel_frame().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            empty_state(
-                ui,
-                "Sem dados nesta versão",
-                "Nenhuma fonte sincronizada fornece esta seção ainda. Ela aparece preenchida assim que uma fonte \
-                 que a cubra for adicionada ao motor de sincronização — nada aqui é escrito à mão.",
-            );
-        });
     });
 }
 
