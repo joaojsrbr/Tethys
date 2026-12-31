@@ -18,7 +18,7 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 - **Web, menos memória ao abrir:** a página lê a biblioteca em pedaços, em vez de copiá-la inteira várias vezes.
 - **Web, imagens fora da memória:** elas ficam no armazenamento do navegador, e só as da tela aberta são lidas. Quem já usa a página é convertido ao abrir, sem baixar de novo.
 - **Vitrine, destaque no dano de 1 rotação:** é o número grande do cartão, como na Oficina. O de 4 rotações fica menor, ao lado. No Trio, o dano de cada pessoa também passa a ser o de uma rotação.
-- **Menos gasto com o app parado:** na ficha, na Oficina e na Galáxia, a animação anda a 30 quadros por segundo quando ninguém mexe, e volta a 60 no primeiro movimento.
+- **Menos gasto com o app parado:** na ficha, no Arquivo, na Oficina e na Galáxia, a animação anda a 30 quadros por segundo quando ninguém mexe, e volta a 60 no primeiro movimento.
 - **Ficha mais leve:** só as seções que aparecem na tela são montadas, então ela abre com menos tranco e rola mais solta, principalmente na web.
 - **Convocações e Céu, avisos que param:** a marca de novidade, o próximo tiro e a etiqueta "novo" pulsam três vezes e ficam acesos, em vez de pulsar para sempre.
 

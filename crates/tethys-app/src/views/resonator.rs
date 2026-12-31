@@ -497,8 +497,10 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
                 tops.push((s, ui.cursor().top() - origin));
                 // Na abertura, a segunda seção à vista chega um pouco depois da primeira.
                 let after = if now - page.opened < 0.6 { k as f32 * 0.09 } else { 0.0 };
-                // Um pulo até um termo precisa das habilidades montadas para saber onde ele está.
-                let force = s == Sec::Skills && page.seek.is_some();
+                // Um pulo até um termo precisa das habilidades montadas para saber onde ele está. Um texto
+                // pedido pelo Arquivo precisa da página inteira: quem o abre é a última seção, e o lugar
+                // dela depende da altura das outras.
+                let force = page.want_text.is_some() || (s == Sec::Skills && page.seek.is_some());
                 lazy.show(ui, k, force, |ui| stage::arrive(ui, k, after, 30.0, |ui| match s {
                     Sec::Overview => overview(ui, cx.store, &lib, r, d),
                     Sec::Weapons => weapons_sec(ui, cx, &lib, r, d),

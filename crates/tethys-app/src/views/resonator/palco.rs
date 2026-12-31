@@ -108,6 +108,24 @@ fn ficha_o_pulo_chega_na_secao_e_deixa_a_barra_a_vista() {
     }
 }
 
+/// O "Fala de…" do Arquivo abre a ficha já no texto, que fica na última seção.
+#[test]
+#[ignore = "pede uma cópia da pasta de dados"]
+fn ficha_abre_no_texto_pedido_pelo_arquivo() {
+    let ends = [true, false].map(|whole| {
+        let mut p = Palco::new(whole);
+        let id = p.store.library.as_ref().unwrap().resonators[0].id;
+        let line = p.store.detail(id).unwrap().voice_lines[3].title.clone();
+        p.page.open_text(crate::archive::Source::Line, line);
+        p.run(id, 2.0);
+        assert!(p.page.want_text.is_none(), "o texto não foi aberto");
+        let story = p.page.tops.iter().find(|(s, _)| *s == Sec::Profile).unwrap().1;
+        assert!(p.page.scroll_y > story - 400.0, "parou em {}, longe da história ({story})", p.page.scroll_y);
+        p.page.scroll_y
+    });
+    assert!((ends[0] - ends[1]).abs() < 1.0, "montando só o que aparece, parou em outro lugar: {ends:?}");
+}
+
 #[test]
 #[ignore = "mede tempo: rode sozinho"]
 fn ficha_custa_menos_por_quadro() {
