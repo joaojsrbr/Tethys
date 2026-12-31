@@ -69,7 +69,7 @@ fn spoken(text: &str) -> String {
     text.chars().filter(|c| !is_glyph(*c)).collect::<String>().trim().to_owned()
 }
 
-fn named(resp: &Response, enabled: bool, text: &str) {
+pub fn named(resp: &Response, enabled: bool, text: &str) {
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, spoken(text)));
 }
 

@@ -83,6 +83,9 @@ A única exceção são quatro emblemas de facção (`crates/tethys-app/assets/e
     - `canvas.rs` é o passe do quadro (câmera, projeção, camadas, estrelas, cliques).
     - `synergy.rs` tem o grafo, as constelações e as figuras, com os testes.
     - Os outros: `relations.rs`, `draw.rs`, `hud.rs`, `inspector.rs`, `footer.rs`, `summon.rs` (abrir e voltar da ficha), `ambience.rs`, mais os instrumentos que já existiam.
+- `archive.rs`: o índice do **Arquivo**, montado aos poucos a partir das fichas (`Builder::step`): quem fala, os assuntos e as vozes de cada um. `marks` acha os nomes dentro de um texto e `search` responde à busca.
+- `regions.rs`: a região e a casa de cada pessoa. O Céu e o Arquivo usam a mesma regra.
+- `views/archive.rs`: a tela do **Arquivo** (`#arquivo/<assunto>`). `archive/stage.rs` pinta a cena de quem fala na tela inteira e a troca em círculo; só baixa uma cena depois de 0,4 s parada na mesma pessoa. `archive/ruler.rs` é a régua por versão ou por lugar.
 - **Versão web** ([WEB.md](WEB.md)):
   - `tethys-sync/http.rs`: o trait `Http` e o paralelismo que vira sequência no navegador.
   - `tethys-sync/web.rs`: os bancos no `memvfs`.
