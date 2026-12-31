@@ -26,7 +26,7 @@ pub enum Route {
 
 /// Telas sem id: (chave no endereço, tela). Na escrita vale a primeira chave da tela; as outras são
 /// endereços antigos que continuam abrindo.
-fn pages() -> [(&'static str, View); 15] {
+fn pages() -> [(&'static str, View); 16] {
     [
         ("resonators", View::Catalog),
         ("armas", View::Weapons),
@@ -41,8 +41,9 @@ fn pages() -> [(&'static str, View); 15] {
         ("equipes", View::Section(Section::Calc)),
         ("builds", View::Section(Section::Calc)),
         ("convocacoes", View::Section(Section::Convene)),
-        ("faccoes", View::Section(Section::Factions)),
-        ("regioes", View::Section(Section::Regions)),
+        ("arquivo", View::Archive(String::new())),
+        ("faccoes", View::Archive(String::new())),
+        ("regioes", View::Archive(String::new())),
     ]
 }
 
@@ -84,7 +85,7 @@ fn find<'a>(key: &str, items: impl Iterator<Item = (u32, &'a Localized)> + Clone
 }
 
 /// O endereço (com `#`) da tela aberta. `None` = a tela não tem endereço próprio (Início e Céu,
-/// que cuidam do `#ceu`; telas "em breve").
+/// que cuidam do `#ceu`).
 pub fn encode(view: &View, lib: Option<&Library>, sonata: Option<u32>, monster: Option<u32>, build: Option<u32>) -> Option<String> {
     let kind = |k: &str, key: String| Some(format!("#{k}/{key}"));
     match view {
@@ -119,6 +120,7 @@ pub fn encode(view: &View, lib: Option<&Library>, sonata: Option<u32>, monster: 
             let r = lib.resonator(build?)?;
             kind("build", name_key(r.id, &r.name, lib.resonators.iter().map(|x| &x.name)))
         }
+        View::Archive(key) if !key.is_empty() => kind("arquivo", key.clone()),
         v => pages().into_iter().find(|(_, p)| p == v).map(|(k, _)| format!("#{k}")),
     }
 }
@@ -150,6 +152,10 @@ pub fn parse(hash: &str, lib: Option<&Library>) -> Parsed {
             };
         }
     };
+    // O assunto só é procurado quando o índice do Arquivo fica pronto: a tela abre antes.
+    if kind == "arquivo" {
+        return Parsed::Route(Route::View(View::Archive(key)));
+    }
     let Some(lib) = lib else { return Parsed::Later };
     let r = match kind {
         "resonator" => find(&key, lib.resonators.iter().map(|x| (x.id, &x.name))).map(|i| Route::View(View::Resonator(i))),
@@ -317,9 +323,16 @@ mod tests {
         for (k, v) in pages() {
             assert_eq!(parse(&format!("#{k}"), None), Parsed::Route(Route::View(v.clone())));
             // Os endereços antigos abrem, mas a barra mostra o novo.
-            let shown = if ["calculadora", "equipes", "builds"].contains(&k) { "oficina" } else { k };
+            let shown = match k {
+                "calculadora" | "equipes" | "builds" => "oficina",
+                "faccoes" | "regioes" => "arquivo",
+                k => k,
+            };
             assert_eq!(encode(&v, None, None, None, None), Some(format!("#{shown}")));
         }
+        let tide = View::Archive("mare-sombria".into());
+        assert_eq!(encode(&tide, None, None, None, None).as_deref(), Some("#arquivo/mare-sombria"));
+        assert_eq!(parse("#arquivo/Mar%C3%A9 Sombria", None), Parsed::Route(Route::View(tide)));
         assert_eq!(encode(&View::Home, None, None, None, None), None);
         assert_eq!(parse("#ceu?modo=linha", None), Parsed::None);
         assert_eq!(parse("", None), Parsed::None);

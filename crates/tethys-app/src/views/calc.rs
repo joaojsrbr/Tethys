@@ -7,6 +7,7 @@
 //!   golpes com a conta aberta, rotação, atributos e bônus.
 //! - **Escolher** arma, eco ou pessoa troca só o lado direito (`calc/pick.rs`), com o quanto cada
 //!   opção rende.
+//! - **Importar** (`calc/import.rs`): os ecos lidos da imagem do bot da Kuro (`calc/scan.rs`).
 //! - **Vitrine** (`calc/vitrine.rs`): a mesma build como um cartão, em imagem ou GIF.
 //!
 //! A conta é do `tethys-calc`; a ponte entre ela e o que a pessoa guardou é [`model`]. Times ficam em
@@ -19,12 +20,14 @@ mod check;
 pub mod draft;
 mod echoes;
 mod glance;
+mod import;
 mod measured;
 mod meter;
 pub mod model;
 mod moves;
 mod pick;
 mod rotation;
+mod scan;
 mod stats;
 mod team;
 mod vitrine;
@@ -132,6 +135,7 @@ pub struct CalcState {
     /// A rotação à vista. `None` = a que se repete, que é a última.
     lap: Option<usize>,
     pending_weapon: Option<u32>,
+    import: import::Import,
     vitrine: vitrine::Vitrine,
     glance: glance::Cache,
 }
@@ -211,6 +215,7 @@ impl CalcState {
     fn arrive(&mut self) {
         self.page = Page::Team;
         self.sheet = None;
+        self.import.close();
         self.edit = None;
         self.play = None;
         self.rebase = true;
@@ -400,6 +405,7 @@ impl CalcState {
     fn go(&mut self, page: Page, now: f64) {
         self.page = page;
         self.sheet = None;
+        self.import.close();
         self.play = None;
         if page == Page::When {
             self.crew.when_t0 = now;
@@ -411,6 +417,7 @@ impl CalcState {
             (self.crew.sel, self.crew.slot) = (team, slot);
             self.edit = None;
             self.sheet = None;
+            self.import.close();
             self.crew.query.clear();
         }
         if self.page != Page::Show {
@@ -471,6 +478,12 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState) {
     ui.painter().hline(full.x_range(), bar.bottom(), Stroke::new(1.0, LINE));
     ui.scope_builder(egui::UiBuilder::new().max_rect(body).scope_id(Id::unique("calc_body")), |ui| {
         ui.shrink_clip_rect(body);
+        if st.page == Page::Team && !st.crew.teams.is_empty() {
+            st.import.poll(&ctx, cx.store, &lib);
+            if ctx.input(|i| !i.raw.hovered_files.is_empty()) {
+                drop_veil(ui, "Solte para importar os ecos", "A imagem do /create, do bot da Kuro");
+            }
+        }
         match st.page {
             Page::Team | Page::Show => team_page(ui, cx, st, &lib, &roster, now),
             page => {
@@ -524,11 +537,11 @@ fn keyboard(ctx: &egui::Context, st: &mut CalcState, now: f64) {
             if let Some(s) = &mut st.sheet {
                 s.q.clear();
             }
-        } else if !(st.page == Page::Show && st.vitrine.cancel()) && st.sheet.take().is_none() && st.play.take().is_none() && st.edit.take().is_none() && st.page != Page::Team && !st.crew.teams.is_empty() {
+        } else if !(st.page == Page::Show && st.vitrine.cancel()) && !st.import.close() && st.sheet.take().is_none() && st.play.take().is_none() && st.edit.take().is_none() && st.page != Page::Team && !st.crew.teams.is_empty() {
             st.go(Page::Team, now);
         }
     }
-    if matches!(st.page, Page::Team | Page::Show) && st.sheet.is_none() && !st.vitrine.busy() && ctx.memory(|m| m.focused().is_none()) {
+    if matches!(st.page, Page::Team | Page::Show) && st.sheet.is_none() && !st.import.is_open() && !st.vitrine.busy() && ctx.memory(|m| m.focused().is_none()) {
         let step = ctx.input(|i| i.key_pressed(Key::ArrowDown) as i32 - i.key_pressed(Key::ArrowUp) as i32);
         if step != 0 && st.crew.teams.get(st.crew.sel).is_some_and(|t| t.slot(st.crew.slot).is_some()) {
             crate::motion::keyboard_on(ctx);
@@ -823,6 +836,14 @@ fn team_page(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState, lib: &Library,
             st.keep(&ctx, lib, &was, p);
         }
     }
+    if st.import.pending.as_ref().is_some_and(|x| t.slot(st.crew.slot) == Some(x.0)) {
+        if let (Some((_, card, all)), Some(p)) = (st.import.pending.take(), &mut people[st.crew.slot]) {
+            let was = p.clone();
+            import::apply(&mut p.d, &card, es, all);
+            st.keep(&ctx, lib, &was, p);
+            undo_offer(&ctx, "calc", "Ecos importados", ());
+        }
+    }
     for p in people.iter().flatten() {
         lab.need(cx.store, lib, p.id, &p.d);
     }
@@ -915,6 +936,7 @@ fn scroll(salt: impl std::hash::Hash + std::fmt::Debug) -> egui::ScrollArea {
 
 fn layout(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState, w: &mut Work) {
     let full = ui.max_rect();
+    let importing = st.import.is_open() && w.me().is_some();
     let picking = st.sheet.is_some() || w.me().is_none();
     if full.width() >= WIDE {
         let lw = (full.width() * 0.235).clamp(290.0, 380.0).round();
@@ -931,6 +953,10 @@ fn layout(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState, w: &mut Work) {
         ui.painter().vline(left.right(), full.y_range(), Stroke::new(1.0, LINE));
         ui.scope_builder(egui::UiBuilder::new().max_rect(right).scope_id(Id::unique("calc_right")), |ui| {
             ui.shrink_clip_rect(right);
+            if importing {
+                import::show(ui, cx, st, w);
+                return;
+            }
             if picking {
                 pick::show(ui, cx, st, w);
                 return;
@@ -942,6 +968,10 @@ fn layout(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState, w: &mut Work) {
                 });
             });
         });
+        return;
+    }
+    if importing {
+        import::show(ui, cx, st, w);
         return;
     }
     if picking && (st.sheet.is_some() || st.crew.teams[st.crew.sel].members().count() > 0) {
