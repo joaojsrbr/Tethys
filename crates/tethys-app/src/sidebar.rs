@@ -326,6 +326,11 @@ pub fn show(
             let row = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), 30.0));
             draw(ui, section_item(Section::Calc, &root));
             views::crew::block(ui, store, row, k, la, &mut crew_acts);
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                ui.add_space(S1);
+                draw(ui, Item { icon: Icon::Glyph(theme::icon::COMPASS), text: "Cabine da Náia", badge: None, target: View::Cabin, selected: root == View::Cabin, current: false });
+            }
             group(ui, k, "Biblioteca", None, s.closed_groups, |ui| lib_items(&mut draw, ui));
             if !favs.is_empty() {
                 group(ui, k, "Favoritos", Some(favs.len()), s.closed_groups, |ui| {

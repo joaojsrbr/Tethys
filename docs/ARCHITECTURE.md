@@ -123,6 +123,10 @@ A única exceção são quatro emblemas de facção (`crates/tethys-app/assets/e
   - `settings/agent.rs` (só desktop): os provedores e, do escolhido, a ligação, o modelo, o limite do mês e o teste. O campo da chave é esvaziado ao guardar.
   - `settings/account.rs`: a conta e a pasta. O tamanho por parte, só no desktop, sai de `settings/disk.rs`, medido numa thread.
 - `agent.rs` (só desktop): o provedor, o modelo e o limite escolhidos (`Persisted.agent`, no `app.ron`) e o livro de gastos. A chave não passa por ele: é lida do cofre na thread do pedido.
+  - `agent/tools.rs`: o que a Náia pode ler, abrir e mudar. Usa as mesmas contas das telas. Cada consulta é uma `Piece`, que a tela mostra e o modelo lê, então os dois veem o mesmo número. Cada mudança é uma `Change`, com o antes e o depois, que se desfaz. Não há ferramenta de arquivo, comando ou internet. A lista é a mesma em todo pedido.
+  - `agent/chat.rs`: a conversa, o laço de até 10 consultas por pergunta e o `agente.db`. O pedido roda em `Job`; as ferramentas, na thread da tela, em `Chat::step`, com qualquer tela aberta. A conversa só cresce: reescrever o que o provedor já leu invalida o cache e o raciocínio assinado. `clean` tira UID e link de convocações do que sai.
+- `views/cabin.rs` (só desktop): **Cabine da Náia** (`#naia`), o astrolábio, que aponta de que parte do app veio a resposta, e a conversa. O botão do cabeçalho e o Ctrl+J levam o assunto da tela aberta.
+- `views/calc/desk.rs` (só desktop): a Oficina para quem não está nela. Lê uma build, mede uma troca sem fazer, e muda ou volta a build e o time principal.
 - Layout: as telas usam a largura toda (sem largura máxima fixa), sem faixa vazia à direita.
 - `theme.rs`: Bloom 8, base shadcn/ui zinc escuro (`docs/DESIGN_DIRECTION.md`): superfícies neutras, borda de 1px, primário branco, cor só no dado. Fontes do Google embutidas (Inter, JetBrains Mono, Newsreader) e os ícones Lucide (`theme::icon`, desenhados por `paint_icon` / `ic`); Segoe UI Symbol fica só como reserva de símbolos de texto (★). `gradient_rounded` pinta gradientes que respeitam o raio do card (leque de triângulos no contorno arredondado), e as imagens são pintadas com o mesmo raio. **Regra:** cantos sempre acompanham a borda, e nunca há filete colorido no topo dos cards.
 
@@ -181,6 +185,7 @@ backups/       cópias do conta.db (as 10 últimas, uma antes de cada importaç�
 raw/           respostas brutas das fontes (.gz, só a última de cada) + index.json (pedido → arquivo)
 banners.json   calendário de banners em cache
 agente-uso.json  tokens e custo da agente no mês, por provedor (sem chave e sem conversa)
+agente.db      a conversa com a Náia; fora da conta exportada, e "Apagar conversa" remove o arquivo
 app.ron        estado da janela e do egui + Persisted (recentes, filtros; cópia de reserva dos favoritos e planos)
 ```
 

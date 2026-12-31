@@ -79,6 +79,8 @@ pub enum View {
     News,
     /// Quem fala de quê, com este assunto aberto (o nome no endereço; vazio = o primeiro).
     Archive(String),
+    /// Cabine da Náia: a conversa com a agente (só no Windows).
+    Cabin,
 }
 
 impl View {
@@ -92,7 +94,7 @@ impl View {
             View::Section(Section::Echoes) => View::Echoes,
             View::Section(Section::Enemies) => View::Monsters,
             #[cfg(target_arch = "wasm32")]
-            View::Section(Section::Overlay) => View::Home,
+            View::Section(Section::Overlay) | View::Cabin => View::Home,
             v => v,
         }
     }
@@ -118,6 +120,7 @@ fn nav_order(v: &View) -> f32 {
         View::News => 12.0,
         // A Oficina abre o menu.
         View::Section(Section::Calc) => -1.0,
+        View::Cabin => -0.5,
         View::Section(s) => 20.0 + *s as u8 as f32,
     }
 }
@@ -187,6 +190,9 @@ pub enum Action {
     SetUpdateAuto(bool),
     /// Copia o endereço web da tela aberta (`route`).
     CopyLink,
+    /// Cabine da Náia, com o assunto da tela aberta no campo.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    AskNaia,
 }
 
 /// Dados da pasta do app (`tethys.db`), já carregados.
@@ -655,6 +661,11 @@ pub struct TethysApp {
     /// Fontes complementares ligadas (Configurações → Dados do jogo).
     sync_sources: tethys_sync::SourceSet,
     news: views::news::NewsState,
+    /// A conversa com a Náia: anda com qualquer tela aberta.
+    #[cfg(not(target_arch = "wasm32"))]
+    chat: crate::agent::chat::Chat,
+    #[cfg(not(target_arch = "wasm32"))]
+    cabin: views::cabin::State,
 }
 
 /// Chaves no `user_kv` do conta.db.
@@ -792,6 +803,7 @@ fn start_view_from_args() -> Option<View> {
             "sources" => Some(View::Sources),
             "settings" => Some(View::Settings),
             "news" => Some(View::News),
+            "cabin" => Some(View::Cabin),
             "farm" => Some(View::Farm),
             "archive" => Some(View::Archive(String::new())),
             "home" => Some(View::Home),
@@ -943,6 +955,10 @@ impl TethysApp {
                 #[cfg(not(target_arch = "wasm32"))]
                 p.agent,
             ),
+            #[cfg(not(target_arch = "wasm32"))]
+            chat: crate::agent::chat::Chat::open(&store.data_dir),
+            #[cfg(not(target_arch = "wasm32"))]
+            cabin: Default::default(),
             store,
             data_dir_from_env,
             sync: SyncController::default(),
@@ -1021,6 +1037,9 @@ impl TethysApp {
 
     /// Conta trocada por uma importada: relê favoritos, planos e o que as telas guardaram dela.
     fn reload_account(&mut self, ctx: &egui::Context) {
+        // Uma resposta no meio leria uma conta e mudaria a outra.
+        #[cfg(not(target_arch = "wasm32"))]
+        self.chat.halt();
         crate::user::forget(ctx);
         crate::user::init(ctx, &self.store.data_dir);
         self.favorites = crate::user::get(ctx, KEY_FAVORITES).unwrap_or_default();
@@ -1112,6 +1131,12 @@ impl TethysApp {
                     self.data_dir_from_env = false;
                     self.store = Store::load(dir);
                     self.sources = Default::default();
+                    #[cfg(not(target_arch = "wasm32"))]
+                    {
+                        self.chat.halt();
+                        self.chat = crate::agent::chat::Chat::open(&self.store.data_dir);
+                        self.cabin = Default::default();
+                    }
                     self.settings = views::settings::State::new(
                         &self.store.data_dir,
                         #[cfg(not(target_arch = "wasm32"))]
@@ -1203,6 +1228,15 @@ impl TethysApp {
                     self.update_auto = on;
                     self.updater.set_auto(on);
                 }
+                #[cfg(target_arch = "wasm32")]
+                Action::AskNaia => {}
+                #[cfg(not(target_arch = "wasm32"))]
+                Action::AskNaia if self.view == View::Cabin => self.cabin.focus(),
+                #[cfg(not(target_arch = "wasm32"))]
+                Action::AskNaia => {
+                    self.cabin.ask_about(self.subject());
+                    self.go(View::Cabin);
+                }
                 Action::CopyLink => {
                     let hash = self.route_hash().unwrap_or_default();
                     ctx.copy_text(crate::route::url(&hash));
@@ -1223,6 +1257,10 @@ impl TethysApp {
         ctx.input_mut(|i| {
             if i.consume_shortcut(&ctrl(Key::K)) {
                 self.actions.push(Action::OpenPalette);
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            if i.consume_shortcut(&ctrl(Key::J)) {
+                self.actions.push(Action::AskNaia);
             }
             if i.consume_shortcut(&ctrl(Key::B)) {
                 self.actions.push(Action::ToggleSidebar);
@@ -1484,15 +1522,18 @@ impl TethysApp {
                         View::News => vec![("Novidades".into(), None)],
                         View::Farm => vec![("Plano de farm".into(), None)],
                         View::Archive(_) => vec![("Arquivo".into(), None)],
+                        View::Cabin => vec![("Cabine da Náia".into(), None)],
                         View::Sky => vec![("Céu do Tethys".into(), None)],
                         View::Section(s) => vec![(s.title().into(), None)],
                     };
                     // Celular: só a última migalha (o voltar leva à anterior), cortada com "…" antes
                     // da lupa.
                     let crumbs = if compact { crumbs.into_iter().last().into_iter().collect() } else { crumbs };
+                    // O botão que leva esta tela à conversa.
+                    let naia = !cfg!(target_arch = "wasm32") && self.view != View::Cabin;
                     if compact {
                         let text = crumbs.first().map(|c| c.0.clone()).unwrap_or_default();
-                        let w = (ui.available_width() - 36.0 - S4 - S3).max(40.0);
+                        let w = (ui.available_width() - if naia { 72.0 } else { 36.0 } - S4 - S3).max(40.0);
                         let (r, _) = ui.allocate_exact_size(Vec2::new(w, 28.0), Sense::hover());
                         views::text_elided(ui.painter(), egui::pos2(r.left(), r.center().y - 9.0), &text, egui::FontId::new(FS_CONTROL + 1.0, theme::strong()), STAR, w);
                     }
@@ -1546,6 +1587,9 @@ impl TethysApp {
                             if views::action_tip(resp, "Buscar Resonators, armas, Echoes", Some("Ctrl+K")).clicked() {
                                 self.actions.push(Action::OpenPalette);
                             }
+                            if naia && nav(ui, theme::icon::COMPASS, true, "Perguntar à Náia (Ctrl+J)") {
+                                self.actions.push(Action::AskNaia);
+                            }
                             return;
                         }
                         let (r, resp) = ui.allocate_exact_size(Vec2::new(330.0, 30.0), Sense::click());
@@ -1563,9 +1607,38 @@ impl TethysApp {
                         if resp.hovered() {
                             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                         }
+                        ui.add_space(S2);
+                        if naia && nav(ui, theme::icon::COMPASS, true, "Perguntar à Náia (Ctrl+J)") {
+                            self.actions.push(Action::AskNaia);
+                        }
                     });
                 });
             });
+    }
+
+    /// O assunto da tela aberta, para a conversa com a Náia. Tela sem assunto próprio não tem.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn subject(&self) -> Option<String> {
+        let lib = self.store.library.as_deref()?;
+        Some(match &self.view {
+            View::Resonator(id) => format!("a ficha de {}", views::loc(&lib.resonator(*id)?.name)),
+            View::Weapon(id) => format!("a arma {}", views::loc(&lib.weapon(*id)?.name)),
+            View::Echo(id) => format!("o eco {}", views::loc(&lib.echo(*id)?.name)),
+            View::Farm => "o plano de farm".into(),
+            View::Archive(key) => {
+                let a = self.store.archive();
+                match a.as_ref().and_then(|a| a.subjects.iter().find(|s| s.key == *key)) {
+                    Some(s) => format!("{}, no Arquivo", s.name),
+                    None => "o Arquivo".into(),
+                }
+            }
+            View::Section(Section::Convene) => "o Convene".into(),
+            View::Section(Section::Calc) => match self.calc.open_id().and_then(|id| lib.resonator(id)) {
+                Some(r) => format!("a build de {}", views::loc(&r.name)),
+                None => "o time na Oficina".into(),
+            },
+            _ => return None,
+        })
     }
 
     /// Aviso rápido no topo quando a escala muda ("Interface 110% · Ctrl 0 volta ao padrão").
@@ -1775,6 +1848,8 @@ impl TethysApp {
             entry(Kind::Command, "Calculadora de dano", "Ir para · o dano do time, na Oficina".into(), Action::Go(View::Section(Section::Calc))),
             #[cfg(not(target_arch = "wasm32"))]
             entry(Kind::Command, "Rotação ao vivo", "Ir para · overlay com os botões que você aperta no jogo".into(), Action::Go(View::Section(Section::Overlay))),
+            #[cfg(not(target_arch = "wasm32"))]
+            entry(Kind::Command, "Cabine da Náia", "Ir para · conversar com a agente · Ctrl+J".into(), Action::Go(View::Cabin)),
             entry(Kind::Command, "Sincronizar agora", "Ctrl+Shift+S".into(), Action::Sync { force_assets: false }),
             entry(
                 Kind::Command,
@@ -2264,6 +2339,12 @@ impl eframe::App for TethysApp {
         if ctx.cumulative_frame_nr() > 3 {
             self.calc.glance(&ctx, &self.store, self.view_t0);
         }
+        // Depois da troca de conta e antes da tela: o que a Náia mudar já aparece neste quadro.
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let mut w = crate::agent::tools::World { ctx: &ctx, store: &self.store, stamp: self.view_t0, favorites: &mut self.favorites, farm: &mut self.farm, calc: &mut self.calc };
+            self.chat.step(&mut w, &self.settings.agent, &mut self.actions);
+        }
         whole.lap("time principal");
 
         // Maximizada: a faixa atrás da barra de tarefas fica reservada (o rodapé da barra lateral
@@ -2415,6 +2496,10 @@ impl eframe::App for TethysApp {
                 View::Farm => views::farm::show_plan(ui, &mut cx),
                 View::Archive(key) => views::archive::show(ui, &mut cx, &mut self.archive, &key),
                 View::News => views::news::show(ui, &mut cx, &mut self.news),
+                #[cfg(not(target_arch = "wasm32"))]
+                View::Cabin => views::cabin::show(ui, &mut cx, &mut self.cabin, &mut self.chat, &self.settings.agent),
+                #[cfg(target_arch = "wasm32")]
+                View::Cabin => {}
                 View::Section(Section::Convene) => views::convene::show(ui, &mut cx, &mut self.convene),
                 View::Section(Section::Calc) => views::calc::show(ui, &mut cx, &mut self.calc),
                 #[cfg(not(target_arch = "wasm32"))]

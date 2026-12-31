@@ -409,6 +409,37 @@ fn load(dir: &Path) -> anyhow::Result<Vec<Arc<Account>>> {
     Ok(out)
 }
 
+/// O pity de um banner como os cards mostram, para a agente. Sem tiro por tiro nem de quem é a conta.
+#[cfg(not(target_arch = "wasm32"))]
+pub struct Brief {
+    pub name: String,
+    /// "43", ou "≥43" sem nenhuma 5★ no histórico.
+    pub pity: String,
+    pub hard: u32,
+    /// "50/50", "Garantido"…
+    pub next: Option<String>,
+    pub total: u32,
+    pub fives: u32,
+    pub average: Option<f64>,
+}
+
+/// Os banners da conta que a tela abre primeiro (a importada por último), e quantas contas há.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn brief(dir: &Path) -> anyhow::Result<(Vec<Brief>, usize)> {
+    let all = load(dir)?;
+    let one = |s: &PoolStats| Brief { name: s.pool.short_name.clone(), pity: pity_label(s), hard: s.pool.hard_pity, next: pool_chip(s).map(|c| c.0), total: s.total, fives: s.count5, average: s.avg5 };
+    Ok((all.first().map(|a| a.stats.iter().map(one).collect()).unwrap_or_default(), all.len()))
+}
+
+/// Os UIDs das contas guardadas, para a agente nunca os mandar a ninguém.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn uids(dir: &Path) -> Vec<String> {
+    if !tethys_sync::http::db_exists(&tethys_sync::db::db_path(dir)) {
+        return vec![];
+    }
+    convene::open(dir).and_then(|c| convene::profiles(&c)).map(|v| v.into_iter().map(|p| p.player_id).filter(|u| !u.is_empty()).collect()).unwrap_or_default()
+}
+
 // ---------------------------------------------------------------------------
 // Estado da tela
 // ---------------------------------------------------------------------------

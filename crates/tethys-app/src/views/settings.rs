@@ -5,6 +5,8 @@ pub mod account;
 #[cfg(not(target_arch = "wasm32"))]
 mod agent;
 #[cfg(not(target_arch = "wasm32"))]
+pub use agent::dollars;
+#[cfg(not(target_arch = "wasm32"))]
 mod disk;
 
 use super::*;

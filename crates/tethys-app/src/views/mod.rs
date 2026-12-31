@@ -1,6 +1,8 @@
 //! Views e componentes compartilhados do Bloom 8.
 
 pub mod archive;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod cabin;
 pub mod calc;
 pub mod catalog;
 pub mod convene;

@@ -186,7 +186,7 @@ fn picked(m: &Model) -> Picked {
 pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, ag: &mut Agent, st: &mut Asking) {
     st.read_keys();
     st.poll(ag);
-    section_title(ui, "Quem pensa por ela", "O provedor de IA que vai responder pela agente. Já dá para ligar e testar; a aba dela chega em outra versão.");
+    section_title(ui, "Quem pensa por ela", "O provedor de IA que vai responder pela agente. Ligue, teste e converse na Cabine da Náia.");
     cards(ui, ag, st);
     ui.add_space(S3);
     let p = ag.prefs.provider;
@@ -200,7 +200,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, ag: &mut Agent, st: &mut Asking) {
     section_title(ui, "O que pode sair daqui", "Ela só manda ao provedor o que a pergunta precisa.");
     group(ui, |ui, g| {
         let quiet = |t: &'static str| move |ui: &mut egui::Ui| drop(ui.label(RichText::new(t).color(MUTED).size(FS_LABEL)));
-        g.line(ui, "Build, time e plano de farm", "O que você montou no app.", true, quiet("Quando a pergunta precisa"));
+        g.line(ui, "Build, time, farm e quem você tem", "O que você montou ou marcou no app.", true, quiet("Quando a pergunta precisa"));
         g.line(ui, "Pity e histórico de convocações", "As contagens que o app já mostra no Convene.", true, quiet("Só o resumo"));
         g.line(ui, "UID e link de convocações", "O link dá acesso ao seu histórico: não entra na conversa.", true, |ui| drop(ui.label(theme::ic(theme::icon::LOCK, "Nunca", FS_LABEL, Some(STAR)))));
     });
@@ -492,7 +492,7 @@ fn menu(ui: &mut egui::Ui, st: &mut Asking, p: Provider, now: Option<&Picked>) -
 // Custo
 // ---------------------------------------------------------------------------
 
-fn dollars(v: f64) -> String {
+pub fn dollars(v: f64) -> String {
     if v > 0.0 && v < 0.01 { "menos de US$ 0,01".into() } else { format!("US$ {v:.2}").replace('.', ",") }
 }
 

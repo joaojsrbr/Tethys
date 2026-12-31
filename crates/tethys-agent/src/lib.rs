@@ -215,6 +215,12 @@ struct Raw {
 }
 
 impl Reply {
+    /// Larga a mensagem original: ficam o texto e as chamadas. O raciocínio que vem nela só vale com a
+    /// mesma instrução e as mesmas ferramentas de quando foi escrita.
+    pub fn forget_raw(&mut self) {
+        self.raw = Raw { provider: self.raw.provider, model: String::new(), message: Value::Null };
+    }
+
     /// A mensagem original, se quem a escreveu é quem vai ler.
     fn raw_for(&self, link: &Link, model: &str) -> Option<&Value> {
         (self.raw.provider == link.provider && self.raw.model == model).then_some(&self.raw.message)

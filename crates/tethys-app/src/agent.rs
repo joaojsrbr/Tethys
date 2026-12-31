@@ -3,6 +3,9 @@
 //! As escolhas ficam no `app.ron`. A chave nunca passa por aqui: mora no cofre do Windows
 //! (`tethys_agent::vault`) e só é lida na hora do pedido, na thread dele.
 
+pub mod chat;
+pub mod tools;
+
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;

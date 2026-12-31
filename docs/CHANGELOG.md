@@ -7,7 +7,12 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Adicionado
-- **Configurações, provedores de IA (Windows):** escolha quem vai responder pela futura agente do app: Anthropic, OpenAI, Gemini, OpenRouter, Ollama ou outro serviço compatível. A lista de modelos vem do provedor, e "Testar" faz uma pergunta que só dá para responder lendo um dado do app. A aba da agente ainda não existe.
+- **Cabine da Náia (Windows):** converse com o app. A Náia lê a biblioteca, o seu time, as builds, o farm, o pity e o Arquivo, e todo número vem das mesmas contas das telas. Um astrolábio aponta de que parte do app veio a resposta.
+- **Mudar pela conversa:** peça para trocar alguém do time, a arma ou o nível de uma build, o plano de farm ou um favorito. Cada mudança mostra o antes e o depois e tem "Desfazer". Se você mexeu no mesmo lugar depois, ela pergunta antes de voltar.
+- **Perguntar de qualquer tela:** Ctrl+J, ou a bússola no cabeçalho, leva o assunto da tela aberta para a conversa.
+- **Respostas prontas sem IA:** dano do time, pity, farm e coleção respondem na hora, mesmo sem provedor.
+- **A conversa fica neste computador:** fora da conta exportada, e dá para apagar. UID e link de convocações nunca saem.
+- **Configurações, provedores de IA (Windows):** escolha quem responde pela Náia: Anthropic, OpenAI, Gemini, OpenRouter, Ollama ou outro serviço compatível. A lista de modelos vem do provedor, e "Testar" faz uma pergunta que só dá para responder lendo um dado do app.
 - **A chave fica no cofre do Windows:** não vai para arquivo nem para a conta exportada, e só é enviada ao endereço do provedor dela.
 - **Limite de gasto por mês**, por provedor. Quando acaba, o pedido não sai.
 - **Tamanho da interface em Configurações**, além do Ctrl + e Ctrl −.

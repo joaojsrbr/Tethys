@@ -14,7 +14,7 @@ const PARTS: [(&str, &[&str], &[&str]); 5] = [
     ("Cenas animadas", &[], &["scenes"]),
     ("Respostas das fontes", &[], &["raw"]),
     ("Sua conta e as cópias", &["conta.db"], &["backups"]),
-    ("Ajustes", &["app.ron", "banners.json", "agente-uso.json"], &["overlay"]),
+    ("Ajustes", &["app.ron", "banners.json", "agente-uso.json", "agente.db"], &["overlay"]),
 ];
 /// Tons da barra, na ordem de `PARTS`.
 const TONES: [f32; 5] = [0.92, 0.62, 0.42, 0.28, 0.18];

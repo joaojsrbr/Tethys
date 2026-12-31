@@ -26,7 +26,7 @@ pub enum Route {
 
 /// Telas sem id: (chave no endereço, tela). Na escrita vale a primeira chave da tela; as outras são
 /// endereços antigos que continuam abrindo.
-fn pages() -> [(&'static str, View); 16] {
+fn pages() -> [(&'static str, View); 17] {
     [
         ("resonators", View::Catalog),
         ("armas", View::Weapons),
@@ -36,6 +36,7 @@ fn pages() -> [(&'static str, View); 16] {
         ("fontes", View::Sources),
         ("configuracoes", View::Settings),
         ("novidades", View::News),
+        ("naia", View::Cabin),
         ("oficina", View::Section(Section::Calc)),
         ("calculadora", View::Section(Section::Calc)),
         ("equipes", View::Section(Section::Calc)),

@@ -2,7 +2,7 @@
 
 use crate::{net, Ask, Call, End, Fault, Item, Link, Model, Provider, Raw, Reply, Tokens};
 use anthropic::types::beta::messages::{
-    BetaContentBlock, BetaEffortLevel, BetaFallbacksParam, BetaMessage, BetaMessageParam, BetaOutputConfig, BetaStopReason, BetaTool, BetaToolInputSchema, MessageCreateParams,
+    BetaCacheControl, BetaCacheControlEphemeral, BetaContentBlock, BetaEffortLevel, BetaFallbacksParam, BetaMessage, BetaMessageParam, BetaOutputConfig, BetaStopReason, BetaTool, BetaToolInputSchema, MessageCreateParams,
 };
 use anthropic::types::models::ModelListParams;
 use anthropic::{ApiErrorKind, CallError, Client, StreamError};
@@ -34,7 +34,10 @@ fn falls_back(model: &str) -> bool {
 
 pub async fn turn(link: &Link, ask: &Ask, text: &mut (dyn FnMut(&str) + Send)) -> Result<Reply, Fault> {
     let messages = history(link, ask)?;
-    let mut p = MessageCreateParams::new(ask.model.as_str(), messages, i64::from(ask.max_output)).system(ask.system.as_str());
+    let mut p = MessageCreateParams::new(ask.model.as_str(), messages, i64::from(ask.max_output))
+        .system(ask.system.as_str())
+        // A conversa só cresce no fim: o começo dela já foi lido no pedido anterior.
+        .cache_control(BetaCacheControl::Ephemeral(BetaCacheControlEphemeral::new()));
     for t in &ask.tools {
         let schema = BetaToolInputSchema::try_from(t.input.clone()).map_err(|_| Fault::BadReply)?;
         p = p.add_tool(BetaTool::new(&t.name, schema).description(t.about.as_str()).eager_input_streaming(true));

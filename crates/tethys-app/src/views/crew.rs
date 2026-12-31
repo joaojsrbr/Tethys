@@ -154,7 +154,7 @@ fn name(store: &Store, id: u32) -> String {
     store.library.as_ref().and_then(|l| l.resonator(id)).map_or("—", |r| loc(&r.name)).to_owned()
 }
 
-fn percent(share: f64) -> String {
+pub fn percent(share: f64) -> String {
     format!("{}%", bits::short(share * 100.0))
 }
 

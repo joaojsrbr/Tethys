@@ -152,7 +152,7 @@ impl FarmPlan {
         out
     }
 
-    fn weapon_summary(&self, d: &WeaponDetail) -> String {
+    pub fn weapon_summary(&self, d: &WeaponDetail) -> String {
         let n = d.ascension.iter().filter(|a| self.from <= a.level_limit && a.level_limit < self.to).count();
         format!("Nv. {} → {} · {n} {}", self.from, self.to, if n == 1 { "ascensão" } else { "ascensões" })
     }
@@ -217,7 +217,7 @@ impl FarmPlan {
         out
     }
 
-    fn summary(&self, d: &ResonatorDetail) -> String {
+    pub fn summary(&self, d: &ResonatorDetail) -> String {
         let mut s = format!("Nv. {} → {}", self.from, self.to);
         // Sem habilidades com níveis na ficha, "0 de 0" só confunde: fica fora.
         if !self.skills.is_empty() {
@@ -1129,10 +1129,16 @@ fn paint_mat(ui: &egui::Ui, store: &crate::app::Store, it: &ItemCost, r: Rect, d
 }
 
 /// Quanto já tem de cada material (id → quantidade), quando não é tudo. "Tudo" fica em `farm_done`.
-type Have = BTreeMap<u32, u32>;
+pub type Have = BTreeMap<u32, u32>;
+
+/// O que a pessoa já marcou que tem: os materiais prontos e as quantidades parciais.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn stock(ctx: &egui::Context) -> (std::collections::BTreeSet<u32>, Have) {
+    (crate::user::get(ctx, "farm_done").unwrap_or_default(), crate::user::get(ctx, "farm_have").unwrap_or_default())
+}
 
 /// Quanto já tem deste material, até o que o plano pede.
-fn got_of(done: &std::collections::BTreeSet<u32>, have: &Have, it: &ItemCost) -> u32 {
+pub fn got_of(done: &std::collections::BTreeSet<u32>, have: &Have, it: &ItemCost) -> u32 {
     if done.contains(&it.id) {
         it.count
     } else {

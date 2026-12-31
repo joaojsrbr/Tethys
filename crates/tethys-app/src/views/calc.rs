@@ -17,6 +17,8 @@ pub mod bits;
 mod buffs;
 #[cfg(test)]
 mod check;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod desk;
 pub mod draft;
 mod echoes;
 mod glance;
