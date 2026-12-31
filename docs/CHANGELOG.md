@@ -6,6 +6,14 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ## [Não lançado]
 
+### Adicionado
+- **Arquivo, a história do jogo pela voz de quem a conta:** escolha uma pessoa, um lugar, um grupo ou um termo e ouça o que cada Resonator diz dele. A cena animada de quem fala ocupa a tela inteira, e a próxima voz abre em círculo de onde você clicou.
+- **Nomes que levam a outros assuntos:** clique num nome sublinhado dentro da fala. Quando os dois falam um do outro, um botão mostra a resposta. "Fala de…" abre o texto inteiro na ficha.
+- **Régua por versão ou por lugar:** mostra quem fala do assunto e quando chegou ao jogo. As setas ← e → passam as vozes, e / abre a busca. A busca geral também acha os assuntos.
+
+### Mudado
+- **O Arquivo entra no lugar de Facções, Regiões, Linha do tempo e Glossário**, que estavam no menu como "em breve".
+
 ## [0.6.1 · 2026-12-27] — Sincronização do Céu e pasta de dados
 
 ### Mudado

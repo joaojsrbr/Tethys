@@ -1,5 +1,6 @@
 //! Shell do TETHYS: barra lateral, uma view por vez com histórico, paleta Ctrl+K e barra de status.
 
+use crate::archive::Archive;
 use crate::sync_ctl::{SyncController, SyncStatus};
 use crate::theme::{self, *};
 use crate::views::{self, catalog::CatalogState, sources::SourcesState, weapons::WeaponsState, echoes::{EchoesState, MonstersState}};
@@ -24,10 +25,9 @@ pub enum Section {
     #[serde(alias = "Builds", alias = "Teams", alias = "Damage")]
     Calc,
     Convene,
-    Factions,
-    Regions,
-    Timeline,
-    Glossary,
+    /// O Arquivo ([`View::Archive`]). Os nomes antigos vêm de sessões guardadas.
+    #[serde(alias = "Factions", alias = "Regions", alias = "Timeline", alias = "Glossary")]
+    Archive,
     /// Overlay de botões no jogo (só no app nativo: abre um processo à parte, como administrador).
     Overlay,
 }
@@ -40,10 +40,7 @@ impl Section {
             Section::Enemies => "Inimigos",
             Section::Calc => "Oficina",
             Section::Convene => "Convene e pity",
-            Section::Factions => "Facções",
-            Section::Regions => "Regiões",
-            Section::Timeline => "Linha do tempo",
-            Section::Glossary => "Glossário",
+            Section::Archive => "Arquivo",
             Section::Overlay => "Rotação ao vivo",
         }
     }
@@ -55,10 +52,7 @@ impl Section {
             Section::Enemies => theme::icon::SKULL,
             Section::Calc => theme::icon::SLIDERS,
             Section::Convene => theme::icon::GEM,
-            Section::Factions => theme::icon::FLAG,
-            Section::Regions => theme::icon::MAP,
-            Section::Timeline => theme::icon::HISTORY,
-            Section::Glossary => theme::icon::BOOK_OPEN,
+            Section::Archive => theme::icon::BOOK_OPEN,
             Section::Overlay => theme::icon::KEYBOARD,
         }
     }
@@ -83,6 +77,25 @@ pub enum View {
     Section(Section),
     /// O que mudou em cada versão (o CHANGELOG embutido).
     News,
+    /// Quem fala de quê, com este assunto aberto (o nome no endereço; vazio = o primeiro).
+    Archive(String),
+}
+
+impl View {
+    /// A tela de verdade por trás de um endereço ou de uma sessão guardada.
+    fn settle(self) -> Self {
+        match self {
+            // O Céu é o Início: os dois endereços levam à mesma tela.
+            View::Sky => View::Home,
+            View::Section(Section::Archive) => View::Archive(String::new()),
+            View::Section(Section::Weapons) => View::Weapons,
+            View::Section(Section::Echoes) => View::Echoes,
+            View::Section(Section::Enemies) => View::Monsters,
+            #[cfg(target_arch = "wasm32")]
+            View::Section(Section::Overlay) => View::Home,
+            v => v,
+        }
+    }
 }
 
 /// Posição da tela na barra lateral (de cima para baixo), para a direção da transição.
@@ -99,6 +112,7 @@ fn nav_order(v: &View) -> f32 {
         View::Echo(_) => 3.5,
         View::Monsters => 4.0,
         View::Farm => 5.0,
+        View::Archive(_) => 6.0,
         View::Sources => 10.0,
         View::Settings => 11.0,
         View::News => 12.0,
@@ -152,6 +166,8 @@ pub enum Action {
     OpenBuild(u32),
     /// Oficina, com um time já completo (laço no Céu): principal e colegas.
     NewTeam(u32, Vec<u32>),
+    /// A ficha de quem disse, no texto de onde a fala saiu.
+    OpenText { id: u32, source: crate::archive::Source, title: String },
     /// Oficina, com esta arma na mão de quem a usa.
     TryWeapon(u32),
     /// Oficina, no time principal, com esta vaga à vista.
@@ -193,6 +209,9 @@ pub struct Store {
     usage: RefCell<Option<Arc<HashMap<u32, Usage>>>>,
     /// Índice invertido das equipes: Resonator → quem o leva (montado na primeira consulta).
     calls: RefCell<Option<Arc<Calls>>>,
+    /// O índice do Arquivo, e a montagem dele enquanto não fica pronto.
+    archive: RefCell<Option<Arc<Archive>>>,
+    archiving: RefCell<Option<crate::archive::Builder>>,
 }
 
 /// Resonator → quem o leva na equipe.
@@ -257,6 +276,8 @@ impl Store {
             echo_details: RefCell::default(),
             usage: RefCell::default(),
             calls: RefCell::default(),
+            archive: RefCell::default(),
+            archiving: RefCell::default(),
         };
         if let Err(e) = store.open() {
             store.error = Some(format!("{e:#}"));
@@ -415,6 +436,28 @@ impl Store {
         left
     }
 
+    /// O índice do Arquivo, se já está montado ([`Store::warm_archive`]).
+    pub fn archive(&self) -> Option<Arc<Archive>> {
+        self.archive.borrow().clone()
+    }
+
+    /// Monta o índice do Arquivo aos poucos, até `budget` por quadro. Devolve `true` enquanto falta.
+    pub fn warm_archive(&self, budget: std::time::Duration) -> bool {
+        if self.archive.borrow().is_some() {
+            return false;
+        }
+        let Some(mut b) = self.archiving.take().or_else(|| crate::archive::Builder::new(self)) else { return false };
+        let t0 = web_time::Instant::now();
+        while t0.elapsed() < budget {
+            if let Some(done) = b.step(self) {
+                *self.archive.borrow_mut() = Some(Arc::new(done));
+                return false;
+            }
+        }
+        *self.archiving.borrow_mut() = Some(b);
+        true
+    }
+
     pub fn weapon_detail(&self, id: u32) -> Option<Arc<WeaponDetail>> {
         self.cached(&self.weapon_details, id, tethys_sync::db::load_weapon_detail)
     }
@@ -541,6 +584,7 @@ pub struct TethysApp {
     calc: views::calc::CalcState,
     sources: SourcesState,
     page: views::resonator::PageState,
+    archive: views::archive::ArchiveState,
     palette: Palette,
     actions: Vec<Action>,
     /// Transição entre abas: última tela desenhada e quando a atual entrou.
@@ -690,12 +734,14 @@ fn start_view_from_args() -> Option<View> {
         Some(("catalog", _)) => Some(View::Catalog),
         Some(("weapon", id)) => id.parse().ok().map(View::Weapon),
         Some(("echo", id)) => id.parse().ok().map(View::Echo),
+        Some(("archive", key)) => Some(View::Archive(key.to_owned())),
         _ => match v.as_str() {
             "catalog" => Some(View::Catalog),
             "sources" => Some(View::Sources),
             "settings" => Some(View::Settings),
             "news" => Some(View::News),
             "farm" => Some(View::Farm),
+            "archive" => Some(View::Archive(String::new())),
             "home" => Some(View::Home),
             "sky" => Some(View::Sky),
             "weapons" => Some(View::Weapons),
@@ -729,12 +775,13 @@ enum Kind {
     Echo,
     Sonata,
     Monster,
+    Archive,
     Command,
 }
 
 impl Kind {
     /// Escopos das abas da busca (None = tudo).
-    const SCOPES: [Option<Kind>; 7] = [None, Some(Kind::Resonator), Some(Kind::Weapon), Some(Kind::Echo), Some(Kind::Sonata), Some(Kind::Monster), Some(Kind::Command)];
+    const SCOPES: [Option<Kind>; 8] = [None, Some(Kind::Resonator), Some(Kind::Weapon), Some(Kind::Echo), Some(Kind::Sonata), Some(Kind::Monster), Some(Kind::Archive), Some(Kind::Command)];
     fn title(self) -> &'static str {
         match self {
             Kind::Resonator => "Resonators",
@@ -742,6 +789,7 @@ impl Kind {
             Kind::Echo => "Echoes",
             Kind::Sonata => "Sonatas",
             Kind::Monster => "Inimigos",
+            Kind::Archive => "Arquivo",
             Kind::Command => "Comandos",
         }
     }
@@ -752,6 +800,7 @@ impl Kind {
             Kind::Echo => "Echo",
             Kind::Sonata => "Sonata",
             Kind::Monster => "Inimigo",
+            Kind::Archive => "Assunto",
             Kind::Command => "Comando",
         }
     }
@@ -763,6 +812,7 @@ impl Kind {
             Kind::Echo => "e:",
             Kind::Sonata => "s:",
             Kind::Monster => "i:",
+            Kind::Archive => "q:",
             Kind::Command => ">",
         }
     }
@@ -773,6 +823,7 @@ impl Kind {
             Kind::Echo => theme::icon::AUDIO_WAVEFORM,
             Kind::Sonata => theme::icon::AUDIO_WAVEFORM,
             Kind::Monster => theme::icon::SKULL,
+            Kind::Archive => theme::icon::BOOK_OPEN,
             Kind::Command => theme::icon::HAMMER,
         }
     }
@@ -822,10 +873,7 @@ impl TethysApp {
         // desde a versão anterior marcado. Primeira abertura de todas (sem biblioteca) não.
         let news_since = views::news::opened_after_update(p.news_seen.as_deref(), store.library.is_some());
         let explicit = start_view_from_args().or(linked);
-        let initial_view = match explicit.or(news_since.is_some().then_some(View::News)).or(p.view).unwrap_or(View::Home) {
-            View::Sky => View::Home,
-            v => v,
-        };
+        let initial_view = explicit.or(news_since.is_some().then_some(View::News)).or(p.view).unwrap_or(View::Home).settle();
         let (sidebar_collapsed, sidebar_before_sky) = (p.sidebar_collapsed, None);
         let updater = crate::updater::Updater::start(&cc.egui_ctx, !p.update_auto_off, store.data_dir.clone());
         let app = Self {
@@ -865,6 +913,7 @@ impl TethysApp {
             overlay: Default::default(),
             calc: Default::default(),
             page: Default::default(),
+            archive: Default::default(),
             palette: Palette::default(),
             actions: vec![],
             shown_view: None,
@@ -909,9 +958,7 @@ impl TethysApp {
     }
 
     fn transition_view(&mut self, next: View) -> View {
-        // O Céu é o Início: os dois endereços levam à mesma tela.
-        let next = if next == View::Sky { View::Home } else { next };
-        std::mem::replace(&mut self.view, next)
+        std::mem::replace(&mut self.view, next.settle())
     }
 
     /// Conta trocada por uma importada: relê favoritos, planos e o que as telas guardaram dela.
@@ -929,6 +976,11 @@ impl TethysApp {
     }
 
     fn go(&mut self, v: View) {
+        // De fora, o Arquivo volta no assunto em que ficou.
+        let v = match v.settle() {
+            View::Archive(key) if key.is_empty() && !matches!(self.view, View::Archive(_)) => View::Archive(self.archive.last.clone()),
+            v => v,
+        };
         // Clicar no Resonator aberto (ex.: o item dele em Recentes) volta ao topo da página.
         if v == self.view && matches!(v, View::Resonator(_)) {
             self.page.request_top();
@@ -1031,6 +1083,10 @@ impl TethysApp {
                     self.echoes.sonata = Some(id);
                     self.echoes.sonatas_open = false;
                     self.go(View::Echoes);
+                }
+                Action::OpenText { id, source, title } => {
+                    self.go(View::Resonator(id));
+                    self.page.open_text(source, title);
                 }
                 Action::OpenMonster(id) => {
                     self.monsters.selected = Some(id);
@@ -1363,6 +1419,7 @@ impl TethysApp {
                         View::Settings => vec![("Configurações".into(), None)],
                         View::News => vec![("Novidades".into(), None)],
                         View::Farm => vec![("Plano de farm".into(), None)],
+                        View::Archive(_) => vec![("Arquivo".into(), None)],
                         View::Sky => vec![("Céu do Tethys".into(), None)],
                         View::Section(s) => vec![(s.title().into(), None)],
                     };
@@ -1647,6 +1704,7 @@ impl TethysApp {
             entry(Kind::Command, "Configurações", "Ir para · fundo e efeitos".into(), Action::Go(View::Settings)),
             entry(Kind::Command, "Novidades", "Ir para · o que mudou em cada versão".into(), Action::Go(View::News)),
             entry(Kind::Command, "Plano de farm", "Ir para · materiais que faltam".into(), Action::Go(View::Farm)),
+            entry(Kind::Command, "Arquivo", "Ir para · quem fala de cada pessoa, lugar e termo".into(), Action::Go(View::Archive(String::new()))),
             entry(Kind::Command, "Oficina", "Ir para · time, builds e dano golpe por golpe".into(), Action::Go(View::Section(Section::Calc))),
             entry(Kind::Command, "Equipes", "Ir para · os times, na Oficina".into(), Action::Go(View::Section(Section::Calc))),
             entry(Kind::Command, "Builds", "Ir para · armas e ecos, na Oficina".into(), Action::Go(View::Section(Section::Calc))),
@@ -1759,6 +1817,14 @@ impl TethysApp {
             }
         }
 
+        // Os assuntos do Arquivo que não são pessoas: elas já estão nos Resonators.
+        for s in self.store.archive().iter().flat_map(|a| &a.subjects).filter(|s| s.theme != crate::archive::Theme::Person) {
+            entries.push(Entry {
+                color: SKY,
+                ..entry(Kind::Archive, &s.name, format!("{} · {}", s.theme.title(), views::plural(s.voices.len(), "voz", "vozes")), Action::Go(View::Archive(s.key.clone())))
+            });
+        }
+
         // --- escopo: aba escolhida ou prefixo digitado ("a: lux") ---
         let raw = self.palette.query.trim_start().to_string();
         let mut scope = Kind::SCOPES[self.palette.scope.min(Kind::SCOPES.len() - 1)];
@@ -1772,7 +1838,7 @@ impl TethysApp {
         }
         let q = views::fold(text.trim());
         let in_scope = |k: Kind| scope.is_none_or(|s| s == k);
-        let mut counts = [0usize; 7];
+        let mut counts = [0usize; Kind::SCOPES.len()];
         let mut hits: Vec<Entry> = vec![];
         if q.is_empty() {
             // Sem texto: recentes primeiro, depois favoritos, depois comandos.
@@ -2197,6 +2263,10 @@ impl eframe::App for TethysApp {
         let now = ctx.input(|i| i.time);
         // O que sobra da janela para a tela, sem a barra lateral e o cabeçalho.
         let page_area = ui.available_rect_before_wrap();
+        // Outro assunto do Arquivo é a mesma tela: a cena troca dentro dela, sem a página entrar de novo.
+        if let (Some(View::Archive(_)), View::Archive(_)) = (&self.shown_view, &self.view) {
+            self.shown_view = Some(self.view.clone());
+        }
         if self.shown_view.as_ref() != Some(&self.view) {
             self.view_dir = match &self.shown_view {
                 Some(old) if !is_detail(&self.view) && !is_sky(&self.view) && !is_sky(old) => (nav_order(&self.view) - nav_order(old)).signum(),
@@ -2278,12 +2348,14 @@ impl eframe::App for TethysApp {
                     views::settings::show(ui, &mut cx, self.reduce_motion, &mut self.sync_sources, &upd)
                 }
                 View::Farm => views::farm::show_plan(ui, &mut cx),
+                View::Archive(key) => views::archive::show(ui, &mut cx, &mut self.archive, &key),
                 View::News => views::news::show(ui, &mut cx, &mut self.news),
                 View::Section(Section::Convene) => views::convene::show(ui, &mut cx, &mut self.convene),
                 View::Section(Section::Calc) => views::calc::show(ui, &mut cx, &mut self.calc),
                 #[cfg(not(target_arch = "wasm32"))]
                 View::Section(Section::Overlay) => views::overlay::show(ui, &mut cx, &mut self.overlay),
-                View::Section(s) => views::section(ui, s),
+                // As outras têm tela própria ([`View::settle`]).
+                View::Section(_) => {}
             });
             });
         });
@@ -2329,6 +2401,10 @@ impl eframe::App for TethysApp {
         }
         // Fichas que faltam, depois da tela pronta e com orçamento curto (não pesa no quadro).
         if self.store.warm_details(std::time::Duration::from_millis(if cfg!(target_arch = "wasm32") { 6 } else { 4 })) {
+            ctx.request_repaint();
+        }
+        // O índice do Arquivo só é montado para quem o usa.
+        if (self.palette.open || matches!(self.view, View::Archive(_))) && self.store.warm_archive(std::time::Duration::from_millis(6)) {
             ctx.request_repaint();
         }
         whole.lap("fim do quadro");
