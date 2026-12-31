@@ -5,14 +5,14 @@ async function root() {
   return await navigator.storage.getDirectory();
 }
 
-// [[nome, File], ...] de todos os bancos guardados. Só o endereço: o conteúdo vem por `read_piece`.
+// [[nome, File], ...] dos bancos e dos pacotes de imagens guardados. Só o endereço: o conteúdo vem por `read_piece`.
 export async function opfs_files() {
   if (!navigator.storage?.getDirectory) return [];
   // Pede para o navegador não apagar os dados quando faltar espaço (pode ser negado: tudo bem).
   try { await navigator.storage.persist?.(); } catch (_) {}
   const out = [];
   for await (const [name, h] of (await root()).entries()) {
-    if (h.kind === 'file' && name.endsWith('.db')) {
+    if (h.kind === 'file' && /\.(db|pack)$/.test(name)) {
       out.push([name, await h.getFile()]);
     }
   }
@@ -35,12 +35,29 @@ export function to_blob(bytes) {
   return new Blob([bytes]);
 }
 
-// Guarda os `parts` (Blobs, em ordem) no arquivo `name`. Só vale quando fecha: interrompido, fica o de antes.
+// Guarda os `parts` (Blobs, em ordem) no arquivo `name` e o devolve. Só vale quando fecha: interrompido, fica o de antes.
 export async function opfs_save(name, parts) {
   const h = await (await root()).getFileHandle(name, { create: true });
   const w = await h.createWritable();
   await w.write(new Blob(parts));
   await w.close();
+  return await h.getFile();
+}
+
+export async function opfs_remove(name) {
+  await (await root()).removeEntry(name);
+}
+
+// Recarrega a página, no máximo uma vez por aba. false se já recarregou.
+export function reload_once() {
+  try {
+    if (sessionStorage.getItem('tethys-recarregou')) return false;
+    sessionStorage.setItem('tethys-recarregou', '1');
+  } catch (_) {
+    return false;
+  }
+  location.reload();
+  return true;
 }
 
 export async function fetch_bytes(url) {
@@ -49,17 +66,16 @@ export async function fetch_bytes(url) {
   return new Uint8Array(await r.arrayBuffer());
 }
 
-// Biblioteca pronta publicada com a página (`library/tethys.db.gz`, feita no build): baixa e
-// descomprime direto para o arquivo `name` do armazenamento, mostrando o progresso na tela de
-// abertura, e devolve o arquivo. Sem armazenamento (ou sem espaço nele), devolve um Blob que vale até
-// fechar a página. null se não houver biblioteca (ex.: build local sem ela) ou se falhar: aí o app abre
-// vazio e sincroniza como antes.
-export async function fetch_library(url, name) {
+// Um arquivo da biblioteca pronta, publicada com a página (pasta `library`, feita no build): baixa direto
+// para o arquivo `name` do armazenamento (descomprimindo, se for `.gz`), mostra `what` e o progresso na
+// tela de abertura, e devolve o arquivo. Sem armazenamento (ou sem espaço nele), devolve um Blob que vale
+// até fechar a página. null se o arquivo não existe (ex.: build local sem biblioteca) ou se falhar.
+export async function fetch_file(url, name, what) {
   const el = document.getElementById('loading');
-  if (typeof DecompressionStream === 'undefined') return null;
+  if (url.endsWith('.gz') && typeof DecompressionStream === 'undefined') return null;
   let made = false;
   try {
-    const plain = await unpack(url, el);
+    const plain = await open_url(url, what, el);
     if (!plain) return null;
     const h = await (await root()).getFileHandle(name, { create: true });
     made = true;
@@ -67,21 +83,21 @@ export async function fetch_library(url, name) {
     await plain.pipeTo(await h.createWritable());
     return await h.getFile();
   } catch (e) {
-    console.warn('TETHYS: a biblioteca não foi guardada', e);
+    console.warn('TETHYS: não deu para guardar ' + name, e);
     if (made) await root().then((r) => r.removeEntry(name)).catch(() => {});
   }
   try {
-    const plain = await unpack(url, el);
+    const plain = await open_url(url, what, el);
     return plain && (await new Response(plain).blob());
   } catch (e) {
-    console.warn('TETHYS: biblioteca pronta indisponível', e);
+    console.warn('TETHYS: não deu para baixar ' + url, e);
     if (el) el.textContent = 'Abrindo o TETHYS…';
     return null;
   }
 }
 
-// O conteúdo descomprimido de `url`, à medida que chega. null se o arquivo não existe.
-async function unpack(url, el) {
+// O conteúdo de `url` (descomprimido, se for `.gz`), à medida que chega. null se o arquivo não existe.
+async function open_url(url, what, el) {
   const r = await fetch(url);
   if (!r.ok || !r.body) return null;
   const total = Number(r.headers.get('content-length')) || 0;
@@ -90,11 +106,12 @@ async function unpack(url, el) {
   const count = new TransformStream({
     transform(chunk, ctl) {
       got += chunk.byteLength;
-      if (el) el.textContent = total ? `Baixando a biblioteca… ${mb(got)} de ${mb(total)} MB` : `Baixando a biblioteca… ${mb(got)} MB`;
+      if (el) el.textContent = total ? `${what}… ${mb(got)} de ${mb(total)} MB` : `${what}… ${mb(got)} MB`;
       ctl.enqueue(chunk);
     },
   });
-  return r.body.pipeThrough(count).pipeThrough(new DecompressionStream('gzip'));
+  const body = r.body.pipeThrough(count);
+  return url.endsWith('.gz') ? body.pipeThrough(new DecompressionStream('gzip')) : body;
 }
 
 // Uma cena do convene: [esqueleto, mapa do recorte, folha de imagem]. Os três arquivos de `base` ficam no

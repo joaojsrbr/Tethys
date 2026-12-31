@@ -8,10 +8,11 @@ use super::super::*;
 use super::draft::{self, Draft, Slot, Sub};
 use super::scan::{Book, Card, Doubt, EchoRef, Piece, Reader, Refusal};
 use super::{bits, model, scroll, CalcState, Work};
-use crate::app::{Ctx, Store};
+use crate::app::{Ctx, Shelf, Store};
 use crate::motion::{ease_out, progress};
 use egui::{pos2, vec2, Align2, Id};
 use image::RgbaImage;
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use tethys_sync::model::{EchoSystem, Library};
 
@@ -22,10 +23,15 @@ const MAX_BYTES: usize = 25_000_000;
 /// O que chegou de fora: os bytes do arquivo, `None` se a pessoa desistiu, ou o motivo de não ter aberto.
 type Inbox = Arc<Mutex<Option<Result<Option<Vec<u8>>, String>>>>;
 
+/// Abre a imagem com o que vai ser comparado com ela.
+type Open = Box<dyn FnOnce(&Book) -> Result<Reader, Refusal>>;
+
 #[derive(Default)]
 enum Stage {
     #[default]
     Ask,
+    /// Esperando os ícones da biblioteca (na web, eles vêm do armazenamento do navegador).
+    Opening(Open, Shelf),
     Reading(Box<(Reader, Book)>, usize),
     Ready(Card),
     Refused(String),
@@ -74,14 +80,26 @@ impl Import {
             self.open(now);
             let rgba: Vec<u8> = p.pixels().iter().flat_map(|c| c.to_array()).collect();
             if let Some(img) = RgbaImage::from_raw(p.resolution()[0] as u32, p.resolution()[1] as u32, rgba) {
-                self.begin(store, lib, |b| Reader::of(img, b));
+                self.begin(ctx, store, lib, Box::new(move |b| Reader::of(img, b)));
             }
         }
         match self.inbox.lock().ok().and_then(|mut b| b.take()) {
             Some(Ok(Some(b))) if b.len() > MAX_BYTES => self.stage = Stage::Refused(format!("O arquivo tem {}. O cartão do bot tem perto de 2 MB.", human_bytes(b.len() as u64))),
-            Some(Ok(Some(b))) => self.begin(store, lib, |book| Reader::open(&b, book)),
+            Some(Ok(Some(b))) => self.begin(ctx, store, lib, Box::new(move |book| Reader::open(&b, book))),
             Some(Ok(None)) | None => {}
             Some(Err(e)) => self.stage = Stage::Refused(e),
+        }
+        let icons = if let Stage::Opening(_, shelf) = &self.stage { shelf.lock().ok().and_then(|mut s| s.take()) } else { None };
+        if let Some(icons) = icons {
+            if let Stage::Opening(open, _) = std::mem::take(&mut self.stage) {
+                self.stage = match book(lib, icons) {
+                    None => Stage::Refused("A biblioteca não tem os atributos dos ecos. Sincronize e tente de novo.".into()),
+                    Some(b) => match open(&b) {
+                        Ok(r) => Stage::Reading(Box::new((r, b)), 0),
+                        Err(why) => Stage::Refused(refusal(why)),
+                    },
+                };
+            }
         }
         if let Stage::Reading(r, n) = &mut self.stage {
             let (reader, book) = &mut **r;
@@ -95,14 +113,9 @@ impl Import {
         }
     }
 
-    fn begin(&mut self, store: &Store, lib: &Library, open: impl FnOnce(&Book) -> Result<Reader, Refusal>) {
-        self.stage = match book(store, lib) {
-            None => Stage::Refused("A biblioteca não tem os atributos dos ecos. Sincronize e tente de novo.".into()),
-            Some(b) => match open(&b) {
-                Ok(r) => Stage::Reading(Box::new((r, b)), 0),
-                Err(why) => Stage::Refused(refusal(why)),
-            },
-        };
+    fn begin(&mut self, ctx: &egui::Context, store: &Store, lib: &Library, open: Open) {
+        let icons = draft::pool(lib).into_iter().filter_map(|e| e.icon.clone()).chain(lib.sonatas.iter().filter_map(|s| s.icon.clone()));
+        self.stage = Stage::Opening(open, store.gather(ctx, icons.collect()));
     }
 }
 
@@ -114,10 +127,10 @@ fn refusal(r: Refusal) -> String {
     }
 }
 
-/// Tudo com que o cartão é comparado, tirado do banco.
-fn book(store: &Store, lib: &Library) -> Option<Book> {
+/// Tudo com que o cartão é comparado. `icons` = os ícones dos ecos e das sonatas, por caminho.
+fn book(lib: &Library, icons: HashMap<String, Vec<u8>>) -> Option<Book> {
     let en = |n: &tethys_sync::model::Localized| n.get("en").cloned().unwrap_or_default();
-    let icon = |i: &Option<String>| store.asset_bytes(i.as_ref()?);
+    let icon = |i: &Option<String>| icons.get(i.as_ref()?).cloned();
     Some(Book {
         es: lib.echo_system.clone()?,
         echoes: draft::pool(lib).into_iter().filter_map(|e| Some(EchoRef { id: e.id, cost: draft::echo_cost(e), sonatas: e.sonatas.clone(), icon: icon(&e.icon)? })).collect(),
@@ -286,6 +299,10 @@ fn content(ui: &mut egui::Ui, cx: &mut Ctx, im: &mut Import, w: &Work, me: u32) 
             });
             ui.add_space(S2);
             pick = zone(ui, "Tentar outra imagem", "Clique para escolher, solte aqui ou cole com Ctrl+V.");
+        }
+        Stage::Opening(..) => {
+            ui.add_space(S5);
+            ui.label(RichText::new("Abrindo a imagem").size(FS_BODY).color(TEXT));
         }
         Stage::Reading(_, n) => {
             let n = (*n).min(5);

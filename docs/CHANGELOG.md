@@ -16,6 +16,7 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ### Mudado
 - **O Arquivo entra no lugar de Facções, Regiões, Linha do tempo e Glossário**, que estavam no menu como "em breve".
 - **Web, menos memória ao abrir:** a página lê a biblioteca em pedaços, em vez de copiá-la inteira várias vezes.
+- **Web, imagens fora da memória:** elas ficam no armazenamento do navegador, e só as da tela aberta são lidas. Quem já usa a página é convertido ao abrir, sem baixar de novo.
 - **Vitrine, destaque no dano de 1 rotação:** é o número grande do cartão, como na Oficina. O de 4 rotações fica menor, ao lado. No Trio, o dano de cada pessoa também passa a ser o de uma rotação.
 
 ## [0.6.1 · 2026-12-27] — Sincronização do Céu e pasta de dados
