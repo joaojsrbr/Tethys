@@ -99,6 +99,15 @@ Observações do formato:
 - `phantom/phantomsubproperty`: quais sub-atributos existem. **Os valores possíveis de cada sub-atributo não estão nas tabelas** (o jogo sorteia de uma tabela no servidor). Por isso vêm de uma tabela da comunidade (wuwa.uk, conferida com wutheringwaves.party), fixa no código (`SUB_ROLLS`), e a tela diz a origem.
 - O custo de cada eco vem do `MainProp.RandGroupId` da Encore (ou da classe, quando faltar). Só ecos de qualidade 5 que vão na formação entram na escolha.
 
+## Imagem original das cenas — em uso (só no Windows)
+
+`Yumeo0/wuwa-assets`, no GitHub (branch `master`, via raw.githubusercontent), com os arquivos que o repositório extrai da instalação do jogo. A Encore publica a imagem de cada cena com 3072 × 1536; aqui ela tem 8192 × 4096.
+
+- `UI/UIResources/UiLuckdraw/Spine/Character/<pasta>/<nome>.png` (18 a 43 MB) e o `.atlas` do lado, só para conferir que o recorte é o mesmo da Encore. Se não for, a imagem não é usada.
+- Baixada fora do sync, uma vez por pessoa, quando a cena fica grande na tela. A Encore continua sendo a base: sem esta fonte, a cena aparece com a imagem reduzida.
+- Liga/desliga em Configurações, em "Cenas em alta definição" (padrão: ligada).
+- O repositório não declara licença e a arte é da Kuro Games: o app baixa direto dele, guarda só na pasta da pessoa, e nada entra neste repositório.
+
 ## Agenda de banners — em uso
 
 [tide-tracker-data](https://github.com/ethanxiang6/tide-tracker-data), arquivo `schedule.json`, com as datas da Wuthering Waves Wiki (CC BY-SA). O jogo não publica essa agenda.

@@ -3,7 +3,7 @@
 //! caminho de aparecer mostraria as camadas de trás através das da frente.
 
 use super::cast::Role;
-use super::load::{self, Loaded, Sheet};
+use super::load::{self, Fine, Loaded, Sheet};
 use super::Shot;
 use crate::gpu::{bytes, clamp, compile, log_err, rgba, Canvas};
 use eframe::egui_glow;
@@ -21,12 +21,17 @@ static STUDIO: Mutex<Option<Studio>> = Mutex::new(None);
 /// A tela à parte não passa disto (lado maior, lado menor): numa janela 4K a cena é reduzida aqui e
 /// ampliada na hora de entrar.
 const CANVAS_MAX: [f32; 2] = [2560.0, 1440.0];
-/// Linhas da folha de imagem por quadro: subir tudo de uma vez engasgaria a transição.
+/// Quanto da folha de imagem sobe por quadro (bytes): tudo de uma vez engasgaria a transição.
 #[cfg(not(target_arch = "wasm32"))]
-const ROWS: u32 = 512;
+const PART: u32 = 8 << 20;
 /// Cenas na placa ao mesmo tempo, e quanto uma fica sem uso (s).
 const KEEP: usize = 3;
 const IDLE: f32 = 45.0;
+/// Uma folha original ocupa 100 MB na placa. Fora as que estão juntas na tela, só fica a última: a outra
+/// sai depois deste tempo (s), que cobre a troca entre duas telas.
+const FINE_SPARE: f32 = 6.0;
+/// Quanto a folha original leva para entrar no lugar da reduzida (s).
+pub const SWAP: f32 = 0.24;
 /// Quanto uma tela à parte fica sem uso (s).
 const SPARE: f32 = 5.0;
 
@@ -95,10 +100,12 @@ pub fn gc(gl: &glow::Context) {
     let Some(s) = slot.as_mut() else { return };
     let mut by_age: Vec<(u32, f32)> = s.sheets.iter().map(|(id, x)| (*id, x.used.elapsed().as_secs_f32())).collect();
     by_age.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let last_fine = by_age.iter().find(|(id, _)| s.sheets[id].heavy()).map(|x| x.1);
     for (i, (id, age)) in by_age.into_iter().enumerate() {
-        if age > IDLE || (i >= KEEP && age > 1.0) {
+        let spare = s.sheets[&id].heavy() && last_fine.is_some_and(|t| age - t > FINE_SPARE);
+        if age > IDLE || (i >= KEEP && age > 1.0) || spare {
             if let Some(x) = s.sheets.remove(&id) {
-                unsafe { gl.delete_texture(x.tex) };
+                unsafe { x.free(gl) };
             }
             load::forget(id);
         }
@@ -118,6 +125,42 @@ struct OnGpu {
     used: Instant,
     /// Linhas já enviadas; `None` = completa.
     rows: Option<u32>,
+    fine: Swap,
+}
+
+/// A folha original no lugar da reduzida.
+enum Swap {
+    No,
+    /// Subindo: a textura nova e as linhas já enviadas.
+    Rising(glow::Texture, u32),
+    /// A nova já é a `tex`; a antiga some por cima dela desde este instante.
+    Mixing(glow::Texture, Instant),
+    Done,
+}
+
+impl OnGpu {
+    fn heavy(&self) -> bool {
+        !matches!(self.fine, Swap::No)
+    }
+
+    unsafe fn free(self, gl: &glow::Context) {
+        unsafe {
+            gl.delete_texture(self.tex);
+            if let Swap::Rising(t, _) | Swap::Mixing(t, _) = self.fine {
+                gl.delete_texture(t);
+            }
+        }
+    }
+}
+
+/// O que as malhas leem: a folha e, durante a troca, a antiga com o quanto da nova já se vê.
+#[derive(Clone, Copy)]
+struct Paper {
+    tex: glow::Texture,
+    was: Option<glow::Texture>,
+    k: f32,
+    /// Para saber que uma miniatura parada precisa ser refeita.
+    mark: f32,
 }
 
 /// Uma tela à parte e o que está nela.
@@ -125,7 +168,7 @@ struct Stand {
     canvas: Canvas,
     used: Instant,
     /// O enquadramento e o instante desenhados, para as que ficam paradas.
-    holds: Option<[f32; 7]>,
+    holds: Option<[f32; 8]>,
 }
 
 struct Studio {
@@ -159,7 +202,13 @@ const ACTORS_FS: &str = "
 VARY vec2 v_uv;
 VARY vec4 v_col;
 uniform sampler2D u_tex;
-void main() { o_color = texture(u_tex, v_uv) * v_col; }
+uniform sampler2D u_was;
+uniform float u_k;
+void main() {
+    vec4 c = texture(u_tex, v_uv);
+    if (u_k < 1.0) c = mix(texture(u_was, v_uv), c, u_k);
+    o_color = c * v_col;
+}
 ";
 
 const LENS_VS: &str = "
@@ -207,6 +256,8 @@ impl Studio {
             }
             let actors = compile(gl, v, ACTORS_VS, ACTORS_FS, &["a_pos", "a_uv", "a_col"])?;
             let lens = compile(gl, v, LENS_VS, LENS_FS, &["a_pos"])?;
+            #[cfg(not(target_arch = "wasm32"))]
+            super::fine::set_room(gl.get_parameter_i32(glow::MAX_TEXTURE_SIZE).max(0) as u32);
             let vao = gl.create_vertex_array()?;
             let (vertices, indices, tri) = (gl.create_buffer()?, gl.create_buffer()?, gl.create_buffer()?);
             gl.bind_buffer(glow::ARRAY_BUFFER, Some(tri));
@@ -217,43 +268,37 @@ impl Studio {
     }
 
     /// A folha de `take` pronta para usar, ou `None` enquanto ela sobe.
-    unsafe fn sheet(&mut self, gl: &glow::Context, take: &Take) -> Result<Option<glow::Texture>, String> {
+    unsafe fn sheet(&mut self, gl: &glow::Context, take: &Take) -> Result<Option<Paper>, String> {
         let id = take.role.id;
         if let Entry::Vacant(slot) = self.sheets.entry(id) {
             let Some(size) = take.loaded.sheet.lock().ok().and_then(|s| s.as_ref().map(|s| s.size)) else { return Ok(None) };
-            unsafe {
-                let tex = gl.create_texture()?;
-                gl.bind_texture(glow::TEXTURE_2D, Some(tex));
-                gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::RGBA8 as i32, size[0] as i32, size[1] as i32, 0, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelUnpackData::Slice(None));
-                clamp(gl);
-                // Só duas reduções: além delas uma peça da folha encostaria na vizinha.
-                gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAX_LEVEL, 2);
-                slot.insert(OnGpu { tex, used: Instant::now(), rows: Some(0) });
-            }
+            slot.insert(OnGpu { tex: unsafe { blank(gl, size) }?, used: Instant::now(), rows: Some(0), fine: Swap::No });
         }
         let Some(x) = self.sheets.get_mut(&id) else { return Ok(None) };
         x.used = Instant::now();
-        let Some(done) = x.rows else { return Ok(Some(x.tex)) };
+        let Some(done) = x.rows else {
+            unsafe { swap(gl, x, take) };
+            let (was, k) = match x.fine {
+                Swap::Mixing(old, t0) => (Some(old), (t0.elapsed().as_secs_f32() / SWAP).min(1.0)),
+                _ => (None, 1.0),
+            };
+            let mark = if matches!(x.fine, Swap::Mixing(..) | Swap::Done) { 1.0 + k } else { 0.0 };
+            return Ok(Some(Paper { tex: x.tex, was, k, mark }));
+        };
         let Ok(mut sheet) = take.loaded.sheet.lock() else { return Ok(None) };
         let Some(s) = sheet.as_ref() else { return Ok(None) };
-        unsafe {
-            gl.bind_texture(glow::TEXTURE_2D, Some(x.tex));
-            let next = send(gl, id, s, done);
-            x.rows = Some(next);
-            if next >= s.size[1] {
-                gl.generate_mipmap(glow::TEXTURE_2D);
-                gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR_MIPMAP_LINEAR as i32);
-                x.rows = None;
-                *sheet = None;
-                take.loaded.sent();
-                return Ok(Some(x.tex));
-            }
+        let next = unsafe { rise(gl, x.tex, id, s, done) };
+        x.rows = next;
+        if next.is_none() {
+            *sheet = None;
+            take.loaded.sent();
+            return Ok(Some(Paper { tex: x.tex, was: None, k: 1.0, mark: 0.0 }));
         }
         Ok(None)
     }
 
     /// As malhas do instante na tela à parte.
-    unsafe fn actors(&mut self, gl: &glow::Context, take: &Take, sheet: glow::Texture, fbo: glow::Framebuffer, size: [i32; 2]) {
+    unsafe fn actors(&mut self, gl: &glow::Context, take: &Take, sheet: Paper, fbo: glow::Framebuffer, size: [i32; 2]) {
         unsafe {
             self.pose.seek(&take.loaded.scene, take.loaded.idle, take.t);
             self.pose.mesh(&take.loaded.scene, &mut self.mesh);
@@ -265,8 +310,15 @@ impl Studio {
             gl.enable(glow::BLEND);
             gl.use_program(Some(self.actors));
             gl.bind_vertex_array(Some(self.vao));
-            gl.bind_texture(glow::TEXTURE_2D, Some(sheet));
+            if let Some(was) = sheet.was {
+                gl.active_texture(glow::TEXTURE1);
+                gl.bind_texture(glow::TEXTURE_2D, Some(was));
+                gl.active_texture(glow::TEXTURE0);
+            }
+            gl.bind_texture(glow::TEXTURE_2D, Some(sheet.tex));
             gl.uniform_1_i32(gl.get_uniform_location(self.actors, "u_tex").as_ref(), 0);
+            gl.uniform_1_i32(gl.get_uniform_location(self.actors, "u_was").as_ref(), sheet.was.is_some() as i32);
+            gl.uniform_1_f32(gl.get_uniform_location(self.actors, "u_k").as_ref(), sheet.k);
             let [sx, sy, ox, oy] = place(take.role, &take.shot, take.rect);
             gl.uniform_4_f32(gl.get_uniform_location(self.actors, "u_place").as_ref(), sx, sy, ox, oy);
             gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.vertices));
@@ -314,7 +366,7 @@ impl Studio {
             let Some(stand) = self.stands.get_mut(&take.screen) else { return Ok(()) };
             stand.used = Instant::now();
             let face = take.shot.face - take.rect.min;
-            let now = [take.role.id as f32, take.t, face.x, face.y, take.shot.tall, take.rect.width(), take.rect.height()];
+            let now = [take.role.id as f32, take.t, face.x, face.y, take.shot.tall, take.rect.width(), take.rect.height(), sheet.mark];
             let held = matches!(take.screen, Screen::Still(_)) && stand.holds == Some(now);
             stand.holds = Some(now);
             let (fbo, tex) = (stand.canvas.fbo, stand.canvas.tex);
@@ -374,11 +426,68 @@ fn raw<T: Copy>(v: &[T]) -> &[u8] {
     unsafe { std::slice::from_raw_parts(v.as_ptr().cast(), size_of_val(v)) }
 }
 
+/// Uma textura vazia para uma folha de `size`.
+unsafe fn blank(gl: &glow::Context, size: [u32; 2]) -> Result<glow::Texture, String> {
+    unsafe {
+        let tex = gl.create_texture()?;
+        gl.bind_texture(glow::TEXTURE_2D, Some(tex));
+        gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::RGBA8 as i32, size[0] as i32, size[1] as i32, 0, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelUnpackData::Slice(None));
+        clamp(gl);
+        // Só duas reduções: além delas uma peça da folha encostaria na vizinha.
+        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAX_LEVEL, 2);
+        Ok(tex)
+    }
+}
+
+/// Mais um pedaço da folha em `tex`: devolve as linhas já enviadas, ou `None` quando ela está pronta.
+unsafe fn rise(gl: &glow::Context, tex: glow::Texture, id: u32, s: &Sheet, done: u32) -> Option<u32> {
+    unsafe {
+        gl.bind_texture(glow::TEXTURE_2D, Some(tex));
+        let next = send(gl, id, s, done);
+        if next < s.size[1] {
+            return Some(next);
+        }
+        gl.generate_mipmap(glow::TEXTURE_2D);
+        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR_MIPMAP_LINEAR as i32);
+        None
+    }
+}
+
+/// Sobe a folha original, se ela chegou, e a põe no lugar da reduzida. O recorte é em frações da folha,
+/// então as malhas servem para as duas.
+unsafe fn swap(gl: &glow::Context, x: &mut OnGpu, take: &Take) {
+    if let Swap::Mixing(old, t0) = x.fine {
+        if t0.elapsed().as_secs_f32() >= SWAP {
+            unsafe { gl.delete_texture(old) };
+            x.fine = Swap::Done;
+        }
+        return;
+    }
+    let Ok(mut fine) = take.loaded.fine.lock() else { return };
+    let Fine::Ready(s) = &*fine else { return };
+    let (tex, done) = match x.fine {
+        Swap::Rising(tex, done) => (tex, done),
+        Swap::No => match unsafe { blank(gl, s.size) } {
+            Ok(tex) => (tex, 0),
+            Err(_) => return,
+        },
+        _ => return,
+    };
+    x.fine = match unsafe { rise(gl, tex, take.role.id, s, done) } {
+        Some(next) => Swap::Rising(tex, next),
+        None => {
+            let now = Instant::now();
+            *fine = Fine::Shown(now);
+            Swap::Mixing(std::mem::replace(&mut x.tex, tex), now)
+        }
+    };
+}
+
 /// Manda mais um pedaço da folha e devolve quantas linhas já foram.
 #[cfg(not(target_arch = "wasm32"))]
 unsafe fn send(gl: &glow::Context, _: u32, s: &Sheet, done: u32) -> u32 {
-    let rows = ROWS.min(s.size[1] - done);
     let line = s.size[0] as usize * 4;
+    let rows = (PART / line as u32).max(1).min(s.size[1] - done);
     let part = &s.rgba[done as usize * line..(done + rows) as usize * line];
     unsafe {
         gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);

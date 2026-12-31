@@ -132,6 +132,7 @@ pub enum Action {
     /// Pula para a seção `i` da página do Resonator (índice do card na barra lateral).
     JumpSection(usize),
     ToggleReduceMotion,
+    ToggleSharpScenes,
     Back,
     Forward,
     ToggleFavorite(u32),
@@ -485,6 +486,8 @@ struct Persisted {
     echoes: EchoesState,
     monsters: MonstersState,
     reduce_motion: bool,
+    /// Cenas em alta definição desligadas (padrão: ligadas).
+    plain_scenes: bool,
     ui_scale: Option<f32>,
     farm: views::farm::Plans,
     sync_sources: tethys_sync::SourceSet,
@@ -811,6 +814,7 @@ impl TethysApp {
         let store = Store::load(data_dir);
         crate::assets::install(&cc.egui_ctx, &store.data_dir);
         crate::scene::init(&store.data_dir);
+        crate::scene::set_sharp(!p.plain_scenes);
         // Favoritos e planos de farm moram no conta.db; os que ainda estavam no app.ron entram lá
         // na primeira abertura.
         crate::user::init(&cc.egui_ctx, &store.data_dir);
@@ -951,7 +955,7 @@ impl TethysApp {
     fn apply_actions(&mut self, ctx: &egui::Context) {
         for a in std::mem::take(&mut self.actions) {
             // A gaveta (celular) fecha em qualquer navegação; abrir/fechar é o ToggleSidebar.
-            if !matches!(a, Action::ToggleSidebar | Action::ToggleReduceMotion | Action::ToggleFavorite(_) | Action::LeaveTeam(_)) {
+            if !matches!(a, Action::ToggleSidebar | Action::ToggleReduceMotion | Action::ToggleSharpScenes | Action::ToggleFavorite(_) | Action::LeaveTeam(_)) {
                 self.drawer = false;
             }
             match a {
@@ -960,6 +964,7 @@ impl TethysApp {
                     self.go(v)
                 }
                 Action::ToggleReduceMotion => self.reduce_motion = !self.reduce_motion,
+                Action::ToggleSharpScenes => crate::scene::set_sharp(!crate::scene::sharp()),
                 Action::JumpSection(i) => self.page.jump_index(i, ctx.input(|i| i.time)),
                 Action::Switch(v) => {
                     if v != self.view {
@@ -2364,6 +2369,7 @@ impl eframe::App for TethysApp {
             echoes: self.echoes.clone(),
             monsters: self.monsters.clone(),
             reduce_motion: self.reduce_motion,
+            plain_scenes: !crate::scene::sharp(),
             ui_scale: Some(self.ui_scale),
             farm: self.farm.clone(),
             sync_sources: self.sync_sources,

@@ -6,6 +6,9 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ## [Não lançado]
 
+### Mudado
+- **Cenas animadas nítidas no Windows:** com a cena grande na tela, o app baixa a imagem original, com o dobro da definição em cada direção, e troca a reduzida sem corte. Cada pessoa baixa uma vez, de 18 a 43 MB. Dá para desligar em Configurações, em "Cenas em alta definição". Na web, fica como antes.
+
 ## [0.6.1 · 2026-12-27] — Sincronização do Céu e pasta de dados
 
 ### Mudado

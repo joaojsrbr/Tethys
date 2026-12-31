@@ -36,6 +36,21 @@ pub struct Loaded {
     /// A folha de imagem, até ir para a placa.
     pub sheet: Mutex<Option<Sheet>>,
     on_gpu: AtomicBool,
+    /// A folha original, que troca a reduzida quando chega (`fine`, só no desktop).
+    pub fine: Mutex<Fine>,
+}
+
+/// Em que pé está a folha original de uma cena.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub enum Fine {
+    None,
+    /// Vale a pena pedir a partir deste instante.
+    Due(Instant),
+    Working,
+    /// Na memória, a caminho da placa.
+    Ready(Sheet),
+    /// Na tela desde este instante.
+    Shown(Instant),
 }
 
 impl Loaded {
@@ -123,7 +138,7 @@ fn open(skel: &[u8], atlas: &str, sheet: Sheet) -> anyhow::Result<Loaded> {
     // o nome não existe.
     let idle = scene.animation_named("idle1").or(scene.animation_named("idle")).unwrap_or(0);
     let period = scene.duration(idle).max(0.1);
-    Ok(Loaded { scene, idle, period, sheet: Mutex::new(Some(sheet)), on_gpu: AtomicBool::new(false) })
+    Ok(Loaded { scene, idle, period, sheet: Mutex::new(Some(sheet)), on_gpu: AtomicBool::new(false), fine: Mutex::new(Fine::None) })
 }
 
 // ---------------------------------------------------------------------------
@@ -131,7 +146,7 @@ fn open(skel: &[u8], atlas: &str, sheet: Sheet) -> anyhow::Result<Loaded> {
 // ---------------------------------------------------------------------------
 
 #[cfg(not(target_arch = "wasm32"))]
-mod disk {
+pub(super) mod disk {
     use super::*;
     use anyhow::Context as _;
     use std::path::{Path, PathBuf};
@@ -147,6 +162,10 @@ mod disk {
         }
     }
 
+    pub fn dir() -> anyhow::Result<PathBuf> {
+        DIR.lock().ok().and_then(|d| d.clone()).context("pasta do app desconhecida")
+    }
+
     pub fn start(ctx: egui::Context, role: &'static Role) {
         std::thread::spawn(move || {
             let r = std::panic::catch_unwind(|| load(role)).unwrap_or_else(|_| Err(anyhow::anyhow!("o arquivo não pôde ser lido")));
@@ -155,7 +174,7 @@ mod disk {
     }
 
     fn load(role: &Role) -> anyhow::Result<Loaded> {
-        let dir = DIR.lock().ok().and_then(|d| d.clone()).context("pasta do app desconhecida")?;
+        let dir = dir()?;
         let from_disk = files(role, |name| Ok(std::fs::read(dir.join(name))?)).and_then(|f| decode(&f));
         if let Ok(l) = from_disk {
             return Ok(l);
@@ -194,13 +213,23 @@ mod disk {
     }
 
     /// Grava ao lado e troca: uma queda no meio não deixa um arquivo pela metade.
-    fn replace(path: &Path, b: &[u8]) -> std::io::Result<()> {
+    pub fn replace(path: &Path, b: &[u8]) -> std::io::Result<()> {
         let part = path.with_extension("part");
         std::fs::write(&part, b)?;
         std::fs::rename(&part, path)
     }
 
-    fn page(webp: &[u8]) -> anyhow::Result<image::RgbaImage> {
+    /// A cor multiplicada pela opacidade, como a placa espera.
+    pub fn premultiply(img: &mut image::RgbaImage) {
+        for p in img.pixels_mut() {
+            let a = p.0[3] as u16;
+            for c in &mut p.0[..3] {
+                *c = ((*c as u16 * a + 127) / 255) as u8;
+            }
+        }
+    }
+
+    pub fn page(webp: &[u8]) -> anyhow::Result<image::RgbaImage> {
         let mut r = image::ImageReader::with_format(std::io::Cursor::new(webp), image::ImageFormat::WebP);
         let mut limits = image::Limits::default();
         (limits.max_image_width, limits.max_image_height) = (Some(8192), Some(8192));
@@ -220,12 +249,7 @@ mod disk {
             all.extend_from_slice(&below);
             img = image::RgbaImage::from_raw(w, h, all).context("as folhas não se encaixam")?;
         }
-        for p in img.pixels_mut() {
-            let a = p.0[3] as u16;
-            for c in &mut p.0[..3] {
-                *c = ((*c as u16 * a + 127) / 255) as u8;
-            }
-        }
+        premultiply(&mut img);
         let (w, h) = img.dimensions();
         if w.max(h) > SHEET_MAX {
             let k = SHEET_MAX as f32 / w.max(h) as f32;

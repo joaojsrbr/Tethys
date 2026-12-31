@@ -251,6 +251,12 @@ fn scenes(ui: &mut egui::Ui, cx: &mut Ctx) {
             text(ui, "A animação do jogo atrás da ficha e no topo do Convene. São arquivos grandes: cada um só vem quando você abre a pessoa.", MUTED);
             ui.add_space(S1);
             text(ui, &format!("{} e {}.", plural(full, "cena", "cenas"), plural(ids.len() - full, "retrato animado", "retratos animados")), TEXT);
+            if cfg!(not(target_arch = "wasm32")) {
+                ui.add_space(S1);
+                let on = "A Encore publica a imagem reduzida. Com a cena grande na tela, a original vem do repositório Yumeo0/wuwa-assets, no GitHub.";
+                let off = "A imagem original (Yumeo0/wuwa-assets, no GitHub) está desligada em Configurações: fica a reduzida da Encore.";
+                text(ui, if crate::scene::sharp() { on } else { off }, MUTED);
+            }
         },
         |ui, cx| {
             let kind = |id| if crate::scene::published(id) == Some(true) { "Tem a cena do Convene." } else { "Sem cena publicada: tem o retrato animado." };
