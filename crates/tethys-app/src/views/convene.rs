@@ -1129,7 +1129,6 @@ fn paint_nav(ui: &mut egui::Ui, store: &Store, s: &mut ConveneState, acc: &Accou
     let mut x = nav.left() + S5 + 4.0;
     let mut target: Option<Rect> = None;
     let mut go: Option<Sec> = None;
-    let now = ctx.input(|i| i.time);
     for (k, sec) in Sec::ALL.into_iter().enumerate() {
         let on = sec == active;
         let g = p.layout_no_wrap(sec.title().into(), FontId::proportional(FS_CONTROL), Color32::WHITE);
@@ -1148,14 +1147,11 @@ fn paint_nav(ui: &mut egui::Ui, store: &Store, s: &mut ConveneState, acc: &Accou
             let cy = nav.center().y - c.size().y / 2.0 + 1.0;
             p.galley(pos2(r.right() + 6.0, cy), c, mix(FAINT, MUTED, lit));
         }
-        // Pontinho: coisa nova da última importação, até abrir a aba. Pulsa de leve.
+        // Pontinho: coisa nova da última importação, até abrir a aba. Pulsa ao chegar e fica aceso.
         if s.unseen.contains(&sec) {
-            let breathe = if dur == 0.0 { 1.0 } else { 0.75 + 0.25 * (now * 2.4).sin() as f32 };
+            let lit = 0.5 + 0.5 * crate::motion::beacon(&ctx, id);
             let c = if matches!(sec, Sec::Fives | Sec::Luck | Sec::Collection) { rarity_color(5) } else { STAR };
-            p.circle_filled(pos2(r.right() + 3.0, nav.center().y - 8.0), 3.0, with_alpha(c, breathe));
-            if dur > 0.0 {
-                crate::motion::ambient(&ctx, 50);
-            }
+            p.circle_filled(pos2(r.right() + 3.0, nav.center().y - 8.0), 3.0, with_alpha(c, lit));
         }
         if on {
             target = Some(r);
@@ -2631,10 +2627,9 @@ fn seg_row(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Account,
             let c = pos2(last.center().x, last.center().y);
             let dm = 5.0;
             p.add(egui::Shape::convex_polygon(vec![c + vec2(0.0, -dm), c + vec2(dm, 0.0), c + vec2(0.0, dm), c + vec2(-dm, 0.0)], accent, Stroke::NONE));
-        } else if before + n < total && !theme::reduced(ui.ctx()) {
-            let t = (ui.input(|i| i.time) * std::f64::consts::TAU / 1.6).sin() as f32 * 0.5 + 0.5;
+        } else if before + n < total {
+            let t = crate::motion::beacon(ui.ctx(), ui.scope_id().with(("convene_seg_next", g.key)));
             p.rect_stroke(cell(n).expand(1.0), 1.5, Stroke::new(1.0, with_alpha(TEXT, 0.35 + 0.5 * t)), egui::StrokeKind::Outside);
-            crate::motion::ambient(ui.ctx(), 50);
         }
     }
     p.line_segment([end + vec2(2.0, -6.0), end + vec2(2.0, 6.0)], Stroke::new(1.0, LINE_STRONG));

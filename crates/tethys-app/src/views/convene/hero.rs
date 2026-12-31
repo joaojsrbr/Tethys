@@ -240,7 +240,6 @@ impl Ruler<'_> {
             }
         }
 
-        let still = theme::reduced(ui.ctx());
         for i in 0..self.n {
             let k = grown(i);
             let mut tip = None;
@@ -255,8 +254,8 @@ impl Ruler<'_> {
                 }
                 None => {
                     if let Some(ps) = self.now.filter(|_| i == self.tail.len()) {
-                        // O próximo tiro respira devagar.
-                        let pulse = if still { 1.0 } else { 0.72 + 0.28 * (now * 2.4).sin() as f32 };
+                        // O próximo tiro chama ao aparecer.
+                        let pulse = 0.44 + 0.56 * crate::motion::beacon(ui.ctx(), ui.scope_id().with("convene_next"));
                         p.rect_filled(bar(i, BAR[2] * k), 1.0, b.col(STAR.gamma_multiply(pulse)));
                         tip = Some(if ps.next == NextFive::Guaranteed { format!("Tiro {}, o próximo\nSe vier 5★, é a do destaque (garantido)", i + 1) } else { format!("Tiro {}, o próximo", i + 1) });
                     } else {
@@ -277,9 +276,6 @@ impl Ruler<'_> {
                 let r = Rect::from_min_max(pos2(x0 + i as f32 * cw, base - BAR[2]), pos2(x0 + (i + 1) as f32 * cw, base + 3.0));
                 line_tip(ui.interact(r, ui.scope_id().with(("convene_shot", i)), Sense::hover()), &tip);
             }
-        }
-        if self.now.is_some() && self.tail.len() < self.n && !still {
-            crate::motion::ambient(ui.ctx(), 33);
         }
 
         // Números embaixo; o da média ganha dos que ficariam colados nele.

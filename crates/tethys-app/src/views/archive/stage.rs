@@ -186,7 +186,7 @@ fn layer(p: &Painter, store: &Store, area: Rect, l: &Layer, disc: Option<(Pos2, 
     }
     if let Some(t) = live.and_then(|s| take(ctx, l, s, area, disc)) {
         if scene::pose(p, t, 1.0) > 0.0 && !theme::reduced(ctx) {
-            motion::ambient(ctx, 16);
+            motion::breathe(ctx);
         }
     }
 }

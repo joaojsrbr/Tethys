@@ -521,7 +521,7 @@ fn stage(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut OverlayState, dir: &Path, siz
         ctx.request_repaint();
     }
     if !still && ui.is_rect_visible(rect) {
-        crate::motion::ambient(&ctx, 16);
+        crate::motion::breathe(&ctx);
     }
     p.rect_stroke(rect, R_PANEL, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
     if to_set != c {

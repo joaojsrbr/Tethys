@@ -263,7 +263,7 @@ fn film(p: &Painter, id: u32, area: Rect, shot: Shot, alpha: f32) -> f32 {
         // Ainda subindo para a placa: o desenho é chamado mesmo sem nada a mostrar.
         ctx.request_repaint();
     } else if !still && alpha * seen > 0.0 {
-        motion::ambient(ctx, 16);
+        motion::breathe(ctx);
     }
     let alpha = alpha * seen;
     p.add(draw::shape(draw::Take { screen: Screen::Live, role, loaded, rect: area, shot, t, alpha }));
