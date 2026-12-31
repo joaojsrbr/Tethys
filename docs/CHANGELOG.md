@@ -6,6 +6,9 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ## [Não lançado]
 
+### Mudado
+- **Vitrine, destaque no dano de 1 rotação:** é o número grande do cartão, como na Oficina. O de 4 rotações fica menor, ao lado. No Trio, o dano de cada pessoa também passa a ser o de uma rotação.
+
 ## [0.6.1 · 2026-12-27] — Sincronização do Céu e pasta de dados
 
 ### Mudado
