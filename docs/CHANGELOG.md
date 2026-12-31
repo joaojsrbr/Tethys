@@ -6,6 +6,8 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ## [Não lançado]
 
+## [0.7.0 · 2026-12-31] — Arquivo, ecos por imagem e cenas nítidas
+
 ### Adicionado
 - **Oficina, importar ecos do Discord:** a imagem que o bot da Kuro faz com `/create` vira os cinco ecos da build, com sonata, atributo principal, nível e sorteios. Se quiser, vêm também a arma e os níveis. Escolha o arquivo, solte na janela ou cole com Ctrl+V. Você confere antes de trocar, e o que não ficou claro na imagem aparece marcado. O cartão precisa estar em inglês, e a imagem não sai do aparelho.
 - **Oficina, limpar os ecos:** um botão tira os cinco ecos da build e deixa a arma e os níveis. Dá para desfazer.
