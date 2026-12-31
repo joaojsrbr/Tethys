@@ -330,7 +330,12 @@ fn picture(ui: &mut egui::Ui, v: &mut Vitrine, w: &Work, who: usize, f: Format, 
     let alive = scene::living(id).is_some() || (f == Format::Team && v.card.faces.iter().any(|f| scene::living(f.id).is_some()));
     if v.plays(&ctx) && alive {
         v.at = (v.at + ctx.input(|i| i.stable_dt).min(0.1) as f64 / secs as f64).fract();
-        crate::motion::ambient(&ctx, 16);
+        // Quando grava GIF, a prévia só muda no passo dele.
+        if v.look.gif {
+            crate::motion::ambient(&ctx, (v.look.pace as u64 * 10).max(16));
+        } else {
+            crate::motion::breathe(&ctx);
+        }
     }
 
     let wait = Cell::new(false);

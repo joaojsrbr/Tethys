@@ -525,12 +525,16 @@ pub fn empty_filtered(ui: &mut egui::Ui, title: &str, body: &str) -> bool {
 
 /// Quanto o aviso fica na tela (s). Com o mouse em cima, não some.
 const UNDO_FOR: f64 = 8.0;
+/// Os últimos segundos dele, apagando.
+const UNDO_FADE: f64 = 0.3;
 
 #[derive(Clone)]
 struct Undo {
     key: &'static str,
     text: String,
     left: f64,
+    /// Quando `left` foi descontado pela última vez.
+    seen: f64,
     asked: bool,
 }
 
@@ -541,7 +545,7 @@ fn undo_id() -> egui::Id {
 /// Guarda o que havia antes de uma ação e mostra "… · Desfazer" (também Ctrl+Z). A tela pega de
 /// volta com [`undo_take`]. Um aviso por vez: o novo toma o lugar do anterior.
 pub fn undo_offer<T: Clone + Send + Sync + 'static>(ctx: &egui::Context, key: &'static str, text: impl Into<String>, before: T) {
-    let u = Undo { key, text: text.into(), left: UNDO_FOR, asked: false };
+    let u = Undo { key, text: text.into(), left: UNDO_FOR, seen: ctx.input(|i| i.time), asked: false };
     ctx.data_mut(|d| {
         d.insert_temp(undo_id(), Some(u));
         d.insert_temp(undo_id().with(key), before);
@@ -575,7 +579,7 @@ pub fn undo_toast(ctx: &egui::Context) {
     }
     let screen = ctx.content_rect();
     let k = (((UNDO_FOR - u.left) as f32) / crate::motion::SETTLE).clamp(0.0, 1.0);
-    let fade = ((u.left / 0.3) as f32).clamp(0.0, 1.0);
+    let fade = ((u.left / UNDO_FADE) as f32).clamp(0.0, 1.0);
     let rise = if theme::reduced(ctx) { 0.0 } else { 10.0 * (1.0 - crate::motion::ease_out(k)) };
     let out = egui::Area::new(undo_id().with("area"))
         .order(egui::Order::Foreground)
@@ -601,16 +605,19 @@ pub fn undo_toast(ctx: &egui::Context) {
         });
     let z = !ctx.text_edit_focused() && ctx.input_mut(|i| i.consume_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, Key::Z)));
     u.asked = out.inner || z;
+    let now = ctx.input(|i| i.time);
     if !out.response.contains_pointer() {
-        u.left -= ctx.input(|i| i.stable_dt).min(0.1) as f64;
+        u.left -= now - u.seen;
     }
+    u.seen = now;
+    let left = u.left;
     let gone = u.left <= 0.0;
     ctx.data_mut(|d| d.insert_temp(undo_id(), (!gone).then_some(u)));
-    if k < 1.0 {
+    if k < 1.0 || left < UNDO_FADE {
         ctx.request_repaint();
     } else {
-        // Parado: 30 quadros por segundo bastam, só o fim apaga aos poucos.
-        ctx.request_repaint_after(std::time::Duration::from_millis(33));
+        // Parado, nada muda até a hora de apagar.
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(left - UNDO_FADE));
     }
 }
 

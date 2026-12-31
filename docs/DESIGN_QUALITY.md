@@ -106,7 +106,11 @@ Se um item não puder ser cumprido, o motivo vai num comentário no código.
 - **Animação de ambiente custa CPU o tempo todo:**
   - O que se mexe sozinho (cintilação, órbitas, aurora, pulsos) pede o próximo quadro com
     `motion::ambient(ctx, ms)`, nunca `request_repaint_after` direto. Fora de foco a animação
-    roda a ¼ dos quadros e, com a janela minimizada, para.
+    roda a ¼ dos quadros e, com a janela minimizada, para. Cena grande usa `motion::breathe`
+    (60 quadros por segundo com a pessoa mexendo, 30 com a tela parada).
+  - Marca que chama atenção (ponto de novidade, próximo tiro) usa `motion::beacon`: pulsa três
+    vezes e fica acesa. Pulso eterno não avisa mais nada e refaz a tela inteira para sempre.
+  - Tela longa com cena atrás só monta o que aparece (`views/resonator/lazy.rs`).
   - `request_repaint()` sem espera fica só para o que responde ao usuário (arrasto, voo,
     entrada) e para transições com fim.
   - Antes de entregar, confira com o medidor (F3): parado e sem camadas animadas, os quadros/s

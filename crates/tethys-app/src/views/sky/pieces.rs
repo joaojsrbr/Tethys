@@ -76,10 +76,10 @@ pub(super) fn new_rect(q: Pos2, r: f32) -> Rect {
     Rect::from_min_size(q + vec2(r * 0.7 + 2.0, -r - 12.0), vec2(38.0, 18.0))
 }
 
-/// A marca de estrela nova: um anel pulsando com a etiqueta e, nos primeiros segundos no céu
-/// (`since`), dois anéis de nascimento.
-pub(super) fn new_tag(ui: &egui::Ui, p: &egui::Painter, q: Pos2, r: f32, col: Color32, since: f32, reduced: bool) {
-    if (0.0..2.4).contains(&since) && !reduced {
+/// A marca da estrela nova `id`: a etiqueta, um anel que pulsa ao aparecer e, nos primeiros segundos no
+/// céu (`since`), dois anéis de nascimento.
+pub(super) fn new_tag(ui: &egui::Ui, p: &egui::Painter, id: u32, q: Pos2, r: f32, col: Color32, since: f32) {
+    if (0.0..2.4).contains(&since) && !theme::reduced(ui.ctx()) {
         for k in 0..2 {
             let t = ((since - k as f32 * 0.5) / 1.6).clamp(0.0, 1.0);
             if t > 0.0 && t < 1.0 {
@@ -89,13 +89,12 @@ pub(super) fn new_tag(ui: &egui::Ui, p: &egui::Painter, q: Pos2, r: f32, col: Co
         radial(p, q, Vec2::splat(r * 6.0 * (1.0 - since / 2.4)), with_alpha(mix(col, STAR, 0.5), 0.3 * (1.0 - since / 2.4)));
         ui.ctx().request_repaint();
     }
-    let pulse = if reduced { 0.6 } else { 0.5 + 0.5 * ((ui.input(|i| i.time) * 2.4) as f32).sin() };
+    let pulse = crate::motion::beacon(ui.ctx(), ui.scope_id().with(("sky_new", id)));
     p.circle_stroke(q, r + 5.0 + 2.0 * pulse, Stroke::new(1.2, with_alpha(SIGNAL, 0.35 + 0.4 * pulse)));
     let tag = p.layout_no_wrap("novo".into(), FontId::new(FS_LABEL - 1.0, theme::strong()), STAR);
     let tr = Rect::from_min_size(new_rect(q, r).min, tag.size() + vec2(10.0, 4.0));
     p.rect_filled(tr, 6.0, with_alpha(SIGNAL, 0.85));
     p.galley(tr.min + vec2(5.0, 2.0), tag, STAR);
-    crate::motion::ambient(ui.ctx(), 50);
 }
 
 /// Clique no sistema da estrela (o zoom infinito).

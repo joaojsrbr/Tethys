@@ -7,7 +7,12 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Mudado
-- **Menos gasto com o app parado:** na ficha e na Oficina, a cena animada anda a 30 quadros por segundo quando ninguém mexe, e volta a 60 no primeiro movimento.
+- **Menos gasto com o app parado:** na ficha, na Oficina e na Galáxia, a animação anda a 30 quadros por segundo quando ninguém mexe, e volta a 60 no primeiro movimento.
+- **Ficha mais leve:** só as seções que aparecem na tela são montadas, então ela abre com menos tranco e rola mais solta, principalmente na web.
+- **Convocações e Céu, avisos que param:** a marca de novidade, o próximo tiro e a etiqueta "novo" pulsam três vezes e ficam acesos, em vez de pulsar para sempre.
+
+### Corrigido
+- **Ficha, a barra de seções não some depois de um pulo** em aparelho lento.
 
 ## [0.6.1 · 2026-12-27] — Sincronização do Céu e pasta de dados
 

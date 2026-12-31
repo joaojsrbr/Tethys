@@ -84,6 +84,34 @@ fn pace(rest: f64) -> u64 {
     }
 }
 
+/// Quantas vezes [`beacon`] pulsa antes de ficar aceso, e quanto dura cada pulso (s).
+const BLINKS: f64 = 3.0;
+const BLINK: f64 = 1.3;
+
+/// O brilho (0 a 1) de uma marca que chama atenção: pulsa três vezes quando aparece e fica acesa.
+/// Quem olhou já viu, e um ponto pulsando para sempre refaz a tela inteira para sempre.
+pub fn beacon(ctx: &egui::Context, id: Id) -> f32 {
+    if theme::reduced(ctx) {
+        return 1.0;
+    }
+    let (now, pass) = (ctx.input(|i| i.time), ctx.cumulative_pass_nr());
+    let t0 = ctx.data_mut(|d| {
+        let (t0, last) = d.get_temp_mut_or(id.with("beacon"), (now, pass));
+        // Sumiu e voltou: chama de novo.
+        if pass > *last + 1 {
+            *t0 = now;
+        }
+        *last = pass;
+        *t0
+    });
+    let k = (now - t0) / BLINK;
+    if k >= BLINKS {
+        return 1.0;
+    }
+    ambient(ctx, 33);
+    (0.5 + 0.5 * (k * std::f64::consts::TAU).cos()) as f32
+}
+
 const LAST_INPUT: &str = "motion_last_input";
 
 /// Anota se a pessoa mexeu em algo neste quadro (mouse, toque, tecla, rolagem).
@@ -499,6 +527,30 @@ mod tests {
         assert_eq!(at(20.0, vec![Event::PointerMoved(pos2(5.0, 5.0))]), 16, "mexeu");
         assert_eq!(at(21.0, vec![Event::Text("a".into())]), 16, "digitou");
         assert_eq!(at(25.0, vec![]), 33);
+    }
+
+    #[test]
+    fn a_marca_pulsa_tres_vezes_e_para() {
+        let ctx = egui::Context::default();
+        let at = |time: f64, show: bool| {
+            let mut v = 0.0;
+            let mut out = ctx.run_ui(RawInput { time: Some(time), ..Default::default() }, |ui| {
+                if show {
+                    v = beacon(ui.ctx(), Id::unique("x"));
+                }
+            });
+            out.textures_delta.clear();
+            v
+        };
+        assert_eq!(at(10.0, true), 1.0, "começa acesa");
+        assert!(at(10.0 + BLINK / 2.0, true) < 0.01);
+        assert_eq!(at(10.0 + BLINK * BLINKS, true), 1.0);
+        assert_eq!(at(10.0 + BLINK * (BLINKS + 0.5), true), 1.0, "parou");
+        // Sumiu por um tempo e voltou: chama de novo.
+        at(30.0, false);
+        at(31.0, false);
+        at(32.0, true);
+        assert!(at(32.0 + BLINK / 2.0, true) < 0.01);
     }
 
     /// O cursor com o mouse em `at`: um hero de 400×200 com um botão no canto, numa tela de 1000×800.

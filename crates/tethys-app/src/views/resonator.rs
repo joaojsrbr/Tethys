@@ -10,6 +10,9 @@
 //! Todo o conteúdo vem de `details/<id>.json`; o que a fonte não trouxe aparece como indisponível.
 
 mod guide;
+mod lazy;
+#[cfg(test)]
+mod palco;
 mod stage;
 mod still;
 
@@ -445,6 +448,8 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
     if ui.input(|i| i.smooth_scroll_delta().y != 0.0) {
         page.anim = None;
     }
+    // Vale também no quadro em que ela acaba: o último passo ainda é do pulo, não da pessoa.
+    let gliding = page.anim.is_some();
     let mut scroll = egui::ScrollArea::vertical().id_salt(("resonator", id)).auto_shrink([false, false]);
     if let Some((from, to, t0)) = page.anim {
         let k = if reduced { 1.0 } else { ((now - t0) / 0.45).clamp(0.0, 1.0) as f32 };
@@ -460,7 +465,6 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
     let mut tops = vec![];
     let out = scroll.show(ui, |ui| {
         let origin = ui.min_rect().top();
-        page.skill_tops.clear();
         // O cabeçalho deixa ver a cena, então o conteúdo acaba onde ele começa em vez de passar por baixo.
         let below = area.top() + (hero_max - (area.top() - origin)).clamp(hero_min, hero_max) + page.nav_shown;
         ui.set_clip_rect(ui.clip_rect().intersect(Rect::everything_below(below)));
@@ -475,11 +479,20 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
                 });
                 return;
             };
+            let key = crate::motion::key_of([
+                ui.available_width().to_bits() as u64,
+                ui.ctx().pixels_per_point().to_bits() as u64,
+                std::sync::Arc::as_ptr(&lib) as usize as u64,
+                d as *const ResonatorDetail as usize as u64,
+            ]);
+            let mut lazy = lazy::Lazy::begin(ui, egui::Id::unique(("ficha_secs", id)), key);
             for (k, s) in Sec::ALL.into_iter().enumerate() {
                 tops.push((s, ui.cursor().top() - origin));
                 // Na abertura, a segunda seção à vista chega um pouco depois da primeira.
                 let after = if now - page.opened < 0.6 { k as f32 * 0.09 } else { 0.0 };
-                stage::arrive(ui, k, after, 30.0, |ui| match s {
+                // Um pulo até um termo precisa das habilidades montadas para saber onde ele está.
+                let force = s == Sec::Skills && page.seek.is_some();
+                lazy.show(ui, k, force, |ui| stage::arrive(ui, k, after, 30.0, |ui| match s {
                     Sec::Overview => overview(ui, cx.store, &lib, r, d),
                     Sec::Weapons => weapons_sec(ui, cx, &lib, r, d),
                     Sec::Stats => stats(ui, cx.store, page, d, tint),
@@ -487,8 +500,9 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
                     Sec::Skills => skills(ui, cx.store, page, d, tint, origin, now),
                     Sec::Chain => chain(ui, cx.store, page, d, tint),
                     Sec::Profile => profile(ui, cx.store, page, d, origin, now),
-                });
+                }));
             }
+            lazy.end(ui.ctx());
         });
     });
     page.scroll_y = out.state.clamped_offset().y;
@@ -511,7 +525,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
     page.nav_prev_y = page.scroll_y;
     let past_hero = page.scroll_y >= hero_max - hero_min + NAV_H;
     let near_top = ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| area.x_range().contains(p.x) && p.y >= hero.top() && p.y <= hero.bottom() + NAV_H);
-    if page.anim.is_some() || !past_hero || near_top {
+    if gliding || page.anim.is_some() || !past_hero || near_top {
         page.nav_hidden = false;
         page.nav_acc = 0.0;
     } else if dy != 0.0 {
@@ -1547,6 +1561,7 @@ pub(super) fn growth_chart(ui: &mut egui::Ui, stat: &Stat, level: &mut u32, max_
 
 #[allow(clippy::too_many_arguments)]
 fn skills(ui: &mut egui::Ui, store: &Store, page: &mut PageState, d: &ResonatorDetail, tint: Color32, origin: f32, now: f64) {
+    page.skill_tops.clear();
     head(ui, "Habilidades");
     if d.skills.is_empty() {
         return unavailable(ui, "habilidades");
