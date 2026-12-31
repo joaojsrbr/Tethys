@@ -292,7 +292,7 @@ fn exp_note(exp_known: bool, has_potions: bool) -> &'static str {
     match (exp_known, has_potions) {
         (true, true) => "O EXP de nível entra convertido em poções (a maior que cabe primeiro).",
         (true, false) => "O EXP de nível está somado, mas as poções não vieram na última sincronização: sincronize de novo para vê-las na lista.",
-        (false, _) => "Sem EXP de nível: ligue a Nanoka em Configurações → Fontes de dados e sincronize para somar o EXP.",
+        (false, _) => "Sem EXP de nível: ligue a Nanoka em Configurações → Dados do jogo e sincronize para somar o EXP.",
     }
 }
 

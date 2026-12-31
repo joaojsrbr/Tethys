@@ -20,7 +20,7 @@ const KEEP: usize = 16;
 pub fn live(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut SourcesState) {
     let (sch, busy) = schedule(ui.ctx(), &cx.store.data_dir);
     let days = days(cx, st, sch.as_ref());
-    let pulls = pulls(cx, st);
+    let pulls = pulls(cx, &mut st.pulls, false);
     rows(ui, |ui| {
         calendar(ui, cx, sch.as_deref(), busy, &days);
         history(ui, cx, &pulls);
@@ -181,15 +181,15 @@ impl Pulls {
 }
 
 /// Lido ao entrar na tela e depois de importar uma conta.
-pub fn pulls(cx: &Ctx, st: &mut SourcesState) -> Arc<Pulls> {
-    let key = (cx.store.data_dir.clone(), cx.entered, st.account.busy);
-    if let Some((k, p)) = &st.pulls {
+pub fn pulls(cx: &Ctx, past: &mut Past, busy: bool) -> Arc<Pulls> {
+    let key = (cx.store.data_dir.clone(), cx.entered, busy);
+    if let Some((k, p)) = &*past {
         if *k == key {
             return p.clone();
         }
     }
     let p = Arc::new(Pulls::read(&cx.store.data_dir).unwrap_or_default());
-    st.pulls = Some((key, p.clone()));
+    *past = Some((key, p.clone()));
     p
 }
 

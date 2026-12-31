@@ -574,6 +574,9 @@ struct Persisted {
     news_seen: Option<String>,
     /// Verificação automática de versão nova desligada (padrão: ligada).
     update_auto_off: bool,
+    /// Com quem a agente fala (a chave não: mora no cofre do Windows).
+    #[cfg(not(target_arch = "wasm32"))]
+    agent: crate::agent::Prefs,
 }
 
 const STORAGE_KEY: &str = "tethys";
@@ -622,6 +625,7 @@ pub struct TethysApp {
     overlay: views::overlay::OverlayState,
     calc: views::calc::CalcState,
     sources: SourcesState,
+    settings: views::settings::State,
     page: views::resonator::PageState,
     archive: views::archive::ArchiveState,
     palette: Palette,
@@ -648,7 +652,7 @@ pub struct TethysApp {
     /// Últimos favoritos e planos gravados no conta.db (para gravar só quando mudam).
     saved_favorites: BTreeSet<u32>,
     saved_farm: views::farm::Plans,
-    /// Fontes complementares ligadas (Configurações → Fontes de dados).
+    /// Fontes complementares ligadas (Configurações → Dados do jogo).
     sync_sources: tethys_sync::SourceSet,
     news: views::news::NewsState,
 }
@@ -679,11 +683,20 @@ fn auto_scale(ctx: &egui::Context) -> f32 {
 /// 150% 175% 200%.
 const SCALE_STEPS: [f32; 8] = [0.64, 0.72, 0.8, 0.88, 1.0, 1.2, 1.4, 1.6];
 /// Escala padrão escolhida pelo usuário (Ctrl 0 volta a ela). Mostrada como 100%.
-const DEFAULT_SCALE: f32 = 0.8;
+pub const DEFAULT_SCALE: f32 = 0.8;
 
 /// Porcentagem mostrada ao usuário: relativa ao padrão (a escala 0,8 é "100%").
-fn scale_pct(s: f32) -> f32 {
+pub fn scale_pct(s: f32) -> f32 {
     s / DEFAULT_SCALE * 100.0
+}
+
+/// O próximo degrau para cima ou para baixo; `None` no fim da escala.
+pub fn next_scale(now: f32, up: bool) -> Option<f32> {
+    if up {
+        SCALE_STEPS.into_iter().find(|s| *s > now + 0.01)
+    } else {
+        SCALE_STEPS.into_iter().rev().find(|s| *s < now - 0.01)
+    }
 }
 
 /// Rolagem automática do botão do meio (como no Windows): clique solta o modo, que rola na direção
@@ -924,7 +937,12 @@ impl TethysApp {
             update_later: None,
             route: Default::default(),
             link_t0: (-10.0, String::new()),
-            sources: SourcesState::new(&store.data_dir),
+            sources: Default::default(),
+            settings: views::settings::State::new(
+                &store.data_dir,
+                #[cfg(not(target_arch = "wasm32"))]
+                p.agent,
+            ),
             store,
             data_dir_from_env,
             sync: SyncController::default(),
@@ -1093,7 +1111,12 @@ impl TethysApp {
                     let _ = std::fs::create_dir_all(&dir);
                     self.data_dir_from_env = false;
                     self.store = Store::load(dir);
-                    self.sources = SourcesState::new(&self.store.data_dir);
+                    self.sources = Default::default();
+                    self.settings = views::settings::State::new(
+                        &self.store.data_dir,
+                        #[cfg(not(target_arch = "wasm32"))]
+                        std::mem::take(&mut self.settings.agent.prefs),
+                    );
                     // URIs são o conteúdo (sha256): texturas iguais seguem válidas na pasta nova.
                     crate::assets::refresh(ctx, &self.store.data_dir);
                     crate::scene::init(&self.store.data_dir);
@@ -1742,7 +1765,7 @@ impl TethysApp {
             entry(Kind::Command, "Echoes e Sonatas", "Ir para · catálogo".into(), Action::Go(View::Echoes)),
             entry(Kind::Command, "Inimigos", "Ir para · catálogo".into(), Action::Go(View::Monsters)),
             entry(Kind::Command, "Fontes de dados", "Ir para".into(), Action::Go(View::Sources)),
-            entry(Kind::Command, "Configurações", "Ir para · fundo e efeitos".into(), Action::Go(View::Settings)),
+            entry(Kind::Command, "Configurações", "Ir para · agente, aparência, dados, conta e atualizações".into(), Action::Go(View::Settings)),
             entry(Kind::Command, "Novidades", "Ir para · o que mudou em cada versão".into(), Action::Go(View::News)),
             entry(Kind::Command, "Plano de farm", "Ir para · materiais que faltam".into(), Action::Go(View::Farm)),
             entry(Kind::Command, "Arquivo", "Ir para · quem fala de cada pessoa, lugar e termo".into(), Action::Go(View::Archive(String::new()))),
@@ -1768,13 +1791,13 @@ impl TethysApp {
                 Kind::Command,
                 "Aumentar interface",
                 format!("Ctrl + · agora {:.0}%", scale_pct(self.ui_scale)),
-                Action::SetScale(SCALE_STEPS.iter().copied().find(|s| *s > self.ui_scale + 0.01).unwrap_or(self.ui_scale)),
+                Action::SetScale(next_scale(self.ui_scale, true).unwrap_or(self.ui_scale)),
             ),
             entry(
                 Kind::Command,
                 "Diminuir interface",
                 format!("Ctrl − · agora {:.0}%", scale_pct(self.ui_scale)),
-                Action::SetScale(SCALE_STEPS.iter().rev().copied().find(|s| *s < self.ui_scale - 0.01).unwrap_or(self.ui_scale)),
+                Action::SetScale(next_scale(self.ui_scale, false).unwrap_or(self.ui_scale)),
             ),
             entry(Kind::Command, "Tamanho padrão da interface", "Ctrl 0 · 100%".into(), Action::SetScale(DEFAULT_SCALE)),
             entry(
@@ -2214,7 +2237,7 @@ impl eframe::App for TethysApp {
             self.store = Store::load(self.store.data_dir.clone());
             crate::assets::refresh(&ctx, &self.store.data_dir);
         }
-        if self.sources.account.poll() {
+        if self.settings.account.io.poll() {
             self.reload_account(&ctx);
         }
         // Dois cliques num arquivo de luta: a janela vem para a frente (e redesenha) com o pedido lá.
@@ -2386,7 +2409,8 @@ impl eframe::App for TethysApp {
                 View::Sources => views::sources::show(ui, &mut cx, &mut self.sources, &mut self.sync_sources),
                 View::Settings => {
                     let upd = views::settings::UpdateInfo { status: self.updater.status(), kind: self.updater.kind_label(), auto: self.update_auto, notice: self.updater.notice().map(str::to_owned), error: self.update_error.clone() };
-                    views::settings::show(ui, &mut cx, self.reduce_motion, &mut self.sync_sources, &upd)
+                    let look = views::settings::Look { reduce_motion: self.reduce_motion, scale: self.ui_scale };
+                    views::settings::show(ui, &mut cx, &mut self.settings, &look, &mut self.sync_sources, &upd)
                 }
                 View::Farm => views::farm::show_plan(ui, &mut cx),
                 View::Archive(key) => views::archive::show(ui, &mut cx, &mut self.archive, &key),
@@ -2487,6 +2511,8 @@ impl eframe::App for TethysApp {
             sync_sources: self.sync_sources,
             news_seen: Some(env!("CARGO_PKG_VERSION").to_string()),
             update_auto_off: !self.update_auto,
+            #[cfg(not(target_arch = "wasm32"))]
+            agent: self.settings.agent.prefs.clone(),
         };
         eframe::set_value(storage, STORAGE_KEY, &p);
     }
