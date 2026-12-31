@@ -16,10 +16,12 @@ página (tethys.wasm)                         Web Worker (tethys-worker.wasm)
 - **Bancos:** o `rusqlite` compila para o navegador (via `sqlite-wasm-rs`). `tethys.db` e `conta.db` usam o mesmo código do desktop, só que em memória.
   - Ao abrir a página, a cópia guardada no OPFS volta para a memória (`web::restore`).
   - Depois de um sync, ou de uma preferência alterada, a cópia é atualizada (`web::persist`, cerca de 1 s depois da última mudança).
+  - O banco entra e sai em pedaços de 4 MB (`import_from`, `export_to`), e cada pedaço é solto na hora. Copiar o banco inteiro dobrava a memória da página, e a do WebAssembly nunca encolhe.
   - O navegador é pedido para não apagar esses dados (`navigator.storage.persist`).
 - **Sync:** dividido em fases em `tethys-sync`:
   - `collect` (fontes) roda no Worker;
-  - `plan_assets`, `Downloads` (imagens) e `finish` (gravação) rodam na página.
+  - `plan_assets`, `Downloads` (imagens) e `finish` (gravação) rodam na página;
+  - ao terminar, o Worker é encerrado, e a memória dele volta. O próximo sync cria outro.
 - **Rodadas com cache no Worker:** as fontes são código síncrono, e o navegador não deixa esperar vários pedidos ao mesmo tempo nesse estilo. Então o Worker roda a coleta em rodadas:
   1. O `CacheHttp` responde o que já tem e anota o que falta.
   2. O que faltou é baixado em paralelo (12 por vez).
@@ -31,7 +33,7 @@ página (tethys.wasm)                         Web Worker (tethys-worker.wasm)
   - Sem a cópia (ex.: `trunk serve` sem rodar o script), o sync segue sem equipes, e o buraco negro do Céu só guarda as estrelas jogadas nele.
 - **Biblioteca pronta:** a primeira abertura num navegador não espera o sync inteiro (~4 min).
   - O `web.yml` roda o sync do desktop (CLI) no build, compacta o `tethys.db` (VACUUM, sem WAL) e publica `library/tethys.db.gz` (~63 MB).
-  - Ao abrir, se o navegador ainda não tem biblioteca, `web::restore` baixa esse arquivo, descomprime (`DecompressionStream`), guarda no OPFS e abre. O progresso aparece na tela de abertura.
+  - Ao abrir, se o navegador ainda não tem biblioteca, `web::restore` baixa esse arquivo, descomprime (`DecompressionStream`) direto para o OPFS e abre de lá. Sem OPFS, ele fica num Blob até fechar a página. O progresso aparece na tela de abertura.
   - Sem o arquivo (build local, ou o passo falhou), o app abre vazio e sincroniza como antes. Depois da primeira abertura, "Sincronizar" atualiza direto das fontes.
 - **Conta:** em Fontes de dados → Sua conta, "Exportar conta…" baixa o `conta.db` (`tethys-conta.db`) e "Importar conta…" troca a conta atual pela do arquivo. Antes de trocar, a atual fica guardada no OPFS como `data~app~conta.db.bak`. O mesmo arquivo serve no desktop, e vice-versa.
 - **Imagens:** sem threads, a decodificação roda na própria página, até ~8 ms por quadro (`assets::pump`).

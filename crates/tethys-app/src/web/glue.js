@@ -5,27 +5,41 @@ async function root() {
   return await navigator.storage.getDirectory();
 }
 
-// [[nome, Uint8Array], ...] de todos os bancos guardados.
-export async function opfs_load_all() {
+// [[nome, File], ...] de todos os bancos guardados. Só o endereço: o conteúdo vem por `read_piece`.
+export async function opfs_files() {
   if (!navigator.storage?.getDirectory) return [];
   // Pede para o navegador não apagar os dados quando faltar espaço (pode ser negado: tudo bem).
   try { await navigator.storage.persist?.(); } catch (_) {}
   const out = [];
   for await (const [name, h] of (await root()).entries()) {
     if (h.kind === 'file' && name.endsWith('.db')) {
-      const f = await h.getFile();
-      out.push([name, new Uint8Array(await f.arrayBuffer())]);
+      out.push([name, await h.getFile()]);
     }
   }
   return out;
 }
 
-export async function opfs_save(name, bytes) {
-  // Cópia antes de qualquer await: a memória do WebAssembly pode crescer e invalidar a vista.
-  const copy = bytes.slice();
+// `n` bytes de `file` (File ou Blob) a partir de `from`.
+export async function read_piece(file, from, n) {
+  return new Uint8Array(await file.slice(from, from + n).arrayBuffer());
+}
+
+// Devolve já a memória de `bytes`. Sem isto, os pedaços de um banco se acumulam até o navegador
+// resolver limpar, e a página fica com o dobro do tamanho enquanto isso.
+export function release(bytes) {
+  bytes.buffer.transfer?.(0);
+}
+
+// Pedaço da memória do app guardado fora dela, no navegador. Copia na hora, sem passar pelo JavaScript.
+export function to_blob(bytes) {
+  return new Blob([bytes]);
+}
+
+// Guarda os `parts` (Blobs, em ordem) no arquivo `name`. Só vale quando fecha: interrompido, fica o de antes.
+export async function opfs_save(name, parts) {
   const h = await (await root()).getFileHandle(name, { create: true });
   const w = await h.createWritable();
-  await w.write(copy);
+  await w.write(new Blob(parts));
   await w.close();
 }
 
@@ -35,33 +49,52 @@ export async function fetch_bytes(url) {
   return new Uint8Array(await r.arrayBuffer());
 }
 
-// Biblioteca pronta publicada com a página (`library/tethys.db.gz`, feita no build): baixa,
-// descomprime e devolve os bytes do tethys.db, mostrando o progresso na tela de abertura. null se
-// não houver (ex.: build local sem ela) ou se falhar: aí o app abre vazio e sincroniza como antes.
-export async function fetch_library(url) {
+// Biblioteca pronta publicada com a página (`library/tethys.db.gz`, feita no build): baixa e
+// descomprime direto para o arquivo `name` do armazenamento, mostrando o progresso na tela de
+// abertura, e devolve o arquivo. Sem armazenamento (ou sem espaço nele), devolve um Blob que vale até
+// fechar a página. null se não houver biblioteca (ex.: build local sem ela) ou se falhar: aí o app abre
+// vazio e sincroniza como antes.
+export async function fetch_library(url, name) {
   const el = document.getElementById('loading');
+  if (typeof DecompressionStream === 'undefined') return null;
+  let made = false;
   try {
-    const r = await fetch(url);
-    if (!r.ok || !r.body || typeof DecompressionStream === 'undefined') return null;
-    const total = Number(r.headers.get('content-length')) || 0;
-    const mb = (n) => (n / 1048576).toFixed(0).replace('.', ',');
-    let got = 0;
-    const count = new TransformStream({
-      transform(chunk, ctl) {
-        got += chunk.byteLength;
-        if (el) el.textContent = total ? `Baixando a biblioteca… ${mb(got)} de ${mb(total)} MB` : `Baixando a biblioteca… ${mb(got)} MB`;
-        ctl.enqueue(chunk);
-      },
-    });
-    const plain = r.body.pipeThrough(count).pipeThrough(new DecompressionStream('gzip'));
-    const bytes = new Uint8Array(await new Response(plain).arrayBuffer());
-    if (el) el.textContent = 'Abrindo a biblioteca…';
-    return bytes;
+    const plain = await unpack(url, el);
+    if (!plain) return null;
+    const h = await (await root()).getFileHandle(name, { create: true });
+    made = true;
+    // Interrompido no meio, o `pipeTo` descarta o que gravou.
+    await plain.pipeTo(await h.createWritable());
+    return await h.getFile();
+  } catch (e) {
+    console.warn('TETHYS: a biblioteca não foi guardada', e);
+    if (made) await root().then((r) => r.removeEntry(name)).catch(() => {});
+  }
+  try {
+    const plain = await unpack(url, el);
+    return plain && (await new Response(plain).blob());
   } catch (e) {
     console.warn('TETHYS: biblioteca pronta indisponível', e);
     if (el) el.textContent = 'Abrindo o TETHYS…';
     return null;
   }
+}
+
+// O conteúdo descomprimido de `url`, à medida que chega. null se o arquivo não existe.
+async function unpack(url, el) {
+  const r = await fetch(url);
+  if (!r.ok || !r.body) return null;
+  const total = Number(r.headers.get('content-length')) || 0;
+  const mb = (n) => (n / 1048576).toFixed(0).replace('.', ',');
+  let got = 0;
+  const count = new TransformStream({
+    transform(chunk, ctl) {
+      got += chunk.byteLength;
+      if (el) el.textContent = total ? `Baixando a biblioteca… ${mb(got)} de ${mb(total)} MB` : `Baixando a biblioteca… ${mb(got)} MB`;
+      ctl.enqueue(chunk);
+    },
+  });
+  return r.body.pipeThrough(count).pipeThrough(new DecompressionStream('gzip'));
 }
 
 // Uma cena do convene: [esqueleto, mapa do recorte, folha de imagem]. Os três arquivos de `base` ficam no
