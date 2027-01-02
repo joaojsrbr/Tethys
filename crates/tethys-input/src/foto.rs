@@ -1,9 +1,11 @@
 //! Só no build de desenvolvimento: `--foto <png>` tira uma foto do overlay com as teclas de
 //! mentira e fecha. A janela fica fora da tela e sem foco, então conferir o desenho não atrapalha
-//! quem está usando o PC. `--foto-fase <ms>` escolhe o instante da demonstração.
+//! quem está usando o PC. `--foto-fase <ms>` escolhe o instante da demonstração; com `--foto-luta
+//! <arquivo.tethysrun>`, o da luta gravada, que toca no lugar dela.
 
 use std::path::{Path, PathBuf};
 use tethys_input::input::{now_ms, DEMO_MS};
+use tethys_input::rec::Player;
 
 /// Quanto a janela sai para a esquerda da tela (px).
 pub const AWAY: i32 = -8_000;
@@ -15,17 +17,19 @@ pub struct Foto {
     pub freeze: bool,
     /// `--foto-mouse x,y` (pontos): o mouse parado aí, para conferir o balão da linha do tempo.
     pub mouse: Option<egui::Pos2>,
+    pub fight: Option<Player>,
     start: i64,
     asked: bool,
 }
 
 impl Foto {
-    pub fn new(out: PathBuf, phase: i64, freeze: bool, mouse: Option<String>) -> Foto {
+    pub fn new(out: PathBuf, phase: i64, freeze: bool, mouse: Option<String>, fight: Option<String>) -> Foto {
+        let fight = fight.and_then(|f| tethys_sync::run::decode(&std::fs::read(f).ok()?).ok()?.0.into_iter().next()).map(Player::new);
         let mouse = mouse.and_then(|v| {
             let (x, y) = v.split_once(',')?;
             Some(egui::pos2(x.parse().ok()?, y.parse().ok()?))
         });
-        Foto { out, phase, freeze, mouse, start: now_ms(), asked: false }
+        Foto { out, phase, freeze, mouse, fight, start: now_ms(), asked: false }
     }
 
     /// Um quadro: pede a foto na hora certa, depois que o desenho assentou e a linha do tempo
@@ -34,7 +38,8 @@ impl Foto {
         ctx.request_repaint();
         let t = now_ms();
         // `--foto -`: só a janela, fora da tela, para medir o estado dela.
-        if self.out == Path::new("-") || self.asked || t - self.start < 2_500 || (t - self.phase).rem_euclid(DEMO_MS) >= 60 {
+        let wait = if self.fight.is_some() { 5_000 } else { 2_500 };
+        if self.out == Path::new("-") || self.asked || t - self.start < wait || (self.fight.is_none() && (t - self.phase).rem_euclid(DEMO_MS) >= 60) {
             return;
         }
         self.asked = true;

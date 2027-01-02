@@ -4,9 +4,10 @@
 use crate::draw::{alpha, cap_width, ease_out, icon, mix, paint_cap, paint_icon, strong, Look, BASE, MUTED, STAR, TEXT};
 use crate::input::{def, Device, Live, TIMED};
 use crate::team::Team;
-use crate::timeline::{node, portrait, vignette, Face};
-use egui::{pos2, vec2, Align2, Color32, FontFamily, FontId, Painter, Pos2, Rect, Stroke};
+use crate::timeline::{gap_text, node, portrait, vignette, Face};
+use egui::{pos2, vec2, Align2, Color32, FontFamily, FontId, Painter, Pos2, Rect, Stroke, Vec2};
 use tethys_sync::overlay::{pad_name, Cmd};
+use tethys_sync::series::HOLD_MS;
 use tethys_sync::target::{Mark, Step};
 
 pub const GUIDE_H: f32 = 66.0;
@@ -119,12 +120,30 @@ pub fn strip(p: &Painter, rect: Rect, l: &Live, team: &Team, look: &Look) {
         if now {
             let off = g.wrong.map_or(1.0, |w| (look.now - w) as f32 / WRONG_MS);
             let ring = if (0.0..1.0).contains(&off) { mix(RED, STAR, off * off) } else { STAR };
-            p.circle_stroke(c, r + 3.0, Stroke::new(2.0, alpha(ring, ia)));
+            // Segurando, o anel enche até dar o tempo pedido.
+            match g.charge(look.now) {
+                Some(k) => {
+                    const N: usize = 48;
+                    p.circle_stroke(c, r + 3.5, Stroke::new(3.0, alpha(STAR, 0.25 * ia)));
+                    let arc = |i: usize| c + (r + 3.5) * Vec2::angled((i as f32 / N as f32 * k - 0.25) * std::f32::consts::TAU);
+                    p.line((0..=N).map(arc).collect(), Stroke::new(3.0, alpha(STAR, ia)));
+                }
+                None => {
+                    p.circle_stroke(c, r + 3.0, Stroke::new(2.0, alpha(ring, ia)));
+                }
+            }
         }
         plate(p, pos2(x, cy + r + if now { 10.0 } else { 9.0 }), key, if now { 11.0 } else { 9.0 }, ia);
         let left = if now { s.n.saturating_sub(g.hits) } else { s.n };
-        let more = if s.hold { "segure".to_owned() } else if left > 1 { format!("×{left}") } else { String::new() };
-        plate(p, pos2(x + if s.hold { 0.0 } else { r * 0.85 }, cy - r - if s.hold { 1.0 } else { -3.0 }), &more, 8.5, ia);
+        let hold = s.hold > 0;
+        // No de agora, também quanto segurar; nos outros só cabe o aviso.
+        let more = match left {
+            _ if hold && now && s.hold as i64 > HOLD_MS => format!("segure {}", gap_text(s.hold as i64)),
+            _ if hold => "segure".to_owned(),
+            2.. => format!("×{left}"),
+            _ => String::new(),
+        };
+        plate(p, pos2(x + if hold { 0.0 } else { r * 0.85 }, cy - r - if hold { 1.0 } else { -3.0 }), &more, 8.5, ia);
     }
 }
 

@@ -28,6 +28,7 @@ pub mod overlay;
 pub mod pack;
 pub mod raw;
 pub mod run;
+pub mod series;
 pub mod source;
 pub mod target;
 pub mod text;

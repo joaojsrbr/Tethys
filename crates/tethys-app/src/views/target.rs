@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 use tethys_input::input;
 use tethys_sync::overlay::{pad_name, vk_name, Cmd, Config, Device};
 use tethys_sync::run::slot_of;
-use tethys_sync::target::{Step, Target, Targets, MAX_STEPS};
+use tethys_sync::series::HOLD_MS;
+use tethys_sync::target::{Step, Target, Targets, MAX_MS, MAX_STEPS};
+use tethys_sync::text::holds;
 
 /// O que dá para pôr numa rotação.
 const PALETTE: [Cmd; 8] = [Cmd::Slot1, Cmd::Slot2, Cmd::Slot3, Cmd::Attack, Cmd::Resonance, Cmd::Liberation, Cmd::Echo, Cmd::Break];
@@ -131,10 +133,12 @@ fn editor(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TargetState, lib: &Library, 
             ui.spacing_mut().item_spacing = vec2(S3, S2);
             ui.add(egui::TextEdit::singleline(&mut t.name).hint_text("Nome da rotação").font(FontId::new(FS_PANEL_TITLE, theme::strong())).char_limit(60).desired_width(280.0));
             let mut on = c.guide;
+            together(ui, 170.0);
             if switch(ui, &mut on) {
                 *want = Some(Want::InGame(on));
             }
             ui.label(RichText::new("Mostrar no jogo").color(STAR).size(FS_CONTROL));
+            together(ui, 220.0);
             switch(ui, &mut t.repeat);
             ui.label(RichText::new("Repetir do começo no fim").color(STAR).size(FS_CONTROL));
             delete = pill(ui, "Excluir", Btn::Ghost, true).clicked();
@@ -171,6 +175,10 @@ fn editor(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TargetState, lib: &Library, 
         ui.add_space(S3);
         if let Some(k) = sel {
             step_bar(ui, t, k, &mut sel);
+            if let (Some(s), Some(Some(n))) = (t.steps.get(k), t.slots().get(k)) {
+                ui.add_space(S1);
+                ui.scope(|ui| held_says(ui, cx, t.team[*n as usize], s.cmd));
+            }
             ui.add_space(S3);
         }
         palette(ui, cx, lib, t, &mut sel);
@@ -227,9 +235,9 @@ fn sequence(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, c: &Config, t: &Targ
             p.rect_filled(r, R_CONTROL, if on { ACTIVE } else { with_alpha(STAR, 0.05 * hov) });
             let at = pos2(r.center().x, r.top() + 30.0);
             face(ui, cx, lib, &t.team, s.cmd, slots[k], at, 19.0);
-            let more = if s.hold { "segure".to_owned() } else if s.n > 1 { format!("×{}", s.n) } else { String::new() };
+            let more = if s.hold > 0 { format!("segure {}", secs(s.hold)) } else if s.n > 1 { format!("×{}", s.n) } else { String::new() };
             if !more.is_empty() {
-                keycap(&p, at + vec2(18.0, -18.0), &more, 9.0, BASE, STAR);
+                keycap(&p, at + if s.hold > 0 { vec2(0.0, -20.0) } else { vec2(18.0, -18.0) }, &more, 9.0, BASE, STAR);
             }
             let key = key_text(c, s.cmd);
             if !key.is_empty() {
@@ -271,18 +279,29 @@ fn step_bar(ui: &mut egui::Ui, t: &mut Target, k: usize, sel: &mut Option<usize>
         }
         let s = &mut t.steps[k];
         if slot_of(s.cmd).is_none() {
-            if s.cmd == Cmd::Attack && !s.hold {
+            if s.cmd == Cmd::Attack && s.hold == 0 {
                 ui.label(RichText::new("Toques").color(MUTED).size(FS_LABEL));
                 ui.add(egui::DragValue::new(&mut s.n).range(1..=20));
             }
-            if switch(ui, &mut s.hold) {
-                s.n = 1;
+            let mut on = s.hold > 0;
+            together(ui, 180.0);
+            if switch(ui, &mut on) {
+                (s.n, s.hold) = (1, if on { HOLD_MS as u32 } else { 0 });
             }
             ui.label(RichText::new("Segurar").color(MUTED).size(FS_LABEL));
+            if s.hold > 0 {
+                let mut hold = s.hold as f32 / 1_000.0;
+                let least = HOLD_MS as f32 / 1_000.0;
+                let r = ui.add(seconds(&mut hold, least..=MAX_MS as f32 / 1_000.0, ""));
+                if action_tip(r, "O passo só vale depois de segurar por esse tempo. Soltou antes, conta como solto cedo.", None).changed() {
+                    s.hold = (hold * 1_000.0).round() as u32;
+                }
+            }
         }
+        together(ui, 240.0);
         ui.label(RichText::new("Tempo depois do anterior").color(MUTED).size(FS_LABEL));
         let mut gap = s.gap as f32 / 1_000.0;
-        let r = ui.add(egui::DragValue::new(&mut gap).range(0.0..=60.0).speed(0.05).max_decimals(2).custom_formatter(|v, _| if v == 0.0 { "sem tempo".into() } else { format!("{v:.2} s").replace('.', ",") }).custom_parser(|t| t.replace(',', ".").trim_end_matches([' ', 's']).parse().ok()));
+        let r = ui.add(seconds(&mut gap, 0.0..=MAX_MS as f32 / 1_000.0, "sem tempo"));
         if action_tip(r, "Passou bem disso, o passo conta como atrasado. Em zero, o tempo não é cobrado.", None).changed() {
             s.gap = (gap * 1_000.0).round() as u32;
         }
@@ -291,6 +310,49 @@ fn step_bar(ui: &mut egui::Ui, t: &mut Target, k: usize, sel: &mut Option<usize>
             *sel = k.checked_sub(1).filter(|_| !t.steps.is_empty());
         }
     });
+}
+
+/// Numa linha que quebra, passa já para a de baixo o que não cabe inteiro (a chave e o nome dela).
+fn together(ui: &mut egui::Ui, w: f32) {
+    if ui.available_size_before_wrap().x < w {
+        ui.end_row();
+    }
+}
+
+/// Campo de segundos ("0,45 s"). `zero`: o que dizer no zero.
+fn seconds<'a>(v: &'a mut f32, range: std::ops::RangeInclusive<f32>, zero: &'static str) -> egui::DragValue<'a> {
+    egui::DragValue::new(v)
+        .range(range)
+        .speed(0.05)
+        .max_decimals(2)
+        .custom_formatter(move |v, _| if v == 0.0 { zero.into() } else { format!("{v:.2} s").replace('.', ",") })
+        .custom_parser(|t| t.replace(',', ".").trim_end_matches([' ', 's']).parse().ok())
+}
+
+/// O que o jogo diz de segurar este comando com quem está em campo: em vários Resonators é outra
+/// ação. Sem frase nenhuma, não diz nada (o texto pode só não contar).
+fn held_says(ui: &mut egui::Ui, cx: &Ctx, id: u32, cmd: Cmd) {
+    let Some(d) = cx.store.detail(id) else { return };
+    let mut says: Vec<String> = Vec::new();
+    for s in d.skills.iter().flat_map(|s| holds(&s.description, cmd)) {
+        if !says.contains(&s) {
+            says.push(s);
+        }
+    }
+    if says.is_empty() {
+        return;
+    }
+    // Alguns têm uma frase por forma ou por fase: aberta só a primeira.
+    let key = ui.scope_id().with(("segurar", id, cmd as usize));
+    let open = ui.data(|m| m.get_temp::<bool>(key)).unwrap_or(false);
+    ui.spacing_mut().item_spacing.y = S1;
+    ui.label(RichText::new("Segurando, no texto do jogo:").color(TEXT).size(FS_LABEL));
+    for s in says.iter().take(if open { says.len() } else { 1 }) {
+        ui.add(egui::Label::new(RichText::new(s).color(MUTED).size(FS_LABEL)).wrap());
+    }
+    if says.len() > 1 && pill(ui, &if open { "Mostrar menos".to_owned() } else { format!("Ver mais {}", says.len() - 1) }, Btn::Ghost, true).clicked() {
+        ui.data_mut(|m| m.insert_temp(key, !open));
+    }
 }
 
 /// Os comandos para pôr depois do passo escolhido (ou no fim).
@@ -326,7 +388,7 @@ fn palette(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, t: &mut Target, sel: 
     // Ataque depois de ataque é mais um toque; trocar para quem já está em campo não é passo.
     let n = t.steps.len();
     match at.checked_sub(1).and_then(|k| t.steps.get_mut(k)) {
-        Some(s) if cmd == Cmd::Attack && s.cmd == cmd && !s.hold && s.n < 20 => s.n += 1,
+        Some(s) if cmd == Cmd::Attack && s.cmd == cmd && s.hold == 0 && s.n < 20 => s.n += 1,
         _ if slot_of(cmd).is_some() && slot_of(cmd) == slot && n > 0 => {}
         _ if n < MAX_STEPS => {
             // A primeira troca diz quem abre a rotação.

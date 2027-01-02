@@ -6,10 +6,9 @@ use crate::draw::icon;
 use std::collections::VecDeque;
 use tethys_sync::overlay::{pad_name, vk_name, Binds, Cmd, Config, PadBinds, PadLabels, Shortcut, Skill, PAD_BUTTONS};
 use tethys_sync::run::{Press, Run, Src};
+use tethys_sync::series::{AGAIN_MS, HOLD_MS};
 use tethys_sync::target::{Guide, Target};
 
-/// Segurado a partir disso (ms) vira a ação de segurar (ataque pesado, corrida).
-pub const HOLD_MS: i64 = 300;
 /// Quanto cada ação fica na linha de palavras (ms).
 pub const TRAIL_LIFE: i64 = 3_200;
 /// Mesma ação dentro disso (ms) soma no "×n" em vez de abrir outra.
@@ -51,7 +50,7 @@ pub const fn def(c: Cmd) -> CmdDef {
         Cmd::Slot3 => d("Trocar para o 3", Some("Troca 3"), None, false, None, Some(2), None),
         Cmd::Echo => d("Eco", Some("Eco"), Some("Eco segurado"), true, None, None, Some(icon::ECHO)),
         Cmd::Resonance => d("Habilidade de Ressonância", Some("Habilidade"), Some("Habilidade segurada"), true, Some(Skill::Resonance), None, None),
-        Cmd::Liberation => d("Liberação de Ressonância", Some("Liberação"), None, true, Some(Skill::Liberation), None, None),
+        Cmd::Liberation => d("Liberação de Ressonância", Some("Liberação"), Some("Liberação segurada"), true, Some(Skill::Liberation), None, None),
         Cmd::Attack => d("Ataque", Some("Ataque"), Some("Ataque pesado"), true, Some(Skill::Attack), None, None),
         Cmd::Evade => d("Esquiva e corrida", Some("Esquiva"), Some("Corrida"), true, None, None, Some(icon::WIND)),
         Cmd::Evade2 => d("Esquiva (segunda tecla)", Some("Esquiva"), None, true, None, None, Some(icon::WIND)),
@@ -123,8 +122,9 @@ pub struct Trail {
     pub label: &'static str,
     pub n: u32,
     pub last: i64,
-    /// Quem abriu a entrada (para trocar por "segurado" ao soltar).
+    /// Quem abriu a entrada (para trocar por "segurado").
     src: usize,
+    slot: Option<u8>,
 }
 
 /// Uma marca na linha do tempo: o comando, quando desceu e quando subiu.
@@ -132,6 +132,8 @@ pub struct Trail {
 pub struct Mark {
     /// Teclado e mouse ou controle.
     pub device: Device,
+    /// `None`: botão do controle sem comando escolhido.
+    pub cmd: Option<Cmd>,
     pub cap: &'static str,
     pub skill: Option<Skill>,
     pub icon: Option<&'static str>,
@@ -142,7 +144,8 @@ pub struct Mark {
     pub slot: Option<u8>,
     pub t0: i64,
     pub t1: Option<i64>,
-    src: usize,
+    /// A tecla ou o botão.
+    pub src: usize,
 }
 
 /// Um comando: apertado desde quando, o último toque (para o pulso) e quando soltou.
@@ -151,6 +154,8 @@ pub struct Btn {
     pub since: Option<i64>,
     pub hit: i64,
     pub up: i64,
+    /// Já virou a ação de segurar.
+    held: bool,
 }
 
 /// O que a leitura publica para o desenho.
@@ -193,8 +198,11 @@ pub struct Live {
     pub rec: crate::rec::Recorder,
     /// A rotação alvo e em que passo ela está.
     pub guide: Guide,
-    /// Quando cada vaga usou cada comando de [`TIMED`] pela última vez.
+    /// Quando cada vaga usou cada comando de [`TIMED`] pela última vez: o primeiro toque, que
+    /// insistir na tecla não muda.
     pub uses: [[Option<i64>; 3]; 3],
+    /// O último toque de cada um deles.
+    taps: [[Option<i64>; 3]; 3],
 }
 
 /// Os comandos com recarga, que o tempo desde o último uso acompanha.
@@ -228,6 +236,7 @@ impl Default for Live {
             rec: Default::default(),
             guide: Guide::default(),
             uses: [[None; 3]; 3],
+            taps: [[None; 3]; 3],
         }
     }
 }
@@ -257,42 +266,40 @@ impl Live {
         vk_name(self.binds.get(c))
     }
 
+    /// Atacar entre um toque e outro da habilidade não abre outra palavra: cada uma soma na sua.
     fn push_word(&mut self, label: &'static str, src: usize, t: i64) {
-        match self.trail.back_mut() {
-            Some(last) if last.label == label && t - last.last < TRAIL_MERGE => {
-                last.n += 1;
-                last.last = t;
+        let slot = self.active;
+        match self.trail.iter_mut().rev().find(|w| w.label == label && w.slot == slot && t - w.last < TRAIL_MERGE) {
+            Some(w) => {
+                w.n += 1;
+                w.last = t;
             }
-            _ => self.trail.push_back(Trail { label, n: 1, last: t, src }),
+            None => self.trail.push_back(Trail { label, n: 1, last: t, src, slot }),
         }
         while self.trail.len() > TRAIL_MAX {
             self.trail.pop_front();
         }
     }
 
-    /// Soltou depois de segurar: o último toque daquele comando vira a ação de segurar.
+    /// Passou de tocar a segurar: o último toque daquele comando vira a ação de segurar.
     fn held_word(&mut self, label: &'static str, src: usize, t: i64) {
-        match self.trail.back_mut() {
-            Some(last) if last.src == src && last.n == 1 => {
-                last.label = label;
-                last.last = t;
+        match self.trail.iter_mut().rev().find(|w| w.src == src) {
+            Some(w) if w.n == 1 => {
+                w.label = label;
+                w.last = t;
             }
-            Some(last) if last.src == src => {
-                last.n -= 1;
+            w => {
+                if let Some(w) = w {
+                    w.n -= 1;
+                }
                 self.push_word(label, src, t);
             }
-            _ => self.push_word(label, src, t),
         }
     }
 
-    /// Soltou; `held` troca o nome da ação quando segurar muda o que ela é.
-    fn mark_up(&mut self, src: usize, t: i64, held: Option<&'static str>) {
-        if let Some(m) = self.marks.iter_mut().rev().find(|m| m.src == src && m.t1.is_none()) {
-            m.t1 = Some(t);
-            if let Some(h) = held {
-                m.label = h;
-            }
-        }
+    /// A palavra da legenda: a última ação que entrou ou, parando nela, a que continua.
+    pub fn word(&self, now: i64) -> Option<&Trail> {
+        self.trail.iter().rev().find(|w| now - w.last < AGAIN_MS).or_else(|| self.trail.iter().max_by_key(|w| w.last))
     }
 
     /// Com um time escolhido, supõe a vaga 1 em campo até a primeira troca dizer quem é: os ícones
@@ -319,10 +326,21 @@ impl Live {
     fn event(&mut self, src: usize, d: CmdDef, cap: &'static str, down: bool, t: i64) -> bool {
         let pad = src >= SRC_PAD;
         let b = if pad { &mut self.pad[src - SRC_PAD] } else { &mut self.cmds[src] };
+        // Passou do tempo: já é segurar, sem esperar soltar.
+        let held = b.since.is_some_and(|s| !b.held && t - s >= HOLD_MS);
+        b.held |= held;
+        if let Some(a) = d.hold.filter(|_| held) {
+            self.held_word(a, src, t);
+            if let Some(m) = self.marks.iter_mut().rev().find(|m| m.src == src) {
+                m.label = a;
+            }
+        }
+        let b = if pad { &mut self.pad[src - SRC_PAD] } else { &mut self.cmds[src] };
         match (b.since, down) {
             (None, true) => {
                 b.since = Some(t);
                 b.hit = t;
+                b.held = false;
                 let device = if pad { Device::Pad } else { Device::Keys };
                 if let Some(s) = d.switch {
                     self.switch_to(s, t);
@@ -331,23 +349,22 @@ impl Live {
                     self.push_word(a, src, t);
                 }
                 if d.mark {
-                    self.marks.push_back(Mark { device, cap, skill: d.skill, icon: d.icon, label: d.tap.unwrap_or(cap), slot: self.active, t0: t, t1: None, src });
+                    let cmd = if pad { self.pad_binds.cmd(src - SRC_PAD) } else { Some(Cmd::ALL[src]) };
+                    self.marks.push_back(Mark { device, cmd, cap, skill: d.skill, icon: d.icon, label: d.tap.unwrap_or(cap), slot: self.active, t0: t, t1: None, src });
                 }
                 self.device = device;
                 self.last_input = t;
                 true
             }
-            (Some(s), false) => {
+            (Some(_), false) => {
                 b.since = None;
                 b.up = t;
-                let held = d.hold.filter(|_| t - s >= HOLD_MS);
-                if let Some(a) = held {
-                    self.held_word(a, src, t);
+                if let Some(m) = self.marks.iter_mut().rev().find(|m| m.src == src && m.t1.is_none()) {
+                    m.t1 = Some(t);
                 }
-                self.mark_up(src, t, held);
                 true
             }
-            _ => false,
+            _ => held,
         }
     }
 
@@ -358,9 +375,7 @@ impl Live {
         for (i, c) in Cmd::ALL.into_iter().enumerate() {
             let (is, was, before) = (down(c), self.cmds[i].since.is_some(), self.active);
             changed |= self.event(i, def(c), self.cap(c), is, t);
-            if is && !was {
-                self.pressed(c, before, t);
-            }
+            self.guided(c, (was, is), before, t);
         }
         for i in 0..PAD_N {
             let name = pad_name(i, self.pad_labels);
@@ -371,10 +386,11 @@ impl Live {
             };
             let (is, was, before) = (pad.down(i), self.pad[i].since.is_some(), self.active);
             changed |= self.event(SRC_PAD + i, d, name, is, t);
-            if let Some(c) = self.pad_binds.cmd(i).filter(|_| is && !was) {
-                self.pressed(c, before, t);
+            if let Some(c) = self.pad_binds.cmd(i) {
+                self.guided(c, (was, is), before, t);
             }
         }
+        changed |= self.guide.tick(t);
         // Analógicos: redesenha quando mexem de verdade (passos de ~3%). Só contam como "usando o
         // controle" ao sair do repouso para bem longe dele: controle com drift (analógico ou
         // gatilho que nunca volta a zero) não rouba o lugar do teclado.
@@ -396,11 +412,19 @@ impl Live {
         changed
     }
 
-    /// Um comando desceu (`before`: quem estava em campo): anda a rotação alvo e zera o tempo dele.
-    fn pressed(&mut self, c: Cmd, before: Option<u8>, t: i64) {
-        self.guide.press(c, before, t);
+    /// Um comando desceu ou subiu (`before`: quem estava em campo): anda a rotação alvo e zera o
+    /// tempo dele.
+    fn guided(&mut self, c: Cmd, (was, is): (bool, bool), before: Option<u8>, t: i64) {
+        match (was, is) {
+            (false, true) => self.guide.press(c, before, t),
+            (true, false) => return self.guide.release(c, t),
+            _ => return,
+        }
         if let (Some(n), Some(k)) = (self.active, TIMED.iter().position(|x| *x == c)) {
-            self.uses[n as usize][k] = Some(t);
+            let last = self.taps[n as usize][k].replace(t);
+            if last.is_none_or(|l| t - l >= AGAIN_MS) {
+                self.uses[n as usize][k] = Some(t);
+            }
         }
     }
 
@@ -605,6 +629,29 @@ mod tests {
         press(&mut l, Cmd::Up, 1_100, 1_500);
         assert_eq!(l.trail.len(), 2);
         assert_eq!(l.marks.len(), 3);
+    }
+
+    #[test]
+    fn insistir_na_habilidade_atacando_nao_pisca_nem_zera_o_tempo() {
+        let mut l = Live::starting(Some(0), Device::Keys);
+        for t in 0..1_200 {
+            let on = |from: i64, every: i64| t >= from && (t - from) % every < 80;
+            l.feed(|c| (c == Cmd::Attack && on(0, 170)) || (c == Cmd::Resonance && on(100, 210)), Gamepad::default(), t);
+        }
+        let words: Vec<(&str, u32)> = l.trail.iter().map(|t| (t.label, t.n)).collect();
+        assert_eq!(words, vec![("Ataque", 8), ("Habilidade", 6)]);
+        assert_eq!(l.word(1_200).unwrap().label, "Habilidade");
+        assert_eq!(l.uses[0][0], Some(100));
+    }
+
+    #[test]
+    fn segurar_ganha_nome_antes_de_soltar() {
+        let mut l = Live::starting(Some(0), Device::Keys);
+        for t in 0..=HOLD_MS {
+            l.feed(|c| c == Cmd::Liberation, Gamepad::default(), t);
+        }
+        assert_eq!((l.marks[0].label, l.marks[0].t1), ("Liberação segurada", None));
+        assert_eq!(l.word(HOLD_MS).unwrap().label, "Liberação segurada");
     }
 
     #[test]

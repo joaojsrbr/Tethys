@@ -147,12 +147,12 @@ O overlay de botões, um executável à parte que roda como administrador: o jog
 - `reader.rs`: lê as teclas a cada 4 ms e o controle por XInput, só com o jogo (ou o próprio overlay, no modo Ajustar) na frente. Nunca abre o processo do jogo.
 - `input.rs`: os comandos, o que cada aperto vira e a rotação de demonstração. Com um time escolhido, supõe a vaga 1 em campo até a primeira troca.
 - `rec.rs`: a gravação da luta (`Recorder`, só no jogo e só com a opção ligada) e o replay dela (`Player`). A luta em andamento vai para `lutas/.gravando` a cada 5 s.
-- `scene.rs`: junta o desenho. `keys.rs` (teclado e mouse), `pad.rs` (controle), `timeline.rs` (trilho e lista) e `draw.rs` (o que têm em comum).
+- `scene.rs`: junta o desenho. `keys.rs` (teclado e mouse), `pad.rs` (controle), `rail.rs` (o trilho), `timeline.rs` (a lista e o que ela divide com o trilho) e `draw.rs` (o que têm em comum).
 - `guide.rs`: a faixa da rotação alvo e o tempo desde o último uso. Quem acompanha os apertos é `tethys_sync::target::Guide`, o mesmo que dá a nota de uma luta gravada.
 - `geom.rs`: a moldura e as contas de mover e redimensionar. `window.rs`: a janela transparente e o modo Ajustar. `win.rs`: as chamadas do Windows.
 - `foto.rs` e `gesture_demo.rs`: só no build de desenvolvimento, para conferir o desenho fora da tela.
 
-O app e o overlay conversam só por arquivos em `<dados>/overlay/` (`tethys-sync/overlay.rs`): batimento, pedido de fechar, configuração, lugar, time, rotações alvo (`alvos.json`, `tethys-sync/target.rs`), aparências guardadas (`perfis.json`) e lutas gravadas. `tethys-sync/run.rs` é o formato `.tethysrun`: JSON com gzip, versionado, com uma lista de lutas. Guarda os apertos (instante, duração e o nome do comando), o time e as teclas, sem nada da conta. O que vem de fora tem o tamanho limitado e a identidade recalculada pelo conteúdo. `tethys-sync/game_input.rs` lê o esquema de teclas do `Input.ini` do jogo, só leitura.
+O app e o overlay conversam só por arquivos em `<dados>/overlay/` (`tethys-sync/overlay.rs`): batimento, pedido de fechar, configuração, lugar, time, rotações alvo (`alvos.json`, `tethys-sync/target.rs`), aparências guardadas (`perfis.json`) e lutas gravadas. `tethys-sync/run.rs` é o formato `.tethysrun`: JSON com gzip, versionado, com uma lista de lutas. Guarda os apertos (instante, duração e o nome do comando), o time e as teclas, sem nada da conta. O que vem de fora tem o tamanho limitado e a identidade recalculada pelo conteúdo. `tethys-sync/series.rs` é a regra que junta toques repetidos num comando só e separa o que foi segurado; o trilho, o Histórico e a rotação alvo contam por ela. `tethys-sync/game_input.rs` lê o esquema de teclas do `Input.ini` do jogo, só leitura.
 
 ## Scripts
 - `scripts/dev.js`: modo dev (recompila ao salvar e roda de uma cópia do executável).

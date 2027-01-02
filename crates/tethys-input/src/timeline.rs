@@ -1,38 +1,21 @@
-//! A linha do tempo, nos dois estilos:
-//! - **Trilho**: uma linha fina com o "agora" na direita; cada comando é um nó redondo (como os
-//!   botões de habilidade do HUD do jogo) com o ícone da habilidade de quem estava em campo, na
-//!   posição do tempo em que foi apertado ou, apertando rápido, encostado no seguinte: nenhum
-//!   cobre o outro. Da troca em diante o trilho fica na cor do elemento de quem entrou. Segurar
-//!   estica o nó numa cápsula do tamanho do tempo segurado.
-//! - **Lista**: o mesmo trilho em pé, a mais nova em cima, cada linha com o nome da ação, o tempo
-//!   desde a anterior e a tecla.
+//! A linha do tempo: o que os dois estilos dividem (o que entra nela, os nós, o balão e a legenda) e
+//! a **lista**. O **trilho** fica em [`crate::rail`].
 //!
-//! Embaixo do trilho, o tempo entre um comando e o próximo. Com o mouse em cima de um nó, um balão
-//! conta os tempos dele.
+//! Toques seguidos do mesmo comando são uma série só ([`tethys_sync::series`]), com "×n"; segurar
+//! fica à parte, com o tempo.
+//!
+//! Na lista, cada linha tem o nome da ação, o tempo desde a anterior e a tecla; em cima, o que está
+//! sendo apertado agora e o mais novo. Com o mouse em cima, um balão conta os tempos.
 //!
 //! Sem time escolhido, o nó mostra a tecla no lugar do ícone e o trilho fica neutro. Com
 //! time, até a primeira troca vale a vaga 1 ([`Live::assume`]).
 
-use crate::draw::{alpha, badge, cap_size, cap_width, circle_mesh, ease_out, mix, paint_cap, paint_icon, radial, smoothstep, strong, Look, BASE, LINE, MUTED, STAR, TEXT};
-use crate::input::{def, Device, Live, Mark, HOLD_MS, TRAIL_LIFE};
+use crate::draw::{alpha, cap_size, cap_width, circle_mesh, ease_out, mix, paint_cap, paint_icon, radial, smoothstep, strong, Look, BASE, LINE, MUTED, STAR, TEXT};
+use crate::input::{def, Device, Live, Mark, TRAIL_LIFE};
 use crate::team::Team;
 use egui::{pos2, vec2, Align2, Color32, FontFamily, FontId, Painter, Pos2, Rect, Stroke, TextureHandle, Vec2};
 use tethys_sync::overlay::Cmd;
-
-/// Pontos por segundo no trilho: a largura dele diz quantos segundos aparecem.
-pub const PX_PER_S: f32 = 84.0;
-const RAIL_PAD_L: f32 = 28.0;
-/// À direita do "agora": meio nó, para o que acabou de ser apertado não ser cortado.
-pub const RAIL_PAD_R: f32 = 24.0;
-pub const RAIL_H: f32 = 82.0;
-/// Altura do trilho dentro da área.
-const RAIL_Y: f32 = 30.0;
-/// A faixa dos tempos entre comandos, abaixo do trilho.
-const GAP_Y: f32 = 36.0;
-const NODE_R: f32 = 17.0;
-const PORTRAIT_R: f32 = 21.0;
-/// O menor espaço entre dois nós: o tempo entre eles sempre cabe embaixo.
-const NODE_GAP: f32 = 7.0;
+use tethys_sync::series::{self, Series, Tap, HOLD_MS};
 
 pub const LIST_W: f32 = 326.0;
 pub const ROW_H: f32 = 36.0;
@@ -41,21 +24,14 @@ const LIST_X: f32 = 22.0;
 
 pub const CAPTION_H: f32 = 22.0;
 
-/// Toques do mesmo comando mais perto que isso (ms) viram um só nó, com "×n".
+/// Trocas mais perto que isso (ms), sem nada no meio, são uma só.
 const CLUSTER_MS: i64 = 450;
-/// Segurar vira cápsula a partir disso (ms).
-const CAPSULE_MS: i64 = 220;
-const ENTER_MS: f32 = 170.0;
+/// Sem outro toque por isso (ms), a série acabou: o nó volta do "agora" para o último toque. Quem
+/// aperta mais devagar tem mais tempo, para ele não ir e voltar entre um toque e outro.
+const GRACE_MS: i64 = 260;
+const BACK_MS: f32 = 220.0;
+pub(crate) const ENTER_MS: f32 = 170.0;
 const PULSE_MS: f32 = 480.0;
-
-pub fn rail_size(secs: f32) -> Vec2 {
-    vec2(RAIL_PAD_L + secs * PX_PER_S + RAIL_PAD_R, RAIL_H)
-}
-
-/// Quantos segundos cabem num trilho dessa largura.
-pub fn rail_secs(width: f32) -> f32 {
-    (width - RAIL_PAD_L - RAIL_PAD_R) / PX_PER_S
-}
 
 /// Linhas da lista por segundo mostrado.
 const ROWS_PER_S: f32 = 1.0;
@@ -73,79 +49,115 @@ pub fn list_secs(height: f32) -> f32 {
 // O que entra
 // ---------------------------------------------------------------------------
 
-/// Toques seguidos do mesmo comando, juntos.
-struct Chip<'a> {
-    first: &'a Mark,
+/// Uma série de toques do mesmo comando.
+pub(crate) struct Chip<'a> {
+    pub first: &'a Mark,
     last: &'a Mark,
-    /// Fim do último toque (ou agora, se ainda apertado).
-    end: i64,
-    /// O toque mais longo (ms).
-    longest: i64,
-    n: u32,
-    held: bool,
+    pub s: Series,
+    window: i64,
+    /// Ainda apertado.
+    pub open: bool,
+    /// Quando a troca fechou a série (`i64::MAX`: nenhuma).
+    closed: i64,
 }
 
 impl Chip<'_> {
-    /// Um toque só, segurado: vira cápsula.
-    fn capsule(&self) -> bool {
-        self.n == 1 && self.longest >= CAPSULE_MS
+    pub fn attack(&self) -> bool {
+        self.first.cmd == Some(Cmd::Attack)
+    }
+
+    /// Por quanto tempo ficou apertado, num toque só (ms).
+    pub fn dur(&self) -> i64 {
+        self.s.end - self.s.t0()
+    }
+
+    /// O nome da ação.
+    pub fn label(&self) -> &'static str {
+        self.last.label
+    }
+
+    /// Pode continuar: o próximo toque ainda soma nesta série, ou ela está sendo segurada.
+    fn going(&self, now: i64) -> bool {
+        self.open || (!self.s.hold && now < (self.s.t1() + self.window).min(self.closed))
+    }
+
+    /// Onde fica a ponta da série no instante `now`: no "agora" enquanto a pessoa aperta; depois, no
+    /// último toque. Um toque sozinho fica onde foi dado, e o segurado vai até soltar.
+    pub fn head(&self, now: i64) -> i64 {
+        let slide = |a: i64, b: i64, k: f32| a + ((b - a) as f32 * k) as i64;
+        let (t0, taps) = (self.s.t0(), &self.s.taps);
+        if self.s.hold {
+            // Só vira segurar depois de um tempo: a faixa abre até ele em vez de aparecer pronta.
+            return slide(t0, self.s.end, ease_out((now - t0 - HOLD_MS) as f32 / ENTER_MS));
+        }
+        let rest = |before: i64, t: i64, closed: i64, now: i64| {
+            let until = (t + ((t - before) * 8 / 5).clamp(GRACE_MS, self.window)).min(closed.max(t));
+            if now <= until { now } else { slide(until, t, ease_out((now - until) as f32 / BACK_MS)) }
+        };
+        match taps[..] {
+            [] | [_] => t0,
+            [.., before, t] => {
+                // De onde ela estava quando este toque chegou.
+                let from = taps.len().checked_sub(3).map_or(before, |k| rest(taps[k], before, i64::MAX, t));
+                slide(from, rest(before, t, self.closed, now), ease_out((now - t) as f32 / ENTER_MS))
+            }
+        }
     }
 }
 
-enum Item<'a> {
+pub(crate) enum Item<'a> {
     /// Começo, quem ficou em campo e a última troca (várias coladas viram uma).
     Switch(i64, u8, i64),
     Press(Chip<'a>),
 }
 
 impl Item<'_> {
-    fn radius(&self) -> f32 {
-        match self {
-            Item::Switch(..) => PORTRAIT_R,
-            Item::Press(_) => NODE_R,
-        }
-    }
     /// Quem estava em campo (na troca, quem entrou).
-    fn slot(&self) -> Option<u8> {
+    pub fn slot(&self) -> Option<u8> {
         match self {
             Item::Switch(_, s, _) => Some(*s),
             Item::Press(c) => c.first.slot,
         }
     }
-    fn t0(&self) -> i64 {
+
+    pub fn t0(&self) -> i64 {
         match self {
             Item::Switch(t, ..) => *t,
-            Item::Press(c) => c.first.t0,
+            Item::Press(c) => c.s.t0(),
         }
     }
-    fn end(&self) -> i64 {
+
+    /// Quando soltou o último toque.
+    pub fn end(&self) -> i64 {
         match self {
             Item::Switch(_, _, end) => *end,
-            Item::Press(c) => c.end,
+            Item::Press(c) => c.s.end,
+        }
+    }
+
+    /// Até onde vai no trilho: o último toque ou, segurando, o fim.
+    pub fn reach(&self) -> i64 {
+        match self {
+            Item::Press(c) if !c.s.hold => c.s.t1(),
+            _ => self.end(),
         }
     }
 }
 
-/// Tudo o que cabe na janela de tempo, do mais velho ao mais novo. `only`: só o aparelho escolhido
+/// Tudo o que aparece na janela de tempo, na ordem em que começou. `only`: só o aparelho escolhido
 /// na aba, ou (`None`, automático) teclado e controle juntos.
-fn items(l: &Live, only: Option<Device>, from: i64, now: i64) -> Vec<Item<'_>> {
-    let mut chips: Vec<Chip> = Vec::new();
-    for m in l.marks.iter().filter(|m| only.is_none_or(|d| d == m.device) && m.t1.unwrap_or(now) >= from) {
-        // Congelada, a linha para no meio: o que soltou depois ainda conta como apertado.
-        let end = m.t1.unwrap_or(now).min(now);
-        match chips.last_mut() {
-            // Só junta toques curtos: um segurado fica sozinho (a cápsula conta o tempo dele).
-            Some(c) if c.first.cap == m.cap && c.first.slot == m.slot && !c.held && c.longest < CAPSULE_MS && m.t0 - c.end < CLUSTER_MS => {
-                c.end = end;
-                c.last = m;
-                c.n += 1;
-                c.longest = c.longest.max(end - m.t0);
-                c.held = m.t1.is_none();
-            }
-            _ => chips.push(Chip { first: m, last: m, end, longest: end - m.t0, n: 1, held: m.t1.is_none() }),
-        }
-    }
-    let mut out: Vec<Item> = chips.into_iter().map(Item::Press).collect();
+pub(crate) fn items(l: &Live, only: Option<Device>, from: i64, now: i64) -> Vec<Item<'_>> {
+    // As séries primeiro, a janela depois: os toques que saem dela não diminuem o "×n".
+    let marks: Vec<&Mark> = l.marks.iter().filter(|m| only.is_none_or(|d| d == m.device) && m.t0 <= now).collect();
+    // Congelada, a linha para no meio: o que soltou depois ainda conta como apertado.
+    let end = |m: &Mark| m.t1.unwrap_or(now).min(now);
+    let taps = marks.iter().map(|m| Tap { key: m.src, window: series::window(m.cmd), slot: m.slot, t: m.t0, end: end(m) });
+    let chips = series::group(taps).into_iter().map(|s| {
+        let (first, last) = (marks[s.first], marks[s.last]);
+        let closed = l.switches.iter().map(|x| x.0).find(|t| *t > s.t1()).unwrap_or(i64::MAX);
+        Chip { first, last, window: series::window(first.cmd), open: last.t1.is_none_or(|t| t > now), closed, s }
+    });
+    let mut out: Vec<Item> = chips.map(Item::Press).collect();
     out.extend(l.switches.iter().filter(|s| s.0 <= now).map(|s| Item::Switch(s.0, s.1, s.0)));
     out.sort_by_key(Item::t0);
     // Trocas coladas, sem nenhum comando no meio, são uma só: a de quem ficou.
@@ -161,7 +173,7 @@ fn items(l: &Live, only: Option<Device>, from: i64, now: i64) -> Vec<Item<'_>> {
 }
 
 /// A cor do trilho com essa pessoa em campo, e a força dela (sem saber quem é, apagado).
-fn track(look: &Look, team: &Team, who: Option<u8>) -> (Color32, f32) {
+pub(crate) fn track(look: &Look, team: &Team, who: Option<u8>) -> (Color32, f32) {
     match who {
         Some(_) => (look.color(team, who), 0.9),
         None => (MUTED, 0.35),
@@ -208,7 +220,7 @@ pub(crate) enum Face<'a> {
 }
 
 impl<'a> Face<'a> {
-    fn of(m: &'a Mark, team: &'a Team) -> Face<'a> {
+    pub(crate) fn of(m: &'a Mark, team: &'a Team) -> Face<'a> {
         match (team.icon(m.slot, m.skill), m.icon) {
             (Some(t), _) => Face::Skill(t),
             (None, Some(i)) => Face::Action(i),
@@ -217,8 +229,8 @@ impl<'a> Face<'a> {
     }
 }
 
-/// Tempo entre um comando e o próximo ("0,32 s").
-fn gap_text(ms: i64) -> String {
+/// Tempo em segundos ("0,32 s").
+pub(crate) fn gap_text(ms: i64) -> String {
     let s = ms as f32 / 1_000.0;
     if ms < 1_000 { format!("{s:.2} s") } else { format!("{s:.1} s") }.replace('.', ",")
 }
@@ -260,7 +272,7 @@ pub(crate) fn portrait(p: &Painter, c: Pos2, r: f32, slot: u8, team: &Team, look
 }
 
 /// Anel que sai do nó novo e some (o instante do toque).
-fn pulse(p: &Painter, c: Pos2, r: f32, color: Color32, age: i64, a: f32) {
+pub(crate) fn pulse(p: &Painter, c: Pos2, r: f32, color: Color32, age: i64, a: f32) {
     let k = age as f32 / PULSE_MS;
     if (0.0..1.0).contains(&k) {
         let e = ease_out(k);
@@ -268,7 +280,7 @@ fn pulse(p: &Painter, c: Pos2, r: f32, color: Color32, age: i64, a: f32) {
     }
 }
 
-fn empty_hint(p: &Painter, at: Pos2, align: Align2, text: &str, a: f32) {
+pub(crate) fn empty_hint(p: &Painter, at: Pos2, align: Align2, text: &str, a: f32) {
     p.text(at, align, text, FontId::new(12.0, FontFamily::Proportional), alpha(MUTED, a));
 }
 
@@ -276,30 +288,31 @@ fn empty_hint(p: &Painter, at: Pos2, align: Align2, text: &str, a: f32) {
 fn title(it: &Item, team: &Team) -> String {
     match it {
         Item::Switch(_, slot, _) => team.slot(Some(*slot)).map_or_else(|| format!("Troca {}", slot + 1), |s| format!("{} entrou", s.name)),
-        Item::Press(c) if c.n > 1 => format!("{} ×{}", c.last.label, c.n),
-        Item::Press(c) => c.last.label.to_owned(),
+        Item::Press(c) if c.s.n() > 1 => format!("{} ×{}", c.label(), c.s.n()),
+        Item::Press(c) => c.label().to_owned(),
     }
 }
 
 /// O balão do nó embaixo do mouse: o que foi, por quanto tempo e quanto depois do anterior.
 /// Fica em cima do nó ou, sem espaço, embaixo dele; nunca sai da área.
-fn tip(p: &Painter, node: Rect, it: &Item, before: Option<&Item>, team: &Team, look: &Look) {
+pub(crate) fn tip(p: &Painter, node: Rect, it: &Item, before: Option<&Item>, team: &Team, look: &Look) {
     let color = look.color(team, it.slot());
     let a = look.a;
     let mut lines: Vec<(&str, String)> = Vec::new();
     if let Item::Press(c) = it {
-        if c.n > 1 {
-            lines.push(("Do primeiro ao último", gap_text(c.end - c.first.t0)));
+        if c.s.n() > 1 {
+            lines.push(("Do primeiro ao último toque", gap_text(c.s.t1() - c.s.t0())));
         } else {
-            lines.push((if c.held { "Segurando há" } else { "Apertado por" }, gap_text(c.longest)));
+            lines.push((if c.open { "Segurando há" } else { "Apertado por" }, gap_text(c.dur())));
         }
     }
-    let after = before.map(|b| {
+    // Começou com o anterior ainda em andamento: não há tempo entre os dois.
+    let after = before.filter(|b| it.t0() >= b.end()).map(|b| {
         let who = match b {
             Item::Switch(_, slot, _) => team.slot(Some(*slot)).map_or("trocar".to_owned(), |s| format!("{} entrar", s.name)),
             Item::Press(_) => title(b, team),
         };
-        (format!("Depois de {who}"), gap_text((it.t0() - b.end()).max(0)))
+        (format!("Depois de {who}"), gap_text(it.t0() - b.end()))
     });
     if let Some((k, v)) = &after {
         lines.push((k, v.clone()));
@@ -330,168 +343,9 @@ fn tip(p: &Painter, node: Rect, it: &Item, before: Option<&Item>, team: &Team, l
     }
 }
 
-// ---------------------------------------------------------------------------
-// Trilho
-// ---------------------------------------------------------------------------
-
-/// Trilho horizontal; devolve true enquanto algo se mexe nele.
-pub fn rail(p: &Painter, rect: Rect, l: &Live, team: &Team, only: Option<Device>, span_ms: i64, look: &Look) -> bool {
-    let Look { a, now, .. } = *look;
-    let from = now - span_ms;
-    let list = items(l, only, from, now);
-    let newest_age = list.iter().map(|i| now - i.end()).min().unwrap_or(i64::MAX);
-    // O trilho aparece com o primeiro comando e some depois do último.
-    let life = if look.empty.is_some() { 1.0 } else { 1.0 - smoothstep(span_ms as f32 - 900.0, span_ms as f32, newest_age as f32) };
-    let a_all = a * life;
-    if a_all <= 0.01 {
-        return false;
-    }
-    let rail_y = rect.top() + RAIL_Y;
-    let x_now = rect.right() - RAIL_PAD_R;
-    let x_left = rect.left() + 6.0;
-    let x_of = |t: i64| x_now - (now - t) as f32 * PX_PER_S / 1_000.0;
-    // A sombra acaba junto do "agora", sem vazar para o que está ao lado.
-    let shade = Rect::from_min_max(rect.min - vec2(0.0, 6.0), pos2(x_now + 10.0, rect.bottom() + 6.0));
-    vignette(p, shade, look.back * a_all, (130.0, 60.0), rect.height() * 0.42);
-
-    // Lugar de cada nó (começo e fim), do mais novo ao mais velho: o do tempo dele ou, se não
-    // couber, encostado no seguinte. Apertando rápido vira uma sequência; a pausa continua à vista.
-    let time = |ms: i64| p.layout_no_wrap(gap_text(ms), FontId::new(12.0, strong()), Color32::PLACEHOLDER);
-    let enter = |it: &Item| ease_out((now - it.t0()) as f32 / ENTER_MS);
-    let mut at = vec![(0.0f32, 0.0f32); list.len()];
-    let mut next: Option<(f32, f32, f32)> = None;
-    for (it, at) in list.iter().zip(&mut at).rev() {
-        let r = it.radius();
-        let x = x_of(it.t0());
-        let len = match it {
-            Item::Press(c) if c.capsule() => {
-                // O tempo segurado sempre cabe; a cápsula cresce até isso, sem pular.
-                let room = time(c.longest).size().x + if c.held { 21.0 } else { 11.0 };
-                (x_of(c.end) - x).max(room * smoothstep(0.0, ENTER_MS, (now - c.first.t0 - CAPSULE_MS) as f32))
-            }
-            _ => 0.0,
-        };
-        let mut x1 = (x + len).min(x_now);
-        if let Some((nx, nr, k)) = next {
-            // O espaço abre junto com a entrada do nó novo: os antigos deslizam.
-            x1 = x1.min(nx - (r + nr + NODE_GAP) * k);
-        }
-        *at = (x1 - len, x1);
-        next = Some((at.0, r, enter(it)));
-    }
-
-    // O trilho em trechos de 6 pt: a cor é a do último nó antes dali, e a ponta esquerda some.
-    let mut x = x_left;
-    while x < x_now {
-        let x1 = (x + 6.0).min(x_now);
-        let before = at.partition_point(|n| n.0 <= x1);
-        let (color, k) = track(look, team, before.checked_sub(1).and_then(|i| list[i].slot()));
-        let edge = ((x - x_left) / 70.0).clamp(0.0, 1.0);
-        p.line_segment([pos2(x, rail_y), pos2(x1, rail_y)], Stroke::new(3.0, alpha(color, k * edge * a_all)));
-        x = x1;
-    }
-    // Agora: o fim do trilho.
-    p.vline(x_now, rail_y - 10.0..=rail_y + 10.0, Stroke::new(2.0, alpha(STAR, 0.9 * a_all)));
-
-    if list.is_empty() {
-        if let Some(text) = look.empty {
-            empty_hint(p, pos2((x_left + x_now) / 2.0, rail_y - 18.0), Align2::CENTER_CENTER, text, a);
-        }
-        return false;
-    }
-
-    let cy = rail_y;
-    let mut over: Option<(Rect, usize)> = None;
-    for (i, it) in list.iter().enumerate() {
-        let (x0, x1) = at[i];
-        let enter = enter(it);
-        let grow = 0.6 + 0.4 * enter;
-        let fade_t = 1.0 - smoothstep(span_ms as f32 - 900.0, span_ms as f32, (now - it.end()) as f32);
-        let fade_x = ((x0 - x_left) / 50.0).clamp(0.0, 1.0);
-        let ia = a * enter * fade_t * fade_x;
-        if ia <= 0.01 {
-            continue;
-        }
-        // Tempo entre o comando anterior e este: na faixa de baixo, como uma cota de desenho. Quem
-        // foi apertado com o anterior ainda segurado não tem intervalo.
-        if let Some(k) = i.checked_sub(1).filter(|k| look.gaps && it.t0() > list[*k].end()) {
-            let px = at[k].1;
-            let g = time(it.t0() - list[k].end());
-            let (mid, half) = ((px + x0) / 2.0, g.size().x / 2.0);
-            let y = rail_y + GAP_Y;
-            // Perto da ponta esquerda o tempo some inteiro, em vez de aparecer cortado.
-            let ia = ia * ((mid - half - x_left) / 24.0).clamp(0.0, 1.0);
-            // A cota só com folga: apertada, os riscos se misturam com o número.
-            if x0 - px > 2.0 * half + 36.0 {
-                let line = Stroke::new(1.0, alpha(STAR, 0.3 * ia));
-                for (x, end) in [(px + 2.0, mid - half - 4.0), (x0 - 2.0, mid + half + 4.0)] {
-                    p.vline(x, y - 3.5..=y + 3.5, line);
-                    p.hline(x.min(end)..=x.max(end), y, line);
-                }
-            }
-            // Contorno escuro: dá para ler por cima de uma tela branca.
-            let o = pos2(mid - half, y - g.size().y / 2.0);
-            for d in [vec2(-1.0, 0.0), vec2(1.0, 0.0), vec2(0.0, -1.0), vec2(0.0, 1.0)] {
-                p.galley(o + d, g.clone(), alpha(BASE, 0.6 * ia));
-            }
-            p.galley(o, g, alpha(STAR, ia));
-        }
-        let hit = Rect::from_min_max(pos2(x0, cy), pos2(x1, cy)).expand(it.radius());
-        if look.mouse.is_some_and(|q| hit.contains(q)) {
-            over = Some((hit, i));
-        }
-        let nc = pos2(x0, cy);
-        match it {
-            Item::Switch(_, slot, t) => {
-                pulse(p, nc, PORTRAIT_R, look.color(team, Some(*slot)), now - t, ia);
-                portrait(p, nc, PORTRAIT_R * grow, *slot, team, look, ia);
-                // O nome embaixo do retrato, se ali não ficam os tempos.
-                if let Some(s) = team.slot(Some(*slot)).filter(|_| !look.gaps) {
-                    p.text(nc + vec2(0.0, PORTRAIT_R + 11.0), Align2::CENTER_CENTER, &s.name, FontId::new(10.5, strong()), alpha(mix(look.color(team, Some(*slot)), STAR, 0.4), ia));
-                }
-            }
-            Item::Press(c) => {
-                let m = c.first;
-                let color = look.color(team, m.slot);
-                if c.capsule() {
-                    // Cápsula do tamanho do tempo segurado, atrás do nó.
-                    let h = NODE_R * 0.66;
-                    let body = Rect::from_min_max(pos2(x0 - h, cy - h), pos2(x1 + h, cy + h));
-                    p.rect_filled(body.expand(2.0), h + 2.0, alpha(BASE, 0.55 * ia));
-                    p.rect(body, h, alpha(mix(BASE, color, 0.38), 0.95 * ia), Stroke::new(1.5, alpha(mix(color, STAR, 0.25), 0.8 * ia)), egui::StrokeKind::Inside);
-                    if c.held {
-                        p.circle_filled(pos2(x1, cy), 4.0, alpha(STAR, ia));
-                    }
-                    // Quanto tempo segurou, assim que a cápsula abre.
-                    let (lo, hi) = (x0 + NODE_R + 1.0, x1 + h - if c.held { 14.0 } else { 3.0 });
-                    let g = time(c.longest);
-                    if g.size().x <= hi - lo {
-                        p.galley(pos2((lo + hi) / 2.0, cy) - g.size() / 2.0, g, alpha(STAR, ia));
-                    }
-                }
-                // A repetição pulsa no mesmo nó.
-                pulse(p, nc, NODE_R, color, now - c.last.t0, ia);
-                let face = Face::of(m, team);
-                node(p, nc, NODE_R * grow, color, face, ia);
-                if !matches!(face, Face::Cap(_)) {
-                    badge(p, nc + vec2(0.0, NODE_R + 1.0), m.cap, color, ia);
-                }
-                if c.n > 1 {
-                    badge(p, nc + vec2(NODE_R * 0.8, -NODE_R * 0.85), &format!("×{}", c.n), color, ia);
-                }
-            }
-        }
-    }
-    if let Some((r, i)) = over {
-        p.rect_stroke(r.expand(3.0), r.height() / 2.0 + 3.0, Stroke::new(1.5, alpha(STAR, a)), egui::StrokeKind::Outside);
-        tip(p, r.expand(4.0), &list[i], i.checked_sub(1).map(|k| &list[k]), team, look);
-    }
-    true
-}
-
 /// Legenda do trilho: o nome da última ação e de quem está em campo, encostada no "agora".
 pub fn caption(p: &Painter, right_top: Pos2, l: &Live, team: &Team, look: &Look) {
-    let Some(t) = l.trail.back() else { return };
+    let Some(t) = l.word(look.now) else { return };
     let age = look.now - t.last;
     if age > TRAIL_LIFE {
         return;
@@ -525,68 +379,77 @@ fn fmt(size: f32, family: FontFamily, color: Color32) -> egui::TextFormat {
 // Lista
 // ---------------------------------------------------------------------------
 
-/// Lista vertical, a mais nova em cima; devolve true enquanto algo se mexe nela.
+/// A ordem das linhas, de cima para baixo: o que ainda está sendo apertado, do que começou por
+/// último ao primeiro, e depois o resto, pelo último toque.
+fn rows(all: &[Item], now: i64) -> Vec<usize> {
+    let going = |i: &usize| matches!(&all[*i], Item::Press(c) if c.going(now));
+    let (mut top, mut rest): (Vec<usize>, Vec<usize>) = (0..all.len()).partition(going);
+    top.reverse();
+    rest.sort_by_key(|i| (std::cmp::Reverse(all[*i].reach()), std::cmp::Reverse(*i)));
+    top.extend(rest);
+    top
+}
+
+/// Lista vertical; devolve true enquanto algo se mexe nela.
 pub fn list(p: &Painter, rect: Rect, l: &Live, team: &Team, only: Option<Device>, span_ms: i64, look: &Look) -> bool {
     let Look { a, now, .. } = *look;
-    let from = now - span_ms;
-    let all = items(l, only, from, now);
-    let rows = (rect.height() / ROW_H).floor().max(1.0) as usize;
+    let all = items(l, only, now - span_ms, now);
+    let order = rows(&all, now);
+    let fit = (rect.height() / ROW_H).floor().max(1.0) as usize;
     let newest_age = all.iter().map(|i| now - i.end()).min().unwrap_or(i64::MAX);
     let life = if look.empty.is_some() { 1.0 } else { 1.0 - smoothstep(span_ms as f32 - 900.0, span_ms as f32, newest_age as f32) };
     if a * life <= 0.01 {
         return false;
     }
     // O fundo só vai até onde há linhas (uma lista curta não escurece a tela à toa).
-    let filled = if all.is_empty() { 1 } else if look.empty.is_some() { rows } else { all.len().min(rows) } as f32 * ROW_H;
+    let filled = if all.is_empty() { 1 } else if look.empty.is_some() { fit } else { all.len().min(fit) } as f32 * ROW_H;
     let bg = Rect::from_min_size(rect.min, vec2(rect.width(), filled)).expand2(vec2(10.0, 8.0));
     vignette(p, bg, (look.back * 1.5).min(0.95) * a * life, (14.0, rect.width() * 0.3), 14.0);
-    if all.is_empty() {
+    let Some(top) = order.first().map(|i| &all[*i]) else {
         if let Some(text) = look.empty {
             empty_hint(p, pos2(rect.left() + 14.0, rect.top() + ROW_H / 2.0), Align2::LEFT_CENTER, text, a);
         }
         return false;
-    }
+    };
     let clip = p.with_clip_rect(rect.expand2(vec2(10.0, 4.0)).intersect(p.clip_rect()));
-    let newest = all.last().unwrap();
-    let enter = ease_out((now - newest.t0()) as f32 / ENTER_MS);
+    let enter = ease_out((now - top.t0()) as f32 / ENTER_MS);
     // A nova entra em cima e empurra as outras uma linha para baixo.
     let shift = -(1.0 - enter) * ROW_H;
     let nx = rect.left() + LIST_X;
     // Quanto cada linha aparece: some com a idade, no fim da coluna e entrando.
     let shows = |i: usize, it: &Item| {
         let y = rect.top() + i as f32 * ROW_H + shift;
-        let depth = 1.0 - 0.5 * (i as f32 / rows as f32);
+        let depth = 1.0 - 0.5 * (i as f32 / fit as f32);
         let fade_t = 1.0 - smoothstep(span_ms as f32 - 900.0, span_ms as f32, (now - it.end()) as f32);
         let bottom = ((rect.bottom() - y - ROW_H) / ROW_H + 1.0).clamp(0.0, 1.0);
         a * depth * fade_t * bottom * if i == 0 { enter } else { 1.0 }
     };
-    let seen: Vec<(&Item, f32)> = all.iter().rev().take(rows + 1).enumerate().map(|(i, it)| (it, shows(i, it))).collect();
+    let seen: Vec<(usize, f32)> = order.iter().take(fit + 1).enumerate().map(|(i, k)| (*k, shows(i, &all[*k]))).collect();
     // O trilho em pé, ligando os nós, na cor de quem estava em campo entre um e outro.
     for (i, pair) in seen.windows(2).enumerate() {
         let y = rect.top() + (i as f32 + 0.5) * ROW_H + shift;
-        let (color, k) = track(look, team, pair[1].0.slot());
+        let (color, k) = track(look, team, all[pair[1].0].slot());
         clip.line_segment([pos2(nx, y), pos2(nx, y + ROW_H)], Stroke::new(3.0, alpha(color, 0.7 * k * pair[1].1)));
     }
     let mut over = None;
-    for (i, (it, ia)) in seen.iter().enumerate() {
-        let ia = *ia;
+    for (i, &(k, ia)) in seen.iter().enumerate() {
         if ia <= 0.01 {
             continue;
         }
+        let it = &all[k];
         let cy = rect.top() + (i as f32 + 0.5) * ROW_H + shift;
         let row = Rect::from_x_y_ranges(rect.x_range(), cy - ROW_H / 2.0..=cy + ROW_H / 2.0);
         if look.mouse.is_some_and(|q| row.contains(q)) {
             clip.rect_filled(row.shrink2(vec2(0.0, 1.0)), 8.0, alpha(STAR, 0.09 * a));
-            over = Some((row, i));
+            over = Some((row, k));
         }
         let tx = nx + 25.0;
         let first = i == 0;
-        let age = now - it.t0();
         let (cap, color) = match it {
-            Item::Switch(_, slot, _) => {
+            Item::Switch(t, slot, _) => {
                 let color = look.color(team, Some(*slot));
                 if first {
-                    pulse(&clip, pos2(nx, cy), 15.0, color, age, ia);
+                    pulse(&clip, pos2(nx, cy), 15.0, color, now - t, ia);
                 }
                 portrait(&clip, pos2(nx, cy), 15.0, *slot, team, look, ia);
                 let name = team.slot(Some(*slot)).map_or_else(|| format!("Troca {}", slot + 1), |s| s.name.clone());
@@ -594,20 +457,21 @@ pub fn list(p: &Painter, rect: Rect, l: &Live, team: &Team, only: Option<Device>
                 (None, color)
             }
             Item::Press(c) => {
-                let m = c.last;
+                let m = c.first;
                 let color = look.color(team, m.slot);
-                if first {
-                    pulse(&clip, pos2(nx, cy), 13.5, color, age, ia);
+                let going = c.going(now);
+                if first || going {
+                    pulse(&clip, pos2(nx, cy), 13.5, color, now - c.s.t1(), ia);
                 }
                 node(&clip, pos2(nx, cy), 13.5, color, Face::of(m, team), ia);
                 let mut job = egui::text::LayoutJob::default();
-                job.append(m.label, 0.0, fmt(14.0, strong(), alpha(if first { STAR } else { TEXT }, ia)));
-                if c.n > 1 {
-                    job.append(&format!("×{}", c.n), 6.0, fmt(13.0, strong(), alpha(mix(color, STAR, 0.4), ia)));
+                job.append(c.label(), 0.0, fmt(14.0, strong(), alpha(if first || going { STAR } else { TEXT }, ia)));
+                if c.s.n() > 1 {
+                    job.append(&format!("×{}", c.s.n()), 6.0, fmt(13.0, strong(), alpha(mix(color, STAR, 0.4), ia)));
                 }
                 // Segurado: quanto tempo (o que a ficha do personagem pede para segurar).
-                if c.n == 1 && c.longest >= HOLD_MS {
-                    job.append(&gap_text(c.longest), 6.0, fmt(12.0, FontFamily::Proportional, alpha(mix(color, STAR, 0.4), ia)));
+                if c.s.hold {
+                    job.append(&gap_text(c.dur()), 6.0, fmt(12.0, FontFamily::Proportional, alpha(mix(color, STAR, 0.4), ia)));
                 }
                 let g = clip.layout_job(job);
                 clip.galley(pos2(tx, cy - g.size().y / 2.0), g, STAR);
@@ -627,15 +491,14 @@ pub fn list(p: &Painter, rect: Rect, l: &Live, team: &Team, only: Option<Device>
             x -= 32.0;
         }
         // Quanto depois do comando anterior.
-        if let Some(older) = all.len().checked_sub(i + 2).map(|k| &all[k]).filter(|_| look.gaps) {
+        if let Some(older) = k.checked_sub(1).map(|k| &all[k]).filter(|_| look.gaps) {
             let gap = it.t0() - older.end();
             if gap >= 0 {
                 clip.text(pos2(x, cy), Align2::RIGHT_CENTER, format!("+{}", gap_text(gap)), FontId::new(12.0, strong()), alpha(TEXT, 0.95 * ia));
             }
         }
     }
-    if let Some((r, i)) = over {
-        let k = all.len() - 1 - i;
+    if let Some((r, k)) = over {
         tip(p, r, &all[k], k.checked_sub(1).map(|k| &all[k]), team, look);
     }
     true

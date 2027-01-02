@@ -109,7 +109,7 @@ pub fn skill_texts(d: &Value) -> Vec<SkillText> {
 }
 
 /// Troca `{0}` pelo valor e `{Cus:…}` pela palavra: a tecla do PC, ou singular e plural pelo número antes.
-fn filled(t: &str, values: &[&str]) -> String {
+pub(crate) fn filled(t: &str, values: &[&str]) -> String {
     let mut out = String::with_capacity(t.len());
     let mut rest = t;
     while let Some((before, tail)) = rest.split_once('{') {
