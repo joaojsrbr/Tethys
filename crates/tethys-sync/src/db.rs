@@ -137,8 +137,17 @@ pub fn load_library(conn: &Connection) -> Result<Option<Library>> {
         measured: meta_get(conn, "measured")?.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(),
         index: Default::default(),
     };
+    let lang = lib.meta.langs.first().map_or("en", String::as_str);
+    crate::echo_element::settle(lang, &lib.elements, &lib.monsters, &echo_skills(conn)?, &mut lib.echoes);
     lib.build_index();
     Ok(Some(lib))
+}
+
+/// O texto da habilidade de cada eco, sem ler a ficha inteira.
+fn echo_skills(conn: &Connection) -> Result<HashMap<u32, String>> {
+    let mut st = conn.prepare("SELECT id, json_extract(data, '$.skill') FROM echo_detail WHERE json_extract(data, '$.skill') IS NOT NULL")?;
+    let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 pub fn load_detail(conn: &Connection, id: u32) -> Result<Option<ResonatorDetail>> {

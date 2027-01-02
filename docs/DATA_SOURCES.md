@@ -12,7 +12,7 @@ Toda informação de jogo do TETHYS vem destas fontes, pelo motor `tethys-sync`.
 |---|---|---|
 | `GET /api/{lang}/character` | lista de Resonators (`pt`, `en`) | `Id`, `Name`, `QualityId`, `Element{Id,Name,Icon}`, `WeaponType{Id,Name,Icon}`, `RoleHeadIcon` |
 | `GET /api/{lang}/weapon[/id]` | Armas: lista e detalhe | lista: `Id`, `Name`, `QualityId`, `WeaponType`, `Icon`; detalhe: `Properties[].GrowthValues`, `ResonName`, `Desc` (valores por refinamento `a/b/c/d/e`), `BgDescription`, `IconBig`, `Breaches` |
-| `GET /api/{lang}/echo[/id]` | Echoes e Sonatas | lista: `Rarity` (classe 0–3), `Element`, `FetterGroups[{Id,Name,Icon,Fetters[{Id,EffectDescription}]}]`; detalhe: `FetterGroupDetails[].Group.FetterMap` (peças), `Skill{DescriptionEx,SimplyDescription,SkillCD,BattleViewIcon}`, `IconBig` |
+| `GET /api/{lang}/echo[/id]` | Echoes e Sonatas | lista: `Rarity` (classe 0–3), `Element` (errado em mais da metade dos ecos: o app usa o dano da habilidade e o inimigo, `echo_element.rs`), `FetterGroups[{Id,Name,Icon,Fetters[{Id,EffectDescription}]}]`; detalhe: `FetterGroupDetails[].Group.FetterMap` (peças), `Skill{DescriptionEx,SimplyDescription,SkillCD,BattleViewIcon}`, `IconBig` |
 | `GET /api/{lang}/monster[/id]` | Inimigos | lista: `RarityId` (classe 1–4), `Element{Name,Icon}`, `Icon`; detalhe: `DiscoveredDes` |
 | `GET /api/{lang}/item` | Nomes e ícones dos materiais | `Id`, `Name`, `QualityId`, `Icon` (só os itens usados em algum custo entram na biblioteca) |
 | `GET /resource/Data/<caminho do jogo>.webp` | assets (retratos, ícones de elemento e de arma) | — |

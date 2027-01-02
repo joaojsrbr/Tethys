@@ -19,6 +19,7 @@ pub mod game_input;
 mod encore_more;
 pub mod http;
 pub mod dpr_sheet;
+mod echo_element;
 pub mod echo_tables;
 pub mod kuro_guides;
 pub mod model;
