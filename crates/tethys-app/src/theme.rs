@@ -35,7 +35,6 @@ pub const CALM: Color32 = hex(0x22C55E);
 
 // Mantidos por compatibilidade; neutros (não há mais aurora).
 pub const VIOLET: Color32 = STAR;
-pub const ROSE: Color32 = MUTED;
 pub const INDIGO: Color32 = ACTIVE;
 
 // Camada de dados (só sobre o dado)

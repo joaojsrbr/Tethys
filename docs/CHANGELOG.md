@@ -7,6 +7,9 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Adicionado
+- **Busca que responde (Ctrl+K):** o resultado escolhido mostra ao lado a arte e o que importa: com quem a pessoa combina, o efeito da arma ou da Sonata, a que o inimigo resiste. Dali mesmo você põe no time, no plano de farm ou abre na Oficina.
+- **Materiais na busca,** com onde conseguir e quem usa.
+- **Busca por característica:** "espada criogênico" acha quem é dos dois. Uma tecla errada no nome não atrapalha.
 - **Plano de farm, aonde ir:** os materiais aparecem por parada, com o chefe, o domínio ou o inimigo que deixa cada um. A dica de qualquer material também diz onde conseguir. Precisa sincronizar uma vez.
 - **Inimigos, o Echo de cada um:** a ficha do inimigo mostra o Echo que ele deixa, com o custo e as Sonatas, e a do Echo leva ao inimigo.
 - **Oficina, escolher o inimigo:** o app avisa quando ele resiste ao dano do seu time e quanto do dano é esse. O jogo diz a que elemento ele resiste, mas não quanto, então a conta não muda sozinha.
@@ -15,6 +18,7 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 - **Escurecer quem eu não tenho, com botão:** desligue em Resonators ou na Coleção do Convene para ver todos acesos. Vale também na Oficina e na Rotação ao vivo, e o app lembra.
 
 ### Mudado
+- **Barra de busca no meio do topo:** ela cresce e vira a busca, que não muda mais de tamanho a cada letra. Sem texto, mostra quem você abriu há pouco e as telas do app. No celular, ocupa a tela toda.
 - **Plano de farm refeito:** em cima, quem está no plano e quanto falta a cada um; embaixo, uma lista curta de paradas para ir marcando. Clique numa pessoa para ver só o que é dela.
 - **Filtros num botão, no celular:** em Resonators, Armas, Echoes e Inimigos a lista começa no alto da tela. O botão diz quantos filtros estão ligados.
 - **Configurações em quatro seções:** aparência, dados do jogo, conta e pasta, atualizações. Exportar e importar a conta e trocar a pasta saíram de Fontes de dados e vieram para cá.
