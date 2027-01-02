@@ -31,6 +31,8 @@ pub struct Batch {
     pub resonator_extras: Vec<ResonatorExtra>,
     /// EXP de cada material de EXP, por id de item.
     pub item_exp: Vec<(u32, ItemExp)>,
+    /// Tipo e origem dos materiais.
+    pub item_origin: Vec<ItemOrigin>,
     /// Ids equivalentes que a fonte declara (ex.: as duas variantes do Rover de um elemento).
     /// O motor troca o id que a biblioteca não conhece pelo equivalente que ela conhece.
     pub id_aliases: Vec<(u32, u32)>,

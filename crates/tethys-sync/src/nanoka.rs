@@ -136,6 +136,18 @@ fn filled(t: &str, values: &[&str]) -> String {
     out
 }
 
+/// De onde o material vem. "Early Access" é a mesma luta aberta antes do nível, então não conta.
+fn origin(it: &Value, tags: &[u32]) -> Option<ItemOrigin> {
+    let mut sources: Vec<String> = vec![];
+    for s in it["source"].as_array()?.iter().filter_map(Value::as_str).map(str::trim) {
+        if !s.is_empty() && !s.ends_with("Early Access") && !sources.iter().any(|x| x == s) {
+            sources.push(s.to_owned());
+        }
+    }
+    let id = it["id"].as_u64()? as u32;
+    (!sources.is_empty()).then(|| ItemOrigin { id, tag: tags.first().copied(), sources })
+}
+
 impl Source for Nanoka {
     fn info(&self, _langs: &[String]) -> SourceInfo {
         SourceInfo {
@@ -170,11 +182,14 @@ impl Source for Nanoka {
         batch.resonator_extras.sort_by_key(|e| e.id);
         batch.details_failed = failed.into_inner().unwrap();
 
-        // --- EXP dos materiais (tipo 11 = Resonator, 12 = arma) ---
+        // --- Materiais: o tipo, a origem e o EXP (tipo 11 = Resonator, 12 = arma) ---
         match self.get(http, &format!("/ww/{v}/{LANG}/item_all.json"), "raw/nanoka/item_all.json", raw_sink) {
             Ok(items) => {
                 for it in items.as_object().into_iter().flat_map(|o| o.values()) {
                     let tags = u32s(&it["tag_num"]);
+                    if let Some(o) = origin(it, &tags) {
+                        batch.item_origin.push(o);
+                    }
                     let kind = if tags.contains(&11) {
                         ExpKind::Resonator
                     } else if tags.contains(&12) {
@@ -194,7 +209,7 @@ impl Source for Nanoka {
 
 #[cfg(test)]
 mod tests {
-    use super::{damage_rows, parse_exp, skill_texts};
+    use super::{damage_rows, origin, parse_exp, skill_texts};
 
     #[test]
     fn texto_em_ingles_com_os_valores() {
@@ -220,6 +235,15 @@ mod tests {
         let r = damage_rows(&d);
         assert_eq!(r.iter().map(|x| (x.id, x.kind, x.stat.as_str(), x.rate.len())).collect::<Vec<_>>(), [(10, 0, "ATK", 1), (20, 4, "DEF", 2)]);
         assert_eq!(r[1].skill, "Resonance Skill");
+    }
+
+    #[test]
+    fn origem_do_material() {
+        let it = serde_json::json!({ "id": 7, "source": ["Supply Pack", "Hecate", "Hecate  - Early Access", "Hecate"] });
+        let o = origin(&it, &[8]).unwrap();
+        assert_eq!((o.id, o.tag, o.sources), (7, Some(8), vec!["Supply Pack".to_owned(), "Hecate".to_owned()]));
+        assert!(origin(&serde_json::json!({ "id": 7, "source": [] }), &[8]).is_none());
+        assert!(origin(&serde_json::json!({ "id": 7 }), &[8]).is_none());
     }
 
     #[test]

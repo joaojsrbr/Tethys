@@ -2415,7 +2415,7 @@ impl eframe::App for TethysApp {
                     let look = views::settings::Look { reduce_motion: self.reduce_motion, scale: self.ui_scale };
                     views::settings::show(ui, &mut cx, &mut self.settings, &look, &mut self.sync_sources, &upd)
                 }
-                View::Farm => views::farm::show_plan(ui, &mut cx),
+                View::Farm => views::plan::show(ui, &mut cx),
                 View::Archive(key) => views::archive::show(ui, &mut cx, &mut self.archive, &key),
                 View::News => views::news::show(ui, &mut cx, &mut self.news),
                 View::Section(Section::Convene) => views::convene::show(ui, &mut cx, &mut self.convene),

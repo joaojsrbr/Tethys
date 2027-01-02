@@ -50,6 +50,8 @@ Observações do formato:
   - `level_exp` → `level_exp`: EXP de cada nível para o próximo (100 entradas).
   - `skill_trees[].skill.damage` → `damage`: cada dano da tabela do jogo, com elemento, atributo de que escala, tipo de golpe e a taxa inteira por nível. A ficha da Encore mostra o mesmo golpe como texto ("24.44%*2"), sem dizer nada disso. Sem esta fonte, a Oficina deduz pelo nome da habilidade.
 - `/ww/{live}/en/item_all.json`: o EXP de cada poção/núcleo (tag 11 = Resonator, 12 = arma) é lido do texto "Provides 20,000 Resonator EXP." → `Item.exp`. Os nomes em português dos mesmos itens vêm da Encore.
+- No mesmo arquivo, `tag_num` diz o tipo do material (`Item.tag`) e `source` diz onde ele se consegue (`Item.sources`), em inglês. É o que monta as paradas do Plano de farm. "Early Access" fica de fora: é a mesma luta. Conferido em 2027-01-01: os 187 materiais da biblioteca têm origem.
+- O português dos chefes sai do inimigo de mesmo nome. O dos lugares e inimigos comuns está em `views/places.rs`, copiado uma vez dos textos `AccessPath_*` do jogo (`Arikatsu/WutheringWaves_Data`, `Textmaps/pt`, 60 MB: pesado demais para o sync). Nome novo, fora da tabela, aparece em inglês.
 - Ainda não usados, mas disponíveis: `tag` (rótulos de função), `stats_weakness` (quebra), `forte` (guia do circuito), `source` dos itens (onde farmar). Todos só em inglês.
 - Não traz tabela de EXP de arma: a Mesa de farm converte só o EXP de Resonator.
 

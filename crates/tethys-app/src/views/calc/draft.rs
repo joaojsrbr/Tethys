@@ -397,7 +397,7 @@ pub fn fmt(v: f64, pct: bool) -> String {
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+pub(crate) mod tests {
     use super::*;
     use tethys_sync::model::*;
 
