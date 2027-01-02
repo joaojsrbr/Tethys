@@ -873,14 +873,16 @@ fn face_card(ui: &egui::Ui, store: &Store, e: &Entry, r: Rect, on: bool) {
     let art = store.detail(e.id).and_then(|d| d.art.card.clone());
     let zoom = if theme::reduced(ui.ctx()) { r } else { r.expand2(r.size() * 0.02 * k) };
     let uri = |a: &str| store.asset_uri(a);
-    let drawn = art.is_some_and(|a| crate::assets::paint(&p, &uri(&a), zoom, crate::assets::Fit::Cover, vec2(0.5, 0.06), R_PANEL as f32, Color32::WHITE));
-    if !drawn {
-        if let Some(i) = &e.icon {
-            views::paint_rounded_image(ui, &uri(i), Rect::from_min_size(r.min, Vec2::splat(r.width())), R_PANEL);
+    // Arte a caminho: o card espera liso. O retrato pequeno, esticado, só piscaria borrado.
+    match (&art, &e.icon) {
+        (Some(a), _) => {
+            crate::assets::paint(&p, &uri(a), zoom, crate::assets::Fit::Cover, vec2(0.5, 0.06), R_PANEL as f32, Color32::WHITE);
         }
+        (None, Some(i)) => views::paint_rounded_image(ui, &uri(i), Rect::from_min_size(r.min, Vec2::splat(r.width())), R_PANEL),
+        _ => {}
     }
     let veil = Rect::from_min_max(pos2(r.left(), r.bottom() - r.height() * 0.45), r.max);
-    theme::gradient(&p, veil.shrink2(vec2(0.0, 0.0)), with_alpha(SHELL, 0.0), with_alpha(SHELL, 0.92), false);
+    theme::gradient(&p, veil, with_alpha(SHELL, 0.0), with_alpha(SHELL, 0.92), false);
     // O degradê é reto: os cantos do card voltam a ser da cor do painel.
     p.rect_stroke(r.expand(1.5), R_PANEL + 2, Stroke::new(3.0, PANEL), StrokeKind::Inside);
     p.rect_stroke(r, R_PANEL, Stroke::new(1.0, mix(LINE, STAR, k)), StrokeKind::Inside);
