@@ -84,6 +84,10 @@ jobs:
           gzip -6 -c "$RUNNER_TEMP/web/dados.db" > target/web/library/dados.db.gz
           ls -la target/web/library
 
+      # O GitHub não toca vídeo do repositório, só baixa. O clique no motion do README abre este aqui.
+      - name: Vídeo do README
+        run: cp docs/media/motion.mp4 target/web/
+
       - uses: actions/upload-pages-artifact@v5
         with:
           path: target/web
