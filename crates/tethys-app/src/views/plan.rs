@@ -414,16 +414,7 @@ fn route(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, rows: &[&Row], done: &m
     progress(ui, &stops, done, have);
     ui.add_space(S4);
     if !known {
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(S3, S2);
-            ui.label(RichText::new("Sua biblioteca ainda não diz onde conseguir cada material.").color(MUTED));
-            if cx.sync.running {
-                ui.label(RichText::new("Sincronizando…").color(FAINT));
-            } else if pill_small(ui, &with_icon(theme::icon::REFRESH, "Sincronizar"), Btn::Ghost, true).clicked() {
-                cx.actions.push(Action::Sync { force_assets: false });
-            }
-        });
-        ui.add_space(S3);
+        unknown(ui, cx);
     }
     let shown: Vec<&Stop> = stops.iter().filter(|s| !only || !stop_ready(s, done, have)).collect();
     if shown.is_empty() {
@@ -516,12 +507,14 @@ fn stop_card(ui: &mut egui::Ui, cx: &mut Ctx, s: &Stop, rows: &[&Row], rect: Rec
         paint_cover_faded(ui, &store.asset_uri(i), art, clip, vec2(0.5, 1.0), with_alpha(Color32::WHITE, 1.0 - 0.65 * k), 0.6);
     }
 
-    let (x, top) = (rect.left() + S4, rect.top() + S3 + 2.0);
+    // Sem origem, o tipo seria "Outros" em todos os cards: fica só o título.
+    let kicker = if s.kind == places::Kind::Other { "" } else { s.kind.label() };
+    let (x, top) = (rect.left() + S4, rect.top() + S3 + 2.0 - if kicker.is_empty() && rows.len() < 2 { 14.0 } else { 0.0 });
     let text_w = tiles_width(s, rect.width()) - if monster.is_some() { 0.0 } else { 36.0 };
     // O que é e, com mais gente no plano, para quem.
-    let mut right = p.text(pos2(x, top), Align2::LEFT_TOP, s.kind.label(), FontId::proportional(FS_LABEL), MUTED).right();
+    let mut right = p.text(pos2(x, top), Align2::LEFT_TOP, kicker, FontId::proportional(FS_LABEL), MUTED).right();
     if rows.len() > 1 {
-        right += S2;
+        right += if kicker.is_empty() { 0.0 } else { S2 };
         for r in rows.iter().filter(|r| r.total.iter().any(|t| t.id != GOLD && s.items.iter().any(|i| i.id == t.id))).take(6) {
             portrait(ui, store, r, Rect::from_center_size(pos2(right + 10.0, top + 8.0), Vec2::splat(20.0)));
             right += 24.0;
@@ -649,6 +642,20 @@ fn mat_cell(ui: &mut egui::Ui, store: &Store, it: &ItemCost, rows: &[&Row], cell
         tip_hint(ui, "Clique para dizer quanto já tem.");
     });
     have_popup(&resp, it, done, have);
+}
+
+/// A biblioteca é de antes de o app guardar a origem dos materiais.
+fn unknown(ui: &mut egui::Ui, cx: &mut Ctx) {
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(S3, S2);
+        ui.label(RichText::new("Sua biblioteca ainda não diz onde conseguir cada material.").color(MUTED));
+        if cx.sync.running {
+            ui.label(RichText::new("Sincronizando…").color(FAINT));
+        } else if pill_small(ui, &with_icon(theme::icon::REFRESH, "Sincronizar"), Btn::Ghost, true).clicked() {
+            cx.actions.push(Action::Sync { force_assets: false });
+        }
+    });
+    ui.add_space(S3);
 }
 
 /// "Onde conseguir", para a dica de qualquer material.
@@ -831,7 +838,10 @@ fn empty_plan(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library) {
     ui.add_space(S3);
     // A prévia mostra, mas não marca: o que se tem só vale com alguém no plano.
     let rows = [&row];
-    let (stops, _) = stops_of(lib, &rows);
+    let (stops, known) = stops_of(lib, &rows);
+    if !known {
+        unknown(ui, cx);
+    }
     let (mut done, mut have) = (Done::new(), Have::new());
     grid(ui, cx, &stops.iter().collect::<Vec<_>>(), &rows, &mut done, &mut have);
 }
