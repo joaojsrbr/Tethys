@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/media/motion.mp4"><picture>
+  <a href="https://joaojsrbr.github.io/Tethys/motion.mp4"><picture>
     <source media="(prefers-reduced-motion: reduce) and (max-width: 600px)" srcset="docs/media/motion-celular-parado.webp">
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/motion-parado.webp">
     <source media="(max-width: 600px)" type="image/avif" srcset="docs/media/motion-celular.avif">
