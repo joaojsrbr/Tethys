@@ -2286,8 +2286,9 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
             label(*pos, rad_of(i), loc(&stars[i].r.name), "", FAINT, false, false);
         }
     }
+    let mut tags = vec![];
     for i in newest {
-        new_tag(ui, &p, stars[i].r.id, shown[i].0, rad_of(i), stars[i].color, (t_now - st.enter_t.max(st.entered)) as f32);
+        new_tag(ui, &p, &mut tags, stars[i].r.id, shown[i].0, rad_of(i), stars[i].color, (t_now - st.enter_t.max(st.entered)) as f32);
     }
     // Nomes das constelações: junto da estrela-nome (abaixo, à direita, à esquerda ou acima),
     // no primeiro lugar livre; sem lugar, não aparece (o nome nunca fica longe da estrela).

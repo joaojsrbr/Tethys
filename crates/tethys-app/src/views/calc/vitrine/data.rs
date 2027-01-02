@@ -46,7 +46,7 @@ pub struct Face {
     pub nodes: Vec<String>,
     /// Que parte do dano do time é dela (0–1), e quanto.
     pub share: f64,
-    pub credit: f64,
+    pub dealt: f64,
     pub weapon: Option<Arm>,
     /// Os dois primeiros são os que decidem.
     pub stats: Vec<Stat1>,
@@ -141,7 +141,8 @@ fn face(store: &Store, w: &Work, slot: usize) -> Option<Face> {
     let who = w.report.who(p.id);
     let uri = |a: &Option<String>| a.as_deref().map(|a| store.asset_uri(a)).filter(|u| u != crate::assets::MISSING);
     let el = lib.element(r.element_id);
-    let credit = who.map_or(0.0, |o| w.report.credit[o]);
+    // Os golpes dela, como na Oficina e na barra lateral: a mesma parte nas três telas.
+    let dealt = who.map_or(0.0, |o| w.report.run.dealt()[o]);
     let focus = w.focus.as_ref().filter(|f| f.id == p.id && f.seq == w.report.seq);
     let best = focus.zip(w.best.as_ref()).filter(|_| w.report.total > 0.0).map(|(f, b)| {
         let top = b.perfect.max(w.report.total).max(f.guide.unwrap_or(0.0));
@@ -159,8 +160,8 @@ fn face(store: &Store, w: &Work, slot: usize) -> Option<Face> {
         tint: w.tint(p.id),
         chain: model::chain(&p.d, w.roster, p.id),
         nodes: detail.as_ref().map(|d| d.chain.iter().map(|n| uri(&n.icon).unwrap_or_default()).collect()).unwrap_or_default(),
-        share: if w.report.total > 0.0 { credit / w.report.total } else { 0.0 },
-        credit,
+        share: if w.report.total > 0.0 { dealt / w.report.total } else { 0.0 },
+        dealt,
         weapon: arm(store, w, p),
         stats: who.map(|o| sheet(store, w, p, o)).unwrap_or_default(),
         echoes: shells(store, w, p, who, focus.map(|f| f.echoes.as_slice())),

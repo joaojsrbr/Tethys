@@ -262,7 +262,7 @@ pub fn medal(ui: &egui::Ui, store: &Store, icon: &str, r: Rect, back: Color32, t
     let r = Rect::from_center_size(r.center(), Vec2::splat(d));
     let uri = store.asset_uri(icon);
     ui.painter().circle_filled(r.center(), d / 2.0, back);
-    let whole = crate::assets::content_bounds(ui.ctx(), &uri).is_none_or(|b| b.width() > 0.97 && b.height() > 0.97);
+    let whole = crate::assets::content(ui.ctx(), &uri).is_none_or(|c| c.bounds.width() > 0.97 && c.bounds.height() > 0.97);
     if whole {
         paint_round_image(ui.ctx(), ui.painter(), &uri, r, tint);
     } else {

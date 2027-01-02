@@ -150,7 +150,8 @@ pub fn paint_ex(painter: &Painter, uri: &str, rect: Rect, fit: Fit, focus: Vec2,
         return false;
     }
     // Recorte: a faixa de resolução é escolhida pelo tamanho que o conteúdo vai ocupar.
-    let trim = if fit == Fit::Trim { content_bounds(ctx, uri) } else { None };
+    let content = if fit == Fit::Trim { content(ctx, uri) } else { None };
+    let trim = content.map(|c| c.bounds);
     let want = match trim {
         Some(b) => rect.size() / b.size().max(Vec2::splat(0.01)),
         None => rect.size(),
@@ -164,9 +165,9 @@ pub fn paint_ex(painter: &Painter, uri: &str, rect: Rect, fit: Fit, focus: Vec2,
     let (dst, uv) = match fit {
         Fit::Contain | Fit::Trim => {
             let uv = trim.unwrap_or(Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)));
-            let content = img * uv.size();
-            let s = scale_for(content, rect.size(), fit);
-            (Rect::from_center_size(rect.center(), content * s), uv)
+            let shown = img * uv.size();
+            let s = scale_for(shown, rect.size(), fit);
+            (Rect::from_center_size(rect.center(), shown * s), uv)
         }
         Fit::Cover => {
             let s = scale_for(img, rect.size(), fit);
@@ -177,6 +178,10 @@ pub fn paint_ex(painter: &Painter, uri: &str, rect: Rect, fit: Fit, focus: Vec2,
         }
     };
     let dst = if pixel_snap { snap(ctx, dst) } else { dst };
+    if let Some(c) = content.filter(|c| c.cut.contains(&true)) {
+        paint_dissolved(painter, tex.id, dst, uv, c.cut, tint);
+        return true;
+    }
     let cr = CornerRadius::same(radius.min(dst.width().min(dst.height()) / 2.0).clamp(0.0, 255.0).round() as u8);
     painter.add(egui::epaint::RectShape::filled(dst, cr, tint).with_texture(tex.id, uv));
     true
@@ -262,10 +267,9 @@ struct Shared {
     /// Última vez (s) em que cada textura foi pintada, para o `gc`.
     used: Mutex<HashMap<String, f64>>,
     last_gc: Mutex<f64>,
-    /// Caixa do conteúdo visível (alfa > `TRIM_ALPHA`) de cada original, em UV 0–1, por sha256.
-    /// Artes de arma vêm numa tela grande e quase toda transparente, com a arma num canto:
-    /// `Fit::Trim` centraliza e escala o conteúdo, não a tela.
-    bounds: Mutex<HashMap<String, Rect>>,
+    /// Conteúdo visível de cada original, por sha256. Artes de arma vêm numa tela grande e quase toda
+    /// transparente, com a arma num canto: `Fit::Trim` centraliza e escala o conteúdo, não a tela.
+    bounds: Mutex<HashMap<String, Content>>,
     /// Ambientes (paleta + miniaturas desfocadas) por sha256.
     amb: Mutex<HashMap<String, AmbEntry>>,
     /// Imagens (URI sem faixa) pedidas e ainda não prontas: ao chegar, entram em fade.
@@ -451,28 +455,85 @@ fn open_conn<'a>(s: &Shared, conn: &'a mut Option<(u64, rusqlite::Connection)>) 
 /// Alfa mínimo para um pixel contar como conteúdo no recorte (`Fit::Trim`).
 const TRIM_ALPHA: u8 = 10;
 
-/// Caixa (UV 0–1) dos pixels com alfa > `TRIM_ALPHA`. Imagem toda transparente → a imagem inteira.
-fn alpha_bounds(img: &image::RgbaImage) -> Rect {
-    let (w, h) = img.dimensions();
+/// Alfa a partir do qual um pixel encostado na borda é desenho, e não o resto de uma sombra.
+const EDGE_ALPHA: u8 = 40;
+/// Fração de um lado ocupada por desenho: abaixo disso ele só encosta, acima a arte já nasceu quadrada.
+const CUT: std::ops::Range<f32> = 0.04..0.7;
+
+/// O que a imagem mostra de verdade.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Content {
+    /// Caixa (UV 0–1) dos pixels com alfa > `TRIM_ALPHA`.
+    pub bounds: Rect,
+    /// Lados em que a fonte cortou o objeto (esquerda, topo, direita, pé). Arte que enche o quadro
+    /// inteiro, como a dos Echoes, não conta como cortada.
+    pub cut: [bool; 4],
+}
+
+/// Mede a imagem pelo alfa. Toda transparente → a imagem inteira.
+fn measure(w: u32, h: u32, alpha: impl Iterator<Item = u8>) -> Content {
     let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0u32, 0u32);
-    for (x, y, p) in img.enumerate_pixels() {
-        if p[3] > TRIM_ALPHA {
-            x0 = x0.min(x);
-            y0 = y0.min(y);
-            x1 = x1.max(x + 1);
-            y1 = y1.max(y + 1);
+    let mut edge = [0u32; 4];
+    for (i, a) in alpha.enumerate() {
+        if a <= TRIM_ALPHA {
+            continue;
+        }
+        let (x, y) = (i as u32 % w, i as u32 / w);
+        x0 = x0.min(x);
+        y0 = y0.min(y);
+        x1 = x1.max(x + 1);
+        y1 = y1.max(y + 1);
+        if a > EDGE_ALPHA {
+            for (n, on) in edge.iter_mut().zip([x == 0, y == 0, x + 1 == w, y + 1 == h]) {
+                *n += on as u32;
+            }
         }
     }
     if x1 <= x0 || y1 <= y0 {
-        return Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        return Content { bounds: Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), cut: [false; 4] };
     }
-    Rect::from_min_max(pos2(x0 as f32 / w as f32, y0 as f32 / h as f32), pos2(x1 as f32 / w as f32, y1 as f32 / h as f32))
+    let part = [edge[0] as f32 / h as f32, edge[1] as f32 / w as f32, edge[2] as f32 / h as f32, edge[3] as f32 / w as f32];
+    let whole = part.iter().any(|p| *p >= CUT.end);
+    Content {
+        bounds: Rect::from_min_max(pos2(x0 as f32 / w as f32, y0 as f32 / h as f32), pos2(x1 as f32 / w as f32, y1 as f32 / h as f32)),
+        cut: part.map(|p| !whole && CUT.contains(&p)),
+    }
 }
 
-/// Caixa do conteúdo visível de `uri` (UV), se o original já foi decodificado.
-pub fn content_bounds(ctx: &Context, uri: &str) -> Option<Rect> {
+/// O conteúdo visível de `uri`, se o original já foi decodificado.
+pub fn content(ctx: &Context, uri: &str) -> Option<Content> {
     let p = parse(base(uri))?;
     shared(ctx)?.bounds.lock().unwrap().get(p.sha).copied()
+}
+
+/// Quanto do objeto some, em fração do lado, onde a fonte o cortou.
+const FADE: f32 = 0.16;
+
+/// Pinta a textura dissolvendo os lados cortados, para o objeto não terminar numa linha reta.
+fn paint_dissolved(painter: &Painter, tex: egui::TextureId, dst: Rect, uv: Rect, cut: [bool; 4], tint: Color32) {
+    const N: usize = 5;
+    // Linhas da malha: apertadas nas duas pontas, onde a opacidade muda, e nada no meio.
+    let stops: Vec<f32> = (0..=N).map(|i| FADE * i as f32 / N as f32).chain((0..=N).rev().map(|i| 1.0 - FADE * i as f32 / N as f32)).collect();
+    let soft = |d: f32, on: bool| {
+        let t = if on { (d / FADE).clamp(0.0, 1.0) } else { 1.0 };
+        t * t * (3.0 - 2.0 * t)
+    };
+    let mut mesh = egui::Mesh::with_texture(tex);
+    for &v in &stops {
+        for &u in &stops {
+            let a = soft(u, cut[0]) * soft(v, cut[1]) * soft(1.0 - u, cut[2]) * soft(1.0 - v, cut[3]);
+            mesh.vertices.push(egui::epaint::Vertex { pos: dst.lerp_inside(vec2(u, v)), uv: uv.lerp_inside(vec2(u, v)), color: tint.gamma_multiply(a) });
+        }
+    }
+    let n = stops.len() as u32;
+    for y in 0..n - 1 {
+        for x in 0..n - 1 {
+            let a = y * n + x;
+            mesh.add_triangle(a, a + 1, a + n);
+            mesh.add_triangle(a + 1, a + n + 1, a + n);
+        }
+    }
+    painter.add(mesh);
 }
 
 /// A imagem já está na resolução certa para `size` e inteira à vista? Quem vai gravar um arquivo espera por
@@ -481,7 +542,7 @@ pub fn settled(ctx: &Context, uri: &str, size: Vec2, fit: Fit) -> bool {
     if base(uri) == MISSING {
         return true;
     }
-    let trim = if fit == Fit::Trim { content_bounds(ctx, uri) } else { None };
+    let trim = if fit == Fit::Trim { content(ctx, uri).map(|c| c.bounds) } else { None };
     let want = sized(ctx, uri, trim.map_or(size, |b| size / b.size().max(Vec2::splat(0.01))), fit);
     match ctx.try_load_texture(&want, TextureOptions::LINEAR, SizeHint::default()) {
         Ok(TexturePoll::Pending { .. }) => false,
@@ -706,24 +767,6 @@ mod web {
         Ok((w, h, data.data().0))
     }
 
-    /// Caixa do conteúdo (UV) a partir de RGBA cru.
-    fn bounds_raw(w: u32, h: u32, rgba: &[u8]) -> Rect {
-        let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0u32, 0u32);
-        for (i, px) in rgba.as_chunks::<4>().0.iter().enumerate() {
-            if px[3] > TRIM_ALPHA {
-                let (x, y) = (i as u32 % w, i as u32 / w);
-                x0 = x0.min(x);
-                y0 = y0.min(y);
-                x1 = x1.max(x + 1);
-                y1 = y1.max(y + 1);
-            }
-        }
-        if x1 <= x0 || y1 <= y0 {
-            return Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-        }
-        Rect::from_min_max(pos2(x0 as f32 / w as f32, y0 as f32 / h as f32), pos2(x1 as f32 / w as f32, y1 as f32 / h as f32))
-    }
-
     /// Um pedido da fila: aponta para a imagem, no pacote ou no banco, e o navegador lê e decodifica em
     /// segundo plano.
     /// Se o navegador falhar, cai na decodificação em Rust, como antes.
@@ -765,7 +808,7 @@ mod web {
             WEB_INFLIGHT.with(|n| n.set(n.get().saturating_sub(1)));
             match (out, amb) {
                 (Ok((w, h, rgba)), None) => {
-                    s.bounds.lock().unwrap().entry(sha).or_insert_with(|| bounds_raw(w, h, &rgba));
+                    s.bounds.lock().unwrap().entry(sha).or_insert_with(|| measure(w, h, rgba.as_chunks::<4>().0.iter().map(|p| p[3])));
                     let img = Arc::new(ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba));
                     publish(&s, uri, Ok(img));
                 }
@@ -880,7 +923,7 @@ fn keep_original(s: &Shared, sha: &str, bytes: &[u8]) -> Result<Arc<image::RgbaI
             px[c] = ((px[c] as u16 * a + 127) / 255) as u8;
         }
     }
-    s.bounds.lock().unwrap().insert(sha.to_owned(), alpha_bounds(&img));
+    s.bounds.lock().unwrap().insert(sha.to_owned(), measure(img.width(), img.height(), img.pixels().map(|p| p[3])));
     let img = Arc::new(img);
     let mut o = s.originals.lock().unwrap();
     o.push((sha.to_owned(), img.clone()));
@@ -951,6 +994,18 @@ impl ImageLoader for AssetLoader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn corte_da_fonte_e_visto_so_onde_existe() {
+        let see = |f: fn(u32, u32) -> bool| measure(20, 20, (0..400).map(move |i| if f(i % 20, i / 20) { 255 } else { 0 }));
+        // Uma lâmina que sai pelo pé da imagem.
+        let blade = see(|x, y| (8..12).contains(&x) && y > 3);
+        assert_eq!(blade.cut, [false, false, false, true]);
+        assert_eq!(blade.bounds, Rect::from_min_max(pos2(0.4, 0.2), pos2(0.6, 1.0)));
+        // Objeto inteiro dentro da tela, e arte que já nasceu quadrada: nada a dissolver.
+        assert_eq!(see(|x, y| (5..15).contains(&x) && (5..15).contains(&y)).cut, [false; 4]);
+        assert_eq!(see(|_, _| true).cut, [false; 4]);
+    }
 
     #[test]
     fn paleta_segue_a_arte() {

@@ -298,8 +298,9 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
         }
         if settled {
             feats::over(&p, ui, lib, &mut st.feats, &fd, &scene);
+            let mut tags = vec![];
             for i in fresh.iter().filter_map(|id| st.fib.index(*id)).filter(|i| st.fib.orbs[*i].live() && spots[*i].r > 5.0 && sys < 0.1) {
-                new_tag(ui, &p, st.fib.orbs[i].m.id, spots[i].at, spots[i].r, bodies[i].color, (t - st.enter_t.max(st.entered)) as f32);
+                new_tag(ui, &p, &mut tags, st.fib.orbs[i].m.id, spots[i].at, spots[i].r, bodies[i].color, (t - st.enter_t.max(st.entered)) as f32);
             }
             let mut taken = st.blocked.clone();
             taken.push(sh.hole_name());

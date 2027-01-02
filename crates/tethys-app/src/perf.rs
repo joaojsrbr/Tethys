@@ -267,8 +267,8 @@ pub fn paint(ctx: &egui::Context) {
     // Trechos medidos com `span`, logo abaixo das linhas fixas.
     for (k, (label, ms)) in spans.iter().enumerate() {
         let y = r.top() + 32.0 + 5.0 * 16.0 + k as f32 * 14.0;
-        painter.text(pos2(x, y), Align2::LEFT_CENTER, *label, mono(11.0), FAINT);
-        painter.text(pos2(r.right() - 12.0, y), Align2::RIGHT_CENTER, format!("{ms:.2} ms"), mono(11.0), warn(*ms, 1.0, 4.0));
+        let v = painter.text(pos2(r.right() - 12.0, y), Align2::RIGHT_CENTER, format!("{ms:.2} ms"), mono(11.0), warn(*ms, 1.0, 4.0));
+        crate::views::text_elided(&painter, pos2(x, v.top()), label, mono(11.0), FAINT, v.left() - x - 8.0);
     }
     // Gráfico do tempo de CPU por quadro: a linha tracejada é o orçamento de 60 Hz (16,7 ms).
     let g = Rect::from_min_max(pos2(x, r.bottom() - 22.0), pos2(r.right() - 12.0, r.bottom() - 8.0));

@@ -688,7 +688,7 @@ fn item_art(store: &Store, kind: &str, rid: &str, fallback: &str, with_detail: b
 /// em vez de um buraco.
 fn paint_weapon(p: &Painter, art: &ItemArt, r: Rect, a: f32) {
     if let Some(uri) = &art.face {
-        assets::paint(p, uri, r, Fit::Contain, vec2(0.5, 0.5), 0.0, Color32::WHITE.gamma_multiply(a));
+        assets::paint(p, uri, r, Fit::Trim, vec2(0.5, 0.5), 0.0, Color32::WHITE.gamma_multiply(a));
     } else if let Some(uri) = &art.kind {
         assets::paint(p, uri, r.scale_from_center(0.72), Fit::Contain, vec2(0.5, 0.5), 0.0, MUTED.gamma_multiply(0.8 * a));
     }
@@ -1329,12 +1329,16 @@ fn banners_now(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Acco
         if sch.is_none() && !running && link(ui, "Tentar de novo").clicked() {
             banners(ui.ctx()).ensure(&cx.store.data_dir.clone(), true, ui.ctx());
         }
-    } else {
+        ui.add_space(S2);
+    }
+    // Entre um grupo e outro, quem acabou de sair: a tela não fica vazia e dá para ver quem esteve aí.
+    let shown = if current.is_empty() { sch.as_ref().map(|x| last_closed(&x.banners, now)).unwrap_or_default() } else { current };
+    if !shown.is_empty() {
         // Ressonantes em cards altos com a arte inteira; as armas numa fileira mais baixa.
         let w = ui.available_width();
         let gap = S3;
         for (weapon, h, min_w) in [(false, 230.0, 220.0), (true, 112.0, 220.0)] {
-            let mut list: Vec<&convene::ScheduledBanner> = current.iter().filter(|b| (b.kind == BannerKind::Weapon) == weapon).collect();
+            let mut list: Vec<&convene::ScheduledBanner> = shown.iter().filter(|b| (b.kind == BannerKind::Weapon) == weapon).collect();
             list.sort_by_key(|b| b.featured.clone());
             if list.is_empty() {
                 continue;
@@ -1381,7 +1385,14 @@ fn banners_now(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Acco
     }
 }
 
-/// Um banner de agora: arte do item, nome, cópias no histórico, pior caso e o orçamento.
+/// O último grupo de banners que fechou: todos os que terminaram no mesmo dia do mais recente.
+fn last_closed(all: &[convene::ScheduledBanner], now: i64) -> Vec<convene::ScheduledBanner> {
+    let Some(last) = all.iter().filter_map(|b| b.end).filter(|e| *e <= now).max() else { return vec![] };
+    all.iter().filter(|b| b.end.is_some_and(|e| e <= now && last - e < 86_400)).cloned().collect()
+}
+
+/// Um banner de agora: arte do item, nome, cópias no histórico, pior caso e o orçamento. Num que já
+/// fechou, só quando ele terminou.
 fn banner_tile(ui: &mut egui::Ui, cx: &mut Ctx, s: &ConveneState, acc: &Account, b: &convene::ScheduledBanner, size: Vec2) {
     let weapon = b.kind == BannerKind::Weapon;
     let id = featured_id(cx, &b.kind, &b.featured);
@@ -1404,7 +1415,7 @@ fn banner_tile(ui: &mut egui::Ui, cx: &mut Ctx, s: &ConveneState, acc: &Account,
             paint_weapon(&p, a, wr.translate(vec2(-3.0 * hov, 0.0)), 0.85 + 0.15 * hov);
         } else {
             if let Some(uri) = &a.card {
-                art_mesh(&p, uri, r.shrink(1.0), vec2(0.5, 0.12 - 0.02 * hov), with_alpha(Color32::WHITE, 0.95), R_PANEL as f32 - 1.0, 0.0, 0.0);
+                art_mesh(&p, uri, r.shrink(1.0), vec2(0.5, 0.2 - 0.02 * hov), with_alpha(Color32::WHITE, 0.95), R_PANEL as f32 - 1.0, 0.0, 0.0);
             }
         }
     }
@@ -1452,7 +1463,11 @@ fn banner_tile(ui: &mut egui::Ui, cx: &mut Ctx, s: &ConveneState, acc: &Account,
     let name_y = info_y - 16.0 - 6.0 - name_h;
     text_elided(&p, pos2(x, name_y + 1.0), &name, nf.clone(), with_alpha(Color32::BLACK, 0.8), tw);
     text_elided(&p, pos2(x, name_y), &name, nf, STAR, tw);
+    let closed = b.end.map(|e| now_unix() - e).filter(|ago| *ago >= 0);
     match ps {
+        _ if closed.is_some() => {
+            text(&p, pos2(x, info_y), Align2::LEFT_BOTTOM, &format!("terminou há {}", days_hours(closed.unwrap_or_default())), FontId::proportional(FS_LABEL), MUTED);
+        }
         Some(ps) => {
             let need = worst_case(ps);
             let have = budget(s, weapon);
@@ -1500,7 +1515,10 @@ fn banner_tile(ui: &mut egui::Ui, cx: &mut Ctx, s: &ConveneState, acc: &Account,
         resp,
         None,
         if b.title.is_empty() { &b.featured } else { &b.title },
-        &format!("{ends}Pior caso: até o pity máximo e, num 50/50, mais um ciclo (perder o 50/50 garante a próxima)."),
+        &match closed {
+            Some(ago) => format!("Terminou há {}. Quando a agenda confirmar o próximo grupo, ele aparece aqui.", days_hours(ago)),
+            None => format!("{ends}Pior caso: até o pity máximo e, num 50/50, mais um ciclo (perder o 50/50 garante a próxima)."),
+        },
         id.map(|_| "Clique para abrir a ficha"),
     );
     if let (true, Some(id), Some(a)) = (resp.clicked(), id, &art) {
@@ -1765,7 +1783,7 @@ fn pool_card(ui: &egui::Ui, cx: &Ctx, acc: &Account, ps: &PoolStats, r: Rect, re
         chip_at(&p, pos2(x, big.bottom() + 6.0), &label, c(col), tinted);
     }
     // A régua do topo em miniatura: um traço por tiro até o pity máximo.
-    let base = r.top() + 150.0;
+    let base = r.top() + 142.0;
     let n = ps.pool.hard_pity.max(1) as usize;
     let cw = inner / n as f32;
     let tail = acc.tails.get(&ps.pool.pool_type).map(Vec::as_slice).unwrap_or(&[]);
@@ -1777,21 +1795,23 @@ fn pool_card(ui: &egui::Ui, cx: &Ctx, acc: &Account, ps: &PoolStats, r: Rect, re
         };
         p.rect_filled(Rect::from_min_max(pos2(x + i as f32 * cw, base - h), pos2(x + i as f32 * cw + (cw - 1.0).max(cw * 0.6), base)), 0.0, c(col));
     }
-    let ry = base + 18.0;
+    let ry = base + 15.0;
     if done {
         text(&p, pos2(x, ry), Align2::LEFT_CENTER, "Banner concluído", FontId::proportional(FS_LABEL), c(MUTED));
     } else {
         let left = ps.pool.hard_pity.saturating_sub(ps.pity5);
         text(&p, pos2(x, ry), Align2::LEFT_CENTER, &format!("{} · {} Astrite", faltam(left), fmt_thousands((left * ASTRITE) as u64)), FontId::proportional(FS_LABEL), c(MUTED));
-        text(&p, pos2(x + inner, ry), Align2::RIGHT_CENTER, &format!("4★ {}/{}", ps.pity4, convene::PITY4), FontId::proportional(FS_LABEL), c(rarity_color(4)));
+        // O 4★ tem linha própria: ao lado, batia na conta dos Astrites ou na etiqueta do estado.
+        text(&p, pos2(x, ry + 17.0), Align2::LEFT_CENTER, &format!("4★ em {} de {}", ps.pity4, convene::PITY4), FontId::proportional(FS_LABEL), c(rarity_color(4)));
     }
-    // Quem foi a última 5★, no canto (sem nenhuma, a etiqueta do estado já diz).
+    // Quem foi a última 5★, no pé, onde a arte já sumiu: em cima, o nome caía sobre o rosto. Sem
+    // nenhuma, a etiqueta do estado já diz.
     let Some(last) = &last else { return };
     let (k, name) = ("última 5★", last.name.clone());
     let nf = FontId::new(FS_LABEL, theme::strong());
     let nw = p.layout_no_wrap(name.clone(), nf.clone(), STAR).size().x.min(r.width() * 0.36);
     // Sombra atrás do nome: fica sobre a arte.
-    let np = pos2(r.right() - S4 - nw, r.top() + S3 + 14.0);
+    let np = pos2(r.right() - S4 - nw, ry + 17.0 - 8.0);
     text_elided(&p, np + vec2(0.0, 1.0), &name, nf.clone(), c(with_alpha(Color32::BLACK, 0.8)), nw);
     let nr = text_elided(&p, np, &name, nf, c(STAR), nw);
     text(&p, pos2(r.right() - S4, nr.top() + 1.0), Align2::RIGHT_BOTTOM, k, FontId::proportional(11.0), c(with_alpha(Color32::BLACK, 0.8)));

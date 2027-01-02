@@ -206,8 +206,11 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut EchoesState) {
                     ip.rect_filled(img, R_CONTROL, SHELL);
                     ip.rect_filled(img, R_CONTROL, mix(CONTROL, ACTIVE, hov));
                     theme::glow(&ip, img.center(), img.size() * 0.5, with_alpha(tint, 0.25));
-                    if let Some(i) = &e.icon {
-                        super::paint_icon(ui, &cx.store.asset_uri(i), img.shrink(4.0).expand(img.width() * 0.015 * grow), Color32::WHITE);
+                    match &e.icon {
+                        Some(i) => super::paint_icon(ui, &cx.store.asset_uri(i), img.shrink(4.0).expand(img.width() * 0.015 * grow), Color32::WHITE),
+                        None => {
+                            ip.text(img.center(), Align2::CENTER_CENTER, "sem imagem", FontId::proportional(FS_LABEL), FAINT);
+                        }
                     }
                     if let Some(icon) = e.element_id.and_then(|id| element(&lib, id)).and_then(|x| x.icon.as_deref()) {
                         let er = Rect::from_min_size(img.min + vec2(5.0, 5.0), Vec2::splat(22.0));
@@ -582,61 +585,10 @@ pub fn monsters(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut MonstersState) {
     for m in &lib.monsters {
         let n = loc(&m.element_name).to_string();
         if !elements.iter().any(|(x, _)| *x == n) {
-            elements.push((n, m.element_icon.clone()));
+            elements.push((n, monster_element_icon(&lib, m).map(str::to_owned)));
         }
     }
-    // Detalhe do inimigo escolhido num painel à direita (não empurra a grade).
-    if let Some(m) = st.selected.and_then(|id| lib.monster(id)) {
-        let rank = m.class.saturating_sub(1);
-        let mut close = false;
-        egui::Panel::right("monster_detail")
-            .resizable(false)
-            .exact_size(340.0)
-            .frame(egui::Frame::new().fill(PANEL).stroke(Stroke::new(1.0, LINE)).inner_margin(S5 as i8))
-            .show(ui, |ui| {
-                egui::ScrollArea::vertical().id_salt("monster_detail_scroll").auto_shrink([false, false]).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new("Inimigo").color(MUTED).size(FS_LABEL));
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let esc = !ui.ctx().egui_wants_keyboard_input() && ui.input(|i| i.key_pressed(egui::Key::Escape));
-                            if icon_btn(ui, theme::icon::X, "Fechar", Some("Esc"), true).clicked() || esc {
-                                close = true;
-                            }
-                        });
-                    });
-                    ui.add_space(S2);
-                    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 220.0), Sense::hover());
-                    ui.painter().rect(r, R_PANEL, CONTROL, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
-                    if let Some(i) = &m.icon {
-                        super::paint_icon(ui, &cx.store.asset_uri(i), Rect::from_center_size(r.center(), Vec2::splat(200.0)), Color32::WHITE);
-                    }
-                    ui.add_space(S3);
-                    ui.label(theme::title(loc(&m.name), FS_READOUT));
-                    if let Some(en) = m.name.get("en").filter(|en| en.as_str() != loc(&m.name)) {
-                        ui.label(RichText::new(en).color(MUTED));
-                    }
-                    ui.add_space(S2);
-                    ui.horizontal(|ui| {
-                        small_icon(ui, cx.store, m.element_icon.as_deref(), 16.0);
-                        ui.label(RichText::new(loc(&m.element_name)).color(TEXT));
-                        ui.label(RichText::new("·").color(FAINT));
-                        class_tip(ui.label(RichText::new(class_name(rank)).color(TEXT)), rank);
-                    });
-                    ui.add_space(S3);
-                    ui.separator();
-                    ui.add_space(S2);
-                    match &m.description {
-                        Some(t) => rich_text(ui, t, FS_BODY, TEXT, theme::serif()),
-                        None => {
-                            ui.label(RichText::new("Descrição: dado indisponível nesta versão.").color(MUTED));
-                        }
-                    }
-                });
-            });
-        if close {
-            st.selected = None;
-        }
-    }
+    let whole = ui.max_rect();
     let mut hdr = ListHeader::begin(ui.ctx(), "monsters");
     let active = st.elements.len() + st.classes.len();
     egui::Panel::top("monsters-toolbar").frame(hdr.frame()).show(ui, |ui| {
@@ -721,7 +673,7 @@ pub fn monsters(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut MonstersState) {
                             ip.text(img.center(), Align2::CENTER_CENTER, "sem imagem", FontId::proportional(FS_LABEL), FAINT);
                         }
                     }
-                    if let Some(i) = &m.element_icon {
+                    if let Some(i) = monster_element_icon(&lib, m) {
                         let er = Rect::from_min_size(img.min + vec2(5.0, 5.0), Vec2::splat(22.0));
                         ip.circle_filled(er.center(), 12.0, with_alpha(BASE, 0.7));
                         super::paint_icon(ui, &cx.store.asset_uri(i), er.shrink(2.0), Color32::WHITE);
@@ -753,7 +705,108 @@ pub fn monsters(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut MonstersState) {
         });
     });
     hdr.end(ui, Some(&out));
+    // No celular a ficha toma a tela toda: com os filtros em cima, sobraria meia dela.
+    let area = if whole.width() < 560.0 { whole } else { ui.max_rect() };
+    monster_sheet(ui, cx, &lib, st, area);
     });
+}
+
+/// O elemento do app com o mesmo nome do que a fonte dá ao inimigo. "Físico" não é elemento de ninguém.
+fn monster_element<'a>(lib: &'a tethys_sync::model::Library, m: &Monster) -> Option<&'a tethys_sync::model::Element> {
+    lib.elements.iter().find(|e| loc(&e.name) == loc(&m.element_name))
+}
+
+/// O ícone do elemento do inimigo: o colorido, igual ao dos Echoes; no Físico, o da fonte.
+fn monster_element_icon<'a>(lib: &'a tethys_sync::model::Library, m: &'a Monster) -> Option<&'a str> {
+    monster_element(lib, m).and_then(|e| e.icon.as_deref()).or(m.element_icon.as_deref())
+}
+
+/// A ficha do inimigo escolhido, por cima da direita da tela: a grade não muda de lugar debaixo do clique.
+fn monster_sheet(ui: &mut egui::Ui, cx: &mut Ctx, lib: &tethys_sync::model::Library, st: &mut MonstersState, area: Rect) {
+    let id = egui::Id::unique("monster_sheet");
+    let ctx = ui.ctx().clone();
+    let reduced = theme::reduced(&ctx);
+    let open = st.selected.is_some_and(|m| lib.monster(m).is_some());
+    let k = ctx.animate_bool_with_time(id.with("open"), open, if reduced { crate::motion::FADE } else { crate::motion::SETTLE });
+    // Ao fechar, quem sai de cena é o último inimigo mostrado.
+    let now = ctx.input(|i| i.time);
+    let (who, since) = ctx.data_mut(|d| {
+        let last = d.get_temp_mut_or_default::<(Option<u32>, f64)>(id);
+        if open && last.0 != st.selected {
+            *last = (st.selected, if k > 0.5 { now } else { 0.0 });
+        }
+        *last
+    });
+    let Some(m) = who.and_then(|w| lib.monster(w)).filter(|_| k > 0.0) else { return };
+    let w = if area.width() < 560.0 { area.width() } else { 360.0 };
+    let e = crate::motion::ease_out(k);
+    let slide = if reduced { 0.0 } else { (w + 24.0) * (1.0 - e) };
+    let rank = m.class.saturating_sub(1);
+    let rect = Rect::from_min_max(pos2(area.right() - w, area.top()), area.max).translate(vec2(slide, 0.0));
+    let mut close = false;
+    egui::Area::new(id.with("area")).order(egui::Order::Middle).fixed_pos(rect.min).constrain(false).interactable(open).show(&ctx, |ui| {
+        ui.set_clip_rect(area);
+        if reduced {
+            ui.set_opacity(k);
+        }
+        ui.painter().rect_filled(rect, 0.0, PANEL);
+        ui.painter().vline(rect.left(), rect.y_range(), Stroke::new(1.0, LINE_STRONG));
+        let _ = ui.allocate_rect(rect, Sense::click());
+        let mut body = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink(S5)).layout(Layout::top_down(Align::Min)));
+        let ui = &mut body;
+        ui.set_clip_rect(area.intersect(rect));
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Inimigo").color(MUTED).size(FS_LABEL));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let esc = open && !ui.ctx().egui_wants_keyboard_input() && ui.input(|i| i.key_pressed(egui::Key::Escape));
+                if icon_btn(ui, theme::icon::X, "Fechar", Some("Esc"), true).clicked() || esc {
+                    close = true;
+                }
+            });
+        });
+        ui.add_space(S2);
+        // Trocar de inimigo com a ficha aberta: só o conteúdo acende de novo.
+        let born = crate::motion::ease_out(crate::motion::progress(ui.ctx(), since, 0.18));
+        crate::motion::with_opacity(ui, 0.25 + 0.75 * born, |ui| {
+            egui::ScrollArea::vertical().id_salt(("monster_sheet_scroll", m.id)).auto_shrink([false, false]).show(ui, |ui| monster_facts(ui, cx, lib, m, rank));
+        });
+    });
+    if close {
+        st.selected = None;
+    }
+}
+
+/// O que se sabe do inimigo.
+fn monster_facts(ui: &mut egui::Ui, cx: &mut Ctx, lib: &tethys_sync::model::Library, m: &Monster, rank: u8) {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 220.0), Sense::hover());
+    ui.painter().rect(r, R_PANEL, CONTROL, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
+    match &m.icon {
+        Some(i) => super::paint_icon(ui, &cx.store.asset_uri(i), Rect::from_center_size(r.center(), Vec2::splat(200.0)), Color32::WHITE),
+        None => {
+            ui.painter().text(r.center(), Align2::CENTER_CENTER, "sem imagem", FontId::proportional(FS_LABEL), FAINT);
+        }
+    }
+    ui.add_space(S3);
+    ui.label(theme::title(loc(&m.name), FS_READOUT));
+    if let Some(en) = m.name.get("en").filter(|en| en.as_str() != loc(&m.name)) {
+        ui.label(RichText::new(en).color(MUTED));
+    }
+    ui.add_space(S2);
+    ui.horizontal(|ui| {
+        small_icon(ui, cx.store, monster_element_icon(lib, m), 16.0);
+        ui.label(RichText::new(loc(&m.element_name)).color(monster_element(lib, m).map_or(TEXT, |e| element_color(&e.key))));
+        ui.label(RichText::new("·").color(FAINT));
+        class_tip(ui.label(RichText::new(class_name(rank)).color(TEXT)), rank);
+    });
+    ui.add_space(S3);
+    ui.separator();
+    ui.add_space(S2);
+    match &m.description {
+        Some(t) => rich_text(ui, t, FS_BODY, TEXT, theme::serif()),
+        None => {
+            ui.label(RichText::new("Descrição: dado indisponível nesta versão.").color(MUTED));
+        }
+    }
 }
 
 /// Atributos principais que o custo pode sortear, em linhas cheias, com o fixo no fim.

@@ -424,6 +424,10 @@ fn home(id: u32, f: Format) -> View {
         (1311, Wide) => v(0.33, 0.3, 1.36),
         (1311, Tall) => v(0.55, 0.2, 2.35),
         (1311, Square) => v(0.56, 0.22, 1.6),
+        // Ela está de cabeça para baixo: o rosto fica no pé da cena, bem onde o nome é escrito.
+        (1603, Wide) => v(0.36, 0.0, 1.3),
+        (1603, Tall) => v(0.5, 0.06, 1.8),
+        (1603, Square) => v(0.56, -0.07, 1.4),
         (_, Wide) => v(0.32, 0.3, 1.42),
         (_, Tall) => v(0.5, 0.2, 2.0),
         (_, Square) => v(0.52, 0.24, 1.6),
@@ -477,7 +481,7 @@ pub fn paint(pen: &Pen, card: &Card, who: usize, p: &Plan, at: &[Option<(Spot, f
             }
             if let Some((pen, _)) = put(Part) {
                 let n = pen.figure(0.0, 48.4, 0.0, &percent(face.share), bold(56.0, STAR).track(-0.03), 0.76, false);
-                pen.text(n + 12.0, 48.4, 0.0, &format!("do dano, {}", super::super::bits::dmg(card.per_round(face.credit))), sans(21.0, BODY));
+                pen.text(n + 12.0, 48.4, 0.0, &format!("do dano, {}", super::super::bits::dmg(card.per_round(face.dealt))), sans(21.0, BODY));
             }
             if let Some((pen, w)) = put(Arm) {
                 arm(&pen, face, w);

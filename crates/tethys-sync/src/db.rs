@@ -137,10 +137,18 @@ pub fn load_library(conn: &Connection) -> Result<Option<Library>> {
         measured: meta_get(conn, "measured")?.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(),
         index: Default::default(),
     };
+    // A fonte lista bichos que o jogo ainda não batizou: no lugar do nome vem a chave do texto.
+    lib.echoes.retain(|e| named(&e.name));
+    lib.monsters.retain(|m| named(&m.name));
     let lang = lib.meta.langs.first().map_or("en", String::as_str);
     crate::echo_element::settle(lang, &lib.elements, &lib.monsters, &echo_skills(conn)?, &mut lib.echoes);
     lib.build_index();
     Ok(Some(lib))
+}
+
+/// Tem nome de verdade em algum idioma (e não só `MonsterInfo_340000111_Name`)?
+fn named(name: &Localized) -> bool {
+    name.values().any(|n| !n.is_empty() && !(n.starts_with("MonsterInfo_") && n.ends_with("_Name")))
 }
 
 /// O texto da habilidade de cada eco, sem ler a ficha inteira.
@@ -347,6 +355,15 @@ mod tests {
         let img = image::RgbaImage::from_pixel(1, 2, image::Rgba([255, 0, 0, 255]));
         img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
         out
+    }
+
+    #[test]
+    fn chave_de_texto_nao_e_nome() {
+        let n = |t: &str| Localized::from([("en".to_owned(), t.to_owned())]);
+        assert!(named(&n("R8-DIO LDR600")));
+        assert!(!named(&n("MonsterInfo_60200501_Name")));
+        assert!(!named(&n("")));
+        assert!(!named(&Localized::default()));
     }
 
     #[test]

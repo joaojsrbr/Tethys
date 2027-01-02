@@ -666,6 +666,16 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
         }
     }
 
+    // No celular o nome fica sobre a pessoa, não ao lado dela: a base da arte escurece para ele ser lido,
+    // e volta ao normal embaixo das abas.
+    if phone && t > 0.0 {
+        let top = hero.bottom() - 220.0;
+        let dark = with_alpha(BASE, 0.78 * t);
+        theme::gradient(&p, Rect::from_min_max(pos2(hero.left(), top), pos2(hero.right(), hero.bottom() - 60.0)), with_alpha(BASE, 0.0), dark, false);
+        p.rect_filled(Rect::from_min_max(pos2(hero.left(), hero.bottom() - 60.0), hero.max), 0.0, dark);
+        theme::gradient(&p, Rect::from_min_size(hero.left_bottom(), vec2(hero.width(), NAV_H)), dark, with_alpha(BASE, 0.0), false);
+    }
+
     // Nome e metadados
     let name_size = egui::lerp(18.0..=36.0, t);
     // Acoplado: o nome some antes da seção ativa aparecer (sem sobreposição).
@@ -675,8 +685,14 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
     let meta_in = phase(0.3, 0.55) * clear;
     let name_a = if page.docked { ((t - 0.25) / 0.35).clamp(0.0, 1.0) } else { 1.0 } * name_in;
     let sec_a = if page.docked { ((0.25 - t) / 0.25).clamp(0.0, 1.0) } else { 0.0 };
-    let name = p.layout_no_wrap(loc(&r.name).to_string(), FontId::new(name_size, theme::display()), with_alpha(STAR, name_a));
     let nx = arect.right() + egui::lerp(S3..=S5, t);
+    let set = |size: f32| p.layout_no_wrap(loc(&r.name).to_string(), FontId::new(size, theme::display()), with_alpha(STAR, name_a));
+    let mut name = set(name_size);
+    // Nome comprido em tela estreita: a letra encolhe até caber, em vez de sair cortado na borda.
+    let room = hero.right() - S4 - nx;
+    if name.size().x > room && room > 0.0 {
+        name = set((name_size * room / name.size().x).floor().max(16.0));
+    }
     let two = if live && !page.docked { 9.0 } else { 0.0 };
     let ny = egui::lerp((arect.center().y - two - name.size().y / 2.0)..=(arect.top() - 2.0), t) + 16.0 * (1.0 - name_in);
     let name_w = name.size().x;
