@@ -342,7 +342,11 @@ fn reading(ui: &mut egui::Ui, r: &Release, current: &str, since: Option<&str>, j
     }
     ui.label(theme::label(kicker));
     ui.add_space(S1);
-    let title = if r.title.is_empty() { format!("TETHYS {}", r.label()) } else { r.title.clone() };
+    let title = match (r.title.is_empty(), &r.version) {
+        (false, _) => r.title.clone(),
+        (true, Some(v)) => format!("TETHYS {v}"),
+        (true, None) => r.label().to_owned(),
+    };
     ui.label(RichText::new(title).font(FontId::new(30.0, theme::display())).color(STAR));
     if r.version.as_deref() == Some(current) {
         ui.label(RichText::new("É a versão que você está usando.").color(MUTED).size(FS_CONTROL));
