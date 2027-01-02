@@ -574,9 +574,6 @@ struct Persisted {
     news_seen: Option<String>,
     /// Verificação automática de versão nova desligada (padrão: ligada).
     update_auto_off: bool,
-    /// Com quem a agente fala (a chave não: mora no cofre do Windows).
-    #[cfg(not(target_arch = "wasm32"))]
-    agent: crate::agent::Prefs,
 }
 
 const STORAGE_KEY: &str = "tethys";
@@ -938,11 +935,7 @@ impl TethysApp {
             route: Default::default(),
             link_t0: (-10.0, String::new()),
             sources: Default::default(),
-            settings: views::settings::State::new(
-                &store.data_dir,
-                #[cfg(not(target_arch = "wasm32"))]
-                p.agent,
-            ),
+            settings: views::settings::State::new(&store.data_dir),
             store,
             data_dir_from_env,
             sync: SyncController::default(),
@@ -1112,11 +1105,7 @@ impl TethysApp {
                     self.data_dir_from_env = false;
                     self.store = Store::load(dir);
                     self.sources = Default::default();
-                    self.settings = views::settings::State::new(
-                        &self.store.data_dir,
-                        #[cfg(not(target_arch = "wasm32"))]
-                        std::mem::take(&mut self.settings.agent.prefs),
-                    );
+                    self.settings = views::settings::State::new(&self.store.data_dir);
                     // URIs são o conteúdo (sha256): texturas iguais seguem válidas na pasta nova.
                     crate::assets::refresh(ctx, &self.store.data_dir);
                     crate::scene::init(&self.store.data_dir);
@@ -1765,7 +1754,7 @@ impl TethysApp {
             entry(Kind::Command, "Echoes e Sonatas", "Ir para · catálogo".into(), Action::Go(View::Echoes)),
             entry(Kind::Command, "Inimigos", "Ir para · catálogo".into(), Action::Go(View::Monsters)),
             entry(Kind::Command, "Fontes de dados", "Ir para".into(), Action::Go(View::Sources)),
-            entry(Kind::Command, "Configurações", "Ir para · agente, aparência, dados, conta e atualizações".into(), Action::Go(View::Settings)),
+            entry(Kind::Command, "Configurações", "Ir para · aparência, dados, conta e atualizações".into(), Action::Go(View::Settings)),
             entry(Kind::Command, "Novidades", "Ir para · o que mudou em cada versão".into(), Action::Go(View::News)),
             entry(Kind::Command, "Plano de farm", "Ir para · materiais que faltam".into(), Action::Go(View::Farm)),
             entry(Kind::Command, "Arquivo", "Ir para · quem fala de cada pessoa, lugar e termo".into(), Action::Go(View::Archive(String::new()))),
@@ -2511,8 +2500,6 @@ impl eframe::App for TethysApp {
             sync_sources: self.sync_sources,
             news_seen: Some(env!("CARGO_PKG_VERSION").to_string()),
             update_auto_off: !self.update_auto,
-            #[cfg(not(target_arch = "wasm32"))]
-            agent: self.settings.agent.prefs.clone(),
         };
         eframe::set_value(storage, STORAGE_KEY, &p);
     }
