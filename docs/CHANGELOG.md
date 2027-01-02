@@ -12,6 +12,9 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ### Mudado
 - **Configurações em quatro seções:** aparência, dados do jogo, conta e pasta, atualizações. Exportar e importar a conta e trocar a pasta saíram de Fontes de dados e vieram para cá.
 
+### Corrigido
+- **Echoes, elemento certo:** mais da metade dos ecos aparecia com o elemento errado ("Lobo-praga Gélido" era Fotônico). O ícone, o filtro, a ficha e a busca agora seguem o dano que a habilidade causa. Não precisa sincronizar de novo.
+
 ## [0.7.0 · 2026-12-31] — Arquivo, ecos por imagem e cenas nítidas
 
 ### Adicionado

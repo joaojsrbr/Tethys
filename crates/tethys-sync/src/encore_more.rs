@@ -168,13 +168,14 @@ impl Encore {
                     (name, icon.map(|a| a.path), effects)
                 });
             }
-            let element_id = e["Element"]["Id"].as_u64().map(|x| x as u32).filter(|x| *x != 0);
             let class = e["Rarity"].as_u64().unwrap_or(0) as u8;
             batch.echoes.push(Echo {
                 id: id as u32,
                 name: Self::localized(&by_lang, id, "Name"),
                 class,
-                element_id,
+                // O `Element` da lista está errado em mais da metade dos ecos: o certo sai da habilidade
+                // e do inimigo, ao ler a biblioteca (`echo_element`).
+                element_id: None,
                 icon: icon.map(|a| a.path),
                 sonatas: sets,
                 source_order: order as u32,
