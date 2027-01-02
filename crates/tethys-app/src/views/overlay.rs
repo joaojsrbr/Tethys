@@ -795,6 +795,7 @@ fn picker(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut OverlayState, lib: &Library,
             return;
         }
         let w = fill_width(ui.available_width(), 82.0, S2);
+        let dimming = crate::roster::dimming(ui.ctx());
         let mut chosen = None;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(S2, S2);
@@ -812,7 +813,7 @@ fn picker(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut OverlayState, lib: &Library,
                 let ar = Rect::from_center_size(pos2(rect.center().x, rect.top() + 28.0), Vec2::splat(44.0 + 2.0 * hov));
                 p.circle_filled(ar.center(), ar.width() / 2.0, CONTROL);
                 if let Some(i) = &r.icon {
-                    let tint = if has { Color32::WHITE } else { with_alpha(Color32::from_gray(160), 0.6) };
+                    let tint = if has { Color32::WHITE } else { Color32::WHITE.lerp_to_gamma(with_alpha(Color32::from_gray(160), 0.6), dimming) };
                     paint_round_image(ui.ctx(), ui.painter(), &cx.store.asset_uri(i), ar, tint);
                 }
                 let p = ui.painter();

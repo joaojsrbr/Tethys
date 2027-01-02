@@ -164,6 +164,16 @@ pub fn chip(ui: &mut egui::Ui, store: &Store, selected: bool, icon: Option<&str>
     resp
 }
 
+/// O botão que liga e desliga o escurecido de quem você não tem. Uma escolha só para o app inteiro.
+pub fn dim_chip(ui: &mut egui::Ui, store: &Store) {
+    let on = crate::roster::dims(ui.ctx());
+    let resp = chip(ui, store, on, None, None, "Escurecer quem eu não tenho", None);
+    let resp = rich_tip(resp, None, "Escurecer quem eu não tenho", "Desligue para ver todos acesos em Resonators, na Coleção do Convene, na Oficina e na Rotação ao vivo. O app lembra.", None);
+    if resp.clicked() {
+        crate::roster::set_dims(ui.ctx(), !on);
+    }
+}
+
 /// Estado vazio padrão do produto.
 pub fn empty_state(ui: &mut egui::Ui, title: &str, body: &str) {
     ui.vertical(|ui| {
