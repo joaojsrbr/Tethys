@@ -77,8 +77,9 @@ pub(super) fn new_rect(q: Pos2, r: f32) -> Rect {
 }
 
 /// A marca da estrela nova `id`: a etiqueta, um anel que pulsa ao aparecer e, nos primeiros segundos no
-/// céu (`since`), dois anéis de nascimento.
-pub(super) fn new_tag(ui: &egui::Ui, p: &egui::Painter, id: u32, q: Pos2, r: f32, col: Color32, since: f32) {
+/// céu (`since`), dois anéis de nascimento. `tags`: onde já há etiqueta; em cima de outra, fica só o anel.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn new_tag(ui: &egui::Ui, p: &egui::Painter, tags: &mut Vec<Rect>, id: u32, q: Pos2, r: f32, col: Color32, since: f32) {
     if (0.0..2.4).contains(&since) && !theme::reduced(ui.ctx()) {
         for k in 0..2 {
             let t = ((since - k as f32 * 0.5) / 1.6).clamp(0.0, 1.0);
@@ -93,6 +94,10 @@ pub(super) fn new_tag(ui: &egui::Ui, p: &egui::Painter, id: u32, q: Pos2, r: f32
     p.circle_stroke(q, r + 5.0 + 2.0 * pulse, Stroke::new(1.2, with_alpha(SIGNAL, 0.35 + 0.4 * pulse)));
     let tag = p.layout_no_wrap("novo".into(), FontId::new(FS_LABEL - 1.0, theme::strong()), STAR);
     let tr = Rect::from_min_size(new_rect(q, r).min, tag.size() + vec2(10.0, 4.0));
+    if tags.iter().any(|t| t.intersects(tr)) {
+        return;
+    }
+    tags.push(tr);
     p.rect_filled(tr, 6.0, with_alpha(SIGNAL, 0.85));
     p.galley(tr.min + vec2(5.0, 2.0), tag, STAR);
 }

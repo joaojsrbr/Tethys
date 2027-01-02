@@ -154,7 +154,7 @@ impl<'a> Pen<'a> {
             return;
         }
         let ctx = self.p.ctx();
-        let b = assets::content_bounds(ctx, uri);
+        let b = assets::content(ctx, uri).map(|c| c.bounds);
         let cut = b.map_or([false; 4], |b| [b.min.x < 0.006, b.max.x > 0.994, b.min.y < 0.006, b.max.y > 0.994]);
         if !cut.contains(&true) {
             return self.image(uri, r.shrink(r.width() * 0.024), Fit::Trim, 0.0);

@@ -12,8 +12,16 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ### Mudado
 - **Configurações em quatro seções:** aparência, dados do jogo, conta e pasta, atualizações. Exportar e importar a conta e trocar a pasta saíram de Fontes de dados e vieram para cá.
+- **Inimigos, a ficha abre por cima:** a grade não muda mais de lugar debaixo do clique, e os elementos têm as mesmas cores dos Echoes.
+- **Vitrine, a parte de cada pessoa no dano** conta os golpes dela, como na Oficina. Antes, os dois números não batiam.
+- **Rotação ao vivo já abre com o seu time da Oficina** se você nunca escolheu outro.
+- **Convene sem banner aberto mostra o último grupo que fechou,** em vez de meia tela vazia.
 
 ### Corrigido
+- **Textos um por cima do outro:** os cards de pity do Convene, as etiquetas "novo" do Céu, o nome de quem está aberto no celular e a chave de gravar as lutas.
+- **Armas cortadas reto:** a imagem de metade das armas termina na borda do arquivo. Agora ela some aos poucos nesse lado.
+- **Nomes técnicos nas listas:** 14 ecos e um inimigo sem nome no jogo saíram. Eco sem imagem em nenhuma fonte diz isso.
+- **Vitrine da Camellya:** o rosto não fica mais atrás do nome.
 - **Echoes, elemento certo:** mais da metade dos ecos aparecia com o elemento errado ("Lobo-praga Gélido" era Fotônico). O ícone, o filtro, a ficha e a busca agora seguem o dano que a habilidade causa. Não precisa sincronizar de novo.
 
 ## [0.7.0 · 2026-12-31] — Arquivo, ecos por imagem e cenas nítidas

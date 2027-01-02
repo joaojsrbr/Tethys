@@ -334,7 +334,8 @@ fn reading(ui: &mut egui::Ui, r: &Release, current: &str, since: Option<&str>, j
     // Rótulo: número e data por extenso.
     let mut kicker = match &r.version {
         Some(v) => format!("Versão {v}"),
-        None => "Em desenvolvimento".into(),
+        // O título já diz "Em desenvolvimento".
+        None => "Entra na próxima versão".into(),
     };
     if let Some((long, _)) = r.date.as_deref().and_then(dates) {
         kicker += &format!(" · {long}");

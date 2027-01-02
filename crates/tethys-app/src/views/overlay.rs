@@ -118,7 +118,9 @@ impl OverlayState {
             return;
         }
         crate::user::init(ctx, dir);
-        self.team = crate::user::get(ctx, KEY_TEAM).unwrap_or_default();
+        let chosen: Option<[Option<u32>; 3]> = crate::user::get(ctx, KEY_TEAM);
+        // Quem nunca escolheu começa com o primeiro time da Oficina; quem esvaziou as vagas fica com elas vazias.
+        self.team = chosen.unwrap_or_else(|| crate::views::teams::saved(ctx).first().filter(|t| t.main.is_some()).map(|t| [t.main, t.mates[0], t.mates[1]]).unwrap_or_default());
         self.saved = self.team;
         self.config = overlay::load_config(dir);
         self.profiles = overlay::load_profiles(dir);
@@ -335,27 +337,47 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut OverlayState) {
 /// As abas e a escolha de gravar, que vale para a próxima luta (e guarda a de agora ao
 /// desligar).
 fn tabs(ui: &mut egui::Ui, st: &mut OverlayState, dir: &Path) {
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(S3, S2);
+    let pick = |ui: &mut egui::Ui, st: &mut OverlayState| {
         if let Some(i) = segmented(ui, "ov_aba", &["Ao vivo", "Histórico", "Rotação alvo"], st.tab as usize) {
             st.tab = [Tab::Live, Tab::History, Tab::Target][i];
             st.capture = None;
         }
-        ui.add_space(S2);
+    };
+    let record = |ui: &mut egui::Ui, st: &mut OverlayState| {
         let mut on = st.config.record;
         if switch(ui, &mut on) {
             st.set_config(dir, |c| c.record = on);
         }
         ui.label(RichText::new("Gravar as lutas").color(STAR).size(FS_CONTROL));
+    };
+    let explain = |ui: &mut egui::Ui, st: &OverlayState| {
         let combo = st.config.hotkeys.get(Shortcut::Record).text();
-        let sub = match (on, combo.is_empty()) {
+        let sub = match (st.config.record, combo.is_empty()) {
             (true, true) => "Começa no primeiro golpe e fecha sozinha 20 s depois do último.".to_owned(),
             (true, false) => format!("Começa no primeiro golpe e fecha sozinha 20 s depois do último. {combo} desliga no jogo."),
             (false, true) => "Desligado: nada do que você aperta é guardado.".to_owned(),
             (false, false) => format!("Desligado: nada do que você aperta é guardado. {combo} liga no jogo."),
         };
         ui.label(RichText::new(sub).color(MUTED).size(FS_LABEL));
-    });
+    };
+    // Numa linha só cabe acima disto; abaixo, a explicação quebraria no meio da linha da chave.
+    if ui.available_width() >= 900.0 {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = S3;
+            pick(ui, st);
+            ui.add_space(S2);
+            record(ui, st);
+            explain(ui, st);
+        });
+    } else {
+        pick(ui, st);
+        ui.add_space(S3);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = S3;
+            record(ui, st);
+        });
+        explain(ui, st);
+    }
 }
 
 fn header(ui: &mut egui::Ui, st: &mut OverlayState, dir: &Path) {
