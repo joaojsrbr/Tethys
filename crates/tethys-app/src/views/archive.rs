@@ -152,6 +152,11 @@ impl ArchiveState {
         to
     }
 
+    /// Abre o assunto já nesta voz (quem chama muda de tela).
+    pub fn hear(&mut self, key: &str, voice: usize) {
+        self.voices.insert(key.to_owned(), voice);
+    }
+
     fn open(&mut self, cx: &mut Ctx, key: &str, from: Option<Pos2>) {
         self.from = from;
         cx.actions.push(Action::Go(View::Archive(key.to_owned())));

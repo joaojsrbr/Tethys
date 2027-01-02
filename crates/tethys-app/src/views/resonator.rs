@@ -163,6 +163,8 @@ pub struct PageState {
     stat_sel: usize,
     skill_level: Option<usize>,
     chain_sel: usize,
+    /// Quem está falando dela, no fim da página, e desde quando.
+    heard: (usize, f64),
     // Snap do colapso: último y visto, quando mexeu, direção e última inversão de direção.
     last_y: f32,
     last_move: f64,
@@ -508,7 +510,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
                     Sec::Materials => materials(ui, cx, &lib, page, d, tint, now),
                     Sec::Skills => skills(ui, cx.store, page, d, tint, origin, now),
                     Sec::Chain => chain(ui, cx.store, page, d, tint),
-                    Sec::Profile => profile(ui, cx.store, page, d, origin, now),
+                    Sec::Profile => profile(ui, cx, page, d, origin, now),
                 }));
             }
             lazy.end(ui.ctx());
@@ -1886,7 +1888,8 @@ fn chain(ui: &mut egui::Ui, store: &Store, page: &mut PageState, d: &ResonatorDe
     });
 }
 
-fn profile(ui: &mut egui::Ui, store: &Store, page: &mut PageState, d: &ResonatorDetail, origin: f32, now: f64) {
+fn profile(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, d: &ResonatorDetail, origin: f32, now: f64) {
+    let store = cx.store;
     head(ui, "Perfil e história");
     let doc = d.profile.iter().find(|f| f.key == "talent_doc");
     if doc.is_none() && d.stories.is_empty() && d.voice_lines.is_empty() && d.keepsakes.is_empty() && d.special_dish.is_none() {
@@ -1975,6 +1978,80 @@ fn profile(ui: &mut egui::Ui, store: &Store, page: &mut PageState, d: &Resonator
         ui.add_space(S4);
         story_reader(ui, page, d, origin, now);
     }
+    heard(ui, cx, page, d.id, now);
+}
+
+/// O que os outros dizem da pessoa: uma fala por vez, e a porta para todas no Arquivo.
+fn heard(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32, now: f64) {
+    let store = cx.store;
+    let Some(r) = store.library.as_ref().and_then(|l| l.resonator(id)) else { return };
+    let name = crate::archive::base_name(loc(&r.name));
+    let Some(all) = store.archive() else {
+        // O índice se monta aos poucos, só quando alguém chega até aqui.
+        store.warm_archive(std::time::Duration::from_millis(4));
+        ui.ctx().request_repaint();
+        return;
+    };
+    let Some(s) = all.find(&crate::route::slug(name)).map(|i| &all.subjects[i]).filter(|s| s.theme == crate::archive::Theme::Person) else { return };
+    // Uma voz por pessoa: a fala que é sobre ela, se houver. Quem é ela mesma, em outra variante, fica de fora.
+    let mut who: Vec<usize> = vec![];
+    for (i, v) in s.voices.iter().enumerate() {
+        if all.person(v.who).is_none_or(|p| p.name == name) {
+            continue;
+        }
+        match who.iter_mut().find(|k| s.voices[**k].who == v.who) {
+            Some(k) if s.voices[*k].about.is_none() && v.about.as_deref() == Some(name) => *k = i,
+            Some(_) => {}
+            None => who.push(i),
+        }
+    }
+    let Some(at) = who.get(page.heard.0.min(who.len().saturating_sub(1))).copied() else { return };
+    ui.add_space(S4);
+    theme::panel_frame().inner_margin(egui::Margin { left: side(ui), right: side(ui), top: S4 as i8, bottom: S4 as i8 }).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            ui.label(theme::title(format!("O que dizem de {name}"), FS_PANEL_TITLE));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let l = link(ui, &format!("Ouvir no Arquivo {}", theme::icon::ARROW_RIGHT));
+                if action_tip(l, &format!("{} sobre {name}", plural(s.voices.len(), "trecho", "trechos")), None).clicked() {
+                    cx.actions.push(Action::Hear { key: s.key.clone(), voice: at });
+                }
+            });
+        });
+        ui.add_space(S3);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(S2, S2);
+            for (k, i) in who.iter().enumerate() {
+                let v = &s.voices[*i];
+                let person = store.library.as_ref().and_then(|l| l.resonator(v.who));
+                let (ar, resp) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::click());
+                let label = all.person(v.who).map_or("", |p| p.name.as_str());
+                resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, *i == at, label));
+                let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
+                let on = ui.ctx().animate_bool_with_time(resp.id.with("on"), *i == at, crate::motion::QUICK);
+                let seen = ui.opacity();
+                ui.set_opacity(seen * (0.55 + 0.45 * on.max(hov)));
+                super::avatar(ui, store, ar.shrink(2.0), person.and_then(|p| p.icon.as_deref()), mix(LINE_STRONG, STAR, on));
+                ui.set_opacity(seen);
+                crate::motion::focus_ring(ui, &resp, ar, 22);
+                if action_tip(resp, label, None).clicked() {
+                    page.heard = (k, now);
+                }
+            }
+        });
+        ui.add_space(S3);
+        let v = &s.voices[at];
+        let born = crate::motion::ease_out(crate::motion::progress(ui.ctx(), page.heard.1, crate::motion::SETTLE));
+        crate::motion::with_opacity(ui, born, |ui| {
+            ui.scope(|ui| {
+                ui.set_max_width(ui.available_width().min(760.0));
+                rich_text(ui, &v.text, FS_BODY + 1.0, TEXT, theme::serif());
+            });
+            ui.add_space(S2);
+            let who = all.person(v.who).map_or("", |p| p.name.as_str());
+            ui.label(RichText::new(format!("{who}  ·  {}, {}", v.title, v.source.title().to_lowercase())).size(FS_LABEL).color(MUTED));
+        });
+    });
 }
 
 /// Tempo de leitura estimado (≈ 1.000 caracteres por minuto em português), nunca menos de 1.

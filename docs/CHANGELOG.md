@@ -7,6 +7,9 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Adicionado
+- **Inimigos, o Echo de cada um:** a ficha do inimigo mostra o Echo que ele deixa, com o custo e as Sonatas, e a do Echo leva ao inimigo.
+- **Oficina, escolher o inimigo:** o app avisa quando ele resiste ao dano do seu time e quanto do dano é esse. O jogo diz a que elemento ele resiste, mas não quanto, então a conta não muda sozinha.
+- **Ficha, o que dizem da pessoa:** no fim da página, quem fala dela e o quê. Um clique abre a fala no Arquivo.
 - **Tamanho da interface em Configurações**, além do Ctrl + e Ctrl −.
 - **Escurecer quem eu não tenho, com botão:** desligue em Resonators ou na Coleção do Convene para ver todos acesos. Vale também na Oficina e na Rotação ao vivo, e o app lembra.
 

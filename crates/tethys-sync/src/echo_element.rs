@@ -9,7 +9,7 @@
 //!
 //! Roda ao ler a biblioteca, e não no sync: assim vale também para quem sincronizou antes.
 
-use crate::model::{Echo, Element, Monster};
+use crate::model::{same_name, Echo, Element, Monster};
 use std::collections::HashMap;
 
 /// `skills`: o texto da habilidade de cada eco, no idioma `lang`.
@@ -28,7 +28,7 @@ pub(crate) fn settle(lang: &str, elements: &[Element], monsters: &[Monster], ski
     for e in echoes {
         let mut from: Vec<&Monster> = monsters.iter().filter(|m| is_twin_icon(e, m)).collect();
         if from.is_empty() {
-            from = monsters.iter().filter(|m| is_twin_name(e, m)).collect();
+            from = monsters.iter().filter(|m| same_name(&e.name, &m.name)).collect();
         }
         let origin = from.first().and_then(|m| of(m)).filter(|x| from.iter().all(|m| of(m) == Some(*x)));
         e.element_id = skills.get(&e.id).and_then(|t| cited(t, &words)).or(origin);
@@ -37,10 +37,6 @@ pub(crate) fn settle(lang: &str, elements: &[Element], monsters: &[Monster], ski
 
 fn is_twin_icon(e: &Echo, m: &Monster) -> bool {
     e.icon.is_some() && m.icon == e.icon
-}
-
-fn is_twin_name(e: &Echo, m: &Monster) -> bool {
-    m.name.iter().any(|(l, n)| !n.is_empty() && e.name.get(l) == Some(n))
 }
 
 /// O primeiro elemento que o texto cita. O dano vem antes dos bônus que a habilidade dá: "causa dano

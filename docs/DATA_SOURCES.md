@@ -144,7 +144,8 @@ A fórmula do `tethys-calc` não vem de uma API. Foi lida do cliente do jogo e c
 - **Ruína Aniquilante:** cada acúmulo tira 2% da DEF do alvo, até 3 (6 com a Chisa) ([Game8](https://game8.co/games/Wuthering-Waves/archives/558014), [wiki](https://wutheringwaves.fandom.com/wiki/Negative_Status)). Vale para o time todo.
 - **Constância de Sintonia:** a resposta gasta 5 acúmulos e bate uma vez por acúmulo ([Game8](https://game8.co/games/Wuthering-Waves/archives/649943)).
 - **Build de partida:** a do guia mais curtido. A Lucielle ainda não tem guia, e começa com a build que a planilha usa.
-- **Inimigo:** a biblioteca não traz nível nem resistência por monstro. Os dois são campos da tela, com o nível 100 e 20% de resistência de partida, como a planilha da comunidade.
+- **Inimigo:** a biblioteca não traz o nível nem o valor da resistência por monstro. Os dois são campos da tela, com o nível 100 e 20% de resistência de partida, como a planilha da comunidade. A descrição de 295 dos 340 diz a que dano ele resiste mais ("maior RES contra Dano Térmico"), e em 16 deles não é o do próprio elemento: a Oficina avisa em palavras (`Library::resists`) e não mexe na conta.
+- **Inimigo e Echo:** a fonte não liga um ao outro. Os dois têm o mesmo nome, e assim todo Echo que se equipa acha o inimigo dele.
 - **Contra a planilha:** em 384 times, metade fica acima de 94% do dano medido e 80% ficam entre 80% e 125%. Os testes de `check.rs` refazem a comparação. O teste `misturas` monta todos os pares de Resonators em todos os modos e confere que nenhum bônus chega a quem não devia.
 - **Fora da conta automática:** quantas vezes um efeito negativo age numa rotação (nenhuma fonte diz; a pessoa põe como passo, e só o Estouro Térmico da Aemeath e a Mordida Criogênica da Hiyuki entram sozinhos), e os poucos danos com fórmula própria. A tela diz quando é assim.
 

@@ -161,6 +161,10 @@ pub enum Action {
     OpenSonata(u32),
     /// Inimigos com o painel de um inimigo aberto.
     OpenMonster(u32),
+    /// Oficina, com este inimigo de alvo.
+    Face(u32),
+    /// Arquivo, num assunto, com esta voz no ar.
+    Hear { key: String, voice: usize },
     /// Oficina, montando um time com este Resonator de principal.
     BuildTeam(u32),
     /// Oficina, com a build deste Resonator aberta.
@@ -1154,6 +1158,16 @@ impl TethysApp {
                     self.calc.open(ctx, &self.store, id);
                     self.sky_menu = false;
                     self.go(View::Section(Section::Calc));
+                }
+                Action::Face(id) => {
+                    self.calc.face(ctx, &self.store, id);
+                    self.sky_menu = false;
+                    self.go(View::Section(Section::Calc));
+                }
+                Action::Hear { key, voice } => {
+                    self.archive.hear(&key, voice);
+                    self.sky_menu = false;
+                    self.go(View::Archive(key));
                 }
                 Action::BuildTeam(id) => {
                     self.calc.new_team(ctx, &self.store, id);
