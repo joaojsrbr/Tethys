@@ -298,7 +298,7 @@ fn film(p: &Painter, id: u32, area: Rect, shot: Shot, alpha: f32) -> f32 {
     let Some(loaded) = load::want(ctx, role) else { return 0.0 };
     // Todas as telas leem o mesmo relógio: a respiração não pula quando a cena muda de lugar.
     let still = theme::reduced(ctx);
-    let t = if still { 0.0 } else { ctx.input(|i| i.time % loaded.period as f64) as f32 };
+    let t = if still { 0.0 } else { (motion::clock(ctx) % loaded.period as f64) as f32 };
     if !loaded.on_gpu() {
         // Ainda subindo para a placa: o desenho é chamado mesmo sem nada a mostrar.
         ctx.request_repaint();

@@ -209,7 +209,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, now: f64) {
     let states = source_states(cx.sync, active_set, mode);
 
     if cx.sync.running && !reduced {
-        motion::ambient(&ctx, 33);
+        motion::steady(&ctx, 33);
     }
 
     let hover_id = Id::unique("empty_sky_hover");

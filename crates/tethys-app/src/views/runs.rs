@@ -588,7 +588,7 @@ fn detail(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut RunsState, lib: &Library, c:
         if o.t >= len {
             (o.t, o.playing) = (len, false);
         }
-        crate::motion::ambient(&ctx, 16);
+        crate::motion::steady(&ctx, 16);
     }
     let clock_t = o.player.seek(o.t as i64, c);
 

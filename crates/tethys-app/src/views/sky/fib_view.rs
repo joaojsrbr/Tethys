@@ -77,7 +77,7 @@ pub(super) fn frame(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sky
     let quad = if compact { plot } else { Rect::from_min_max(pos2(plot.left() - 38.0, plot.top() - 8.0), pos2(plot.right() + (38.0 - panel).max(0.0), area.bottom() - 44.0)) };
     st.fib.small = compact;
     // As constelações leem a mesma velocidade: só uma das duas telas anima a troca por vez.
-    st.fib.drive = if !st.in_galaxy() { st.fib.drive } else if st.on(Layer::Orbits) { canvas::orbit_pace(&ctx, st) } else { 0.0 };
+    st.fib.drive = if !st.in_galaxy() { st.fib.drive } else if st.on(Layer::Orbits) { canvas::orbit_pace(&ctx, st) * crate::motion::tempo(&ctx) } else { 0.0 };
     st.fib.shut = !st.on(Layer::BlackHole);
     st.fib.frame(quad);
     st.fib.core = depth::foot(plot.center() + st.pan, plot.center(), st.depth.tilt, plot.height() * 1.4);

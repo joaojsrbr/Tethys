@@ -56,9 +56,17 @@ pub fn progress(ctx: &egui::Context, t0: f64, dur: f32) -> f32 {
 }
 
 /// Próximo quadro de uma animação de ambiente (céu vivo, brilhos, órbitas): `ms` com a janela em
-/// foco; com ela em segundo plano, um quarto dos quadros; minimizada, nenhum. Movimento que
-/// responde ao usuário (arrasto, voo, entrada) continua usando `request_repaint` direto.
+/// foco; com ela em segundo plano, um quarto dos quadros; minimizada, ou com a cena dormindo
+/// ([`tempo`]), nenhum. Movimento que responde ao usuário (arrasto, voo, entrada) continua usando
+/// `request_repaint` direto, e o que a pessoa deixou correndo, [`steady`].
 pub fn ambient(ctx: &egui::Context, ms: u64) {
+    if tempo(ctx) > 0.0 {
+        steady(ctx, ms);
+    }
+}
+
+/// [`ambient`] que não dorme: o que anda porque alguém mandou (uma luta tocando, a sincronização).
+pub fn steady(ctx: &egui::Context, ms: u64) {
     let (focused, minimized) = ctx.input(|i| (i.viewport().focused.unwrap_or(true), i.viewport().minimized.unwrap_or(false)));
     if minimized {
         return;
@@ -82,6 +90,63 @@ fn pace(rest: f64) -> u64 {
     } else {
         33
     }
+}
+
+/// Parado por tanto tempo (s), a cena desacelera e para: ninguém está olhando.
+const SLEEP_AFTER: f64 = 60.0;
+/// No Céu em foco a pessoa pode estar vendo o descanso dele passar: espera bem mais.
+const SLEEP_AFTER_SHOW: f64 = 600.0;
+/// Quanto dura a freada e a volta (s).
+const DOZE: f64 = 2.0;
+const WAKE: f64 = 0.4;
+/// O maior passo do relógio da cena (s): depois de uma pausa ele continua de onde estava.
+const STEP: f64 = 0.25;
+
+/// O relógio das cenas: anda com o do app, desacelera e para com a tela esquecida.
+#[derive(Clone, Copy)]
+struct Scene {
+    at: f64,
+    /// Velocidade (0 a 1).
+    pace: f64,
+    seen: f64,
+    /// Último quadro em que uma tela pediu para dormir mais tarde.
+    show: u64,
+}
+
+impl Scene {
+    fn tick(&mut self, now: f64, rest: f64, limit: f64) {
+        let dt = (now - self.seen).clamp(0.0, STEP);
+        self.seen = now;
+        self.pace = if rest > limit { (self.pace - dt / DOZE).max(0.0) } else { (self.pace + dt.min(0.05) / WAKE).min(1.0) };
+        self.at += dt * self.pace;
+    }
+}
+
+const SCENE: &str = "motion_scene";
+
+fn scene(ctx: &egui::Context) -> Option<Scene> {
+    ctx.data(|d| d.get_temp(Id::unique(SCENE)))
+}
+
+/// As horas (s) para tudo que respira sozinho. Use no lugar de `i.time`, para não pular ao acordar.
+pub fn clock(ctx: &egui::Context) -> f64 {
+    scene(ctx).map_or_else(|| ctx.input(|i| i.time), |s| s.at)
+}
+
+/// A que velocidade (0 a 1) a cena anda agora: 0 = dormindo. Para quem soma o próprio tempo.
+pub fn tempo(ctx: &egui::Context) -> f32 {
+    scene(ctx).map_or(1.0, |s| s.pace as f32)
+}
+
+/// Chamar a cada quadro de uma tela feita para ser assistida: ela demora mais para dormir.
+pub fn watched(ctx: &egui::Context) {
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data_mut(|d| {
+        if let Some(mut s) = d.get_temp::<Scene>(Id::unique(SCENE)) {
+            s.show = pass;
+            d.insert_temp(Id::unique(SCENE), s);
+        }
+    });
 }
 
 /// Quantas vezes [`beacon`] pulsa antes de ficar aceso, e quanto dura cada pulso (s).
@@ -108,21 +173,26 @@ pub fn beacon(ctx: &egui::Context, id: Id) -> f32 {
     if k >= BLINKS {
         return 1.0;
     }
-    ambient(ctx, 33);
+    steady(ctx, 33);
     (0.5 + 0.5 * (k * std::f64::consts::TAU).cos()) as f32
 }
 
 const LAST_INPUT: &str = "motion_last_input";
 
-/// Anota se a pessoa mexeu em algo neste quadro (mouse, toque, tecla, rolagem).
+/// Anota se a pessoa mexeu em algo neste quadro (mouse, toque, tecla, rolagem) e acerta o relógio das cenas.
 fn listen(ctx: &egui::Context) {
-    let (now, input) = ctx.input(|i| (i.time, !i.events.is_empty() || i.pointer.is_moving()));
-    let id = Id::unique(LAST_INPUT);
+    let (now, input, focused) = ctx.input(|i| (i.time, !i.events.is_empty() || i.pointer.is_moving(), i.viewport().focused.unwrap_or(true)));
+    let pass = ctx.cumulative_pass_nr();
     ctx.data_mut(|d| {
-        let last = d.get_temp_mut_or(id, now);
+        let last = d.get_temp_mut_or(Id::unique(LAST_INPUT), now);
         if input {
             *last = now;
         }
+        let rest = now - *last;
+        let mut s = d.get_temp(Id::unique(SCENE)).unwrap_or(Scene { at: now, pace: 1.0, seen: now, show: 0 });
+        let show = focused && s.show > 0 && s.show + 2 >= pass;
+        s.tick(now, rest, if show { SLEEP_AFTER_SHOW } else { SLEEP_AFTER });
+        d.insert_temp(Id::unique(SCENE), s);
     });
 }
 
@@ -527,6 +597,30 @@ mod tests {
         assert_eq!(at(20.0, vec![Event::PointerMoved(pos2(5.0, 5.0))]), 16, "mexeu");
         assert_eq!(at(21.0, vec![Event::Text("a".into())]), 16, "digitou");
         assert_eq!(at(25.0, vec![]), 33);
+    }
+
+    #[test]
+    fn a_cena_dorme_freando_e_acorda_de_onde_parou() {
+        let mut s = Scene { at: 0.0, pace: 1.0, seen: 0.0, show: 0 };
+        let run = |s: &mut Scene, from: f64, to: f64, rest: f64| {
+            let mut t = from;
+            while t < to {
+                t += 0.033;
+                let before = s.at;
+                s.tick(t, rest + t - from, SLEEP_AFTER);
+                assert!(s.at >= before && s.at - before < 0.034, "sem salto nem volta");
+            }
+        };
+        run(&mut s, 0.0, 59.0, 0.0);
+        assert_eq!(s.pace, 1.0);
+        run(&mut s, 59.0, 61.0, 59.0);
+        assert!(s.pace > 0.2 && s.pace < 0.8, "freando: {}", s.pace);
+        run(&mut s, 61.0, 64.0, 61.0);
+        assert_eq!(s.pace, 0.0, "dormindo");
+        // Uma hora depois alguém mexe: anda um passo, não uma hora.
+        let asleep = s.at;
+        s.tick(3600.0, 0.0, SLEEP_AFTER);
+        assert!(s.pace > 0.0 && s.at - asleep < STEP);
     }
 
     #[test]

@@ -149,7 +149,7 @@ fn still_art(store: &Store, who: u32) -> (Option<String>, Option<String>) {
 
 fn take(ctx: &egui::Context, l: &Layer, live: scene::Living, area: Rect, disc: Option<(Pos2, f32)>) -> Option<scene::Take> {
     let period = scene::period(ctx, live.id).unwrap_or(1.0) as f64;
-    let t = if theme::reduced(ctx) { 0.0 } else { ctx.input(|i| i.time % period) as f32 };
+    let t = if theme::reduced(ctx) { 0.0 } else { (motion::clock(ctx) % period) as f32 };
     let mut s = shot(area, theme::compact(ctx));
     if let Some((at, r)) = disc {
         (s.iris, s.open, s.feather) = (at, r, RIM / r);
