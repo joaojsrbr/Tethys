@@ -256,17 +256,16 @@ pub fn stars(n: u8) -> String {
 }
 
 /// Arte de peça numa medalha redonda, do tamanho do menor lado de `r`. Metade dos ecos vem com fundo,
-/// em quadrado: esses enchem o círculo. Os recortados ficam inteiros dentro dele.
+/// em quadrado, ou cortada reta no pé: esses enchem o círculo. Os recortados ficam inteiros dentro dele.
 pub fn medal(ui: &egui::Ui, store: &Store, icon: &str, r: Rect, back: Color32, tint: Color32) {
     let d = r.width().min(r.height());
     let r = Rect::from_center_size(r.center(), Vec2::splat(d));
     let uri = store.asset_uri(icon);
     ui.painter().circle_filled(r.center(), d / 2.0, back);
-    let whole = crate::assets::content(ui.ctx(), &uri).is_none_or(|c| c.bounds.width() > 0.97 && c.bounds.height() > 0.97);
-    if whole {
-        paint_round_image(ui.ctx(), ui.painter(), &uri, r, tint);
-    } else {
-        paint_object(ui, &uri, r.shrink(d * 0.1), tint);
+    match crate::assets::content(ui.ctx(), &uri).filter(|c| !c.square) {
+        None => paint_round_image(ui.ctx(), ui.painter(), &uri, r, tint),
+        // O canto de uma arma na diagonal passaria do aro: ela encolhe até caber.
+        Some(c) => paint_object(ui, &uri, Rect::from_center_size(r.center(), Vec2::splat((d * 0.8).min(d * 0.47 / c.reach))), tint),
     }
     if d > 30.0 {
         ui.painter().circle_stroke(r.center(), d / 2.0, Stroke::new(1.0, LINE_STRONG));

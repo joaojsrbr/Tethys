@@ -468,12 +468,20 @@ pub struct Content {
     /// Lados em que a fonte cortou o objeto (esquerda, topo, direita, pé). Arte que enche o quadro
     /// inteiro, como a dos Echoes, não conta como cortada.
     pub cut: [bool; 4],
+    /// Enche o quadro ou termina numa linha reta ao longo de um lado (o busto de muitos Echoes):
+    /// dentro de um círculo, quem corta tem de ser ele.
+    pub square: bool,
+    /// Do centro de `bounds` ao pixel mais longe dele, em frações do lado maior de `bounds`
+    /// (0,5 num disco, 0,71 num quadrado).
+    pub reach: f32,
 }
 
 /// Mede a imagem pelo alfa. Toda transparente → a imagem inteira.
 fn measure(w: u32, h: u32, alpha: impl Iterator<Item = u8>) -> Content {
     let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0u32, 0u32);
     let mut edge = [0u32; 4];
+    // Onde o desenho começa e acaba em cada linha.
+    let mut rows = vec![(w, 0u32); h as usize];
     for (i, a) in alpha.enumerate() {
         if a <= TRIM_ALPHA {
             continue;
@@ -483,6 +491,8 @@ fn measure(w: u32, h: u32, alpha: impl Iterator<Item = u8>) -> Content {
         y0 = y0.min(y);
         x1 = x1.max(x + 1);
         y1 = y1.max(y + 1);
+        let row = &mut rows[y as usize];
+        *row = (row.0.min(x), row.1.max(x + 1));
         if a > EDGE_ALPHA {
             for (n, on) in edge.iter_mut().zip([x == 0, y == 0, x + 1 == w, y + 1 == h]) {
                 *n += on as u32;
@@ -490,12 +500,17 @@ fn measure(w: u32, h: u32, alpha: impl Iterator<Item = u8>) -> Content {
         }
     }
     if x1 <= x0 || y1 <= y0 {
-        return Content { bounds: Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), cut: [false; 4] };
+        return Content { bounds: Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), cut: [false; 4], square: true, reach: std::f32::consts::FRAC_1_SQRT_2 };
     }
     let part = [edge[0] as f32 / h as f32, edge[1] as f32 / w as f32, edge[2] as f32 / h as f32, edge[3] as f32 / w as f32];
     let whole = part.iter().any(|p| *p >= CUT.end);
+    let bounds = Rect::from_min_max(pos2(x0 as f32 / w as f32, y0 as f32 / h as f32), pos2(x1 as f32 / w as f32, y1 as f32 / h as f32));
+    let mid = vec2((x0 + x1) as f32, (y0 + y1) as f32) / 2.0;
+    let far = |(y, (a, b)): (usize, &(u32, u32))| if b > a { vec2((mid.x - *a as f32).max(*b as f32 - mid.x), (y as f32 + 0.5 - mid.y).abs() + 0.5).length() } else { 0.0 };
     Content {
-        bounds: Rect::from_min_max(pos2(x0 as f32 / w as f32, y0 as f32 / h as f32), pos2(x1 as f32 / w as f32, y1 as f32 / h as f32)),
+        bounds,
+        square: whole || (bounds.width() > 0.97 && bounds.height() > 0.97),
+        reach: rows.iter().enumerate().map(far).fold(0.0, f32::max) / (x1 - x0).max(y1 - y0) as f32,
         cut: part.map(|p| !whole && CUT.contains(&p)),
     }
 }
@@ -1005,6 +1020,21 @@ mod tests {
         // Objeto inteiro dentro da tela, e arte que já nasceu quadrada: nada a dissolver.
         assert_eq!(see(|x, y| (5..15).contains(&x) && (5..15).contains(&y)).cut, [false; 4]);
         assert_eq!(see(|_, _| true).cut, [false; 4]);
+    }
+
+    #[test]
+    fn busto_cortado_reto_enche_o_circulo_e_objeto_solto_cabe_nele() {
+        let see = |f: fn(u32, u32) -> bool| measure(20, 20, (0..400).map(move |i| if f(i % 20, i / 20) { 255 } else { 0 }));
+        // Cabeça no meio e ombros de ponta a ponta no pé, com folga em cima.
+        let bust = see(|x, y| y >= 15 || (y >= 3 && (6..14).contains(&x)));
+        assert!(bust.square && !blade().square);
+        fn blade() -> Content {
+            measure(20, 20, (0..400).map(|i| if (i % 20 + i / 20) == 19 && (3..17).contains(&(i % 20)) { 255 } else { 0 }))
+        }
+        // Na diagonal, a ponta fica tão longe quanto o canto; num disco, à meia largura.
+        assert!((blade().reach - std::f32::consts::FRAC_1_SQRT_2).abs() < 0.01, "{}", blade().reach);
+        let disc = see(|x, y| (x as f32 - 9.5).hypot(y as f32 - 9.5) < 7.0);
+        assert!(disc.reach < 0.56, "{}", disc.reach);
     }
 
     #[test]
