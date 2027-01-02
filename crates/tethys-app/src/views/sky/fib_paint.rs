@@ -287,16 +287,7 @@ impl Shot<'_> {
 
     /// Contorno do rosto: um círculo, esticado na direção do buraco negro na beira dele.
     fn outline(&self, i: usize, s: Spot) -> Vec<Pos2> {
-        let e = self.f.stretch(i);
-        let to = self.hole - s.at;
-        let x = if to.length() > 1.0 { to / to.length() } else { vec2(1.0, 0.0) };
-        let (long, thin) = (1.0 + 1.3 * e, 1.0 - 0.5 * e);
-        (0..RIM)
-            .map(|k| {
-                let d = Vec2::angled(k as f32 / RIM as f32 * TAU);
-                s.at + (x * d.x * long + x.rot90() * d.y * thin) * s.r
-            })
-            .collect()
+        rim(s, self.hole, self.f.stretch(i))
     }
 
     /// Quantas estrelas o buraco negro guarda. Vazio, ele não precisa de nome.
@@ -324,6 +315,20 @@ pub(super) fn dark(p: &egui::Painter, rect: Rect, f: &Fib) {
     if a > 0.0 {
         p.rect_filled(rect, 0.0, with_alpha(void(), a));
     }
+}
+
+/// O contorno de um rosto: um círculo que estica `e` (0 a 1) na direção de `hole`. O ponto `k` é sempre
+/// o do ângulo `k` da tela: o `portrait` recorta a imagem nessa ordem, e assim o rosto fica em pé.
+fn rim(s: Spot, hole: Pos2, e: f32) -> Vec<Pos2> {
+    let to = hole - s.at;
+    let x = if to.length() > 1.0 { to / to.length() } else { vec2(1.0, 0.0) };
+    let (long, thin) = (1.0 + 1.3 * e, 1.0 - 0.5 * e);
+    (0..RIM)
+        .map(|k| {
+            let d = Vec2::angled(k as f32 / RIM as f32 * TAU);
+            s.at + (x * d.dot(x) * long + x.rot90() * d.dot(x.rot90()) * thin) * s.r
+        })
+        .collect()
 }
 
 /// O rosto recortado no contorno `rim`. `None` enquanto a imagem carrega.
@@ -410,4 +415,32 @@ pub(super) fn core_radius(zoom: f32) -> f32 {
 /// Onde o buraco negro está e o raio dele na tela.
 pub(super) fn hole_at(f: &Fib, v: &View, zoom: f32) -> (Pos2, f32) {
     (v.at(Vec2::ZERO, 0.0).0, f.hole_px(v, core_radius(zoom)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FACE: Spot = Spot { at: pos2(100.0, 50.0), r: 20.0, near: 1.0, front: true };
+
+    /// O rosto fica em pé onde quer que a estrela esteja em volta do buraco negro.
+    #[test]
+    fn o_contorno_nao_gira_com_a_estrela() {
+        for turn in 0..12 {
+            let hole = FACE.at + Vec2::angled(turn as f32 / 12.0 * TAU) * 300.0;
+            for (k, q) in rim(FACE, hole, 0.0).iter().enumerate() {
+                let want = FACE.at + Vec2::angled(k as f32 / RIM as f32 * TAU) * FACE.r;
+                assert!(q.distance(want) < 0.01, "volta {turn}, ponto {k}: {q:?} em vez de {want:?}");
+            }
+        }
+    }
+
+    /// Na beira do buraco negro o rosto estica para ele, sem trocar o alto pelo lado.
+    #[test]
+    fn na_beira_o_rosto_estica_para_o_buraco_negro() {
+        let pts = rim(FACE, FACE.at + vec2(0.0, 300.0), 1.0);
+        let (right, down) = (pts[0] - FACE.at, pts[RIM / 4] - FACE.at);
+        assert!((right - vec2(FACE.r * 0.5, 0.0)).length() < 0.01, "{right:?}");
+        assert!((down - vec2(0.0, FACE.r * 2.3)).length() < 0.01, "{down:?}");
+    }
 }
