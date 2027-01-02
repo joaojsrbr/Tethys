@@ -293,7 +293,9 @@ pub fn drop_veil(ui: &egui::Ui, title: &str, sub: &str) {
 /// Campo de busca: "/" foca (sem nenhum campo em uso), Esc limpa e sai, e um x limpa pelo mouse.
 pub fn search_field(ui: &mut egui::Ui, query: &mut String, hint: &str, width: f32) -> Response {
     let margin = egui::Margin { left: S2 as i8, right: if query.is_empty() { S2 as i8 } else { 26 }, top: 6, bottom: 6 };
-    let te = egui::TextEdit::singleline(query).hint_text(theme::ic_ui(ui, theme::icon::SEARCH, &format!("{hint}   /"), None)).desired_width(width).margin(margin);
+    // No celular não há tecla "/" para ensinar.
+    let hint = if theme::compact(ui.ctx()) { hint.to_owned() } else { format!("{hint}   /") };
+    let te = egui::TextEdit::singleline(query).hint_text(theme::ic_ui(ui, theme::icon::SEARCH, &hint, None)).desired_width(width).margin(margin);
     let resp = ui.add(te);
     if !query.is_empty() {
         let c = pos2(resp.rect.right() - 13.0, resp.rect.center().y);
@@ -337,6 +339,13 @@ pub fn list_tools(ui: &mut egui::Ui, grid: &mut u8, sort: impl FnOnce(&mut egui:
     ui.add_space(S2);
     sort(ui);
     ui.add_space(S1);
+    if theme::compact(ui.ctx()) {
+        // A busca toma o que sobra; "Limpar filtros" vira só o ícone, para caber.
+        let clear = filtered && icon_btn(ui, theme::icon::X, "Limpar filtros", None, true).clicked();
+        let w = ui.available_width();
+        search_field(ui, query, hint, w);
+        return clear;
+    }
     let w = search_w(ui, 260.0);
     search_field(ui, query, hint, w);
     filtered && link(ui, &with_icon(theme::icon::X, "Limpar filtros")).clicked()

@@ -14,6 +14,7 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 - **Escurecer quem eu não tenho, com botão:** desligue em Resonators ou na Coleção do Convene para ver todos acesos. Vale também na Oficina e na Rotação ao vivo, e o app lembra.
 
 ### Mudado
+- **Filtros num botão, no celular:** em Resonators, Armas, Echoes e Inimigos a lista começa no alto da tela. O botão diz quantos filtros estão ligados.
 - **Configurações em quatro seções:** aparência, dados do jogo, conta e pasta, atualizações. Exportar e importar a conta e trocar a pasta saíram de Fontes de dados e vieram para cá.
 - **App esquecido aberto não gasta mais:** depois de um minuto sem ninguém mexer, as cenas animadas freiam e param, e voltam de onde estavam no primeiro toque. Parado, o uso do processador cai a zero. No Céu, que se apresenta sozinho, isso leva dez minutos.
 - **Inimigos, a ficha abre por cima:** a grade não muda mais de lugar debaixo do clique, e os elementos têm as mesmas cores dos Echoes.

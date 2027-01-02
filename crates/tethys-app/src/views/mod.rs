@@ -477,9 +477,23 @@ pub fn grid_scale(g: u8) -> f32 {
     GRID_SCALES[(g as usize).min(2)]
 }
 
-/// Botão segmentado de densidade da grade (mesmo em todas as listas).
+/// Botão segmentado de densidade da grade (mesmo em todas as listas). No celular é um botão só, que
+/// passa para a próxima.
 pub fn grid_toggle(ui: &mut egui::Ui, g: &mut u8) {
     const SEG: Vec2 = Vec2::new(30.0, 28.0);
+    if theme::compact(ui.ctx()) {
+        let (r, resp) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
+        let name = GRID_NAMES[(*g).min(2) as usize];
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Tamanho dos cards: {name}")));
+        let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
+        ui.painter().rect(r, R_CONTROL, with_alpha(STAR, 0.03 + 0.06 * hov), Stroke::new(1.0, mix(LINE, LINE_STRONG, hov)), egui::StrokeKind::Inside);
+        grid_glyph(ui.painter(), r.center(), *g, mix(MUTED, STAR, hov));
+        crate::motion::focus_ring(ui, &resp, r, R_CONTROL);
+        if action_tip(resp, name, None).clicked() {
+            *g = (*g + 1) % 3;
+        }
+        return;
+    }
     let (rect, _) = ui.allocate_exact_size(Vec2::new(SEG.x * 3.0, SEG.y), Sense::hover());
     let p = ui.painter();
     p.rect(rect, R_CONTROL, CONTROL, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
@@ -494,24 +508,26 @@ pub fn grid_toggle(ui: &mut egui::Ui, g: &mut u8) {
         } else if hov > 0.0 {
             p.rect_filled(r.shrink(2.0), R_CONTROL, with_alpha(ACTIVE, hov));
         }
-        // Glifo: 4×4, 3×3 ou 2×2 quadrados num quadro de 12px.
-        let n = 4 - k as usize;
-        let box_ = 12.0;
-        let gap = 1.5;
-        let cell = (box_ - gap * (n as f32 - 1.0)) / n as f32;
-        let o = r.center() - Vec2::splat(box_ / 2.0);
-        let c = if sel { STAR } else { mix(MUTED, TEXT, hov) };
-        for i in 0..n {
-            for j in 0..n {
-                let m = o + Vec2::new(i as f32 * (cell + gap), j as f32 * (cell + gap));
-                p.rect_filled(Rect::from_min_size(m, Vec2::splat(cell)), 1.0, c);
-            }
-        }
+        grid_glyph(p, r.center(), k, if sel { STAR } else { mix(MUTED, TEXT, hov) });
         if resp.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
         if resp.clicked() {
             *g = k;
+        }
+    }
+}
+
+/// O desenho de cada densidade: 4×4, 3×3 ou 2×2 quadrados num quadro de 12 pontos.
+fn grid_glyph(p: &egui::Painter, at: egui::Pos2, k: u8, color: Color32) {
+    let n = 4 - k.min(2) as usize;
+    let (side, gap) = (12.0, 1.5);
+    let cell = (side - gap * (n as f32 - 1.0)) / n as f32;
+    let o = at - Vec2::splat(side / 2.0);
+    for i in 0..n {
+        for j in 0..n {
+            let m = o + Vec2::new(i as f32 * (cell + gap), j as f32 * (cell + gap));
+            p.rect_filled(Rect::from_min_size(m, Vec2::splat(cell)), 1.0, color);
         }
     }
 }
@@ -523,12 +539,18 @@ struct HeaderMem {
     collapsed: bool,
     filters_h: f32,
     to_top: bool,
+    /// Celular: os filtros ficam atrás do botão, e ele os abriu.
+    open: bool,
+    /// Onde a lista estava ao abrir (ou o ponto mais alto desde então).
+    open_off: f32,
 }
 
 pub struct ListHeader {
     id: egui::Id,
     /// 0 = aberto, 1 = recolhido (já com easing).
     pub t: f32,
+    /// O mesmo, para os filtros: no celular eles não seguem a rolagem, e sim o botão.
+    shut: f32,
     mem: HeaderMem,
     /// Celular: margens menores e os controles numa linha própria embaixo do título.
     compact: bool,
@@ -542,13 +564,23 @@ impl ListHeader {
         // rolável com o cabeçalho menor (senão a rolagem "pula" e o cabeçalho pisca).
         if !mem.collapsed && mem.off > 56.0 && mem.room > mem.filters_h + 90.0 {
             mem.collapsed = true;
+            // Quem rola a lista já escolheu.
+            mem.open = false;
         }
         if mem.collapsed && mem.off < 6.0 {
             mem.collapsed = false;
         }
+        // Reaberto no meio da lista, descer também fecha. Subir não conta: escolher um filtro encurta
+        // a lista e a puxa para cima, e quem está escolhendo perderia o painel.
+        mem.open_off = mem.open_off.min(mem.off);
+        if mem.collapsed && mem.off > mem.open_off + 80.0 {
+            mem.open = false;
+        }
         let dur = if theme::reduced(ctx) { 0.0 } else { 0.24 };
         let t = ease_in_out_cubic(ctx.animate_bool_with_time(id.with("t"), mem.collapsed, dur));
-        Self { id, t, mem, compact: theme::compact(ctx) }
+        let compact = theme::compact(ctx);
+        let shut = if compact { 1.0 - ease_in_out_cubic(ctx.animate_bool_with_time(id.with("open"), mem.open, dur)) } else { t };
+        Self { id, t, shut, mem, compact }
     }
 
     /// Moldura do painel do cabeçalho: as margens encolhem junto.
@@ -573,7 +605,22 @@ impl ListHeader {
             let size = FS_PAGE + (19.0 - FS_PAGE) * t;
             ui.label(theme::title(title, size));
             ui.label(RichText::new(count).color(FAINT).monospace());
-            if t > 0.02 {
+            if self.compact {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    // Com título comprido fica só o ícone e o número.
+                    let word = if ui.available_width() > 104.0 { "Filtros" } else { "" };
+                    let label = match (active, word) {
+                        (0, w) => w.to_owned(),
+                        (n, "") => n.to_string(),
+                        (n, w) => format!("{w} · {n}"),
+                    };
+                    let b = pill_small(ui, &with_icon(theme::icon::LIST_FILTER, &label), Btn::Ghost, true);
+                    if action_tip(b, if self.mem.open { "Fechar os filtros" } else { "Abrir os filtros" }, None).clicked() {
+                        self.mem.open = !self.mem.open;
+                        self.mem.open_off = self.mem.off;
+                    }
+                });
+            } else if t > 0.02 {
                 ui.add_space(S2);
                 let label = if active > 0 { format!("Filtros · {active}") } else { "Filtros".to_owned() };
                 let r = ui.scope(|ui| {
@@ -597,7 +644,7 @@ impl ListHeader {
 
     /// Filtros: somem deslizando para baixo da barra conforme o cabeçalho recolhe.
     pub fn filters(&mut self, ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
-        let t = self.t;
+        let t = self.shut;
         let w = ui.available_width();
         let top = ui.cursor().min;
         let gap = S3 * (1.0 - t);
@@ -608,6 +655,10 @@ impl ListHeader {
         let cr = ui.clip_rect();
         child.set_clip_rect(Rect::from_min_max(egui::pos2(cr.left(), top.y), egui::pos2(cr.right(), (top.y + clip_h).min(cr.bottom()))));
         child.set_opacity(1.0 - t);
+        if t >= 1.0 {
+            // Fechados, não recebem clique nem foco do teclado.
+            child.disable();
+        }
         add(&mut child);
         let h = child.min_rect().height();
         self.mem.filters_h = h;
@@ -944,6 +995,16 @@ pub fn balanced(n: usize, max: usize) -> Vec<usize> {
 
 /// Linha de filtros com rótulo fixo à esquerda ("Elemento", "Arma"…), chips à direita.
 pub fn filter_row(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) {
+    if theme::compact(ui.ctx()) {
+        // O rótulo em cima: ao lado ele tirava um quarto da largura dos botões.
+        ui.label(RichText::new(label).size(FS_LABEL).color(MUTED));
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+            add(ui);
+        });
+        ui.add_space(S1);
+        return;
+    }
     ui.horizontal_top(|ui| {
         let (r, _) = ui.allocate_exact_size(egui::vec2(76.0, 30.0), Sense::hover());
         ui.painter().text(egui::pos2(r.left(), r.center().y), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(FS_CONTROL), MUTED);
