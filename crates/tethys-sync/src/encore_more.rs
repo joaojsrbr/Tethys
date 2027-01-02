@@ -124,6 +124,8 @@ impl Encore {
                 rarity: it["QualityId"].as_u64().unwrap_or(0) as u8,
                 icon: icon.map(|a| a.path),
                 exp: None,
+                tag: None,
+                sources: vec![],
             });
         }
         Ok(())

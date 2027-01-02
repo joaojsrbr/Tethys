@@ -424,6 +424,7 @@ pub fn collect(
     let mut extras: Vec<source::ResonatorExtra> = vec![];
     let mut aliases: Vec<(u32, u32)> = vec![];
     let mut item_exp = vec![];
+    let mut item_origin = vec![];
     let mut measured = vec![];
     for (i, src) in sources.iter().enumerate() {
         let src_info = src.info(langs);
@@ -449,6 +450,7 @@ pub fn collect(
         extras.extend(batch.resonator_extras);
         aliases.extend(batch.id_aliases);
         item_exp.extend(batch.item_exp);
+        item_origin.extend(batch.item_origin);
         measured.extend(batch.measured);
         lib.elements.extend(batch.elements);
         lib.weapon_types.extend(batch.weapon_types);
@@ -521,6 +523,14 @@ pub fn collect(
     for (id, exp) in item_exp {
         if let Some(it) = lib.items.iter_mut().find(|it| it.id == id) {
             it.exp.get_or_insert(exp);
+        }
+    }
+    for o in item_origin {
+        if let Some(it) = lib.items.iter_mut().find(|it| it.id == o.id) {
+            it.tag = it.tag.or(o.tag);
+            if it.sources.is_empty() {
+                it.sources = o.sources;
+            }
         }
     }
     // A planilha escreve nomes: só com todo mundo na lista dá para saber quem é quem.

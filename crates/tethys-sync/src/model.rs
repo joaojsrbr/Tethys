@@ -522,6 +522,21 @@ pub struct Item {
     /// EXP que o item dá, quando é material de EXP (texto da fonte: "Provides 20,000 … EXP").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exp: Option<ItemExp>,
+    /// Tipo do material no jogo (7 = ascensão, de chefe; 8 = habilidade, de chefe semanal; 13 =
+    /// de inimigos; 42 = do Desafio de Forja; 45 = de coleta; 11 e 12 = EXP; 2 = crédito).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag: Option<u32>,
+    /// Onde o jogo diz que ele se consegue, com o nome em inglês (a fonte não tem português).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<String>,
+}
+
+/// Tipo e origem de um material, por id, vindos da fonte complementar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ItemOrigin {
+    pub id: u32,
+    pub tag: Option<u32>,
+    pub sources: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]

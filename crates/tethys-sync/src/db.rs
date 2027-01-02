@@ -370,7 +370,7 @@ mod tests {
     fn snapshot_roundtrip_dedup() {
         let dir = tmp_dir("roundtrip");
         let mut conn = open(&dir).unwrap();
-        let item = |id| Item { id, name: [("pt".into(), format!("Item {id}"))].into(), rarity: 1, icon: Some("assets/a.png".into()), exp: None };
+        let item = |id| Item { id, name: [("pt".into(), format!("Item {id}"))].into(), rarity: 1, icon: Some("assets/a.png".into()), exp: None, tag: None, sources: vec![] };
         let mut lib = Library {
             schema: LIBRARY_SCHEMA,
             meta: LibraryMeta { synced_at_unix: 1, langs: vec!["pt".into()], sources: vec![] },

@@ -14,6 +14,8 @@ pub mod runs;
 pub mod target;
 pub mod echoes;
 pub mod farm;
+pub mod places;
+pub mod plan;
 pub mod guides;
 pub mod weapons;
 pub mod resonator;
@@ -929,7 +931,10 @@ pub fn item_tile(ui: &mut egui::Ui, store: &Store, it: &tethys_sync::model::Item
     let br = Rect::from_min_size(ir.right_bottom() - g.size() - egui::vec2(5.0, 3.0), g.size() + egui::vec2(4.0, 2.0));
     p.rect_filled(br, 3.0, with_alpha(SHELL, 0.75));
     p.galley(br.min + egui::vec2(2.0, 1.0), g, STAR);
-    action_tip(resp, &format!("{} × {}", item_name(store, it.id), fmt_thousands(it.count as u64)), None)
+    resp.on_hover_ui(|ui| {
+        tip_title(ui, &format!("{} × {}", item_name(store, it.id), fmt_thousands(it.count as u64)), None);
+        plan::where_tip(ui, store, it.id);
+    })
 }
 
 /// Nome de um material. O crédito tem reserva: algumas bibliotecas não trazem o item 2, e o nome
