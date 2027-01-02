@@ -7,6 +7,8 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Adicionado
+- **Histórico, a luta com o vídeo:** quem gravou a tela vê o vídeo e os comandos juntos, com som. Se foi o OBS que gravou, o app acha o vídeo e acerta o tempo sozinho. Senão, escolha o arquivo ou solte ele na tela. Pausar, pular e mudar a velocidade valem para os dois.
+- **Histórico, a receita:** cada volta escrita como uma lista, uma linha por entrada em campo, com os comandos na ordem, quantos golpes e quanto segurou. Clique num comando para ver o momento. Toma o lugar de "Voltas".
 - **Rotação ao vivo no OBS:** para live e para gravação. Em Rotação ao vivo › No OBS, ligue e arraste o arquivo para dentro do OBS: o overlay entra com fundo transparente, no mesmo lugar do jogo. Continua no OBS mesmo escondido no jogo, e um exemplo ajuda a acertar o lugar.
 - **Rotação ao vivo, segurar conta:** segurar o ataque, a habilidade ou a liberação aparece com esse nome, e a barra cresce enquanto o dedo está no botão.
 - **Rotação alvo, passo segurado:** escolha por quantos segundos segurar. No jogo, o passo enche enquanto você segura e só fecha no tempo certo. Ao montar, o app mostra o que o texto do jogo diz sobre segurar aquele botão com aquela pessoa.
@@ -18,6 +20,7 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ### Corrigido
 - **Ataque que ficava para trás** no trilho e na lista enquanto você ainda apertava o botão.
+- **Histórico, lista de lutas:** com a luta ao lado, só a primeira aparecia, e as outras ficavam escondidas na rolagem.
 - **Oficina, Echo fora do círculo:** o busto de uns 45 Echoes terminava numa linha reta dentro do círculo. Agora é o círculo que corta, e a ponta das armas não passa mais do aro.
 - **Galáxia, rostos em pé:** cada rosto girava conforme o lugar da estrela, e muitos apareciam deitados ou de ponta-cabeça.
 

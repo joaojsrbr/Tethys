@@ -38,6 +38,12 @@ rfd = "0.15"
 # O desenho do overlay de botões, para a prévia da aba (o executável dele é à parte).
 tethys-input = { path = "../tethys-input" }
 
+# O vídeo no Histórico da Rotação ao vivo (`src/film.rs`): o tocador do próprio Windows. As duas já
+# vêm com o eframe, nesta versão.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi_Common", "Win32_Media_MediaFoundation", "Win32_System_Com"] }
+windows-core = "0.62"
+
 # Versão web (WebAssembly): página, Web Worker do sync e armazenamento do navegador.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"

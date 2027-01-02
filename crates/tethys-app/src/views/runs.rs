@@ -5,6 +5,8 @@
 //!   barra que mostra quem estava em campo e onde caiu cada golpe.
 //! - Importar é soltar o arquivo em qualquer lugar da tela ou clicar; exportar uma e fazer backup
 //!   de todas geram o mesmo tipo de arquivo.
+//! - Ela também toca junto com o vídeo já gravado ([`reel`]).
+//! - A receita ([`recipe`]) escreve a luta como sequência: cada volta, cada entrada em campo.
 //! - Uma luta pode ser cortada, anotada e comparada com outra; ela, uma volta ou um trecho dela vira
 //!   rotação alvo ([`super::target`]).
 //! - A pasta é relida de segundo em segundo: a luta que o overlay acabou de guardar aparece
@@ -21,9 +23,13 @@ use std::time::{Duration, Instant};
 use tethys_input::input;
 use tethys_input::rec::{clock, Player};
 use tethys_input::team::{self, Team};
+use tethys_sync::film::{self, Films, Take};
 use tethys_sync::overlay::{self, Cmd, Config, Skill};
 use tethys_sync::run::{self, Run, Stats, EXT};
 use tethys_sync::target::{Guide, Tally, Target};
+
+mod recipe;
+mod reel;
 
 /// De quanto em quanto tempo (s) a pasta é relida.
 const POLL: f64 = 1.0;
@@ -35,6 +41,8 @@ const LIST_W: f32 = 320.0;
 const ROW_H: f32 = 62.0;
 const STAGE_H: f32 = 380.0;
 const SPEEDS: [f64; 3] = [0.5, 1.0, 2.0];
+/// O mouse está na linha do tempo (guardado de um quadro para o outro).
+const OVER: &str = "lutas_mouse";
 /// O menor trecho que sobra de um corte (ms).
 const MIN_CUT: f64 = 1_000.0;
 /// Cor de quem não se sabe quem é.
@@ -46,6 +54,7 @@ struct Item {
     stamp: Stamp,
     run: Run,
     stats: Stats,
+    recipe: Vec<run::Entry>,
     title: String,
 }
 
@@ -64,6 +73,12 @@ struct Open {
     note: Option<(u32, String)>,
     /// Todas as voltas à vista, e não só as primeiras.
     all_laps: bool,
+    /// As voltas abertas na receita (`None`: ainda não escolheu, abre a mais rápida).
+    laps: Option<HashSet<usize>>,
+    /// O vídeo que toca junto.
+    reel: Option<reel::Reel>,
+    /// O vídeo que o OBS gravou durante a luta, e de qual leitura dos logs isso é.
+    found: (u64, Option<film::Film>),
     /// Como a luta foi contra o alvo (refeito quando ele muda).
     judged: Option<(Target, Tally)>,
 }
@@ -92,18 +107,25 @@ pub struct RunsState {
     undo: Option<(Run, Option<String>)>,
     /// Com qual luta a aberta está sendo comparada.
     versus: Option<String>,
+    films: Option<Films>,
+    /// As gravações que o OBS conta, e quantas vezes os logs já foram lidos.
+    takes: Arc<Mutex<(u64, Vec<Take>)>>,
+    /// Um vídeo solto na janela, para a luta aberta.
+    dropped: Option<PathBuf>,
     /// O Windows já abre os `.tethysrun` neste TETHYS (`None`: ainda não olhou).
     assoc: Option<bool>,
 }
 
 impl Default for RunsState {
     fn default() -> Self {
-        RunsState { items: Vec::new(), broken: HashSet::new(), polled: -POLL, loading: false, sel: None, open: None, speed: 1, teams: HashMap::new(), ready: Arc::default(), said: None, undo: None, versus: None, assoc: None }
+        RunsState { items: Vec::new(), broken: HashSet::new(), polled: -POLL, loading: false, sel: None, open: None, speed: 1, teams: HashMap::new(), ready: Arc::default(), said: None, undo: None, versus: None, films: None, takes: Arc::default(), dropped: None, assoc: None }
     }
 }
 
 enum Act {
     Import,
+    /// Escolher um vídeo para a luta aberta.
+    Video,
     Backup,
     Export(String),
     Delete(String),
@@ -200,7 +222,7 @@ impl RunsState {
             } else if t0.elapsed() > LOAD_BUDGET {
                 self.loading = true;
             } else if let Some(run) = run::load(&stamp.0) {
-                self.items.push(Item { stats: run.stats(), title: title_of(&run), run, stamp });
+                self.items.push(Item { stats: run.stats(), recipe: run.recipe(), title: title_of(&run), run, stamp });
             } else {
                 self.broken.insert(stamp);
             }
@@ -208,7 +230,16 @@ impl RunsState {
         self.items.sort_by(|a, b| b.run.at.cmp(&a.run.at).then(a.run.id.cmp(&b.run.id)));
         if self.loading {
             ctx.request_repaint();
+            return;
         }
+        // Luta nova: o OBS pode ter gravado ela.
+        let (takes, ctx) = (self.takes.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let list = reel::obs();
+            let mut t = takes.lock().unwrap();
+            *t = (t.0 + 1, list);
+            ctx.request_repaint();
+        });
     }
 
     /// Os ícones do time de uma luta: montados numa thread, na pasta temporária do sistema.
@@ -281,6 +312,10 @@ impl RunsState {
                 if let Some(p) = dialog("Importar lutas").pick_files() {
                     self.import(dir, &p);
                 }
+            }
+            Act::Video => {
+                let pick = rfd::FileDialog::new().set_title("O vídeo desta luta").add_filter("Vídeo", &film::EXTS).pick_file();
+                self.dropped = pick.or(self.dropped.take());
             }
             Act::Backup => {
                 let ms = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
@@ -390,13 +425,17 @@ impl RunsState {
 pub fn drops(ui: &egui::Ui, st: &mut RunsState, dir: &Path) -> bool {
     let ctx = ui.ctx();
     if ctx.input(|i| !i.raw.hovered_files.is_empty()) {
-        drop_veil(ui, "Solte para importar", &format!("Arquivos .{EXT}, um ou vários"));
+        drop_veil(ui, "Solte para importar", &format!("Arquivos .{EXT}, ou o vídeo da luta aberta"));
     }
     let paths: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
     if paths.is_empty() {
         return false;
     }
-    st.import(dir, &paths);
+    let (videos, runs): (Vec<PathBuf>, Vec<PathBuf>) = paths.into_iter().partition(|p| reel::is_video(p));
+    st.dropped = videos.into_iter().next().or(st.dropped.take());
+    if !runs.is_empty() {
+        st.import(dir, &runs);
+    }
     true
 }
 
@@ -492,7 +531,7 @@ fn list(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut RunsState, lib: &Library, h: f
     }
     let left = (h - (ui.cursor().top() - top)).max(3.0 * ROW_H);
     let mut pick = None;
-    egui::ScrollArea::vertical().id_salt("lutas_lista").max_height(left).auto_shrink([false, true]).show_rows(ui, ROW_H, st.items.len(), |ui, rows| {
+    egui::ScrollArea::vertical().id_salt("lutas_lista").max_height(left).min_scrolled_height(left).auto_shrink([false, true]).show_rows(ui, ROW_H, st.items.len(), |ui, rows| {
         for it in &st.items[rows] {
             let on = st.sel.as_deref() == Some(&it.run.id);
             let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click());
@@ -541,7 +580,11 @@ fn detail(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut RunsState, lib: &Library, c:
     let still = theme::reduced(&ctx);
     if st.open.as_ref().is_none_or(|o| o.id != it.run.id) {
         // A que o clique escolheu já sai tocando; com "Reduzir movimento", espera o play.
-        st.open = Some(Open { id: it.run.id.clone(), player: Player::new(it.run.clone()), t: 0.0, playing: !still, dev_k: 0.0, name: it.run.name.clone(), cut: None, note: None, all_laps: false, judged: None });
+        let films = st.films.get_or_insert_with(|| Films::load(dir));
+        let reel = reel::of(&ctx, films, &it.run);
+        // Com vídeo há som: espera o play.
+        let still = still || reel.is_some();
+        st.open = Some(Open { id: it.run.id.clone(), player: Player::new(it.run.clone()), t: 0.0, playing: !still, dev_k: 0.0, name: it.run.name.clone(), cut: None, note: None, all_laps: false, laps: None, reel, found: (0, None), judged: None });
     }
     let Some(o) = &mut st.open else { return };
     let len = it.run.ms as f64;
@@ -581,10 +624,18 @@ fn detail(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut RunsState, lib: &Library, c:
         }
     }
     // Com o mouse na linha do tempo ela para, para dar para ler os tempos.
-    let over_id = egui::Id::unique("lutas_mouse");
-    let over = ctx.data(|d| d.get_temp::<bool>(over_id)).unwrap_or(false);
-    if o.playing && !over {
-        o.t += ui.input(|i| i.stable_dt).min(0.1) as f64 * 1_000.0 * SPEEDS[st.speed];
+    let over = ctx.data(|d| d.get_temp::<bool>(egui::Id::unique(OVER))).unwrap_or(false);
+    let dt = ui.input(|i| i.stable_dt).min(0.1) as f64 * 1_000.0;
+    let with_film = {
+        let takes = st.takes.lock().unwrap();
+        if o.found.0 != takes.0 {
+            o.found = (takes.0, film::covering(&takes.1, &it.run));
+        }
+        reel::tick(&ctx, o, &it.run, SPEEDS[st.speed], dt, &takes.1)
+    };
+    let mut keep = with_film == Some(true);
+    if o.playing && !over && with_film.is_none() {
+        o.t += dt * SPEEDS[st.speed];
         if o.t >= len {
             (o.t, o.playing) = (len, false);
         }
@@ -592,25 +643,9 @@ fn detail(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut RunsState, lib: &Library, c:
     }
     let clock_t = o.player.seek(o.t as i64, c);
 
-    let (rect, stage) = ui.allocate_exact_size(vec2(ui.available_width(), STAGE_H), Sense::click());
-    let p = ui.painter().clone();
-    p.rect_filled(rect, R_PANEL, PANEL);
-    for n in 0..3u8 {
-        let k = ctx.animate_bool_with_time(egui::Id::unique(("lutas_cena", n)), o.player.live.active == Some(n), 0.4);
-        let art = cx.store.detail(it.run.team[n as usize]).and_then(|d| d.art.banner.clone().or(d.art.card.clone()));
-        if let Some(a) = art.filter(|_| k > 0.01) {
-            crate::assets::paint(&p, &cx.store.asset_uri(&a), rect, crate::assets::Fit::Cover, vec2(0.5, 0.25), R_PANEL as f32, with_alpha(Color32::WHITE, 0.45 * k));
-        }
-    }
-    let cfg = o.player.config(c);
     let none = Team::default();
     let team = st.teams.get(&ids).and_then(Option::as_ref).unwrap_or(&none);
-    let now_over = paint_overlay(ui, rect, &o.player.live, team, &cfg, &mut o.dev_k, clock_t, 1.0);
-    if now_over != over {
-        ctx.data_mut(|d| d.insert_temp(over_id, now_over));
-        ctx.request_repaint();
-    }
-    p.rect_stroke(rect, R_PANEL, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
+    let stage = if o.reel.as_ref().is_some_and(reel::Reel::plays) { reel::stage(ui, o, &it.run, team, c, clock_t) } else { scene(ui, cx, o, it, team, c, clock_t, over) };
     if stage.clicked() {
         toggle(o, len);
     }
@@ -654,11 +689,45 @@ fn detail(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut RunsState, lib: &Library, c:
         if action_tip(pill(ui, "Usar como alvo", Btn::Ghost, true), "O overlay mostra esta sequência passo a passo no jogo", None).clicked() {
             *want = Some(Target { name: it.title.clone(), ..Target::from_run(&it.run, 0, u32::MAX) });
         }
+        if o.reel.is_none() {
+            let (text, tip) = match &o.found.1 {
+                Some(f) => ("Juntar o vídeo do OBS", format!("O OBS gravou esta luta em {}", f.path.file_name().unwrap_or_default().to_string_lossy())),
+                None => ("Juntar um vídeo", "Toca a luta junto com um vídeo deste PC".to_owned()),
+            };
+            if action_tip(pill(ui, &with_icon(theme::icon::CLAPPERBOARD, text), Btn::Ghost, true), &tip, None).clicked() {
+                match o.found.1.clone() {
+                    Some(f) => {
+                        o.reel = Some(reel::Reel::saved(&ctx, f, Some(film::Origin::Obs)));
+                        (o.playing, keep) = (true, true);
+                    }
+                    None => *act = Some(Act::Video),
+                }
+            }
+        }
         let g = ui.painter().layout_no_wrap("Espaço toca e para, as setas andam 1 s".to_owned(), FontId::proportional(FS_LABEL), FAINT);
-        if ui.available_width() > g.size().x + S3 {
+        if ui.max_rect().width() >= 700.0 && ui.available_width() > g.size().x + S3 {
             ui.label(RichText::new("Espaço toca e para, as setas andam 1 s").color(FAINT).size(FS_LABEL));
         }
     });
+    if o.reel.is_some() {
+        ui.add_space(S2);
+        match reel::row(ui, it, o) {
+            Some(reel::Ask::Pick) => *act = Some(Act::Video),
+            Some(reel::Ask::Save) => keep = true,
+            Some(reel::Ask::Remove) => (o.reel, keep) = (None, true),
+            None => {}
+        }
+    }
+    if let Some(p) = st.dropped.take() {
+        o.reel = Some(reel::Reel::picked(&ctx, p, &it.run, o.reel.as_ref()));
+        (o.playing, keep) = (true, true);
+    }
+    if let Some(films) = st.films.as_mut().filter(|_| keep) {
+        films.set(&it.run.id, o.reel.as_ref().map(|r| r.link().clone()));
+        if let Err(e) = films.save(dir) {
+            st.said = Some(Said { text: format!("O vídeo desta luta não foi guardado: {e:#}."), bad: true });
+        }
+    }
     ui.add_space(S2);
     if let Some(t) = scrub(ui, cx, lib, it, o.t, &mut o.cut) {
         o.t = t;
@@ -682,10 +751,8 @@ fn detail(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut RunsState, lib: &Library, c:
     if let Some(t) = numbers(ui, cx, lib, it, judged) {
         (o.t, o.playing) = (t, true);
     }
-    if !it.stats.laps.is_empty() {
-        ui.add_space(S3);
-        laps(ui, it, o, want);
-    }
+    ui.add_space(S3);
+    recipe::panel(ui, cx, lib, it, o, want);
     let other = st.versus.as_ref().and_then(|v| st.items.iter().find(|x| x.run.id == *v && x.run.id != it.run.id));
     if let Some(b) = other {
         ui.add_space(S3);
@@ -693,6 +760,30 @@ fn detail(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut RunsState, lib: &Library, c:
             st.versus = None;
         }
     }
+}
+
+/// Sem vídeo: a arte de quem está em campo, com o overlay por cima. Devolve o clique.
+#[allow(clippy::too_many_arguments)]
+fn scene(ui: &mut egui::Ui, cx: &mut Ctx, o: &mut Open, it: &Item, team: &Team, c: &Config, clock_t: i64, over: bool) -> Response {
+    let ctx = ui.ctx().clone();
+    let (rect, stage) = ui.allocate_exact_size(vec2(ui.available_width(), STAGE_H), Sense::click());
+    let p = ui.painter().clone();
+    p.rect_filled(rect, R_PANEL, PANEL);
+    for n in 0..3u8 {
+        let k = ctx.animate_bool_with_time(egui::Id::unique(("lutas_cena", n)), o.player.live.active == Some(n), 0.4);
+        let art = cx.store.detail(it.run.team[n as usize]).and_then(|d| d.art.banner.clone().or(d.art.card.clone()));
+        if let Some(a) = art.filter(|_| k > 0.01) {
+            crate::assets::paint(&p, &cx.store.asset_uri(&a), rect, crate::assets::Fit::Cover, vec2(0.5, 0.25), R_PANEL as f32, with_alpha(Color32::WHITE, 0.45 * k));
+        }
+    }
+    let cfg = o.player.config(c);
+    let now = paint_overlay(ui, rect, &o.player.live, team, &cfg, &mut o.dev_k, clock_t, 1.0);
+    if now != over {
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique(OVER), now));
+        ctx.request_repaint();
+    }
+    p.rect_stroke(rect, R_PANEL, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
+    stage
 }
 
 /// Embaixo da barra, enquanto a pessoa escolhe o trecho: onde ele começa e acaba e o que fazer.
@@ -779,66 +870,6 @@ fn notes(ui: &mut egui::Ui, it: &Item, o: &mut Open, act: &mut Option<Act>) {
             o.t = *t as f64;
         }
     }
-}
-
-/// Cada volta da rotação: quanto durou, contra a mais rápida. Clicar vai para o começo dela.
-fn laps(ui: &mut egui::Ui, it: &Item, o: &mut Open, want: &mut Option<Target>) {
-    const FEW: usize = 8;
-    let all = &it.stats.laps;
-    let len = |l: &run::Lap| l.to - l.from;
-    let whole: Vec<u32> = all.iter().filter(|l| l.whole).map(len).collect();
-    let (best, worst) = (whole.iter().min().copied().unwrap_or(0), whole.iter().max().copied().unwrap_or(0));
-    let top = all.iter().map(len).max().unwrap_or(1).max(1);
-    theme::panel_frame().show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.spacing_mut().item_spacing.y = S1;
-        ui.label(theme::title("Voltas", FS_CONTROL));
-        ui.label(RichText::new("Uma volta fecha quando quem abriu a luta retorna depois de todos jogarem.").color(MUTED).size(FS_LABEL));
-        ui.add_space(S2);
-        let shown = if o.all_laps { all.len() } else { FEW.min(all.len()) };
-        for (i, l) in all[..shown].iter().enumerate() {
-            ui.allocate_ui_with_layout(vec2(ui.available_width(), 38.0), Layout::right_to_left(Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = S3;
-                if action_tip(pill(ui, "Usar como alvo", Btn::Ghost, l.whole), if l.whole { "O overlay mostra esta volta, repetindo" } else { "A luta acabou antes de esta volta fechar" }, None).clicked() {
-                    *want = Some(Target { name: format!("{}, volta {}", it.title, i + 1), repeat: true, ..Target::from_run(&it.run, l.from, l.to) });
-                }
-                let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::click());
-                let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
-                let now = o.t >= l.from as f64 && o.t < l.to as f64;
-                let p = ui.painter();
-                p.rect_filled(r, R_CONTROL, with_alpha(STAR, 0.05 * hov + if now { 0.04 } else { 0.0 }));
-                let y = r.center().y;
-                p.text(pos2(r.left() + S2, y), Align2::LEFT_CENTER, format!("Volta {}", i + 1), FontId::proportional(FS_CONTROL), if now { STAR } else { TEXT });
-                p.text(pos2(r.left() + 128.0, y), Align2::RIGHT_CENTER, secs(len(l)), FontId::new(FS_CONTROL, theme::strong()), STAR);
-                let note = match len(l) {
-                    _ if !l.whole => "incompleta".to_owned(),
-                    d if whole.len() > 1 && d == best => "a mais rápida".into(),
-                    d if whole.len() > 2 && d == worst => format!("{}, a mais lenta", diff(d, best)),
-                    _ if whole.len() < 2 => String::new(),
-                    d => diff(d, best),
-                };
-                let g = p.layout_no_wrap(note, FontId::proportional(FS_LABEL), MUTED);
-                let bar = Rect::from_min_max(pos2(r.left() + 128.0 + S4, y - 3.0), pos2(r.right() - 150.0, y + 3.0));
-                if bar.width() > 40.0 {
-                    p.rect_filled(bar, 3.0, with_alpha(STAR, 0.06));
-                    let k = len(l) as f32 / top as f32;
-                    let color = with_alpha(STAR, if !l.whole { 0.2 } else if len(l) == best { 0.85 } else { 0.45 });
-                    p.rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * k, bar.height())), 3.0, color);
-                }
-                p.galley(pos2(r.right() - S2 - g.size().x, y - g.size().y / 2.0), g, MUTED);
-                crate::motion::focus_ring(ui, &resp, r, R_CONTROL);
-                if resp.hovered() {
-                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                }
-                if action_tip(resp, "Ver esta volta", None).clicked() {
-                    (o.t, o.playing) = (l.from as f64, true);
-                }
-            });
-        }
-        if all.len() > FEW && pill(ui, &if o.all_laps { "Mostrar menos".to_owned() } else { format!("Mostrar as {} voltas", all.len()) }, Btn::Ghost, true).clicked() {
-            o.all_laps = !o.all_laps;
-        }
-    });
 }
 
 /// Duas lutas lado a lado, começando juntas e na mesma escala: `a` é a aberta (clara), `b` a outra
