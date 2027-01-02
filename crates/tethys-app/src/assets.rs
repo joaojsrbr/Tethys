@@ -240,7 +240,7 @@ fn skeleton(painter: &Painter, uri: &str, rect: Rect, want: Vec2, fit: Fit, radi
     let a = if crate::theme::reduced(ctx) { 0.045 } else { 0.03 + 0.03 * (0.5 + 0.5 * (t * std::f64::consts::TAU / 1.6).sin() as f32) };
     let cr = CornerRadius::same(radius.min(rect.width().min(rect.height()) / 2.0).clamp(0.0, 255.0).round() as u8);
     painter.rect_filled(rect, cr, Color32::from_white_alpha((a * 255.0) as u8));
-    crate::motion::ambient(ctx, 50);
+    crate::motion::steady(ctx, 50);
 }
 
 // ---------------------------------------------------------------------------

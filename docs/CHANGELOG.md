@@ -12,6 +12,7 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ### Mudado
 - **Configurações em quatro seções:** aparência, dados do jogo, conta e pasta, atualizações. Exportar e importar a conta e trocar a pasta saíram de Fontes de dados e vieram para cá.
+- **App esquecido aberto não gasta mais:** depois de um minuto sem ninguém mexer, as cenas animadas freiam e param, e voltam de onde estavam no primeiro toque. Parado, o uso do processador cai a zero. No Céu, que se apresenta sozinho, isso leva dez minutos.
 - **Inimigos, a ficha abre por cima:** a grade não muda mais de lugar debaixo do clique, e os elementos têm as mesmas cores dos Echoes.
 - **Vitrine, a parte de cada pessoa no dano** conta os golpes dela, como na Oficina. Antes, os dois números não batiam.
 - **Rotação ao vivo já abre com o seu time da Oficina** se você nunca escolheu outro.

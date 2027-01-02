@@ -8,7 +8,8 @@
 //!   janela em foco e sem "Reduzir movimento").
 //! - **Acaba** com qualquer tecla, toque, rolagem ou um movimento de mouse de verdade. A câmera, a data e
 //!   quem estava em foco voltam a ser os de antes; tocar em quem está no aro fica com essa pessoa.
-//! - **Janela fora de foco:** pausa (não pede quadros e o relógio não anda).
+//! - **Janela fora de foco, ou dez minutos sem ninguém mexer:** pausa (não pede quadros e o relógio não
+//!   anda).
 
 use super::cast::Why;
 use super::*;
@@ -110,11 +111,17 @@ pub(super) fn calm(ctx: &egui::Context, st: &SkyState) -> bool {
     !reading && !busy && !feats
 }
 
+/// Ninguém vendo: a janela saiu de foco, ou o app inteiro dormiu (`motion::tempo`).
+fn held(ctx: &egui::Context) -> bool {
+    crate::motion::tempo(ctx) == 0.0 || !ctx.input(|i| i.viewport().focused.unwrap_or(true))
+}
+
 /// A cada quadro, antes de desenhar: conta o tempo parado, começa sozinho, passa de uma pessoa a outra e
 /// acaba com um gesto.
 pub(super) fn update(ui: &egui::Ui, cx: &Ctx, lib: &Library, st: &mut SkyState, now: f64, reduced: bool) {
     let ctx = ui.ctx();
     still(ctx, st);
+    crate::motion::watched(ctx);
     let (gesture, delta, focused, dt) =ui.input(|i| {
         let pressed = i.pointer.any_pressed() || i.smooth_scroll_delta != Vec2::ZERO || i.events.iter().any(|e| matches!(e, egui::Event::Key { pressed: true, .. } | egui::Event::Text(_)));
         (pressed, i.pointer.delta().length(), i.viewport().focused.unwrap_or(true), i.stable_dt.min(0.1) as f64)
@@ -141,7 +148,7 @@ pub(super) fn update(ui: &egui::Ui, cx: &Ctx, lib: &Library, st: &mut SkyState, 
             return wake(ui, st, now);
         }
     }
-    if !focused {
+    if held(ctx) {
         r.t0 += dt;
         r.began += dt;
         return;
@@ -212,7 +219,7 @@ pub(super) fn overlay(ui: &egui::Ui, st: &SkyState, area: Rect, now: f64) {
         ctx.set_cursor_icon(egui::CursorIcon::None);
     }
     // Entre uma pessoa e outra o quadro inteiro se move; parado, basta o ritmo do ambiente.
-    if now - r.t0 < TRAVEL + 2.0 {
+    if now - r.t0 < TRAVEL + 2.0 && !held(ctx) {
         ctx.request_repaint();
     } else {
         crate::motion::ambient(ctx, 33);

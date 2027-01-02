@@ -489,7 +489,7 @@ fn stage(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut OverlayState, dir: &Path, siz
     let pause = egui::Id::unique("ov_pausa");
     let paused = ctx.data(|d| d.get_temp::<bool>(pause)).unwrap_or(false);
     if !still && !paused {
-        pv.t += ui.input(|i| i.stable_dt).min(0.1) as f64 * 1_000.0;
+        pv.t += (ui.input(|i| i.stable_dt).min(0.1) * crate::motion::tempo(&ctx)) as f64 * 1_000.0;
     }
     let t = input::DEMO_MS * 4 + if still { 7_600 } else { pv.t as i64 };
     pv.sim.advance(t, &c);

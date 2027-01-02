@@ -13,7 +13,8 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     let p = ui.painter_at(rect);
     let reduced = theme::reduced(ui.ctx());
     let t_now = ui.input(|i| i.time);
-    let now = t_now as f32;
+    // O que brilha e gira sozinho segue o relógio das cenas; o que responde a um gesto, `t_now`.
+    let now = crate::motion::clock(ui.ctx()) as f32;
     let dt = ui.input(|i| i.stable_dt).min(0.05);
     let graph = st.graph.clone().expect("grafo montado em show");
     // Minijogo aberto, ou o céu descansando: ele segue vivo embaixo, mas não reage ao mouse.
@@ -385,7 +386,7 @@ pub(super) fn canvas(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, st: &mut Sk
     let mut tracks: Vec<(Pos2, Color32, f32)> = vec![];
     if w_orb > 0.001 {
         // Com uma constelação em cena, o céu para de girar em volta dela.
-        st.orbit_t += (dt * w_orb * orbit_pace(ui.ctx(), st) * (1.0 - st.alt.w)) as f64;
+        st.orbit_t += (dt * crate::motion::tempo(ui.ctx()) * w_orb * orbit_pace(ui.ctx(), st) * (1.0 - st.alt.w)) as f64;
         let phase = st.orbit_t as f32;
         let held = |i: usize| in_hole.contains(&i);
         let mut done = vec![false; stars.len()];
