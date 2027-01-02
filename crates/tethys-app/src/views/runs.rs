@@ -1079,12 +1079,15 @@ fn numbers(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, it: &Item, judged: Op
         ui.set_width(ui.available_width());
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(S5 + S2, S3);
-            let mut facts = vec![("Duração", clock(it.run.ms as i64)), ("Comandos", fmt_thousands(s.commands as u64)), ("Trocas", fmt_thousands(s.switches as u64))];
+            let mut facts = vec![("Duração", clock(it.run.ms as i64)), ("Comandos", fmt_thousands(s.commands as u64)), ("Toques", fmt_thousands(s.taps as u64)), ("Trocas", fmt_thousands(s.switches as u64))];
             if let Some(g) = s.gap {
                 facts.push(("De um comando ao próximo, em média", secs(g)));
             }
             for (k, v) in facts {
-                fact(ui, k, &v, false);
+                let r = fact(ui, k, &v, false);
+                if k == "Comandos" {
+                    action_tip(r, "Toques seguidos na mesma tecla são um comando só. Segurar é outro.", None);
+                }
             }
             if let Some((at, ms)) = s.pause.filter(|x| x.1 >= 500) {
                 let r = fact(ui, "Maior pausa", &format!("{} em {}", secs(ms), clock(at as i64)), true);
@@ -1095,7 +1098,7 @@ fn numbers(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, it: &Item, judged: Op
             if let Some((t, y)) = judged {
                 let name = if t.name.is_empty() { "a rotação alvo".to_owned() } else { format!("\"{}\"", t.name) };
                 let r = fact(ui, "Contra o alvo", &format!("{:.0}%", y.score() * 100.0), false);
-                action_tip(r, &format!("Contra {name}: {} no tempo, {}, {} e {} fora da ordem", y.ok, plural(y.late as usize, "atrasado", "atrasados"), plural(y.missed as usize, "pulado", "pulados"), y.wrong), None);
+                action_tip(r, &format!("Contra {name}: {} no tempo, {}, {} e {} fora da ordem", y.ok, plural(y.late as usize, "atrasado ou solto cedo", "atrasados ou soltos cedo"), plural(y.missed as usize, "pulado", "pulados"), y.wrong), None);
             }
         });
         ui.add_space(S4);
@@ -1133,17 +1136,35 @@ fn fact(ui: &mut egui::Ui, label: &str, value: &str, link: bool) -> Response {
     resp
 }
 
-/// Quem jogou: o tempo em campo e quantas vezes usou cada comando.
+/// Quem jogou: o tempo em campo e quantas vezes usou cada comando, em quantos toques e quantas
+/// segurando.
 fn member(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, it: &Item, n: u8) {
-    const USE_W: f32 = 66.0;
+    const USE_W: f32 = 100.0;
     const NAME_W: f32 = 150.0;
+    const LINE_H: f32 = 15.0;
     let (name, color, icon) = who_in(lib, &it.run, Some(n));
-    let uses = it.stats.uses[n as usize];
+    let (uses, held, taps) = (it.stats.uses[n as usize], it.stats.held[n as usize], it.stats.tapped[n as usize]);
+    // O que vai embaixo do número, quando ele não conta tudo.
+    let more = |k: usize| -> Vec<String> {
+        let mut v = Vec::new();
+        if taps[k] > uses[k] {
+            v.push(plural(taps[k] as usize, "toque", "toques"));
+        }
+        if held[k] > 0 {
+            v.push(plural(held[k] as usize, "segurado", "segurados"));
+        }
+        v
+    };
+    let count = Stats::COUNTED.len();
+    let use_h = 24.0 + LINE_H * (0..count).map(|k| more(k).len()).max().unwrap_or(0) as f32;
     let w = ui.available_width();
-    let uses_w = USE_W * Stats::COUNTED.len() as f32;
-    // Sem espaço para tudo numa linha, os comandos descem.
+    let uses_w = USE_W * count as f32;
+    // Sem espaço para tudo numa linha, os comandos descem, em quantas linhas precisarem.
     let narrow = w < 40.0 + NAME_W + uses_w + 120.0;
-    let (r, _) = ui.allocate_exact_size(vec2(w, if narrow { 84.0 } else { 44.0 }), Sense::hover());
+    let indent = 32.0 + S3;
+    let cols = if narrow { (((w - indent) / USE_W) as usize).clamp(1, count) } else { count };
+    let h = if narrow { 44.0 + S2 + (use_h + S2) * count.div_ceil(cols) as f32 } else { (10.0 + use_h).max(44.0) };
+    let (r, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
     let p = ui.painter().clone();
     let cy = r.top() + 22.0;
     avatar(ui, cx.store, Rect::from_center_size(pos2(r.left() + 16.0, cy), Vec2::splat(32.0)), icon.as_deref(), color);
@@ -1156,13 +1177,17 @@ fn member(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, it: &Item, n: u8) {
     text_elided(&p, pos2(bar.left(), cy - 14.0), &label, FontId::proportional(FS_LABEL), MUTED, bar.width());
     p.rect_filled(bar, 3.0, with_alpha(STAR, 0.06));
     p.rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * share.clamp(0.0, 1.0), bar.height())), 3.0, mix(color, BASE, 0.15));
-    let (ux, uy) = if narrow { (x, r.top() + 64.0) } else { (r.right() - uses_w, cy) };
+    let from = if narrow { pos2(x, r.top() + 44.0 + S2) } else { pos2(r.right() - uses_w, cy - 12.0) };
     for (k, cmd) in Stats::COUNTED.into_iter().enumerate() {
-        let c = pos2(ux + k as f32 * USE_W + 13.0, uy);
+        let cell = Rect::from_min_size(from + vec2((k % cols) as f32 * USE_W, (k / cols) as f32 * (use_h + S2)), vec2(USE_W, use_h));
+        let c = cell.min + vec2(13.0, 12.0);
         let a = if uses[k] > 0 { 1.0 } else { 0.35 };
         command(ui, cx, lib, it.run.team[n as usize], cmd, c, color, a);
-        p.text(c + vec2(18.0, 0.0), Align2::LEFT_CENTER, fmt_thousands(uses[k] as u64), FontId::proportional(FS_CONTROL), with_alpha(STAR, a));
-        let hit = ui.interact(Rect::from_min_size(c - Vec2::splat(13.0), vec2(USE_W, 26.0)), ui.scope_id().with(("lutas_uso", n, k)), Sense::hover());
+        p.text(c + vec2(19.0, 0.0), Align2::LEFT_CENTER, fmt_thousands(uses[k] as u64), FontId::proportional(FS_CONTROL), with_alpha(STAR, a));
+        for (i, t) in more(k).into_iter().enumerate() {
+            p.text(c + vec2(19.0, 16.0 + LINE_H * i as f32), Align2::LEFT_CENTER, t, FontId::proportional(FS_LABEL), MUTED);
+        }
+        let hit = ui.interact(cell, ui.scope_id().with(("lutas_uso", n, k)), Sense::hover());
         action_tip(hit, input::def(cmd).name, None);
     }
 }

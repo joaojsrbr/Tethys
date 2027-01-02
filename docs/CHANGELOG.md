@@ -6,7 +6,18 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ## [Não lançado]
 
+### Adicionado
+- **Rotação ao vivo, segurar conta:** segurar o ataque, a habilidade ou a liberação aparece com esse nome, e a barra cresce enquanto o dedo está no botão.
+- **Rotação alvo, passo segurado:** escolha por quantos segundos segurar. No jogo, o passo enche enquanto você segura e só fecha no tempo certo. Ao montar, o app mostra o que o texto do jogo diz sobre segurar aquele botão com aquela pessoa.
+- **Histórico, usos e toques separados:** apertar a Liberação várias vezes até sair conta como um uso. Os toques e as vezes em que você segurou aparecem ao lado.
+
+### Mudado
+- **Trilho no tempo certo:** cada comando fica no instante em que foi apertado. Os ataques têm a própria linha, e o que você está apertando fica sempre no "agora".
+- **Rotação alvo feita de uma luta ficou mais curta:** toques repetidos viram um passo só.
+
 ### Corrigido
+- **Ataque que ficava para trás** no trilho e na lista enquanto você ainda apertava o botão.
+- **Oficina, Echo fora do círculo:** o busto de uns 45 Echoes terminava numa linha reta dentro do círculo. Agora é o círculo que corta, e a ponta das armas não passa mais do aro.
 - **Galáxia, rostos em pé:** cada rosto girava conforme o lugar da estrela, e muitos apareciam deitados ou de ponta-cabeça.
 
 ## [0.8.0 · 2027-01-01] — Busca que responde e farm por parada

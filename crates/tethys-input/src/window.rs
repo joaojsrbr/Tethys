@@ -319,8 +319,13 @@ impl eframe::App for App {
             look.mouse = ctx.input(|i| i.pointer.latest_pos());
         }
         #[cfg(debug_assertions)]
-        if let Some(f) = &self.foto {
+        if let Some(f) = &mut self.foto {
             look.mouse = f.mouse;
+            if let Some(k) = &mut f.fight {
+                look.now = k.seek(f.phase, &c);
+                scene::paint(p, o, &geom::layout(&k.config(&c)), &k.live, &self.team, &k.config(&c), 0.0, &look);
+                return;
+            }
         }
         let timeline_live = scene::paint(p, o, &lay, &l, &self.team, &c, self.dev_k, &look);
         // Avisos com o atalho de verdade: ajustar (depois do Pronto e na primeira vez que o jogo
@@ -496,7 +501,7 @@ pub fn run() -> eframe::Result {
     // moldura com um mouse de mentira e anota o resultado (`gesture_demo`).
     let flag = |name: &str| cfg!(debug_assertions) && args.iter().any(|a| a == name);
     #[cfg(debug_assertions)]
-    let foto = arg(&args, "--foto").map(|out| foto::Foto::new(out.into(), arg(&args, "--foto-fase").and_then(|v| v.parse().ok()).unwrap_or(7_700), flag("--foto-congela"), arg(&args, "--foto-mouse")));
+    let foto = arg(&args, "--foto").map(|out| foto::Foto::new(out.into(), arg(&args, "--foto-fase").and_then(|v| v.parse().ok()).unwrap_or(7_700), flag("--foto-congela"), arg(&args, "--foto-mouse"), arg(&args, "--foto-luta")));
     let away = flag("--foto");
     let (demo, script) = (flag("--demo") || away, flag("--demo-gesto"));
     // Aberto à mão, sem ser administrador: pede e reabre elevado (sem isso, com o jogo na

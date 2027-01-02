@@ -7,7 +7,7 @@
 //! - Lista: largura = tamanho, altura = duração.
 
 use crate::draw::{self, Shown};
-use crate::{bar, guide, timeline};
+use crate::{bar, guide, rail, timeline};
 use egui::{pos2, vec2, Pos2, Rect, Vec2};
 use tethys_sync::overlay::{self, Config, Layout as Pieces, Place, Style};
 
@@ -50,11 +50,11 @@ pub fn layout(c: &Config) -> Layout {
         // Trilho: embaixo das teclas, a legenda encostada no "agora".
         Style::Rail => {
             let top = if full { y0 + draw::KB_H + GAP } else { y0 };
-            let size = timeline::rail_size(c.timeline_secs);
+            let size = rail::size(c.timeline_secs);
             let r = Rect::from_min_size(pos2(0.0, top), vec2(size.x.max(dw), size.y));
             let cap = c.words.then_some(r.bottom() + 2.0);
             let h = cap.map_or(r.bottom(), |y| y + timeline::CAPTION_H);
-            (r, timeline::rail_secs(r.width()), cap, r.width(), h)
+            (r, rail::secs(r.width()), cap, r.width(), h)
         }
         // Lista: ao lado das teclas (ela já diz o nome de cada ação; não leva legenda).
         Style::List => {
@@ -103,7 +103,7 @@ pub fn resize(c: &Config, scale: f32, start: Rect, edges: (i8, i8), d: Vec2, uni
     let scale = if sized { ((s * 100.0).round() / 100.0).clamp(*Place::SCALE.start(), *Place::SCALE.end()) } else { scale };
     let inner = want / (scale * unit) - Vec2::splat(2.0 * MARGIN);
     let secs = match c.style {
-        Style::Rail => timeline::rail_secs(inner.x),
+        Style::Rail => rail::secs(inner.x),
         // Tudo o que não é a lista tem altura fixa.
         Style::List => timeline::list_secs(inner.y - (base.y - 2.0 * MARGIN - now.timeline.height())),
     }

@@ -12,6 +12,7 @@
 //!   ([`Run::id`]): importar a mesma luta duas vezes não duplica.
 
 use crate::overlay::{Binds, Cmd, PadBinds, PAD_BUTTONS};
+use crate::series::{self, Tap};
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
@@ -259,7 +260,7 @@ impl Run {
         let mut from = 0;
         // (início, fim) da ação anterior.
         let mut last: Option<(u32, u32)> = None;
-        let mut gaps = (0u64, 0u32);
+        let (mut taps, mut cmds) = (Vec::new(), Vec::new());
         for p in &self.presses {
             let cmd = self.cmd(p.src);
             if let Some(to) = cmd.and_then(slot_of).filter(|to| Some(*to) != slot) {
@@ -270,15 +271,13 @@ impl Run {
             if !cmd.map_or(self.is_combat(p.src), acts) {
                 continue;
             }
-            s.commands += 1;
-            if let (Some(c), Some(n)) = (cmd, slot) {
-                if let Some(k) = Stats::COUNTED.iter().position(|x| *x == c) {
-                    s.uses[n as usize][k] += 1;
-                }
-            }
-            if let Some((t0, t1)) = last {
-                gaps.0 += (p.t - t0) as u64;
-                gaps.1 += 1;
+            let key = match (cmd, p.src) {
+                (Some(c), _) | (None, Src::Key(c)) => c as usize,
+                (None, Src::Pad(b)) => Cmd::N + b as usize,
+            };
+            taps.push(Tap { key, window: series::window(cmd), slot, t: p.t as i64, end: (p.t + p.ms) as i64 });
+            cmds.push(cmd);
+            if let Some((_, t1)) = last {
                 let pause = p.t.saturating_sub(t1);
                 if pause > s.pause.map_or(0, |x| x.1) {
                     s.pause = Some((t1, pause));
@@ -293,7 +292,20 @@ impl Run {
                 s.field[*n as usize] += b - a;
             }
         }
-        s.gap = (gaps.1 > 0).then(|| (gaps.0 / gaps.1 as u64) as u32);
+        s.taps = taps.len() as u32;
+        let all = series::group(taps);
+        s.commands = all.len() as u32;
+        for x in &all {
+            let (Some(c), Some(n)) = (cmds[x.first], x.slot) else { continue };
+            if let Some(k) = Stats::COUNTED.iter().position(|y| *y == c) {
+                s.uses[n as usize][k] += 1;
+                s.tapped[n as usize][k] += x.n();
+                s.held[n as usize][k] += x.hold as u32;
+            }
+        }
+        if let [first, .., last] = all.as_slice() {
+            s.gap = Some(((last.t0() - first.t0()) / (all.len() as i64 - 1)) as u32);
+        }
         s.laps = laps(&s.spans, self.ms);
         s
     }
@@ -335,16 +347,22 @@ pub struct Lap {
 /// Os números de uma luta.
 #[derive(Clone, Default, Debug)]
 pub struct Stats {
+    /// Comandos dados: toques seguidos do mesmo são um só ([`crate::series`]).
     pub commands: u32,
+    /// Cada vez que uma tecla de ação desceu.
+    pub taps: u32,
     pub switches: u32,
-    /// Do começo de uma ação ao da próxima, em média (ms).
+    /// Do começo de um comando ao do próximo, em média (ms).
     pub gap: Option<u32>,
     /// O maior tempo sem nenhuma ação: (quando começou, quanto durou).
     pub pause: Option<(u32, u32)>,
     /// Tempo em campo de cada vaga (ms).
     pub field: [u32; 3],
-    /// Usos de cada comando de [`Stats::COUNTED`], por vaga.
+    /// Quantas vezes cada vaga deu cada comando de [`Stats::COUNTED`], quantas delas segurando, e
+    /// em quantos toques.
     pub uses: [[u32; 5]; 3],
+    pub held: [[u32; 5]; 3],
+    pub tapped: [[u32; 5]; 3],
     /// Quem estava em campo: (de, até, vaga).
     pub spans: Vec<(u32, u32, Option<u8>)>,
     /// As voltas da rotação (vazio: nenhuma chegou a fechar).
@@ -520,6 +538,18 @@ mod tests {
         assert_eq!(s.field, [2_000, 5_080, 0]);
         assert_eq!(s.uses[1], [2, 0, 1, 1, 0]);
         assert_eq!(s.pause, Some((80, 920)));
+    }
+
+    /// Quem joga rápido: a Liberação insistida no meio do ataque é uma Liberação.
+    #[test]
+    fn insistir_na_tecla_nao_e_usar_de_novo() {
+        let hit = |t: u32, c: Cmd| Press { t, ms: 80, src: Src::Key(c) };
+        let mut presses: Vec<Press> = (0..30).map(|i| hit(i * 170, Cmd::Attack)).collect();
+        presses.extend((0..8).map(|i| hit(1_000 + i * 200, Cmd::Liberation)));
+        presses.push(hit(9_000, Cmd::Liberation));
+        let s = Run { slot: Some(0), presses, ..Run::default() }.seal().unwrap().stats();
+        assert_eq!((s.commands, s.taps), (3, 39));
+        assert_eq!((s.uses[0], s.tapped[0]), ([1, 0, 2, 0, 0], [30, 0, 9, 0, 0]));
     }
 
     #[test]
