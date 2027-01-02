@@ -19,6 +19,7 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ### Corrigido
 - **Ataque que ficava para trás** no trilho e na lista enquanto você ainda apertava o botão.
 - **Oficina, Echo fora do círculo:** o busto de uns 45 Echoes terminava numa linha reta dentro do círculo. Agora é o círculo que corta, e a ponta das armas não passa mais do aro.
+- **Galáxia, rostos em pé:** cada rosto girava conforme o lugar da estrela, e muitos apareciam deitados ou de ponta-cabeça.
 
 ## [0.8.0 · 2027-01-01] — Busca que responde e farm por parada
 
