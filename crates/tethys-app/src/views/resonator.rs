@@ -1247,7 +1247,7 @@ pub(super) fn point_at(stat: &Stat, level: u32) -> Option<&StatPoint> {
     stat.levels.iter().rev().find(|p| p.level <= level).or_else(|| stat.levels.first())
 }
 
-pub(super) fn stat_text(p: &StatPoint) -> String {
+pub(crate) fn stat_text(p: &StatPoint) -> String {
     // Vírgula decimal em todo o app: a fonte manda "24.30%", o resto da interface usa "587,5".
     if p.display.is_empty() { fmt_num(p.value) } else { p.display.replace('.', ",") }
 }

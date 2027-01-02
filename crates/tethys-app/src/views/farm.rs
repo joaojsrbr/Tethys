@@ -737,7 +737,7 @@ fn item_icon(store: &crate::app::Store, it: &ItemCost) -> Option<String> {
 
 /// Ícone de material no degradê da raridade (igual ao `item_tile`, mas só pintura: quem chama
 /// cuida do clique). `done` apaga o tile e põe um visto.
-pub(super) fn paint_mat(ui: &egui::Ui, store: &crate::app::Store, it: &ItemCost, r: Rect, done: bool, hov: f32) {
+pub(crate) fn paint_mat(ui: &egui::Ui, store: &crate::app::Store, it: &ItemCost, r: Rect, done: bool, hov: f32) {
     let (t, b) = theme::rarity_gradient(it.rarity);
     let p = ui.painter_at(r.expand(4.0));
     let rad = if r.width() < 32.0 { 4 } else { R_CONTROL };

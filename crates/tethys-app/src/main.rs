@@ -17,6 +17,7 @@ mod perf;
 mod regions;
 mod roster;
 mod scene;
+mod search;
 mod shutter;
 mod sidebar;
 mod sync_ctl;

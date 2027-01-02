@@ -1,4 +1,4 @@
-//! Shell do TETHYS: barra lateral, uma view por vez com histórico, paleta Ctrl+K e barra de status.
+//! Shell do TETHYS: barra lateral, uma view por vez com histórico e o cabeçalho. A busca é o `crate::search`.
 
 use crate::archive::Archive;
 use crate::sync_ctl::{SyncController, SyncStatus};
@@ -629,7 +629,7 @@ pub struct TethysApp {
     settings: views::settings::State,
     page: views::resonator::PageState,
     archive: views::archive::ArchiveState,
-    palette: Palette,
+    search: crate::search::Search,
     actions: Vec<Action>,
     /// Transição entre abas: última tela desenhada e quando a atual entrou.
     shown_view: Option<View>,
@@ -808,101 +808,6 @@ fn start_view_from_args() -> Option<View> {
     }
 }
 
-#[derive(Default)]
-struct Palette {
-    open: bool,
-    query: String,
-    selected: usize,
-    /// Índice em `Kind::SCOPES` (0 = tudo).
-    scope: usize,
-    /// A seleção mudou pelo teclado: rolar a lista até ela.
-    follow: bool,
-    opened_at: f64,
-}
-
-/// Tipo de resultado da busca global.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
-    Resonator,
-    Weapon,
-    Echo,
-    Sonata,
-    Monster,
-    Archive,
-    Command,
-}
-
-impl Kind {
-    /// Escopos das abas da busca (None = tudo).
-    const SCOPES: [Option<Kind>; 8] = [None, Some(Kind::Resonator), Some(Kind::Weapon), Some(Kind::Echo), Some(Kind::Sonata), Some(Kind::Monster), Some(Kind::Archive), Some(Kind::Command)];
-    fn title(self) -> &'static str {
-        match self {
-            Kind::Resonator => "Resonators",
-            Kind::Weapon => "Armas",
-            Kind::Echo => "Echoes",
-            Kind::Sonata => "Sonatas",
-            Kind::Monster => "Inimigos",
-            Kind::Archive => "Arquivo",
-            Kind::Command => "Comandos",
-        }
-    }
-    fn one(self) -> &'static str {
-        match self {
-            Kind::Resonator => "Resonator",
-            Kind::Weapon => "Arma",
-            Kind::Echo => "Echo",
-            Kind::Sonata => "Sonata",
-            Kind::Monster => "Inimigo",
-            Kind::Archive => "Assunto",
-            Kind::Command => "Comando",
-        }
-    }
-    /// Prefixo que fixa o escopo direto no texto ("a:" armas…).
-    fn prefix(self) -> &'static str {
-        match self {
-            Kind::Resonator => "r:",
-            Kind::Weapon => "a:",
-            Kind::Echo => "e:",
-            Kind::Sonata => "s:",
-            Kind::Monster => "i:",
-            Kind::Archive => "q:",
-            Kind::Command => ">",
-        }
-    }
-    fn glyph(self) -> &'static str {
-        match self {
-            Kind::Resonator => theme::icon::USERS,
-            Kind::Weapon => theme::icon::SWORDS,
-            Kind::Echo => theme::icon::AUDIO_WAVEFORM,
-            Kind::Sonata => theme::icon::AUDIO_WAVEFORM,
-            Kind::Monster => theme::icon::SKULL,
-            Kind::Archive => theme::icon::BOOK_OPEN,
-            Kind::Command => theme::icon::HAMMER,
-        }
-    }
-}
-
-/// Pontua o quanto `q` casa com o nome; devolve também o trecho casado (em caracteres) para destacar.
-fn match_score(q: &str, name: &str, alt: Option<&str>) -> Option<(i32, Option<(usize, usize)>)> {
-    let n = views::fold(name);
-    let qn = q.chars().count();
-    if let Some(b) = n.find(q) {
-        let start = n[..b].chars().count();
-        let word = start == 0 || n[..b].ends_with([' ', '-', ':', '(', '\'']);
-        let s = if start == 0 { 1000 } else if word { 760 } else { 520 } - n.chars().count() as i32;
-        return Some((s, Some((start, start + qn))));
-    }
-    if let Some(a) = alt.map(views::fold).filter(|a| a.contains(q)) {
-        return Some((300 - a.chars().count() as i32, None));
-    }
-    // Siglas e digitação aproximada: as letras da busca aparecem em ordem no nome.
-    let mut it = n.chars();
-    if q.chars().filter(|c| !c.is_whitespace()).all(|c| it.any(|x| x == c)) {
-        return Some((100 - n.chars().count() as i32, None));
-    }
-    None
-}
-
 impl TethysApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         theme::apply(&cc.egui_ctx);
@@ -969,7 +874,7 @@ impl TethysApp {
             calc: Default::default(),
             page: Default::default(),
             archive: Default::default(),
-            palette: Palette::default(),
+            search: Default::default(),
             actions: vec![],
             shown_view: None,
             came_from: None,
@@ -1132,10 +1037,7 @@ impl TethysApp {
                 Action::ToggleSidebar if is_sky(&self.view) => self.sky_menu = !self.sky_menu,
                 Action::ToggleSidebar if theme::compact(ctx) => self.drawer = !self.drawer,
                 Action::ToggleSidebar => self.sidebar_collapsed = !self.sidebar_collapsed,
-                Action::OpenPalette => {
-                    // Reabre no último escopo usado; a busca começa vazia.
-                    self.palette = Palette { open: true, scope: self.palette.scope, opened_at: ctx.input(|i| i.time), ..Default::default() };
-                }
+                Action::OpenPalette => self.search.start(),
                 Action::OpenSonata(id) => {
                     self.echoes.sonata = Some(id);
                     self.echoes.sonatas_open = false;
@@ -1546,25 +1448,17 @@ impl TethysApp {
                             let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.12);
                             ui.painter().rect_filled(r, R_CONTROL, theme::with_alpha(STAR, 0.06 * hov));
                             ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, theme::icon::SEARCH, egui::FontId::new(17.0, theme::icons()), theme::mix(MUTED, STAR, hov));
-                            if views::action_tip(resp, "Buscar Resonators, armas, Echoes", Some("Ctrl+K")).clicked() {
+                            if views::action_tip(resp, "Buscar", Some("Ctrl+K")).clicked() {
                                 self.actions.push(Action::OpenPalette);
                             }
                             return;
                         }
-                        let (r, resp) = ui.allocate_exact_size(Vec2::new(330.0, 30.0), Sense::click());
-                        let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.12);
-                        ui.painter().rect_filled(r, R_PANEL, theme::mix(BASE, PANEL, hov));
-                        ui.painter().rect_stroke(r, R_PANEL, Stroke::new(1.0, theme::mix(LINE_STRONG, theme::with_alpha(SKY, 0.5), hov)), egui::StrokeKind::Inside);
-                        let g = ui.painter().layout_job(theme::ic(theme::icon::SEARCH, "Buscar Resonators, armas, Echoes…", FS_CONTROL, Some(theme::mix(FAINT, TEXT, hov))));
-                        ui.painter().galley(egui::pos2(r.left() + S3, r.center().y - g.size().y / 2.0), g, TEXT);
-                        let kr = egui::Rect::from_center_size(r.right_center() - Vec2::new(32.0, 0.0), Vec2::new(50.0, 18.0));
-                        ui.painter().rect_filled(kr, R_CONTROL, CONTROL);
-                        ui.painter().text(kr.center(), egui::Align2::CENTER_CENTER, "Ctrl K", egui::FontId::monospace(FS_LABEL - 1.0), MUTED);
-                        if resp.clicked() {
+                        // No meio da janela, sem encostar no nome da tela nem nos botões.
+                        let room = ui.available_rect_before_wrap();
+                        let bar = crate::search::bar(ui, egui::Rect::from_min_max(egui::pos2(room.left() + S4, room.top()), egui::pos2(room.right() - S4, room.bottom())));
+                        self.search.bar = bar.map(|b| b.0);
+                        if bar.is_some_and(|b| b.1) {
                             self.actions.push(Action::OpenPalette);
-                        }
-                        if resp.hovered() {
-                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                         }
                     });
                 });
@@ -1726,487 +1620,6 @@ impl TethysApp {
             }
         }
     }
-
-    // -----------------------------------------------------------------------
-    // Paleta de comandos (véu translúcido)
-    // -----------------------------------------------------------------------
-    fn palette(&mut self, ctx: &egui::Context) {
-        if !self.palette.open {
-            return;
-        }
-        struct Entry {
-            kind: Kind,
-            label: String,
-            /// Nome em inglês (também buscável).
-            alt: Option<String>,
-            sub: String,
-            icon: Option<String>,
-            round: bool,
-            color: Color32,
-            action: Action,
-            score: i32,
-            hl: Option<(usize, usize)>,
-        }
-        let entry = |kind, label: &str, sub: String, action| Entry {
-            kind,
-            label: label.to_string(),
-            alt: None,
-            sub,
-            icon: None,
-            round: false,
-            color: MUTED,
-            action,
-            score: 0,
-            hl: None,
-        };
-        // --- índice: tudo vem da biblioteca sincronizada ---
-        let mut entries: Vec<Entry> = vec![
-            entry(Kind::Command, "Início", "Ir para".into(), Action::Go(View::Home)),
-            entry(Kind::Command, "Céu do Tethys", "Ir para · mapa de equipes, farm e armas".into(), Action::Go(View::Sky)),
-            entry(Kind::Command, "Resonators", "Ir para · catálogo".into(), Action::Go(View::Catalog)),
-            entry(Kind::Command, "Armas", "Ir para · catálogo".into(), Action::Go(View::Weapons)),
-            entry(Kind::Command, "Echoes e Sonatas", "Ir para · catálogo".into(), Action::Go(View::Echoes)),
-            entry(Kind::Command, "Inimigos", "Ir para · catálogo".into(), Action::Go(View::Monsters)),
-            entry(Kind::Command, "Fontes de dados", "Ir para".into(), Action::Go(View::Sources)),
-            entry(Kind::Command, "Configurações", "Ir para · aparência, dados, conta e atualizações".into(), Action::Go(View::Settings)),
-            entry(Kind::Command, "Novidades", "Ir para · o que mudou em cada versão".into(), Action::Go(View::News)),
-            entry(Kind::Command, "Plano de farm", "Ir para · materiais que faltam".into(), Action::Go(View::Farm)),
-            entry(Kind::Command, "Arquivo", "Ir para · quem fala de cada pessoa, lugar e termo".into(), Action::Go(View::Archive(String::new()))),
-            entry(Kind::Command, "Oficina", "Ir para · time, builds e dano golpe por golpe".into(), Action::Go(View::Section(Section::Calc))),
-            entry(Kind::Command, "Equipes", "Ir para · os times, na Oficina".into(), Action::Go(View::Section(Section::Calc))),
-            entry(Kind::Command, "Builds", "Ir para · armas e ecos, na Oficina".into(), Action::Go(View::Section(Section::Calc))),
-            entry(Kind::Command, "Calculadora de dano", "Ir para · o dano do time, na Oficina".into(), Action::Go(View::Section(Section::Calc))),
-            #[cfg(not(target_arch = "wasm32"))]
-            entry(Kind::Command, "Rotação ao vivo", "Ir para · overlay com os botões que você aperta no jogo".into(), Action::Go(View::Section(Section::Overlay))),
-            entry(Kind::Command, "Sincronizar agora", "Ctrl+Shift+S".into(), Action::Sync { force_assets: false }),
-            entry(
-                Kind::Command,
-                "Copiar link desta tela",
-                match self.route_hash() {
-                    Some(h) => format!("Endereço da versão web · {h}"),
-                    None => "Endereço da versão web".into(),
-                },
-                Action::CopyLink,
-            ),
-            entry(Kind::Command, "Abrir pasta do app", "Explorer".into(), Action::OpenFolder(self.store.data_dir.clone())),
-            entry(Kind::Command, "Recolher/expandir barra lateral", "Ctrl+B".into(), Action::ToggleSidebar),
-            entry(
-                Kind::Command,
-                "Aumentar interface",
-                format!("Ctrl + · agora {:.0}%", scale_pct(self.ui_scale)),
-                Action::SetScale(next_scale(self.ui_scale, true).unwrap_or(self.ui_scale)),
-            ),
-            entry(
-                Kind::Command,
-                "Diminuir interface",
-                format!("Ctrl − · agora {:.0}%", scale_pct(self.ui_scale)),
-                Action::SetScale(next_scale(self.ui_scale, false).unwrap_or(self.ui_scale)),
-            ),
-            entry(Kind::Command, "Tamanho padrão da interface", "Ctrl 0 · 100%".into(), Action::SetScale(DEFAULT_SCALE)),
-            entry(
-                Kind::Command,
-                if self.reduce_motion { "Reduzir movimento: desligar" } else { "Reduzir movimento: ligar" },
-                "Preferência".into(),
-                Action::ToggleReduceMotion,
-            ),
-        ];
-        // Na web não há pasta para abrir.
-        if cfg!(target_arch = "wasm32") {
-            entries.retain(|e| !matches!(e.action, Action::OpenFolder(_)));
-        }
-        let en = |l: &tethys_sync::model::Localized| l.get("en").filter(|e| e.as_str() != views::loc(l)).cloned();
-        if let Some(lib) = &self.store.library {
-            for r in &lib.resonators {
-                let el = views::element(lib, r.element_id);
-                let wt = views::weapon(lib, r.weapon_type_id).map(|w| views::loc(&w.name)).unwrap_or("—");
-                let fav = if self.favorites.contains(&r.id) { " · favorito" } else { "" };
-                entries.push(Entry {
-                    alt: en(&r.name),
-                    icon: r.icon.clone(),
-                    round: true,
-                    color: el.map(|e| element_color(&e.key)).unwrap_or(MUTED),
-                    ..entry(
-                        Kind::Resonator,
-                        views::loc(&r.name),
-                        format!("{} · {} · {wt}{fav}", "★".repeat(r.rarity as usize), el.map(|e| views::loc(&e.name)).unwrap_or("—")),
-                        Action::Go(View::Resonator(r.id)),
-                    )
-                });
-            }
-            for w in &lib.weapons {
-                let wt = views::weapon(lib, w.weapon_type_id).map(|t| views::loc(&t.name)).unwrap_or("—");
-                entries.push(Entry {
-                    alt: en(&w.name),
-                    icon: w.icon.clone(),
-                    color: theme::rarity_gradient(w.rarity).0,
-                    ..entry(Kind::Weapon, views::loc(&w.name), format!("{} · {wt}", "★".repeat(w.rarity as usize)), Action::Go(View::Weapon(w.id)))
-                });
-            }
-            for e in &lib.echoes {
-                let el = e.element_id.and_then(|x| views::element(lib, x));
-                entries.push(Entry {
-                    alt: en(&e.name),
-                    icon: e.icon.clone(),
-                    color: el.map(|x| element_color(&x.key)).unwrap_or(MUTED),
-                    ..entry(
-                        Kind::Echo,
-                        views::loc(&e.name),
-                        format!("Classe {} · {} · {}", e.class + 1, el.map(|x| views::loc(&x.name)).unwrap_or("—"), views::plural(e.sonatas.len(), "Sonata", "Sonatas")),
-                        Action::Go(View::Echo(e.id)),
-                    )
-                });
-            }
-            for s in &lib.sonatas {
-                let n = lib.echoes.iter().filter(|e| e.sonatas.contains(&s.id)).count();
-                let pcs: Vec<String> = s.effects.iter().filter_map(|f| f.pieces).map(|p| p.to_string()).collect();
-                let pcs = if pcs.is_empty() { String::new() } else { format!(" · {} peças", pcs.join("/")) };
-                entries.push(Entry {
-                    alt: en(&s.name),
-                    icon: s.icon.clone(),
-                    round: true,
-                    color: SKY,
-                    ..entry(Kind::Sonata, views::loc(&s.name), format!("{}{pcs}", views::plural(n, "Echo", "Echoes")), Action::OpenSonata(s.id))
-                });
-            }
-            // A fonte repete variantes com mesmo nome e imagem: um resultado por grupo.
-            let mut seen: Vec<(&tethys_sync::model::Localized, &Option<String>)> = vec![];
-            for m in &lib.monsters {
-                if seen.iter().any(|(n, i)| *n == &m.name && *i == &m.icon) {
-                    continue;
-                }
-                seen.push((&m.name, &m.icon));
-                entries.push(Entry {
-                    alt: en(&m.name),
-                    icon: m.icon.clone(),
-                    color: ROSE,
-                    ..entry(Kind::Monster, views::loc(&m.name), format!("{} · Classe {}", views::loc(&m.element_name), m.class), Action::OpenMonster(m.id))
-                });
-            }
-        }
-
-        // Os assuntos do Arquivo que não são pessoas: elas já estão nos Resonators.
-        for s in self.store.archive().iter().flat_map(|a| &a.subjects).filter(|s| s.theme != crate::archive::Theme::Person) {
-            entries.push(Entry {
-                color: SKY,
-                ..entry(Kind::Archive, &s.name, format!("{} · {}", s.theme.title(), views::plural(s.voices.len(), "voz", "vozes")), Action::Go(View::Archive(s.key.clone())))
-            });
-        }
-
-        // --- escopo: aba escolhida ou prefixo digitado ("a: lux") ---
-        let raw = self.palette.query.trim_start().to_string();
-        let mut scope = Kind::SCOPES[self.palette.scope.min(Kind::SCOPES.len() - 1)];
-        let mut text = raw.as_str();
-        for k in Kind::SCOPES.iter().flatten() {
-            if let Some(rest) = views::fold(text).strip_prefix(k.prefix()).map(|r| r.len()) {
-                scope = Some(*k);
-                text = &text[text.len() - rest..];
-                break;
-            }
-        }
-        let q = views::fold(text.trim());
-        let in_scope = |k: Kind| scope.is_none_or(|s| s == k);
-        let mut counts = [0usize; Kind::SCOPES.len()];
-        let mut hits: Vec<Entry> = vec![];
-        if q.is_empty() {
-            // Sem texto: recentes primeiro, depois favoritos, depois comandos.
-            let recent: Vec<u32> = self.recent.clone();
-            for e in entries {
-                let id = match e.action {
-                    Action::Go(View::Resonator(id)) => Some(id),
-                    _ => None,
-                };
-                let boost = match id {
-                    Some(id) if recent.contains(&id) => Some(2000 - recent.iter().position(|r| *r == id).unwrap_or(0) as i32),
-                    Some(id) if self.favorites.contains(&id) => Some(1000),
-                    _ if e.kind == Kind::Command => Some(500),
-                    _ if scope.is_some() => Some(0),
-                    _ => None,
-                };
-                if let Some(b) = boost {
-                    if in_scope(e.kind) {
-                        hits.push(Entry { score: b, ..e });
-                    }
-                }
-            }
-        } else {
-            for e in entries {
-                if let Some((s, hl)) = match_score(&q, &e.label, e.alt.as_deref()) {
-                    let slot = Kind::SCOPES.iter().position(|k| *k == Some(e.kind)).unwrap_or(0);
-                    counts[slot] += 1;
-                    counts[0] += 1;
-                    if in_scope(e.kind) {
-                        hits.push(Entry { score: s, hl, ..e });
-                    }
-                }
-            }
-        }
-        hits.sort_by(|a, b| b.score.cmp(&a.score).then(a.label.cmp(&b.label)));
-        // Em "tudo", agrupa por tipo na ordem do melhor resultado de cada grupo; até 5 por grupo.
-        if scope.is_none() {
-            let mut order: Vec<Kind> = vec![];
-            for h in &hits {
-                if !order.contains(&h.kind) {
-                    order.push(h.kind);
-                }
-            }
-            // Por índice: o resultado tirado não pode deixar um vazio que outro grupo pegue.
-            let mut slots: Vec<Option<Entry>> = hits.into_iter().map(Some).collect();
-            let mut grouped = vec![];
-            for k in order {
-                let mut taken = 0;
-                for slot in slots.iter_mut() {
-                    if taken < 5 && slot.as_ref().is_some_and(|h| h.kind == k) {
-                        grouped.extend(slot.take());
-                        taken += 1;
-                    }
-                }
-            }
-            hits = grouped;
-        } else {
-            hits.truncate(60);
-        }
-        let n = hits.len();
-        if self.palette.selected >= n {
-            self.palette.selected = n.saturating_sub(1);
-        }
-
-        let mut close = false;
-        let store = &self.store;
-        let now = ctx.input(|i| i.time);
-        let appear = (((now - self.palette.opened_at) / 0.14) as f32).clamp(0.0, 1.0);
-        if appear < 1.0 {
-            ctx.request_repaint();
-        }
-        let modal = egui::Modal::new(egui::Id::unique("palette"))
-            .backdrop_color(Color32::from_black_alpha(150))
-            .frame(egui::Frame::new().fill(PANEL).stroke(Stroke::new(1.0, LINE_STRONG)).corner_radius(R_PANEL).inner_margin(0))
-            .show(ctx, |ui| {
-                ui.multiply_opacity(views::ease_in_out_cubic(appear));
-                ui.set_width(640.0);
-                ui.spacing_mut().item_spacing.y = 0.0;
-                // --- campo ---
-                egui::Frame::new().inner_margin(egui::Margin { left: S4 as i8, right: S4 as i8, top: S3 as i8, bottom: S2 as i8 }).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(theme::icon::SEARCH).family(theme::icons()).size(19.0).color(SKY));
-                        let te = ui.add(
-                            egui::TextEdit::singleline(&mut self.palette.query)
-                                .hint_text("Buscar no arquivo…   r: a: e: s: i: >")
-                                .desired_width(f32::INFINITY)
-                                .font(egui::FontId::proportional(FS_PANEL_TITLE))
-                                .frame(egui::Frame::NONE),
-                        );
-                        te.request_focus();
-                        if te.changed() {
-                            self.palette.selected = 0;
-                        }
-                    });
-                });
-                // --- abas de escopo (Tab / Shift+Tab alternam) ---
-                ui.input_mut(|i| {
-                    let ns = Kind::SCOPES.len();
-                    if i.consume_key(Modifiers::SHIFT, Key::Tab) {
-                        self.palette.scope = (self.palette.scope + ns - 1) % ns;
-                        self.palette.selected = 0;
-                    } else if i.consume_key(Modifiers::NONE, Key::Tab) {
-                        self.palette.scope = (self.palette.scope + 1) % ns;
-                        self.palette.selected = 0;
-                    }
-                });
-                egui::Frame::new().inner_margin(egui::Margin { left: S4 as i8, right: S4 as i8, top: 0, bottom: S2 as i8 }).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 4.0;
-                        for (i, k) in Kind::SCOPES.iter().enumerate() {
-                            let on = scope == *k;
-                            let name = k.map(Kind::title).unwrap_or("Tudo");
-                            let label = if q.is_empty() { name.to_string() } else { format!("{name} {}", counts[i]) };
-                            let g = ui.painter().layout_no_wrap(label, egui::FontId::proportional(FS_LABEL), if on { STAR } else { MUTED });
-                            let (r, resp) = ui.allocate_exact_size(Vec2::new(g.size().x + 18.0, 24.0), Sense::click());
-                            let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.1);
-                            let p = ui.painter();
-                            if on {
-                                p.rect(r, 12, theme::with_alpha(SKY, 0.16), Stroke::new(1.0, theme::with_alpha(SKY, 0.6)), egui::StrokeKind::Inside);
-                            } else {
-                                p.rect_filled(r, 12, theme::with_alpha(STAR, 0.05 * hov));
-                            }
-                            p.galley(egui::pos2(r.left() + 9.0, r.center().y - g.size().y / 2.0), g, STAR);
-                            if resp.clicked() {
-                                self.palette.scope = i;
-                                self.palette.selected = 0;
-                            }
-                        }
-                    });
-                });
-                let (line, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
-                ui.painter().rect_filled(line, 0.0, LINE);
-                // --- teclado ---
-                ui.input_mut(|i| {
-                    if n > 0 && i.consume_key(Modifiers::NONE, Key::ArrowDown) {
-                        self.palette.selected = (self.palette.selected + 1) % n;
-                        self.palette.follow = true;
-                    }
-                    if n > 0 && i.consume_key(Modifiers::NONE, Key::ArrowUp) {
-                        self.palette.selected = (self.palette.selected + n - 1) % n;
-                        self.palette.follow = true;
-                    }
-                    if n > 0 && i.consume_key(Modifiers::NONE, Key::PageDown) {
-                        self.palette.selected = (self.palette.selected + 8).min(n - 1);
-                        self.palette.follow = true;
-                    }
-                    if n > 0 && i.consume_key(Modifiers::NONE, Key::PageUp) {
-                        self.palette.selected = self.palette.selected.saturating_sub(8);
-                        self.palette.follow = true;
-                    }
-                });
-                // --- resultados ---
-                egui::ScrollArea::vertical().max_height(440.0).auto_shrink([false, true]).show(ui, |ui| {
-                    egui::Frame::new().inner_margin(egui::Margin::symmetric(S2 as i8, S2 as i8)).show(ui, |ui| {
-                        if n == 0 {
-                            ui.add_space(S4);
-                            ui.vertical_centered(|ui| {
-                                ui.label(RichText::new("Nada encontrado no arquivo").color(TEXT).size(FS_BODY));
-                                let tip = if scope.is_some() { "Tente outra aba (Tab) ou outro nome — PT ou EN." } else { "Tente outro nome — a busca aceita PT, EN e siglas (ex.: \"cdf\")." };
-                                ui.label(RichText::new(tip).color(MUTED).size(FS_LABEL));
-                            });
-                            ui.add_space(S4);
-                            return;
-                        }
-                        let mut last: Option<Kind> = None;
-                        for (i, e) in hits.iter().enumerate() {
-                            let header = if q.is_empty() && scope.is_none() {
-                                // Sem texto: rótulos de intenção em vez de tipo.
-                                let tag = match (&e.action, e.kind) {
-                                    (_, Kind::Command) => "Comandos",
-                                    (Action::Go(View::Resonator(id)), _) if self.recent.contains(id) => "Recentes",
-                                    _ => "Favoritos",
-                                };
-                                let prev = i.checked_sub(1).map(|j| match (&hits[j].action, hits[j].kind) {
-                                    (_, Kind::Command) => "Comandos",
-                                    (Action::Go(View::Resonator(id)), _) if self.recent.contains(id) => "Recentes",
-                                    _ => "Favoritos",
-                                });
-                                (prev != Some(tag)).then(|| tag.to_string())
-                            } else if scope.is_none() && last != Some(e.kind) {
-                                let total = counts[Kind::SCOPES.iter().position(|k| *k == Some(e.kind)).unwrap_or(0)];
-                                Some(format!("{} · {total}", e.kind.title()))
-                            } else {
-                                None
-                            };
-                            last = Some(e.kind);
-                            if let Some(h) = header {
-                                ui.add_space(if i == 0 { 2.0 } else { S2 });
-                                let (hr, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 20.0), Sense::hover());
-                                ui.painter().text(hr.left_center() + Vec2::new(S2, 0.0), egui::Align2::LEFT_CENTER, h.to_uppercase(), egui::FontId::proportional(FS_LABEL - 1.0), FAINT);
-                            }
-                            let sel = i == self.palette.selected;
-                            let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), Sense::click());
-                            if resp.hovered() && ui.input(|i| i.pointer.delta() != Vec2::ZERO) {
-                                self.palette.selected = i;
-                            }
-                            if sel && self.palette.follow {
-                                resp.scroll_to_me(None);
-                            }
-                            let hov = ui.ctx().animate_bool_with_time(resp.id, sel, 0.08);
-                            let p = ui.painter();
-                            if hov > 0.0 {
-                                p.rect_filled(rect, R_CONTROL, theme::with_alpha(CONTROL, hov));
-                                p.rect_filled(egui::Rect::from_min_size(rect.min + Vec2::new(0.0, 10.0), Vec2::new(2.0, 24.0)), 1.0, theme::with_alpha(e.color, hov));
-                            }
-                            // ícone
-                            let ir = egui::Rect::from_center_size(egui::pos2(rect.left() + 26.0, rect.center().y), Vec2::splat(32.0));
-                            match &e.icon {
-                                Some(icon) => {
-                                    let cr = if e.round { 255 } else { R_CONTROL };
-                                    p.rect_filled(ir, cr, SHELL);
-                                    if e.round {
-                                        views::paint_round_image(ui.ctx(), ui.painter(), &store.asset_uri(icon), ir, Color32::WHITE);
-                                    } else {
-                                        views::paint_rounded_image(ui, &store.asset_uri(icon), ir, cr);
-                                    }
-                                    p.rect_stroke(ir, cr, Stroke::new(1.0, theme::with_alpha(e.color, 0.35 + 0.4 * hov)), egui::StrokeKind::Inside);
-                                }
-                                None => {
-                                    p.rect_filled(ir, R_CONTROL, BASE);
-                                    p.text(ir.center(), egui::Align2::CENTER_CENTER, e.kind.glyph(), egui::FontId::new(15.0, theme::icons()), theme::mix(MUTED, STAR, hov));
-                                }
-                            }
-                            // nome com o trecho casado em destaque
-                            let base_c = theme::mix(TEXT, STAR, hov);
-                            let mut job = egui::text::LayoutJob::default();
-                            let font = egui::FontId::proportional(FS_BODY);
-                            let chars: Vec<char> = e.label.chars().collect();
-                            let (a, b) = e.hl.map(|(a, b)| (a.min(chars.len()), b.min(chars.len()))).unwrap_or((0, 0));
-                            for (seg, on) in [(&chars[..a], false), (&chars[a..b], true), (&chars[b..], false)] {
-                                if seg.is_empty() {
-                                    continue;
-                                }
-                                let fmt = egui::text::TextFormat {
-                                    font_id: if on { egui::FontId::new(FS_BODY, theme::strong()) } else { font.clone() },
-                                    color: if on { STAR } else { base_c },
-                                    underline: if on { Stroke::new(1.0, theme::with_alpha(SKY, 0.8)) } else { Stroke::NONE },
-                                    ..Default::default()
-                                };
-                                job.append(&seg.iter().collect::<String>(), 0.0, fmt);
-                            }
-                            let tx = ir.right() + S3;
-                            let g = ui.painter().layout_job(job);
-                            ui.painter().galley(egui::pos2(tx, rect.top() + 5.0), g, base_c);
-                            let sub = match (&e.alt, e.hl) {
-                                (Some(alt), None) if !q.is_empty() => format!("{} · EN: {alt}", e.sub),
-                                _ => e.sub.clone(),
-                            };
-                            views::text_elided(ui.painter(), egui::pos2(tx, rect.top() + 25.0), &sub, egui::FontId::proportional(FS_LABEL), MUTED, rect.right() - tx - 110.0);
-                            // tipo à direita
-                            let kt = ui.painter().layout_no_wrap(e.kind.one().to_string(),egui::FontId::proportional(FS_LABEL - 1.0), theme::mix(FAINT, MUTED, hov));
-                            let kr = egui::Rect::from_min_size(egui::pos2(rect.right() - kt.size().x - 22.0, rect.center().y - 10.0), kt.size() + Vec2::new(12.0, 6.0));
-                            ui.painter().rect_stroke(kr, 10, Stroke::new(1.0, theme::mix(LINE, LINE_STRONG, hov)), egui::StrokeKind::Inside);
-                            ui.painter().galley(kr.min + Vec2::new(6.0, 3.0), kt, MUTED);
-                            if sel {
-                                ui.painter().text(egui::pos2(kr.left() - S2, rect.center().y), egui::Align2::RIGHT_CENTER, "↵", egui::FontId::proportional(FS_CONTROL), SKY);
-                            }
-                            if resp.hovered() {
-                                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                            }
-                            if resp.clicked() {
-                                self.actions.push(e.action.clone());
-                                close = true;
-                            }
-                        }
-                    });
-                });
-                self.palette.follow = false;
-                // --- rodapé com atalhos ---
-                let (line, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
-                ui.painter().rect_filled(line, 0.0, LINE);
-                egui::Frame::new().fill(theme::with_alpha(BASE, 0.6)).inner_margin(egui::Margin::symmetric(S4 as i8, 7)).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 6.0;
-                        let key = |ui: &mut egui::Ui, k: &str, what: &str| {
-                            let g = ui.painter().layout_no_wrap(k.to_string(), egui::FontId::monospace(FS_LABEL - 1.0), TEXT);
-                            let (r, _) = ui.allocate_exact_size(g.size() + Vec2::new(10.0, 6.0), Sense::hover());
-                            ui.painter().rect(r, R_CONTROL, CONTROL, Stroke::new(1.0, LINE_STRONG), egui::StrokeKind::Inside);
-                            ui.painter().galley(r.min + Vec2::new(5.0, 3.0), g, TEXT);
-                            ui.label(RichText::new(what).size(FS_LABEL).color(FAINT));
-                            ui.add_space(S2);
-                        };
-                        key(ui, "↑↓", "navegar");
-                        key(ui, "↵", "abrir");
-                        key(ui, "Tab", "trocar aba");
-                        key(ui, "Esc", "fechar");
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.label(RichText::new(format!("{n} resultado{}", if n == 1 { "" } else { "s" })).size(FS_LABEL).color(FAINT));
-                        });
-                    });
-                });
-                if ui.input(|i| i.key_pressed(Key::Enter)) && n > 0 {
-                    let e = hits.swap_remove(self.palette.selected.min(n - 1));
-                    self.actions.push(e.action);
-                    close = true;
-                }
-            });
-        if close || modal.should_close() {
-            self.palette.open = false;
-        }
-    }
 }
 
 impl eframe::App for TethysApp {
@@ -2249,11 +1662,9 @@ impl eframe::App for TethysApp {
             self.actions.push(Action::Go(View::Section(Section::Overlay)));
         }
         let st = self.sync.status();
-        if !self.palette.open {
+        if !self.search.open {
             self.shortcuts(&ctx);
             self.autoscroll.run(&ctx);
-        } else if ctx.input(|i| i.key_pressed(Key::Escape)) {
-            self.palette.open = false;
         }
         // Página nova: o progresso de rolagem da anterior não vale para o "Aberto agora".
         if self.shown_view.as_ref() != Some(&self.view) {
@@ -2448,7 +1859,9 @@ impl eframe::App for TethysApp {
         } else {
             self.drawer = false;
         }
-        self.palette(&ctx);
+        let link = self.route_hash();
+        let mut deck = crate::search::Deck { store: &self.store, favorites: &self.favorites, recent: &self.recent, farm: &mut self.farm, reduce_motion: self.reduce_motion, ui_scale: self.ui_scale, link, here: match self.view { View::Resonator(id) => Some(id), _ => None }, entered: self.view_t0 };
+        self.search.show(&ctx, &mut deck, &mut self.actions);
         self.scale_toast(&ctx);
         self.update_card(&ctx);
         self.resize_edges(&ctx);
@@ -2472,7 +1885,7 @@ impl eframe::App for TethysApp {
             ctx.request_repaint();
         }
         // O índice do Arquivo só é montado para quem o usa.
-        if (self.palette.open || matches!(self.view, View::Archive(_))) && self.store.warm_archive(std::time::Duration::from_millis(6)) {
+        if (self.search.open || matches!(self.view, View::Archive(_))) && self.store.warm_archive(std::time::Duration::from_millis(6)) {
             ctx.request_repaint();
         }
         whole.lap("fim do quadro");

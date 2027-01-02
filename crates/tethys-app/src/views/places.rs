@@ -86,6 +86,12 @@ pub fn of_item(lib: &Library, id: u32) -> Vec<String> {
     it.sources.iter().filter(|s| *s != "Supply Pack").map(name).collect()
 }
 
+/// O chefe que deixa um material, quando é dele que se pega.
+pub fn monster_of_item(lib: &Library, id: u32) -> Option<u32> {
+    let it = lib.item(id).filter(|i| matches!(Kind::of(i.tag), Kind::Boss | Kind::Weekly))?;
+    it.sources.iter().find_map(|s| monster(lib, s)).map(|m| m.id)
+}
+
 /// Os lugares que interessam de um material: os que dizem aonde ir ou, sem nenhum, o que houver.
 fn places(lib: &Library, id: u32) -> Vec<&str> {
     let Some(it) = lib.item(id) else { return vec![] };
