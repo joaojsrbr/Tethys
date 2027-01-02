@@ -409,6 +409,17 @@ fn load(dir: &Path) -> anyhow::Result<Vec<Arc<Account>>> {
     Ok(out)
 }
 
+/// O banner de destaque de Ressonantes no histórico da conta importada por último. `None` sem tiros nele.
+pub(super) fn featured(dir: &Path) -> Option<PoolStats> {
+    if !tethys_sync::http::db_exists(&tethys_sync::db::db_path(dir)) {
+        return None;
+    }
+    let conn = convene::open(dir).ok()?;
+    let who = convene::profiles(&conn).ok()?.into_iter().next()?;
+    let pool = convene::load_pools(&conn, who.id).ok()?.into_iter().find(|p| p.pool_type == 1)?;
+    Some(convene::pool_stats(&pool, &convene::load_pulls(&conn, who.id).ok()?)).filter(|s| s.total > 0)
+}
+
 // ---------------------------------------------------------------------------
 // Estado da tela
 // ---------------------------------------------------------------------------
@@ -1264,7 +1275,7 @@ fn pity_tab(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc: &Account
 
 /// Pior caso para tirar o item em destaque: até o pity máximo e, num 50/50, mais um ciclo
 /// inteiro (perder o 50/50 garante a próxima). `None` sem registros do banner.
-fn worst_case(ps: &PoolStats) -> u32 {
+pub(super) fn worst_case(ps: &PoolStats) -> u32 {
     let left = ps.pool.hard_pity.saturating_sub(ps.pity5).max(1);
     match ps.next {
         NextFive::FiftyFifty | NextFive::Unknown => left + ps.pool.hard_pity,

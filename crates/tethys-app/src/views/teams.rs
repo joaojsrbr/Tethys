@@ -314,6 +314,7 @@ pub fn when_text(sch: Option<&Schedule>, r: &Resonator, now: i64) -> String {
             Some(e) => format!("em banner agora, até {}", ddmm(e)),
             None => "em banner agora".into(),
         },
+        When::Next(b) if !b.rerun => format!("estreia em {} ({})", banner_label(b), ddmm(b.start)),
         When::Next(b) => format!("volta em {} ({})", banner_label(b), ddmm(b.start)),
         When::Rerun(b) => format!("último banner em {}; reprise sem data", banner_label(b)),
         When::Unknown if r.rarity < 5 => "4★: sem data na agenda".into(),

@@ -15,6 +15,7 @@ mod lazy;
 mod palco;
 mod stage;
 mod still;
+mod want;
 
 use super::crew::Place;
 use super::*;
@@ -504,7 +505,10 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, page: &mut PageState, id: u32) {
                 // dela depende da altura das outras.
                 let force = page.want_text.is_some() || (s == Sec::Skills && page.seek.is_some());
                 lazy.show(ui, k, force, |ui| stage::arrive(ui, k, after, 30.0, |ui| match s {
-                    Sec::Overview => overview(ui, cx.store, &lib, r, d),
+                    Sec::Overview => {
+                        want::show(ui, cx, &lib, page, r, d, now);
+                        overview(ui, cx.store, &lib, r, d);
+                    }
                     Sec::Weapons => weapons_sec(ui, cx, &lib, r, d),
                     Sec::Stats => stats(ui, cx.store, page, d, tint),
                     Sec::Materials => materials(ui, cx, &lib, page, d, tint, now),
