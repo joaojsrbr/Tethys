@@ -6,6 +6,8 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ## [Não lançado]
 
+## [0.8.0 · 2027-01-01] — Busca que responde e farm por parada
+
 ### Adicionado
 - **Ficha, o que falta para ter a pessoa:** quem você ainda não tem ganha uma faixa com os tiros no pior caso (contando o seu pity), os materiais e a build do guia. Cada parte abre a tela dela. A faixa também diz quando a pessoa está em banner. "Já tenho" tira a faixa.
 - **Busca que responde (Ctrl+K):** o resultado escolhido mostra ao lado a arte e o que importa: com quem a pessoa combina, o efeito da arma ou da Sonata, a que o inimigo resiste. Dali mesmo você põe no time, no plano de farm ou abre na Oficina.
