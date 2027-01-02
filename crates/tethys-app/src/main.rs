@@ -8,6 +8,8 @@ mod assets;
 mod assoc;
 mod backdrop;
 mod figure;
+#[cfg(not(target_arch = "wasm32"))]
+mod film;
 mod gif;
 mod icon;
 mod gpu;

@@ -254,6 +254,42 @@ impl Run {
         .seal()
     }
 
+    /// A luta como receita: uma linha por entrada em campo, com os comandos na ordem em que
+    /// começaram. Andar, mirar e a própria tecla da troca ficam de fora.
+    pub fn recipe(&self) -> Vec<Entry> {
+        let mut out = vec![Entry { from: 0, to: self.ms, slot: self.slot, moves: Vec::new() }];
+        let (mut taps, mut cmds, mut entry) = (Vec::new(), Vec::new(), Vec::new());
+        for p in &self.presses {
+            let Some(c) = self.cmd(p.src).filter(|c| acts(*c)) else { continue };
+            if let Some(to) = slot_of(c) {
+                let now = out.last_mut().expect("nunca vazia");
+                if Some(to) != now.slot {
+                    now.to = p.t;
+                    out.push(Entry { from: p.t, to: self.ms, slot: Some(to), moves: Vec::new() });
+                }
+                continue;
+            }
+            // As duas teclas de esquiva são o mesmo comando.
+            let c = if c == Cmd::Evade2 { Cmd::Evade } else { c };
+            taps.push(Tap { key: c as usize, window: series::window(Some(c)), slot: out.last().and_then(|e| e.slot), t: p.t as i64, end: (p.t + p.ms) as i64 });
+            cmds.push(c);
+            entry.push(out.len() - 1);
+        }
+        for s in series::group(taps) {
+            let c = cmds[s.first];
+            let hold = if s.hold { (s.end - s.t0()) as u32 } else { 0 };
+            let n = if matches!(c, Cmd::Attack | Cmd::Evade | Cmd::Jump) { s.n() } else { 1 };
+            let moves = &mut out[entry[s.first]].moves;
+            match moves.last_mut() {
+                // Um fôlego no meio do combo não começa outro.
+                Some(m) if m.cmd == c && c == Cmd::Attack && m.hold == 0 && hold == 0 => m.n += n,
+                _ => moves.push(Move { cmd: c, n, hold, t: s.t0() as u32 }),
+            }
+        }
+        out.retain(|e| e.to > e.from);
+        out
+    }
+
     pub fn stats(&self) -> Stats {
         let mut s = Stats::default();
         let mut slot = self.slot;
@@ -309,6 +345,26 @@ impl Run {
         s.laps = laps(&s.spans, self.ms);
         s
     }
+}
+
+/// Um comando da receita.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Move {
+    pub cmd: Cmd,
+    /// Golpes ou esquivas seguidas. Nos comandos com recarga, sempre 1: o resto é insistência.
+    pub n: u32,
+    /// Quanto ficou segurado (ms; 0 = só um toque).
+    pub hold: u32,
+    pub t: u32,
+}
+
+/// Uma entrada em campo, com o que a pessoa fez nela.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Entry {
+    pub from: u32,
+    pub to: u32,
+    pub slot: Option<u8>,
+    pub moves: Vec<Move>,
 }
 
 /// Uma volta fecha quando quem abriu a rotação volta a campo depois de todos terem jogado. Entradas
@@ -520,6 +576,44 @@ mod tests {
         let mut presses: Vec<Press> = keys.iter().enumerate().map(|(i, c)| Press { t: 100 + i as u32 * 1_000, ms: 80, src: Src::Key(*c) }).collect();
         presses.push(Press { t: 90_000, ms: 500, src: Src::Key(Cmd::Up) });
         Run { at: 1_700_000_000_000, slot: Some(0), team: [1, 2, 3], presses, ..Run::default() }.seal().unwrap()
+    }
+
+    #[test]
+    fn a_receita_tem_uma_linha_por_entrada_em_campo() {
+        let k = |t, ms, c| Press { t, ms, src: Src::Key(c) };
+        let r = Run {
+            slot: Some(0),
+            presses: vec![
+                k(0, 80, Cmd::Attack),
+                k(200, 80, Cmd::Attack),
+                // Insistiu na habilidade enquanto atacava.
+                k(300, 80, Cmd::Resonance),
+                k(400, 80, Cmd::Attack),
+                k(500, 80, Cmd::Resonance),
+                // Respirou e continuou batendo; depois segurou.
+                k(1_200, 80, Cmd::Attack),
+                k(1_600, 700, Cmd::Attack),
+                k(2_000, 80, Cmd::Up),
+                // A tecla de quem já está em campo não é uma entrada.
+                k(2_500, 80, Cmd::Slot1),
+                k(3_000, 80, Cmd::Slot2),
+                k(3_200, 80, Cmd::Evade),
+                k(3_400, 80, Cmd::Evade2),
+                k(4_000, 80, Cmd::Slot1),
+                k(4_100, 80, Cmd::Liberation),
+            ],
+            ..Run::default()
+        }
+        .seal()
+        .unwrap();
+        let m = |cmd, n, hold, t| Move { cmd, n, hold, t };
+        let want = [
+            (0, 3_000, Some(0), vec![m(Cmd::Attack, 3, 0, 0), m(Cmd::Resonance, 1, 0, 300), m(Cmd::Attack, 1, 0, 1_200), m(Cmd::Attack, 1, 700, 1_600)]),
+            (3_000, 4_000, Some(1), vec![m(Cmd::Evade, 2, 0, 3_200)]),
+            (4_000, 4_180, Some(0), vec![m(Cmd::Liberation, 1, 0, 4_100)]),
+        ];
+        let got: Vec<_> = r.recipe().into_iter().map(|e| (e.from, e.to, e.slot, e.moves)).collect();
+        assert_eq!(got, want);
     }
 
     #[test]

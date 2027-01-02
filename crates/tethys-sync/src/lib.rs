@@ -15,6 +15,7 @@ pub mod account;
 pub mod convene;
 pub mod db;
 pub mod encore;
+pub mod film;
 pub mod game_input;
 mod encore_more;
 pub mod http;

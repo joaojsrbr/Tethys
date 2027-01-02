@@ -46,12 +46,12 @@ pub fn paint(p: &Painter, o: Pos2, lay: &Layout, l: &Live, team: &Team, c: &Conf
     let tl = lay.timeline.translate(o.to_vec2());
     // No automático, a linha do tempo mostra tudo (teclado e controle); só o desenho troca.
     let only = (lay.shown != Shown::Both).then_some(device(lay.shown, l));
-    let live = match c.style {
-        Style::Rail => rail::rail(p, tl, l, team, only, span, look),
-        Style::List => timeline::list(p, tl, l, team, only, span, look),
-    };
+    // Antes da linha do tempo: a dica do mouse, que é dela, fica por cima.
     if let Some(y) = lay.caption {
         timeline::caption(p, pos2(tl.right() - rail::PAD_R + 2.0, o.y + y), l, team, look);
     }
-    live
+    match c.style {
+        Style::Rail => rail::rail(p, tl, l, team, only, span, look),
+        Style::List => timeline::list(p, tl, l, team, only, span, look),
+    }
 }
