@@ -597,12 +597,13 @@ fn starter_card(ui: &egui::Ui, store: &Store, lib: &Library, roster: &Roster, s:
     let gap = 3.0;
     let main_w = ((art.width() - 2.0 * gap) * 0.44).floor();
     let mate_w = (art.width() - 2.0 * gap - main_w) / 2.0;
+    let dimming = crate::roster::dimming(ui.ctx());
     let mut x = art.left();
     for (k, r) in who.iter().enumerate() {
         let w = if k == 0 { main_w } else { mate_w };
         let blade = Rect::from_min_size(pos2(x, art.top()), vec2(w, art.height()));
         x += w + gap;
-        let dim = if knows && !roster.has(r.id) { 0.42 + 0.3 * hov } else { 1.0 };
+        let dim = if knows && !roster.has(r.id) { egui::lerp(1.0..=0.42 + 0.3 * hov, dimming) } else { 1.0 };
         p.rect_filled(blade, R_CONTROL, SHELL);
         let pic = store.detail(r.id).and_then(|d| d.art.card.clone());
         match pic {
@@ -722,6 +723,7 @@ pub fn candidates(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Li
     let members: Vec<u32> = t.members().collect();
     let mut picked: Option<u32> = None;
     let mut animating = false;
+    let dimming = crate::roster::dimming(ui.ctx());
     let mut keys = ListKeys::begin(ui, "teams_pick");
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(S2, S2);
@@ -749,7 +751,7 @@ pub fn candidates(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut TeamsState, lib: &Li
                     crate::backdrop::radial(p, rect.center_bottom(), vec2(rect.width() * 0.8, rect.height() * 0.5), with_alpha(ec, 0.18 * hov));
                 }
                 p.rect_filled(rect, R_PANEL, CONTROL);
-                let tint = if has { Color32::WHITE } else { with_alpha(Color32::from_gray(150), 0.45) };
+                let tint = if has { Color32::WHITE } else { Color32::WHITE.lerp_to_gamma(with_alpha(Color32::from_gray(150), 0.45), dimming) };
                 let art = cx.store.detail(r.id).and_then(|d| d.art.card.clone());
                 let zoom = rect.expand2(rect.size() * 0.03 * grow);
                 let drawn = art.is_some_and(|a| paint_cover(ui, &cx.store.asset_uri(&a), zoom, rect, vec2(0.5, 0.1), tint));

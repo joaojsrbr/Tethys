@@ -1595,9 +1595,15 @@ fn collection_section(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc
         if chip(ui, cx.store, s.coll_missing, None, None, "Só as que faltam", None).clicked() {
             s.coll_missing = !s.coll_missing;
         }
+        if !s.coll_missing {
+            dim_chip(ui, cx.store);
+        }
     });
+    // Só quem falta: não há com quem comparar, e todos aparecem acesos.
+    let dimming = if s.coll_missing { 0.0 } else { crate::roster::dimming(ui.ctx()) };
     ui.add_space(S2);
-    ui.label(RichText::new("Acesas, as que já vieram nos seus tiros. Prêmios fora do Convene (eventos, seletores) não contam.").size(FS_LABEL).color(MUTED));
+    let how = if dimming > 0.0 { "Acesas" } else { "Com S ou R no canto" };
+    ui.label(RichText::new(format!("{how}, as que já vieram nos seus tiros. Prêmios fora do Convene (eventos, seletores) não contam.")).size(FS_LABEL).color(MUTED));
     ui.add_space(S3);
     // (id, ordem da fonte); a mais nova primeiro.
     let mut items: Vec<(u32, u32)> = if s.coll_weapons {
@@ -1636,7 +1642,7 @@ fn collection_section(ui: &mut egui::Ui, cx: &mut Ctx, s: &mut ConveneState, acc
                 let p = ui.painter_at(r.expand(1.0));
                 p.rect_filled(r, R_PANEL, PANEL);
                 let pic = Rect::from_min_size(r.min + vec2(8.0, 8.0), vec2(r.width() - 16.0, r.width() - 16.0));
-                let lit = if n > 0 { 1.0 } else { 0.22 + 0.2 * hov };
+                let lit = if n > 0 { 1.0 } else { egui::lerp(1.0..=0.22 + 0.2 * hov, dimming) };
                 if art.weapon {
                     paint_weapon(&p, &art, pic.shrink(6.0), lit);
                 } else if let Some(uri) = &art.face {

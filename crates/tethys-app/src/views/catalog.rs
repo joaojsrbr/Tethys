@@ -195,6 +195,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CatalogState) {
                     if resp.clicked() {
                         st.only_owned = !st.only_owned;
                     }
+                    super::dim_chip(ui, cx.store);
                 }
                 if crew.count() > 0 && chip(ui, cx.store, st.only_team, None, None, "No time", Some(crew.count())).clicked() {
                     st.only_team = !st.only_team;
@@ -299,6 +300,7 @@ fn grid(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, items: &[&Resonator], st
         ui.spacing_mut().item_spacing = Vec2::splat(GAP);
         let mut grid = crate::motion::Grid::begin(ui, "resonators", crate::motion::key_of(items.iter().map(|r| r.id as u64)));
         let mut keys = ListKeys::begin(ui, "resonators");
+        let dimming = crate::roster::dimming(ui.ctx());
         for (k, section) in sections.iter().enumerate() {
             if let Some(c) = cons {
                 if k > 0 {
@@ -340,9 +342,10 @@ fn grid(ui: &mut egui::Ui, cx: &mut Ctx, lib: &Library, items: &[&Resonator], st
                     }
                     let (hov, grow, rect) = crate::motion::card(ui, &over, rect);
                     let selected = st.selected == Some(r.id);
-                    // Quem você não tem fica apagado e acende no hover (a grade continua inteira).
+                    // Quem você não tem fica apagado e acende no hover (a grade continua inteira). O
+                    // botão dos filtros desliga isso.
                     let has = own.has(r.id);
-                    let a = if has == Some(false) { a * (0.38 + 0.62 * hov) } else { a };
+                    let a = if has == Some(false) { a * (1.0 - 0.62 * dimming * (1.0 - hov)) } else { a };
                     let seq = if has == Some(true) { own.roster.sequence(r.id) } else { None };
                     let mark = Mark { selected, fav: cx.favorites.contains(&r.id), seq, pair: own.pairs.get(&r.id).copied() };
                     crate::motion::with_opacity(ui, a, |ui| resonator_card(ui, cx.store, lib, r, rect, hov, grow, &mark));

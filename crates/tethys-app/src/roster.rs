@@ -14,6 +14,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 pub const KEY_MANUAL: &str = "owned_manual";
+/// `false` = quem você não tem aparece aceso nas grades.
+const KEY_DIM: &str = "dim_missing";
 
 /// De onde vem a posse de um Resonator.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -159,6 +161,22 @@ pub fn replace_manual(ctx: &egui::Context, store: &Store, manual: &BTreeMap<u32,
     crate::user::init(ctx, &store.data_dir);
     crate::user::set(ctx, KEY_MANUAL, manual);
     forget(ctx);
+}
+
+/// Escurecer, nas grades, quem você não tem (ligado de início). Vale depois de [`get`].
+pub fn dims(ctx: &egui::Context) -> bool {
+    crate::user::get(ctx, KEY_DIM).unwrap_or(true)
+}
+
+pub fn set_dims(ctx: &egui::Context, on: bool) {
+    crate::user::set(ctx, KEY_DIM, &on);
+}
+
+/// O quanto o escurecido está ligado agora (0 a 1): a grade acende e apaga junto com o botão. Leia uma
+/// vez por tela, fora do laço dos cards.
+pub fn dimming(ctx: &egui::Context) -> f32 {
+    let t = if crate::theme::reduced(ctx) { 0.0 } else { 0.2 };
+    ctx.animate_bool_with_time(egui::Id::unique("tethys_dimming"), dims(ctx), t)
 }
 
 /// Faz a próxima leitura reler tudo.

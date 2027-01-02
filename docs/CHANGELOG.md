@@ -8,6 +8,7 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ### Adicionado
 - **Tamanho da interface em Configurações**, além do Ctrl + e Ctrl −.
+- **Escurecer quem eu não tenho, com botão:** desligue em Resonators ou na Coleção do Convene para ver todos acesos. Vale também na Oficina e na Rotação ao vivo, e o app lembra.
 
 ### Mudado
 - **Configurações em quatro seções:** aparência, dados do jogo, conta e pasta, atualizações. Exportar e importar a conta e trocar a pasta saíram de Fontes de dados e vieram para cá.
