@@ -25,7 +25,6 @@ use tethys_sync::model::{Library, Resonator};
 use super::target::Want;
 use tethys_sync::overlay::{self, vk_name, Binds, Cmd, Config, Device, Hotkey, Hotkeys, Layout as Pieces, PadBinds, PadLabels, Place, Profile, Shortcut, Skill, Style, Tint, PAD_BUTTONS};
 
-#[cfg(not(target_arch = "wasm32"))]
 mod obs;
 
 const KEY_TEAM: &str = "overlay_team";
@@ -103,7 +102,6 @@ pub struct OverlayState {
     pick: Option<usize>,
     query: String,
     alive: Option<overlay::Alive>,
-    #[cfg(not(target_arch = "wasm32"))]
     obs: obs::ObsState,
     polled: f64,
     /// Resultado do último "Abrir no jogo" (chega de outra thread: o pedido de administrador
@@ -130,7 +128,6 @@ impl OverlayState {
         self.saved = self.team;
         self.config = overlay::load_config(dir);
         self.profiles = overlay::load_profiles(dir);
-        #[cfg(not(target_arch = "wasm32"))]
         self.obs.load(dir);
         self.preview.stale = true;
         self.loaded = Some(dir.to_path_buf());
@@ -332,12 +329,8 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut OverlayState) {
             ui.add_space(S5 + S2);
             look(ui, st, &dir);
             ui.add_space(S5 + S2);
-            // No navegador não há overlay nem OBS para ligar.
-            #[cfg(not(target_arch = "wasm32"))]
-            {
-                obs::section(ui, st, &dir);
-                ui.add_space(S5 + S2);
-            }
+            obs::section(ui, st, &dir);
+            ui.add_space(S5 + S2);
             keys(ui, cx, st, &lib, &dir);
             ui.add_space(S5 + S2);
             shortcuts(ui, st, &dir);
