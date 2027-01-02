@@ -17,7 +17,6 @@ crates/
   tethys-sync/   motor único de sincronização (fontes → pasta do app). Biblioteca.
   tethys-calc/   a conta de dano: fórmula do jogo, bônus, rotação e afinação dos ecos. Só contas. Biblioteca.
   tethys-scene/  leitor das cenas animadas do convene (esqueleto 2D com malhas). Só contas. Biblioteca.
-  tethys-agent/  a conversa com os provedores de IA: chave no cofre, modelos, resposta e gasto. Biblioteca, só desktop.
   tethys-app/    o app (egui/eframe): tethys.exe no Windows e WebAssembly na web
   tethys-input/  o painel de botões da Rotação ao vivo. Binário à parte: tethys-input.exe
   tethys-cli/    sincronização sem interface. Binário: tethys-sync.exe
@@ -119,10 +118,8 @@ A única exceção são quatro emblemas de facção (`crates/tethys-app/assets/e
 - `perf.rs`: medidor de desempenho (F3), com quadros/s, CPU por quadro, texturas e memória.
 - `gpu.rs`: pintura do Céu na GPU (nebulosas e brilho das estrelas) por `egui_glow`, em OpenGL no Windows e WebGL2 na web. Sem GPU, volta às malhas do egui.
 - `views/sources.rs`: **Fontes de dados**. Sincronização e novidades. As fontes (liga/desliga, situação e uma amostra do que cada uma trouxe) moram em `views/sources/origins.rs`, com os endpoints recolhidos em cada linha. As que não passam pelo sync (agenda, histórico, cenas, arquivos do jogo e o que já vem no app) moram em `views/sources/others.rs`, e as peças da linha em `views/sources/row.rs`. Fonte nova em [DATA_SOURCES.md](DATA_SOURCES.md) ganha uma linha na tela.
-- `views/settings.rs`: **Configurações**, em cinco seções: agente, aparência, dados do jogo, conta e pasta, atualizações. `settings::jump` abre a tela numa delas.
-  - `settings/agent.rs` (só desktop): os provedores e, do escolhido, a ligação, o modelo, o limite do mês e o teste. O campo da chave é esvaziado ao guardar.
+- `views/settings.rs`: **Configurações**, em quatro seções: aparência, dados do jogo, conta e pasta, atualizações. `settings::jump` abre a tela numa delas.
   - `settings/account.rs`: a conta e a pasta. O tamanho por parte, só no desktop, sai de `settings/disk.rs`, medido numa thread.
-- `agent.rs` (só desktop): o provedor, o modelo e o limite escolhidos (`Persisted.agent`, no `app.ron`) e o livro de gastos. A chave não passa por ele: é lida do cofre na thread do pedido.
 - Layout: as telas usam a largura toda (sem largura máxima fixa), sem faixa vazia à direita.
 - `theme.rs`: Bloom 8, base shadcn/ui zinc escuro (`docs/DESIGN_DIRECTION.md`): superfícies neutras, borda de 1px, primário branco, cor só no dado. Fontes do Google embutidas (Inter, JetBrains Mono, Newsreader) e os ícones Lucide (`theme::icon`, desenhados por `paint_icon` / `ic`); Segoe UI Symbol fica só como reserva de símbolos de texto (★). `gradient_rounded` pinta gradientes que respeitam o raio do card (leque de triângulos no contorno arredondado), e as imagens são pintadas com o mesmo raio. **Regra:** cantos sempre acompanham a borda, e nunca há filete colorido no topo dos cards.
 
@@ -141,17 +138,6 @@ A conta de dano. Não lê arquivo, não faz rede e não desenha: recebe as ficha
 - `run.rs`: joga as rotações do time, golpe por golpe (`Team::laps` seguidas, com os bônus passando de uma para a outra; as que saem iguais são contadas uma vez e multiplicadas), e responde "e se" sem jogar de novo. Não há tempo: nenhuma fonte diz quanto dura cada animação.
 - `squads.rs`: os testes do que depende do time: modos, estados e bônus de colega.
 - `tune.rs`: quanto rende cada sorteio e cada atributo principal, e o teto dos ecos.
-
-## `tethys-agent`
-A conversa com os provedores de IA. Não conhece telas nem a biblioteca: recebe o pedido pronto e devolve texto, chamadas de ferramenta e uso. Fica fora da versão web, onde não há cofre para a chave.
-- `lib.rs`: `Provider`, `Link` (provedor, endereço e chave), `turn` (um turno, com o texto aos poucos), `models` e `Fault`, os erros com a frase que a tela mostra.
-- Um arquivo por formato: `claude.rs` (biblioteca oficial), `openai.rs` (Responses, com `store: false`) e `compatible.rs` (Gemini, OpenRouter, Ollama e outros). A mensagem original volta inteira ao mesmo modelo, porque há provedor que assina as chamadas.
-- `net.rs`: endereço (`http` só neste computador), erros sem a chave no texto e leitura dos eventos. **Nenhum pedido segue redirecionamento**: a chave só vai ao endereço do provedor dela.
-- `vault.rs`: a chave no Gerenciador de Credenciais do Windows, uma entrada por provedor. Nunca em arquivo, log ou conta exportada.
-- `usage.rs`: o gasto do mês em `agente-uso.json` e o limite. Em dólar quando há preço (a tabela da Anthropic, ou o que o OpenRouter informa), em tokens quando não há. No limite, o pedido não sai. Resposta parada no meio soma uma estimativa.
-- `probe.rs`: o "Testar". O modelo precisa consultar o app para responder; quem não consulta é reprovado.
-- `job.rs`: um pedido numa thread própria, que a tela consulta a cada quadro e pode parar.
-- `fake.rs`: servidores falsos neste computador. Nenhum teste sai para a rede.
 
 ## `tethys-input`
 O overlay de botões, um executável à parte que roda como administrador: o jogo roda elevado, e o Windows só entrega as teclas a outro processo elevado. É também uma biblioteca, que o app usa na prévia.
@@ -180,7 +166,6 @@ conta.db       seu: histórico de convocações + preferências (user_kv)
 backups/       cópias do conta.db (as 10 últimas, uma antes de cada importação)
 raw/           respostas brutas das fontes (.gz, só a última de cada) + index.json (pedido → arquivo)
 banners.json   calendário de banners em cache
-agente-uso.json  tokens e custo da agente no mês, por provedor (sem chave e sem conversa)
 app.ron        estado da janela e do egui + Persisted (recentes, filtros; cópia de reserva dos favoritos e planos)
 ```
 

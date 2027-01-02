@@ -55,7 +55,6 @@ página (tethys.wasm)                         Web Worker (tethys-worker.wasm)
 | Convocações | acha o log do jogo sozinho, ou URL colada, ou caminho do log | a pessoa escolhe o `Client.log` no seletor do navegador (só o fim do arquivo é lido, na página), ou cola a URL |
 | Equipes recomendadas (guias da Kuro) | direto do servidor | de uma cópia publicada com a página (veja abaixo) |
 | Cópia do `conta.db` antes de importar | `backups/` (as últimas 10) | só a última, no OPFS (`conta.db.bak`) |
-| Agente e provedores de IA | em Configurações | não tem: o navegador não oferece um cofre para a chave |
 | Primeira abertura | sync inteiro | biblioteca pronta publicada com a página |
 
 ## Rodar localmente

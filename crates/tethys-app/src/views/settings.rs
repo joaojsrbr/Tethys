@@ -1,9 +1,7 @@
-//! Configurações: um índice à esquerda e as seções à direita: a agente (`agent`), a aparência, os
-//! dados do jogo, a conta e a pasta (`account`) e as atualizações.
+//! Configurações: um índice à esquerda e as seções à direita: a aparência, os dados do jogo,
+//! a conta e a pasta (`account`) e as atualizações.
 
 pub mod account;
-#[cfg(not(target_arch = "wasm32"))]
-mod agent;
 #[cfg(not(target_arch = "wasm32"))]
 mod disk;
 
@@ -12,17 +10,16 @@ use crate::app::{Action, Ctx, View};
 use crate::updater::Status;
 use egui::{pos2, vec2, Align, Align2, FontId, Layout};
 
-/// As seções, na ordem da página: nome no índice, o que tem nela e o nome na tela estreita (as cinco
+/// As seções, na ordem da página: nome no índice, o que tem nela e o nome na tela estreita (as quatro
 /// têm de caber em 390 px).
-const SECTIONS: [(&str, &str, &str); 5] = [
-    ("Agente", "Quem pensa por ela", "Agente"),
+const SECTIONS: [(&str, &str, &str); 4] = [
     ("Aparência", "Tamanho e movimento", "Aparência"),
     ("Dados do jogo", "O que o sync busca", "Dados"),
     ("Conta e pasta", "O que é seu", "Conta"),
     ("Atualizações", "Versão do app", "Versão"),
 ];
 /// Posição de "Conta e pasta", para quem chega de outra tela ([`jump`]).
-pub const ACCOUNT: usize = 3;
+pub const ACCOUNT: usize = 2;
 /// Largura do índice e da coluna das seções (linha longa demais separa o texto do controle).
 const RAIL_W: f32 = 208.0;
 const BODY_W: f32 = 920.0;
@@ -50,21 +47,11 @@ pub fn jump(ctx: &egui::Context, i: usize) {
 /// O que a tela guarda enquanto o app está aberto.
 pub struct State {
     pub account: account::State,
-    #[cfg(not(target_arch = "wasm32"))]
-    pub agent: crate::agent::Agent,
-    #[cfg(not(target_arch = "wasm32"))]
-    asking: agent::Asking,
 }
 
 impl State {
-    pub fn new(dir: &std::path::Path, #[cfg(not(target_arch = "wasm32"))] agent: crate::agent::Prefs) -> Self {
-        Self {
-            account: account::State::new(dir),
-            #[cfg(not(target_arch = "wasm32"))]
-            agent: crate::agent::Agent::new(dir, agent),
-            #[cfg(not(target_arch = "wasm32"))]
-            asking: Default::default(),
-        }
+    pub fn new(dir: &std::path::Path) -> Self {
+        Self { account: account::State::new(dir) }
     }
 }
 
@@ -115,9 +102,8 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut State, look: &Look, source
                         ui.scroll_to_rect(Rect::from_min_size(at, vec2(1.0, 1.0)), Some(Align::TOP));
                     }
                     match i {
-                        0 => agent_section(ui, cx, st),
-                        1 => appearance(ui, cx, look),
-                        2 => data_sources(ui, cx, sources),
+                        0 => appearance(ui, cx, look),
+                        1 => data_sources(ui, cx, sources),
                         ACCOUNT => account::show(ui, cx, &mut st.account),
                         _ => updates(ui, cx, upd),
                     }
@@ -159,24 +145,6 @@ fn rail(ui: &mut egui::Ui, at: usize) -> Option<usize> {
 // ---------------------------------------------------------------------------
 // Seções
 // ---------------------------------------------------------------------------
-
-#[cfg(not(target_arch = "wasm32"))]
-fn agent_section(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut State) {
-    agent::show(ui, cx, &mut st.agent, &mut st.asking);
-}
-
-/// Na web não há cofre: a chave ficaria guardada na página.
-#[cfg(target_arch = "wasm32")]
-fn agent_section(ui: &mut egui::Ui, _cx: &mut Ctx, _st: &mut State) {
-    section_title(ui, "Agente", "");
-    group(ui, |ui, g| {
-        g.row(ui, "Só no app do Windows", "Ela precisa da sua chave de um provedor de IA, e o navegador não tem um cofre para guardar a chave.", |ui| {
-            if link(ui, &format!("Baixar o app {}", theme::icon::EXTERNAL_LINK)).clicked() {
-                ui.ctx().open_url(egui::OpenUrl::new_tab(format!("https://github.com/{}/releases/latest", tethys_sync::update::REPO)));
-            }
-        });
-    });
-}
 
 fn data_sources(ui: &mut egui::Ui, cx: &mut Ctx, sources: &mut tethys_sync::SourceSet) {
     section_title(ui, "Dados do jogo", "De onde vem o que o app mostra. A troca vale no próximo sync.");
