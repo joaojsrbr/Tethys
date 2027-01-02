@@ -1,0 +1,153 @@
+<!doctype html>
+<!-- TETHYS: a Rotação ao vivo para o OBS. Arraste este arquivo para dentro do OBS.
+     Gerado pelo app. A página só pinta o que o overlay, aberto neste PC, manda desenhar. -->
+<html lang="pt-BR">
+<meta charset="utf-8">
+<title>TETHYS: Rotação ao vivo</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+  canvas { display: block; }
+</style>
+<canvas></canvas>
+<script>
+'use strict';
+const BASE = '{{BASE}}', TELA = '{{TELA}}', FORMATO = Number('{{FORMATO}}');
+const canvas = document.querySelector('canvas');
+const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, powerPreference: 'low-power' });
+const texturas = new Map();
+let prog, vao, vbo, ibo, uTela, cliente, n;
+
+function preparar() {
+  const shader = (tipo, fonte) => {
+    const s = gl.createShader(tipo);
+    gl.shaderSource(s, '#version 300 es\nprecision highp float;\n' + fonte);
+    gl.compileShader(s);
+    gl.attachShader(prog, s);
+  };
+  prog = gl.createProgram();
+  // A mesma conta do egui: cor e textura multiplicadas em gama, com o alfa já dentro da cor.
+  shader(gl.VERTEX_SHADER, `uniform vec2 tela; in vec2 p; in vec2 t; in vec4 c; out vec2 vt; out vec4 vc;
+    void main() { gl_Position = vec4(2. * p.x / tela.x - 1., 1. - 2. * p.y / tela.y, 0., 1.); vt = t; vc = c; }`);
+  shader(gl.FRAGMENT_SHADER, 'uniform sampler2D s; in vec2 vt; in vec4 vc; out vec4 cor; void main() { cor = vc * texture(s, vt); }');
+  ['p', 't', 'c'].forEach((nome, i) => gl.bindAttribLocation(prog, i, nome));
+  gl.linkProgram(prog);
+  gl.useProgram(prog);
+  uTela = gl.getUniformLocation(prog, 'tela');
+  vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  vbo = gl.createBuffer();
+  ibo = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+  [[2, gl.FLOAT, false, 0], [2, gl.FLOAT, false, 8], [4, gl.UNSIGNED_BYTE, true, 16]].forEach(([tam, tipo, norm, de], i) => {
+    gl.enableVertexAttribArray(i);
+    gl.vertexAttribPointer(i, tam, tipo, norm, 20, de);
+  });
+  gl.enable(gl.BLEND);
+  gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE_MINUS_DST_ALPHA, gl.ONE);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+}
+
+// Do zero: um número novo faz o overlay mandar todas as imagens de novo.
+function recomecar() {
+  texturas.forEach((t) => gl.deleteTexture(t));
+  texturas.clear();
+  cliente = Math.floor(Math.random() * 2 ** 48);
+  n = 0;
+}
+
+function limpar() {
+  gl.disable(gl.SCISSOR_TEST);
+  gl.clearColor(0, 0, 0, 0);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+}
+
+function pintar(buf) {
+  const u = new Uint32Array(buf), f = new Float32Array(buf), b = new Uint8Array(buf);
+  if (u[0] !== FORMATO) throw location.reload();
+  const [w, h] = [u[3], u[4]];
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+    canvas.style.width = w / devicePixelRatio + 'px';
+  }
+  let i = 8;
+  for (let k = u[5]; k > 0; k--) {
+    const [id, modo, x, y, tw, th] = u.subarray(i, i + 6);
+    i += 6;
+    const px = b.subarray(i * 4, (i + tw * th) * 4);
+    i += tw * th;
+    const nova = !(modo & 1), niveis = modo & 2;
+    if (nova) {
+      gl.deleteTexture(texturas.get(id) ?? null);
+      texturas.set(id, gl.createTexture());
+    }
+    gl.bindTexture(gl.TEXTURE_2D, texturas.get(id));
+    if (nova) {
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, niveis ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, tw, th, 0, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    } else {
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, tw, th, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    }
+    if (niveis) gl.generateMipmap(gl.TEXTURE_2D);
+  }
+  const soltar = u.subarray(i, i += u[6]);
+  gl.viewport(0, 0, w, h);
+  limpar();
+  gl.enable(gl.SCISSOR_TEST);
+  gl.uniform2f(uTela, w, h);
+  for (let k = u[7]; k > 0; k--) {
+    const x0 = Math.max(0, Math.round(f[i])), y0 = Math.max(0, Math.round(f[i + 1]));
+    const x1 = Math.min(w, Math.round(f[i + 2])), y1 = Math.min(h, Math.round(f[i + 3]));
+    const [id, nv, ni] = u.subarray(i + 4, i + 7);
+    i += 7;
+    const verts = b.subarray(i * 4, (i + nv * 5) * 4);
+    i += nv * 5;
+    const inds = u.subarray(i, i += ni);
+    if (x1 <= x0 || y1 <= y0 || !texturas.has(id)) continue;
+    gl.scissor(x0, h - y1, x1 - x0, y1 - y0);
+    gl.bindTexture(gl.TEXTURE_2D, texturas.get(id));
+    gl.bufferData(gl.ARRAY_BUFFER, verts, gl.STREAM_DRAW);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, inds, gl.STREAM_DRAW);
+    gl.drawElements(gl.TRIANGLES, ni, gl.UNSIGNED_INT, 0);
+  }
+  for (const id of soltar) {
+    gl.deleteTexture(texturas.get(id) ?? null);
+    texturas.delete(id);
+  }
+  n = u[1];
+}
+
+const quadro = () => new Promise(requestAnimationFrame);
+const espera = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+// Um pedido por quadro do OBS. Sem resposta (overlay fechado ou desligado), some e tenta de novo.
+async function rodar() {
+  recomecar();
+  for (;;) {
+    await quadro();
+    const w = Math.round(innerWidth * devicePixelRatio), h = Math.round(innerHeight * devicePixelRatio);
+    try {
+      const r = await fetch(`${BASE}quadro?c=${cliente}&n=${n}&w=${w}&h=${h}&tela=${TELA}`, { cache: 'no-store' });
+      if (r.status === 200) pintar(await r.arrayBuffer());
+      else if (r.status !== 204) throw r.status;
+    } catch {
+      limpar();
+      recomecar();
+      await espera(1000);
+    }
+  }
+}
+
+// A placa de vídeo reiniciou: refaz tudo.
+canvas.addEventListener('webglcontextlost', (e) => e.preventDefault());
+canvas.addEventListener('webglcontextrestored', () => { preparar(); recomecar(); });
+if (gl) {
+  preparar();
+  rodar();
+}
+</script>
+</html>

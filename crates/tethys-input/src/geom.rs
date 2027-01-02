@@ -14,6 +14,8 @@ use tethys_sync::overlay::{self, Config, Layout as Pieces, Place, Style};
 /// Margem em volta de tudo e espaço entre as partes.
 pub const MARGIN: f32 = 6.0;
 const GAP: f32 = 10.0;
+/// Tamanho de quem abre pela primeira vez (sem `lugar.json`).
+pub const DEFAULT_SCALE: f32 = 1.3;
 /// Quanto da moldura (px) nunca sai da tela.
 const KEEP: f32 = 60.0;
 

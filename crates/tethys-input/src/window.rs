@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tethys_input::draw::{self, alpha, icon, Look, BASE, STAR};
 use tethys_input::input::{now_ms, Device, Live, TRAIL_LIFE};
-use tethys_input::{bar, geom, reader, rec, scene, team, win};
+use tethys_input::{bar, geom, obs, reader, rec, scene, team, win};
 use tethys_sync::overlay::{self, Config, Hotkey, Layout, Place, Shortcut, Style};
 
 /// Título da janela (o overlay acha a própria janela por ele).
@@ -25,8 +25,6 @@ fn title(photo: bool) -> String {
 
 /// Sem comando por isso (ms), o overlay recua para quase transparente.
 const IDLE_MS: i64 = 5_000;
-/// Tamanho de quem abre pela primeira vez (sem `lugar.json`).
-const DEFAULT_SCALE: f32 = 1.3;
 /// A dica do atalho fica isso (ms) depois do Pronto e da primeira vez no jogo.
 const HINT_MS: i64 = 4_000;
 /// "Escondido": o aviso de como trazer de volta fica isso (ms).
@@ -50,6 +48,7 @@ struct Gesture {
 
 struct App {
     live: Arc<Mutex<Live>>,
+    hub: Arc<obs::Hub>,
     data: PathBuf,
     config: Config,
     team: team::Team,
@@ -104,8 +103,8 @@ impl App {
         for s in Shortcut::ALL.into_iter().filter(|s| fired[*s as usize] || (escape && *s == Shortcut::Adjust)) {
             match s {
                 Shortcut::Adjust if self.config.adjust => {
-                    let scale = self.place.map_or(DEFAULT_SCALE, |p| p.scale);
-                    let f = geom::frame(&self.config, self.place, DEFAULT_SCALE, screen, unit);
+                    let scale = self.place.map_or(geom::DEFAULT_SCALE, |p| p.scale);
+                    let f = geom::frame(&self.config, self.place, geom::DEFAULT_SCALE, screen, unit);
                     self.leave_adjust(f, scale, screen, l.behind);
                     continue;
                 }
@@ -169,7 +168,8 @@ impl eframe::App for App {
         let (screen_px, unit) = win::screen();
         let screen = vec2(screen_px[0] as f32, screen_px[1] as f32);
         // No meio de um gesto, o que está em memória manda (o arquivo é o do começo dele).
-        if l.reload && self.gesture.is_none() {
+        let reloaded = l.reload && self.gesture.is_none();
+        if reloaded {
             l.reload = false;
             self.config = overlay::load_config(&self.data);
             l.set_config(&self.config);
@@ -209,6 +209,7 @@ impl eframe::App for App {
             self.game_seen = Some(now);
         }
         l.adjust = self.config.adjust;
+        self.hub.publish(self.config, self.place, screen, unit, reloaded);
 
         // Gesto em andamento: primeiro a moldura vai para onde o mouse está, depois se desenha.
         let ppp = ctx.pixels_per_point();
@@ -231,9 +232,9 @@ impl eframe::App for App {
         }
 
         let c = self.config;
-        let scale = self.place.map_or(DEFAULT_SCALE, |p| p.scale);
+        let scale = self.place.map_or(geom::DEFAULT_SCALE, |p| p.scale);
         let lay = geom::layout(&c);
-        let f = geom::frame(&c, self.place, DEFAULT_SCALE, screen, unit);
+        let f = geom::frame(&c, self.place, geom::DEFAULT_SCALE, screen, unit);
         #[cfg(debug_assertions)]
         if let Some(s) = &mut self.script {
             s.tick(f, scale, c.timeline_secs, &self.data);
@@ -570,10 +571,14 @@ pub fn run() -> eframe::Result {
             let mut first = Live::default();
             first.rec = rec;
             let live = Arc::new(Mutex::new(first));
-            let (l, ctx, d) = (live.clone(), cc.egui_ctx.clone(), data.clone());
-            std::thread::spawn(move || reader::read(d, parent, l, ctx, demo));
+            let hub = Arc::new(obs::Hub::default());
+            let (l, h, ctx, d) = (live.clone(), hub.clone(), cc.egui_ctx.clone(), data.clone());
+            std::thread::spawn(move || reader::read(d, parent, l, h, ctx, demo));
+            let (l, h, d) = (live.clone(), hub.clone(), data.clone());
+            std::thread::spawn(move || obs::serve(d, l, h));
             Ok(Box::new(App {
                 live,
+                hub,
                 data,
                 config,
                 team: team::Team::default(),
