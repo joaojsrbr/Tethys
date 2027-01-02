@@ -21,6 +21,7 @@ pub const CONFIG: &str = "config.json";
 pub const PLACE: &str = "lugar.json";
 pub const PROFILES: &str = "perfis.json";
 pub const OPEN: &str = "abrir.json";
+pub const OBS: &str = "obs.json";
 
 /// Qual esquema o diagrama mostra.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -656,6 +657,40 @@ pub fn save_place(data_dir: &Path, p: &Place) -> Result<()> {
     write_json(&dir(data_dir).join(PLACE), p)
 }
 
+/// A Rotação ao vivo no OBS: o overlay entrega o desenho numa página deste PC. Desligado até a
+/// pessoa ligar.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Obs {
+    pub on: bool,
+    pub port: u16,
+    /// Vai no endereço: sem ela, outro programa ou site não vê nada.
+    pub key: String,
+    /// Até quando (Unix ms) a página mostra a rotação de exemplo, para achar o lugar na cena.
+    pub demo_until: i64,
+}
+
+impl Default for Obs {
+    fn default() -> Self {
+        Obs { on: false, port: 47_613, key: String::new(), demo_until: 0 }
+    }
+}
+
+impl Obs {
+    /// 32 dígitos hexadecimais. Arquivo mexido à mão, sem chave de verdade, não liga nada.
+    pub fn ready(&self) -> bool {
+        self.on && self.port >= 1_024 && self.key.len() == 32 && self.key.bytes().all(|b| b.is_ascii_hexdigit())
+    }
+}
+
+pub fn load_obs(data_dir: &Path) -> Obs {
+    read_json(&dir(data_dir).join(OBS)).unwrap_or_default()
+}
+
+pub fn save_obs(data_dir: &Path, o: &Obs) -> Result<()> {
+    write_json(&dir(data_dir).join(OBS), o)
+}
+
 /// Volta posição e tamanho para o padrão.
 pub fn reset_place(data_dir: &Path) {
     let _ = std::fs::remove_file(dir(data_dir).join(PLACE));
@@ -878,6 +913,20 @@ pub struct Alive {
     pub beat: i64,
     /// A janela do jogo está na frente.
     pub game: bool,
+    #[serde(default)]
+    pub obs: ObsLink,
+}
+
+/// Como está a página do OBS.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ObsLink {
+    #[default]
+    Off,
+    /// No ar, sem ninguém pedindo o desenho.
+    Waiting,
+    Connected,
+    /// Outro programa está usando a porta.
+    Busy,
 }
 
 pub fn write_alive(data_dir: &Path, a: &Alive) -> Result<()> {
@@ -934,7 +983,7 @@ mod tests {
         let tmp = std::env::temp_dir().join(format!("tethys_overlay_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         assert!(alive(&tmp, 10_000).is_none());
-        write_alive(&tmp, &Alive { pid: 7, beat: 10_000, game: true }).unwrap();
+        write_alive(&tmp, &Alive { pid: 7, beat: 10_000, game: true, obs: ObsLink::Waiting }).unwrap();
         assert_eq!(alive(&tmp, 11_000).map(|a| a.pid), Some(7));
         // Batimento velho = fechado (o processo caiu sem limpar).
         assert!(alive(&tmp, 14_000).is_none());

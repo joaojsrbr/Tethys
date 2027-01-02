@@ -7,6 +7,7 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 ## [Não lançado]
 
 ### Adicionado
+- **Rotação ao vivo no OBS:** para live e para gravação. Em Rotação ao vivo › No OBS, ligue e arraste o arquivo para dentro do OBS: o overlay entra com fundo transparente, no mesmo lugar do jogo. Continua no OBS mesmo escondido no jogo, e um exemplo ajuda a acertar o lugar.
 - **Rotação ao vivo, segurar conta:** segurar o ataque, a habilidade ou a liberação aparece com esse nome, e a barra cresce enquanto o dedo está no botão.
 - **Rotação alvo, passo segurado:** escolha por quantos segundos segurar. No jogo, o passo enche enquanto você segura e só fecha no tempo certo. Ao montar, o app mostra o que o texto do jogo diz sobre segurar aquele botão com aquela pessoa.
 - **Histórico, usos e toques separados:** apertar a Liberação várias vezes até sair conta como um uso. Os toques e as vezes em que você segurou aparecem ao lado.

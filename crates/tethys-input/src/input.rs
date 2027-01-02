@@ -180,6 +180,8 @@ pub struct Live {
     pub pad_labels: PadLabels,
     pub hotkeys: tethys_sync::overlay::Hotkeys,
     pub game: bool,
+    /// Cresce a cada mudança que se vê (a página do OBS só desenha de novo com ela).
+    pub rev: u64,
     pub stop: bool,
     /// Config, time ou lugar mudaram no disco.
     pub reload: bool,
@@ -226,6 +228,7 @@ impl Default for Live {
             pad_labels: PadLabels::default(),
             hotkeys: Default::default(),
             game: false,
+            rev: 0,
             stop: false,
             reload: true,
             fired: [false; Shortcut::N],

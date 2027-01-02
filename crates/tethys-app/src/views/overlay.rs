@@ -10,6 +10,7 @@
 //!   time (`time.json` + ícones) e o `config.json`; o overlay grava o batimento (`.ativo`), o lugar
 //!   e o que muda no modo Ajustar. Os dois releem o que o outro escreveu.
 //! - O trio fica no `conta.db` (`user_kv`, chave `overlay_team`).
+//! - A seção "No OBS" é `overlay/obs.rs`.
 //! - A aba Histórico, com as lutas gravadas, é [`super::runs`]; a da rotação alvo, [`super::target`].
 
 use super::*;
@@ -23,6 +24,8 @@ use tethys_input::{geom, input, scene, team};
 use tethys_sync::model::{Library, Resonator};
 use super::target::Want;
 use tethys_sync::overlay::{self, vk_name, Binds, Cmd, Config, Device, Hotkey, Hotkeys, Layout as Pieces, PadBinds, PadLabels, Place, Profile, Shortcut, Skill, Style, Tint, PAD_BUTTONS};
+
+mod obs;
 
 const KEY_TEAM: &str = "overlay_team";
 /// De quanto em quanto tempo (s) a tela relê o batimento e o `config.json` do overlay.
@@ -99,6 +102,7 @@ pub struct OverlayState {
     pick: Option<usize>,
     query: String,
     alive: Option<overlay::Alive>,
+    obs: obs::ObsState,
     polled: f64,
     /// Resultado do último "Abrir no jogo" (chega de outra thread: o pedido de administrador
     /// segura a chamada até a pessoa responder).
@@ -124,6 +128,7 @@ impl OverlayState {
         self.saved = self.team;
         self.config = overlay::load_config(dir);
         self.profiles = overlay::load_profiles(dir);
+        self.obs.load(dir);
         self.preview.stale = true;
         self.loaded = Some(dir.to_path_buf());
         // Os arquivos do time são de quando ele foi escolhido: uma versão nova pode ter mais ícones.
@@ -324,6 +329,8 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut OverlayState) {
             ui.add_space(S5 + S2);
             look(ui, st, &dir);
             ui.add_space(S5 + S2);
+            obs::section(ui, st, &dir);
+            ui.add_space(S5 + S2);
             keys(ui, cx, st, &lib, &dir);
             ui.add_space(S5 + S2);
             shortcuts(ui, st, &dir);
@@ -446,11 +453,16 @@ fn status(ui: &mut egui::Ui, a: Option<overlay::Alive>, hidden: bool) {
         Some(a) if a.game => ("No jogo", CALM),
         Some(_) => ("Aberto, esperando o jogo", MUTED),
     };
+    dot(ui, text, color, 2.0);
+}
+
+/// Um estado: o ponto e o nome dele. `dy` desce o texto até a base do título ao lado.
+fn dot(ui: &mut egui::Ui, text: &str, color: Color32, dy: f32) {
     let g = ui.painter().layout_no_wrap(text.to_owned(), FontId::proportional(FS_LABEL), color);
     let (r, _) = ui.allocate_exact_size(vec2(g.size().x + 18.0, 34.0), Sense::hover());
     let p = ui.painter();
-    p.circle_filled(pos2(r.left() + 5.0, r.center().y + 2.0), 3.5, color);
-    p.galley(pos2(r.left() + 15.0, r.center().y + 2.0 - g.size().y / 2.0), g, color);
+    p.circle_filled(pos2(r.left() + 5.0, r.center().y + dy), 3.5, color);
+    p.galley(pos2(r.left() + 15.0, r.center().y + dy - g.size().y / 2.0), g, color);
 }
 
 // ---------------------------------------------------------------------------

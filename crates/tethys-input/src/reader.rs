@@ -4,6 +4,7 @@
 //! no modo Ajustar). Fora disso, só o atalho de ajustar.
 
 use crate::input::{demo, now_ms, Gamepad, Live};
+use crate::obs::Hub;
 use crate::win;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -45,7 +46,7 @@ fn part_of_hotkey(keys: &Hotkeys, vk: u16, m: Mods) -> bool {
     })
 }
 
-pub fn read(data: PathBuf, parent: Option<u32>, live: Arc<Mutex<Live>>, ctx: egui::Context, demo_mode: bool) {
+pub fn read(data: PathBuf, parent: Option<u32>, live: Arc<Mutex<Live>>, hub: Arc<Hub>, ctx: egui::Context, demo_mode: bool) {
     let parent = parent.and_then(win::Process::open);
     let (mut fg, mut game, mut own) = (0isize, false, false);
     let mut pad_user: Option<u32> = None;
@@ -151,8 +152,9 @@ pub fn read(data: PathBuf, parent: Option<u32>, live: Arc<Mutex<Live>>, ctx: egu
                 ctx.request_repaint();
                 return;
             }
-            let _ = overlay::write_alive(&data, &overlay::Alive { pid: std::process::id(), beat: t, game });
+            let _ = overlay::write_alive(&data, &overlay::Alive { pid: std::process::id(), beat: t, game, obs: hub.state(t) });
         }
+        l.rev += changed as u64;
         drop(l);
         if changed {
             ctx.request_repaint();
