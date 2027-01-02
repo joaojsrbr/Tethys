@@ -45,6 +45,7 @@ use tethys_calc::formula::Enemy;
 use tethys_sync::model::{EchoSystem, Library};
 
 const KEY_FOE: &str = "calc_foe";
+const KEY_RIVAL: &str = "calc_rival";
 const KEY_SHEET: &str = "calc_planilha";
 /// Forma das builds guardadas. 2 = o eco principal mora no primeiro encaixe, como no jogo.
 const KEY_BUILDS_V: &str = "builds_v";
@@ -106,6 +107,9 @@ pub struct CalcState {
     saved_builds: Saved,
     foe: Enemy,
     saved_foe: Enemy,
+    /// O inimigo da biblioteca escolhido de alvo. Não muda a conta: a fonte não traz a resistência dele.
+    rival: Option<u32>,
+    saved_rival: Option<u32>,
     /// O medidor mostra o que a planilha mediu, e não a conta.
     measured: bool,
     saved_measured: bool,
@@ -242,6 +246,17 @@ impl CalcState {
         self.arrive();
     }
 
+    /// Põe um inimigo da biblioteca de alvo do time aberto.
+    pub fn face(&mut self, ctx: &egui::Context, store: &Store, monster: u32) {
+        self.load(ctx, store);
+        self.rival = Some(monster);
+        if !self.crew.teams.is_empty() {
+            self.arrive();
+            // O alvo mora ao lado da conta, não da planilha.
+            self.measured = false;
+        }
+    }
+
     /// Põe a arma na mão de quem a usa: alguém do time aberto, ou quem os guias mandam usar.
     pub fn try_weapon(&mut self, ctx: &egui::Context, store: &Store, weapon: u32) {
         self.load(ctx, store);
@@ -276,6 +291,8 @@ impl CalcState {
         self.saved_builds = self.builds.clone();
         self.foe = crate::user::get(ctx, KEY_FOE).unwrap_or_default();
         self.saved_foe = self.foe;
+        self.rival = crate::user::get(ctx, KEY_RIVAL).unwrap_or_default();
+        self.saved_rival = self.rival;
         self.measured = crate::user::get(ctx, KEY_SHEET).unwrap_or_default();
         self.saved_measured = self.measured;
         let old = crate::user::get::<u32>(ctx, KEY_BUILDS_V).unwrap_or(1) < 2;
@@ -395,6 +412,10 @@ impl CalcState {
         if self.foe != self.saved_foe {
             crate::user::set(ctx, KEY_FOE, &self.foe);
             self.saved_foe = self.foe;
+        }
+        if self.rival != self.saved_rival {
+            crate::user::set(ctx, KEY_RIVAL, &self.rival);
+            self.saved_rival = self.rival;
         }
         if self.measured != self.saved_measured {
             crate::user::set(ctx, KEY_SHEET, &self.measured);

@@ -5,34 +5,47 @@ use super::super::*;
 use super::bits::{self, Field, Unit};
 use super::model::Swap;
 use super::{draft, CalcState, Work};
-use crate::app::Ctx;
+use crate::app::{Action, Ctx, View};
 use crate::motion::{QUICK, SETTLE};
 use egui::{pos2, vec2, Align, Align2, Id, Layout, UiBuilder};
+use tethys_sync::model::Monster;
 
 const H: f32 = 142.0;
 /// A escolha de onde sai o número, acima dele.
 const FROM: f32 = 28.0 + S3;
 /// O que o botão de tocar ocupa na mesma linha.
 const PLAY: f32 = 80.0;
+/// A linha do inimigo escolhido.
+const RIVAL: f32 = 38.0;
 
-pub fn show(ui: &mut egui::Ui, cx: &Ctx, st: &mut CalcState, w: &mut Work) {
+pub fn show(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState, w: &mut Work) {
     let full = ui.available_width();
     let side_by_side = full >= 760.0;
     let has_ruler = w.focus.is_some();
-    let h = FROM + if side_by_side || !has_ruler { H } else { 2.0 * H + S4 };
+    let counted = !(st.measured && st.play.is_none());
+    let rival = st.rival.and_then(|id| w.lib.monster(id)).filter(|_| counted);
+    // A linha do inimigo só ocupa espaço quando há um.
+    let extra = if rival.is_some() { S2 + RIVAL } else { 0.0 };
+    let h = FROM + extra + if side_by_side || !has_ruler { H } else { 2.0 * H + S4 };
     let (area, _) = ui.allocate_exact_size(vec2(full, h), Sense::hover());
     let gap = S5 + S2;
     let lw = if side_by_side && has_ruler { ((full - gap) * 0.4).clamp(330.0, 460.0) } else { full };
     let top = Rect::from_min_size(area.min, vec2(lw, 28.0));
     let left = Rect::from_min_size(area.min + vec2(0.0, FROM), vec2(lw, H));
     source(ui, st, top);
-    if st.measured && st.play.is_none() {
-        super::measured::meter(ui, w, left);
+    if counted {
+        total(ui, cx, st, w, left);
     } else {
-        total(ui, st, w, left);
+        super::measured::meter(ui, w, left);
+    }
+    if let Some(m) = rival {
+        let r = Rect::from_min_size(pos2(left.left(), left.bottom() + S2), vec2(lw, RIVAL));
+        if !against(ui, cx, w, m, r) {
+            st.rival = None;
+        }
     }
     if has_ruler {
-        let right = if side_by_side { Rect::from_min_max(pos2(left.right() + gap, area.top()), area.max) } else { Rect::from_min_max(pos2(area.left(), left.bottom() + S4), area.max) };
+        let right = if side_by_side { Rect::from_min_max(pos2(left.right() + gap, area.top()), area.max) } else { Rect::from_min_max(pos2(area.left(), left.bottom() + extra + S4), area.max) };
         ruler(ui, cx, w, right);
     }
 }
@@ -49,7 +62,56 @@ fn source(ui: &mut egui::Ui, st: &mut CalcState, r: Rect) {
     }
 }
 
-fn total(ui: &mut egui::Ui, st: &mut CalcState, w: &mut Work, r: Rect) {
+/// Quem do time bate num destes elementos, e a parte do dano que é dessas pessoas (%).
+fn clash(w: &Work, elements: &[u32]) -> (Vec<u32>, f64) {
+    let run = &w.report.run;
+    let dealt = run.dealt();
+    let hit = |id: u32| w.lib.resonator(id).is_some_and(|r| elements.contains(&r.element_id));
+    let sum: f64 = dealt.iter().sum();
+    // Quem fecha a rotação vem primeiro, como na barra.
+    let who: Vec<u32> = run.members.iter().rev().map(|m| m.id).filter(|id| hit(*id)).collect();
+    let part: f64 = run.members.iter().zip(dealt.iter()).filter(|(m, _)| hit(m.id)).map(|(_, d)| d).sum();
+    (who, if sum > 0.0 { part / sum * 100.0 } else { 0.0 })
+}
+
+/// O inimigo escolhido: quem é, e se ele resiste ao que o time usa. Devolve `false` quando é tirado.
+fn against(ui: &mut egui::Ui, cx: &mut Ctx, w: &Work, m: &Monster, r: Rect) -> bool {
+    let id = Id::unique("calc_rival");
+    let strong = w.lib.resists(m);
+    let (who, part) = clash(w, &strong.iter().map(|e| e.id).collect::<Vec<_>>());
+    let to = match strong.len() {
+        n if n == w.lib.elements.len() => "todos os elementos".to_owned(),
+        _ => strong.iter().map(|e| loc(&e.name)).collect::<Vec<_>>().join(" e "),
+    };
+    let (says, col) = match (strong.is_empty(), who.is_empty()) {
+        (true, _) => ("O jogo não diz a que ele resiste".to_owned(), MUTED),
+        (_, true) => (format!("Resiste mais a {to}: ninguém do time usa"), MUTED),
+        _ => (format!("Resiste mais a {to}: {}% do seu dano", bits::short(part)), SIGNAL),
+    };
+
+    let x = Rect::from_center_size(pos2(r.right() - 14.0, r.center().y), Vec2::splat(28.0));
+    let body = Rect::from_min_max(r.min, pos2(x.left() - S2, r.bottom()));
+    let resp = ui.interact(body, id.with("open"), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{}: {says}", loc(&m.name))));
+    let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), QUICK);
+    let face = Rect::from_min_size(r.min, Vec2::splat(r.height()));
+    avatar(ui, cx.store, face, m.icon.as_deref(), mix(LINE_STRONG, MUTED, hov));
+    let left = face.right() + S2 + 2.0;
+    let room = body.right() - left;
+    text_elided(ui.painter(), pos2(left, r.top() + 1.0), loc(&m.name), bits::bold(FS_LABEL), mix(TEXT, STAR, hov), room);
+    text_elided(ui.painter(), pos2(left, r.top() + 20.0), &says, bits::sans(FS_LABEL), col, room);
+    crate::motion::focus_ring(ui, &resp, body, R_CONTROL);
+    let team = who.iter().map(|i| format!("**{}**", w.name(*i))).collect::<Vec<_>>().join(" e ");
+    let why = if who.is_empty() { String::new() } else { format!("Ele resiste mais ao dano de {team}.\n\n") };
+    let tip = format!("{why}A descrição do jogo diz a que ele resiste, mas não quanto. A conta segue com a resistência da linha de cima: se souber a dele, mude ali.");
+    if rich_tip(resp, Some("Inimigo"), loc(&m.name), &tip, Some("Clique para abrir a ficha.")).clicked() {
+        cx.actions.push(Action::OpenMonster(m.id));
+    }
+    let mut c = ui.new_child(UiBuilder::new().scope_id(id.with("off")).max_rect(x).layout(Layout::left_to_right(Align::Center)));
+    !icon_btn(&mut c, theme::icon::X, "Tirar este inimigo", None, true).clicked()
+}
+
+fn total(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut CalcState, w: &mut Work, r: Rect) {
     let report = w.report.clone();
     let run = &report.run;
     let id = Id::unique("calc_total");
@@ -193,6 +255,9 @@ fn total(ui: &mut egui::Ui, st: &mut CalcState, w: &mut Work, r: Rect) {
     action_tip(res, "Resistência do alvo ao elemento de cada golpe. O jogo não mostra a de cada inimigo; as contas da comunidade usam nível 100 e 20%.", None);
     if w.foe != base && link(&mut c, "Voltar ao comum").clicked() {
         w.foe = base;
+    }
+    if st.rival.is_none() && w.foe == base && action_tip(link(&mut c, "Escolher inimigo"), "Veja se ele resiste ao dano do seu time", None).clicked() {
+        cx.actions.push(Action::Go(View::Monsters));
     }
 }
 

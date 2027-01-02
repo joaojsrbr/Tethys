@@ -104,6 +104,36 @@ impl Library {
     pub fn monster(&self, id: u32) -> Option<&Monster> {
         self.index.monsters.get(&id).and_then(|&i| self.monsters.get(i))
     }
+
+    /// O inimigo de onde o eco sai: a fonte não os liga, mas os dois têm o mesmo nome em algum idioma.
+    pub fn monster_of(&self, e: &Echo) -> Option<&Monster> {
+        self.monsters.iter().find(|m| same_name(&e.name, &m.name))
+    }
+
+    /// O eco que o inimigo deixa. As cópias de evento têm o mesmo nome: vale o que se equipa.
+    pub fn echo_of(&self, m: &Monster) -> Option<&Echo> {
+        self.echoes.iter().filter(|e| same_name(&e.name, &m.name)).min_by_key(|e| !e.equippable)
+    }
+
+    /// As variantes que a fonte lista com o mesmo nome e a mesma imagem ("Exilado" ×9), ele incluso.
+    pub fn variants<'a>(&'a self, m: &'a Monster) -> impl Iterator<Item = &'a Monster> {
+        self.monsters.iter().filter(move |x| x.name == m.name && x.icon == m.icon)
+    }
+
+    /// Os elementos a que o inimigo resiste mais, como a descrição dele no jogo diz ("Este inimigo tem
+    /// maior RES contra Dano Térmico"). Nem sempre é o elemento dele. Vazio quando o texto não diz.
+    pub fn resists(&self, m: &Monster) -> Vec<&Element> {
+        let text = m.description.as_deref().unwrap_or_default().replace("**", "");
+        const MORE: [&str; 5] = ["maior RES", "RES maior", "RES mais alta", "RES de Todos os Atributos mais alta", "higher RES"];
+        let says: Vec<String> = text.lines().filter(|l| MORE.iter().any(|w| l.contains(w))).map(str::to_lowercase).collect();
+        let all = says.iter().any(|l| ["todos os atributos", "all attributes", "all-attribute"].iter().any(|w| l.contains(w)));
+        self.elements.iter().filter(|e| all || e.name.values().any(|n| !n.is_empty() && says.iter().any(|l| l.contains(&n.to_lowercase())))).collect()
+    }
+}
+
+/// O mesmo nome em algum idioma.
+pub(crate) fn same_name(a: &Localized, b: &Localized) -> bool {
+    a.iter().any(|(l, n)| !n.is_empty() && b.get(l) == Some(n))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -835,4 +865,37 @@ pub fn stat_key_from_en(en: &str) -> Option<&'static str> {
         "Havoc DMG Bonus" => "27%",
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inimigo_eco_e_resistencia_saem_do_que_a_fonte_diz() {
+        let monster = |id: u32, name: &str, text: &str| serde_json::json!({ "id": id, "name": { "pt": name }, "class": 1, "element_name": { "pt": "Térmico" }, "description": text, "source_order": id });
+        let echo = |id: u32, name: &str, equippable: bool| serde_json::json!({ "id": id, "name": { "pt": name }, "class": 0, "sonatas": [], "source_order": id, "equippable": equippable });
+        let element = |id: u32, name: &str| serde_json::json!({ "id": id, "key": name, "name": { "pt": name } });
+        let lib: Library = serde_json::from_value(serde_json::json!({
+            "schema": 1,
+            "meta": { "synced_at_unix": 0, "langs": [], "sources": [] },
+            "elements": [element(1, "Criogênico"), element(2, "Térmico"), element(3, "Voltaico")],
+            "weapon_types": [],
+            "resonators": [],
+            "echoes": [echo(1, "Lobo", false), echo(2, "Lobo", true)],
+            "monsters": [
+                monster(1, "Lobo", "Este inimigo tem **maior RES** contra **Dano Criogênico**.\nVive no frio."),
+                monster(2, "Lobo", "Este inimigo possui uma **RES mais alta** a **Dano Térmico** e uma **RES mais alta** a **Dano Voltaico**."),
+                monster(3, "Dois", "Este inimigo possui maior RES a Todos os Atributos."),
+                monster(4, "Três", "Causa o maior Dano Térmico e é resistente. Fraqueza: reduzirá sua RES a Todos os Atributos."),
+            ],
+        }))
+        .unwrap();
+        let of = |i: usize| lib.resists(&lib.monsters[i]).iter().map(|e| e.id).collect::<Vec<_>>();
+        assert_eq!((of(0), of(1), of(2)), (vec![1], vec![2, 3], vec![1, 2, 3]));
+        assert_eq!(lib.echo_of(&lib.monsters[0]).map(|e| e.id), Some(2), "vale o que se equipa");
+        assert_eq!(lib.monster_of(&lib.echoes[1]).map(|m| m.id), Some(1));
+        assert!(lib.echo_of(&lib.monsters[2]).is_none());
+        assert!(of(3).is_empty(), "sem o texto, nada é dito");
+    }
 }

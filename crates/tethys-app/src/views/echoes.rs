@@ -441,6 +441,13 @@ pub fn echo_page(ui: &mut egui::Ui, cx: &mut Ctx, id: u32) {
                             fact(ui, &format!("Recarga {cd} s"), None);
                         }
                     });
+                    if let Some(m) = lib.monster_of(e) {
+                        ui.add_space(S3);
+                        let b = pill_small(ui, &with_icon(theme::icon::SKULL, "Ver o inimigo que o deixa"), Btn::Ghost, true);
+                        if action_tip(b, "Abre a ficha dele em Inimigos", None).clicked() {
+                            cx.actions.push(Action::OpenMonster(m.id));
+                        }
+                    }
                 });
             });
         });
@@ -642,6 +649,7 @@ pub fn monsters(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut MonstersState) {
             ui.spacing_mut().item_spacing = Vec2::splat(S3);
             let mut grid = crate::motion::Grid::begin(ui, "monsters", crate::motion::key_of(groups.iter().map(|(m, _)| m.id as u64)));
             let mut keys = ListKeys::begin(ui, "monsters");
+            let chosen = st.selected.and_then(|id| lib.monster(id));
             ui.horizontal_wrapped(|ui| {
                 for (m, count) in &groups {
                     let count = *count;
@@ -655,7 +663,8 @@ pub fn monsters(ui: &mut egui::Ui, cx: &mut Ctx, st: &mut MonstersState) {
                     let w = rect.width();
                     let old_opacity = ui.opacity();
                     ui.set_opacity(old_opacity * a);
-                    let sel = st.selected == Some(m.id);
+                    // Quem chega de outra tela pode trazer outra variante do mesmo card.
+                    let sel = chosen.is_some_and(|c| c.name == m.name && c.icon == m.icon);
                     let rank = m.class.saturating_sub(1);
                     let cc = class_color(rank);
                     let p = ui.painter();
@@ -781,7 +790,8 @@ fn monster_facts(ui: &mut egui::Ui, cx: &mut Ctx, lib: &tethys_sync::model::Libr
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 220.0), Sense::hover());
     ui.painter().rect(r, R_PANEL, CONTROL, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
     match &m.icon {
-        Some(i) => super::paint_icon(ui, &cx.store.asset_uri(i), Rect::from_center_size(r.center(), Vec2::splat(200.0)), Color32::WHITE),
+        // Encostada embaixo: o busto termina na borda do quadro, e não no ar.
+        Some(i) => super::paint_icon(ui, &cx.store.asset_uri(i), Rect::from_min_size(pos2(r.center().x - 104.0, r.bottom() - 209.0), Vec2::splat(208.0)), Color32::WHITE),
         None => {
             ui.painter().text(r.center(), Align2::CENTER_CENTER, "sem imagem", FontId::proportional(FS_LABEL), FAINT);
         }
@@ -792,12 +802,32 @@ fn monster_facts(ui: &mut egui::Ui, cx: &mut Ctx, lib: &tethys_sync::model::Libr
         ui.label(RichText::new(en).color(MUTED));
     }
     ui.add_space(S2);
-    ui.horizontal(|ui| {
-        small_icon(ui, cx.store, monster_element_icon(lib, m), 16.0);
-        ui.label(RichText::new(loc(&m.element_name)).color(monster_element(lib, m).map_or(TEXT, |e| element_color(&e.key))));
+    // As variantes de mesmo nome podem ter elementos diferentes: aparecem todos.
+    let mut kinds: Vec<&Monster> = vec![];
+    for x in lib.variants(m) {
+        if !kinds.iter().any(|k| k.element_name == x.element_name) {
+            kinds.push(x);
+        }
+    }
+    ui.horizontal_wrapped(|ui| {
+        for x in kinds {
+            small_icon(ui, cx.store, monster_element_icon(lib, x), 16.0);
+            ui.label(RichText::new(loc(&x.element_name)).color(monster_element(lib, x).map_or(TEXT, |e| element_color(&e.key))));
+        }
         ui.label(RichText::new("·").color(FAINT));
         class_tip(ui.label(RichText::new(class_name(rank)).color(TEXT)), rank);
     });
+    ui.add_space(S4);
+    if let Some(e) = lib.echo_of(m) {
+        if drop_row(ui, cx.store, lib, e).clicked() {
+            cx.actions.push(Action::Go(View::Echo(e.id)));
+        }
+        ui.add_space(S2);
+    }
+    let face = pill(ui, &with_icon(theme::icon::SWORDS, "Enfrentar na Oficina"), Btn::Ghost, true);
+    if action_tip(face, "Põe este inimigo de alvo e avisa se ele resiste ao dano do seu time", None).clicked() {
+        cx.actions.push(Action::Face(m.id));
+    }
     ui.add_space(S3);
     ui.separator();
     ui.add_space(S2);
@@ -807,6 +837,33 @@ fn monster_facts(ui: &mut egui::Ui, cx: &mut Ctx, lib: &tethys_sync::model::Libr
             ui.label(RichText::new("Descrição: dado indisponível nesta versão.").color(MUTED));
         }
     }
+}
+
+/// O eco que o inimigo deixa: o custo, as Sonatas e a porta para a ficha.
+fn drop_row(ui: &mut egui::Ui, store: &Store, lib: &tethys_sync::model::Library, e: &Echo) -> Response {
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 56.0), Sense::click());
+    let sonatas: Vec<_> = e.sonatas.iter().filter_map(|s| lib.sonata(*s)).collect();
+    let names = sonatas.iter().map(|s| loc(&s.name)).collect::<Vec<_>>().join(", ");
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Echo que ele deixa: {names}")));
+    let hov = ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), crate::motion::QUICK);
+    let p = ui.painter();
+    p.rect(r, R_CONTROL, mix(CONTROL, ACTIVE, hov), Stroke::new(1.0, mix(LINE, LINE_STRONG, hov)), egui::StrokeKind::Inside);
+    let arrow = p.text(pos2(r.right() - S3 + 2.0 * hov, r.center().y), Align2::RIGHT_CENTER, theme::icon::ARROW_RIGHT, FontId::new(16.0, theme::icons()), mix(MUTED, STAR, hov));
+    let mut x = arrow.left() - S2;
+    for s in sonatas.iter().rev().take(4) {
+        let ir = Rect::from_min_size(pos2(x - 24.0, r.center().y - 12.0), Vec2::splat(24.0));
+        if let Some(i) = s.icon.as_deref() {
+            super::paint_icon(ui, &store.asset_uri(i), ir, Color32::WHITE);
+            x = ir.left() - 2.0;
+        }
+    }
+    let w = x - r.left() - 2.0 * S3;
+    let title = e.cost.map_or("Deixa um Echo".to_owned(), |c| format!("Deixa um Echo de custo {c}"));
+    text_elided(ui.painter(), pos2(r.left() + S3, r.top() + 10.0), &title, FontId::proportional(FS_CONTROL), mix(TEXT, STAR, hov), w);
+    text_elided(ui.painter(), pos2(r.left() + S3, r.top() + 30.0), &names, FontId::proportional(FS_LABEL), MUTED, w);
+    crate::motion::focus_ring(ui, &resp, r, R_CONTROL);
+    let lines = sonatas.iter().map(|s| format!("• {}", loc(&s.name))).collect::<Vec<_>>().join("\n");
+    rich_tip(resp, Some("Sonatas possíveis"), loc(&e.name), &lines, Some("Clique para abrir o Echo."))
 }
 
 /// Atributos principais que o custo pode sortear, em linhas cheias, com o fixo no fim.
