@@ -6,6 +6,9 @@ Todas as alterações notáveis no escopo, arquitetura e especificações do pro
 
 ## [Não lançado]
 
+### Corrigido
+- **Galáxia, rostos em pé:** cada rosto girava conforme o lugar da estrela, e muitos apareciam deitados ou de ponta-cabeça.
+
 ## [0.8.0 · 2027-01-01] — Busca que responde e farm por parada
 
 ### Adicionado
